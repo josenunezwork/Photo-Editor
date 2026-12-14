@@ -1155,6 +1155,32 @@ export function ProjectsSection() {
     });
   };
 
+  // A filter control that is focused when pressed may remove itself ("Show all", a pressed chip at 0).
+  // The claim names it; the next commit hands focus to a control that stays, unless focus moved on.
+  const filterFocusClaimRef = useRef<HTMLElement | null>(null);
+  const claimFilterFocus = (control: HTMLElement) => {
+    filterFocusClaimRef.current = control.ownerDocument.activeElement === control ? control : null;
+  };
+  useLayoutEffect(() => {
+    const claimed = filterFocusClaimRef.current;
+    if (!claimed) return;
+    filterFocusClaimRef.current = null;
+    if (claimed.isConnected) return;
+    const sectionRoot = sectionRootRef.current;
+    if (!sectionRoot?.isConnected) return;
+    const ownerDocument = sectionRoot.ownerDocument;
+    const activeElement = ownerDocument.activeElement;
+    if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
+    const target = [
+      'button[data-project-status-chip]',
+      'button[data-project-color-all]',
+      'button[data-project-card]',
+      '[data-project-sort] button',
+    ].map((selector) => sectionRoot.querySelector<HTMLButtonElement>(`${selector}:not(:disabled)`))
+      .find((element) => element !== null);
+    target?.focus();
+  });
+
   const toggleStatusFilter = (kind: HubProjectRollupKind) => {
     setStatusFilter((current) => {
       const next = new Set(current);
@@ -1424,7 +1450,7 @@ export function ProjectsSection() {
                         }
                         data-project-status-chip={kind}
                         key={kind}
-                        onClick={() => toggleStatusFilter(kind)}
+                        onClick={(event) => { claimFilterFocus(event.currentTarget); toggleStatusFilter(kind); }}
                         type="button"
                       >
                         <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[kind]}`} />
@@ -1437,7 +1463,7 @@ export function ProjectsSection() {
                     <button
                       className="focus-ring inline-flex h-7 items-center rounded px-2 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:h-10"
                       data-project-status-reset="true"
-                      onClick={clearAllFilters}
+                      onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                       type="button"
                     >
                       {PROJECTS_SECTION_COPY.showAll}
@@ -1563,7 +1589,7 @@ export function ProjectsSection() {
                   <button
                     className="focus-ring mt-3 inline-flex h-8 items-center rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
                     data-project-filter-reset="true"
-                    onClick={clearAllFilters}
+                    onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                     type="button"
                   >
                     {PROJECTS_SECTION_COPY.showAll}
