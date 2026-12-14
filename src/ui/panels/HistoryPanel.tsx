@@ -8,13 +8,16 @@ import {
   CheckCircle2,
   Eraser,
   FileText,
+  History as ReviewReturnIcon,
   Layers,
+  LocateFixed,
   MoreHorizontal,
   Move,
   MousePointerSquareDashed,
   Paintbrush,
   PaintBucket,
   Pencil,
+  Redo2,
   RotateCcw,
   RotateCw,
   Search,
@@ -92,7 +95,7 @@ import {
   type HistoryPanelEmptyState,
 } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog, SearchInput, Select, Tooltip } from '@/ui/primitives';
+import { Dialog, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
@@ -159,7 +162,6 @@ import {
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
   HISTORY_SNAPSHOT_NO_MATCHES_BODY,
-  HISTORY_SNAPSHOT_SHOW_STATE_LABEL,
   HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE,
   HISTORY_SNAPSHOT_EXPLAINER,
   HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
@@ -1578,7 +1580,7 @@ function HistoryBookmarks({
   );
 }
 
-function HistoryBookmarkRow({
+export function HistoryBookmarkRow({
   bookmark,
   current,
   onDelete,
@@ -1598,7 +1600,7 @@ function HistoryBookmarkRow({
   const stateLabel = historyBookmarkStateLabel(bookmark.entryIndex, bookmark.targetLabel);
 
   return (
-    <li className="flex min-w-0 flex-wrap items-center border-b border-border last:border-b-0">
+    <li className="flex min-w-0 items-center border-b border-border last:border-b-0">
       <Tooltip content={current ? HISTORY_BOOKMARK_CURRENT_TOOLTIP : historyBookmarkJumpTooltip(stateLabel)} side="left">
         <button
           aria-current={current ? 'step' : undefined}
@@ -1619,6 +1621,29 @@ function HistoryBookmarkRow({
           {current ? <span className="text-[9px] text-accent-hover">{HISTORY_BOOKMARK_CURRENT_BADGE}</span> : null}
         </button>
       </Tooltip>
+      <TooltipIconButton
+        className="h-8 w-7 rounded-none border-0 text-muted [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        data-history-snapshot-reveal-id={bookmark.id}
+        label={historySnapshotRevealLabel(bookmark.name)}
+        onClick={(event) => onReveal(bookmark, event)}
+        onKeyDown={imeSafeActivation}
+        side="left"
+        size="sm"
+        tooltip={historySnapshotRevealTooltip(bookmark.name)}
+      >
+        <LocateFixed aria-hidden="true" className="h-3 w-3" />
+      </TooltipIconButton>
+      <TooltipIconButton
+        className="h-8 w-7 rounded-none border-0 text-muted [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        label={historyBookmarkReturnReviewLabel(bookmark.name)}
+        onClick={event => onReview(bookmark, event.currentTarget)}
+        onKeyDown={imeSafeActivation}
+        side="left"
+        size="sm"
+        tooltip={historyBookmarkReturnReviewLabel(bookmark.name)}
+      >
+        <ReviewReturnIcon aria-hidden="true" className="h-3 w-3" />
+      </TooltipIconButton>
       <Tooltip content={historyBookmarkRenameLabel(bookmark.name)} side="left">
         <button
           aria-label={historyBookmarkRenameLabel(bookmark.name)}
@@ -1639,34 +1664,14 @@ function HistoryBookmarkRow({
           <Trash2 aria-hidden="true" className="h-3 w-3" />
         </button>
       </Tooltip>
-      <Tooltip content={historySnapshotRevealTooltip(bookmark.name)} side="left">
-        <button
-          aria-label={historySnapshotRevealLabel(bookmark.name)}
-          className="focus-ring inline-flex h-7 w-full items-center gap-1.5 border-t border-border px-2 text-left text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
-          data-history-snapshot-reveal-id={bookmark.id}
-          onClick={(event) => onReveal(bookmark, event)}
-          onKeyDown={(event) => {
-            if ((event.key === 'Enter' || event.key === ' ')
-              && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
-          }}
-          type="button"
-        >
-          <Search aria-hidden="true" className="h-3 w-3" />
-          {HISTORY_SNAPSHOT_SHOW_STATE_LABEL}
-        </button>
-      </Tooltip>
-      <button
-        aria-label={historyBookmarkReturnReviewLabel(bookmark.name)}
-        className="focus-ring inline-flex min-h-7 w-full items-center border-t border-border px-2 py-1 text-left text-[10px] text-secondary transition-colors hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-        onClick={event => onReview(bookmark, event.currentTarget)}
-        onKeyDown={event => {
-          if ((event.key === 'Enter' || event.key === ' ')
-            && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
-        }}
-        type="button"
-      >{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.launch}</button>
     </li>
   );
+}
+
+/** Enter or Space that only confirms an IME composition must not also press the button. */
+function imeSafeActivation(event: KeyboardEvent<HTMLButtonElement>) {
+  if ((event.key === 'Enter' || event.key === ' ')
+    && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
 }
 
 function HistoryBookmarkNameDialog({
@@ -2102,14 +2107,14 @@ function HistoryPhaseBadge({ phase }: { phase: HistoryEntryPhase }) {
     );
   }
 
+  // A past row says "Undo" through its order and its accessible name; a pill on
+  // every row only took width from the label.
+  if (phase === 'past') return null;
+
   return (
-    <span
-      className={clsx(
-        'numeric rounded border px-1.5 py-0.5 text-[10px]',
-        phase === 'future' ? 'border-accent-muted text-accent-hover' : 'border-border text-muted',
-      )}
-    >
-      {phase === 'future' ? 'Redo' : 'Undo'}
+    <span className="inline-flex shrink-0 items-center text-accent-hover" data-history-phase-badge="future">
+      <Redo2 aria-hidden="true" className="h-3 w-3" />
+      <span className="sr-only">Redo</span>
     </span>
   );
 }
