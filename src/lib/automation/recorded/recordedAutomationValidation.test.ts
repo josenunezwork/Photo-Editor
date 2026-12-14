@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { sampleRecordedAutomationJson } from './recordedAutomationFixtures';
@@ -15,6 +16,7 @@ import {
   importRecordedAutomationFileV1,
   normalizeRecordedSteerTextV1,
   parseStoredRecordedAutomationV1,
+  RECORDED_AUTOMATION_JSON_BUDGET,
   recordedAutomationFileTextV1,
   RECORDED_MINTED_STEP_REFUSAL_CODE,
 } from './recordedAutomationValidation';
@@ -480,5 +482,79 @@ describe('Finding 7: find query kind guard and duplicate role-layer literal.id n
     expect(compiled.roleProgram).not.toBeNull();
     expect(compiled.unrepeatable).toEqual([]);
     expect(compiled.roleProgram?.pre.map((layer) => layer.id)).toEqual(['l-bg', 'l-bg-2']);
+  });
+
+  it('keeps a near-200 KB stored automation with duplicate literal.ids readable instead of pushing it over budget', () => {
+    function duplicateAutomationOfSize(targetBytes: number): Json {
+      const build = (fill: number): Json => {
+        const stepList: Json[] = [];
+        for (let i = 0; i < 20; i += 1) {
+          stepList.push(roleLayerStep('a' + i.toString(), 'adjust-tone', { historyIndex: i }));
+        }
+        for (let i = 0; i < 20; i += 1) {
+          stepList.push({
+            id: 't' + i.toString(),
+            say: 'Add text',
+            from: { historyIndex: 100 + i, producer: 'operator-add-text' },
+            kind: 'document',
+            literal: { type: 'add-text-layer', text: { content: 'x'.repeat(i === 0 ? fill : 1), align: 'center', fontSize: 48 } },
+            binding: { kind: 'literal' },
+            status: 'decided',
+          });
+        }
+        return minimalAutomation(stepList);
+      };
+      let lo = 1;
+      let hi = 200_000;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (JSON.stringify(build(mid)).length <= targetBytes) lo = mid;
+        else hi = mid - 1;
+      }
+      return build(lo);
+    }
+
+    // 199,990 bytes: readable before dedupe, but renaming 19 duplicates adds 49 bytes past 200,000.
+    const nearLimit = duplicateAutomationOfSize(199_990);
+    const rawCanonical = canonicalStableJson(nearLimit, RECORDED_AUTOMATION_JSON_BUDGET);
+    expect(rawCanonical.length).toBeLessThanOrEqual(RECORDED_AUTOMATION_JSON_BUDGET.maxUtf8Bytes);
+
+    const parsed = parseStoredRecordedAutomationV1(nearLimit);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.automation.steps.slice(0, 20).map((step) => step.kind === 'role-layer' ? step.literal.id : null))
+      .toEqual(Array.from({ length: 20 }, () => 'adjust-tone'));
+    expect(canonicalRecordedAutomationJsonV1(parsed.automation)).toBe(rawCanonical);
+
+    // Storage still lists the row as readable rather than dropping it into unreadableRows.
+    const values = new Map<string, string>([[RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([nearLimit])]]);
+    const storage: RecordedAutomationStorageLike = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => { values.set(key, value); },
+      removeItem: (key) => { values.delete(key); },
+    };
+    const inventory = readRecordedAutomationInventory(storage);
+    expect(inventory.status).toBe('readable');
+    if (inventory.status === 'readable') {
+      expect(inventory.unreadableRows).toEqual([]);
+      expect(inventory.automations).toHaveLength(1);
+    }
+
+    // Open File also keeps reading the near-budget file instead of refusing it.
+    expect(importRecordedAutomationFileV1(JSON.stringify(nearLimit)).status).toBe('imported');
+
+    // When room exists for the suffixes, deduplication still runs and compiles cleanly.
+    const fitsAfterDedupe = duplicateAutomationOfSize(199_900);
+    const parsedFits = parseStoredRecordedAutomationV1(fitsAfterDedupe);
+    expect(parsedFits.ok).toBe(true);
+    if (parsedFits.ok) {
+      expect(parsedFits.automation.steps[1]?.kind === 'role-layer' ? parsedFits.automation.steps[1].literal.id : null)
+        .toBe('adjust-tone-2');
+      expect(compileRecordedForReplayV1(parsedFits.automation).roleProgram).not.toBeNull();
+    }
+
+    // An automation already over 200 KB without renaming is still refused.
+    const alreadyOver = duplicateAutomationOfSize(200_010);
+    expect(refused(alreadyOver)).toMatch(/larger than 200 KB/);
   });
 });

@@ -589,10 +589,21 @@ function parseAutomation(value: unknown, mode: ParseMode): RecordedAutomationV1 
   };
   try {
     canonicalStableJson(automation, RECORDED_AUTOMATION_JSON_BUDGET);
+    return automation;
   } catch {
+    if (steps !== parsedSteps) {
+      // Renaming duplicate literal.ids added bytes past the 200 KB budget; keep
+      // the un-renamed steps so a previously readable stored row stays readable.
+      const unrenamed: RecordedAutomationV1 = { ...automation, steps: parsedSteps };
+      try {
+        canonicalStableJson(unrenamed, RECORDED_AUTOMATION_JSON_BUDGET);
+        return unrenamed;
+      } catch {
+        // Fall through to the standard 200 KB refusal.
+      }
+    }
     refuse('automation', 'is larger than 200 KB.');
   }
-  return automation;
 }
 
 function run(value: unknown, mode: ParseMode): RecordedAutomationParseResult {
