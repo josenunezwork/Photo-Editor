@@ -7,6 +7,7 @@
  */
 
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import { subjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
 import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1 } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
@@ -187,7 +188,10 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   // One judge (rec-onejudge): the role method's own subject admission; a product it would not trust is not there.
   const admitted = found.listParts().includes('subject') ? await recordedAdmitSubjectV1(options.judgeOn ?? pixels, sourceSha256) : true;
   options.signal?.throwIfAborted();
-  const atlas = recordedAdmittedAtlasV1(found, admitted);
+  // Under "Only photos with one product", a turned-down mask that counts as more than one product stays: the count
+  // rule then holds the photo in the role method's words ("more than one product", not a missing outline).
+  const countHolds = !admitted && compiled.holds.some((hold) => hold.role === 'subject') && subjectProductsV1(found).count > 1;
+  const atlas = recordedAdmittedAtlasV1(found, admitted || countHolds);
   let context = buildRecordedStepContextV1(document, null, atlas);
   const checksPeople = recordedPeopleCheckNeededV1(compiled);
   // Only an automation with the person rule reads the check, so every other automation binds exactly as before.

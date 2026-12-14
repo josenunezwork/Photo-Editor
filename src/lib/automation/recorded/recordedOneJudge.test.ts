@@ -183,3 +183,63 @@ describe('one judge for "the product" (rec-onejudge)', () => {
     expect(checked).toEqual([768, 160]);
   });
 });
+
+// Review round 1 (agy-neon F1-F4): every path agrees with the role method on these shapes too.
+function paint(w: number, h: number, colour: (x: number, y: number) => Px): RecordedRoleSampleV1 {
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set([...colour(x, y), 255], (y * w + x) * 4);
+  return { width: w, height: h, data };
+}
+async function verdictsOf(auto: RecordedAutomationV1, full: RecordedRoleSampleV1) {
+  const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(auto))!;
+  const role = await prepareProjectRoleSample(program, { photoId: 'p', source: raster(full), peopleChecked: 'clear' });
+  const tryThumb = await recordedReplayDraftPhotoV1(auto, { photoId: 'p', name: 'p', pixels: shrink(full, 160) });
+  const tryWork = await recordedReplayDraftPhotoV1(auto, { photoId: 'p', name: 'p', pixels: shrink(full, 160), working: shrink(full, 768),
+    photoSize: { width: full.width, height: full.height } });
+  const runner = await runOne(auto, full);
+  return { role: role.raster ? 'applies' : 'held', tryThumb: tryThumb.steps[0]!.ok ? 'applies' : 'held',
+    tryWork: tryWork.steps[0]!.ok ? 'applies' : 'held', runner: runner.row.holds.length === 0 ? 'applies' : 'held' };
+}
+const ONE_PRODUCT: RecordedConstraintV1 = { kind: 'hold-if', role: 'subject', count: 'more-than-one' };
+
+describe('one judge: review round 1', () => {
+  it('F1: sparse single-pixel dust never outweighs a small product', async () => {
+    const W = 1000;
+    let seed = 11;
+    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const full = paint(W, W, (x, y) => {
+      if (x >= 150 && x < 350 && y >= 400 && y < 600) return [60, 60, 60];
+      if (x >= 700 && rand() < 0.03) return [150, 150, 150];
+      return [246, 246, 246];
+    });
+    const subject = roleAtlas.recordedRoleAtlasFromPixelsV1(full).getMask({ part: 'subject' }, 'working')!;
+    expect({ productCenter: subject[500 * W + 250], verdicts: await verdictsOf(automation([brighten]), full) }).toEqual({
+      productCenter: 255, verdicts: { role: 'applies', tryThumb: 'applies', tryWork: 'applies', runner: 'applies' },
+    });
+  });
+
+  it('F2: two products without a hold-if are judged too, and held as the role method holds them', async () => {
+    const pair = paint(S, S, (x, y) => ((x >= 0.1 * S && x < 0.4 * S) || (x >= 0.6 * S && x < 0.9 * S)) && y >= 0.3 * S && y < 0.7 * S ? PRODUCT : BACKDROP);
+    expect(await verdictsOf(automation([brighten]), pair)).toEqual({ role: 'held', tryThumb: 'held', tryWork: 'held', runner: 'held' });
+  });
+
+  it('F3: a working copy with no light backdrop does not admit the thumbnail\'s product', async () => {
+    const scene = paint(S, S, (x, y) => {
+      if (x >= 0.3 * S && x < 0.6 * S && y >= 0.25 * S && y < 0.75 * S) return PRODUCT;
+      const dx = (x / S - 0.78) / 0.1, dy = (y / S - 0.72) / 0.03;
+      if (dx * dx + dy * dy <= 1) return [150, 150, 150];
+      const v = ((x + y) & 1) === 0 ? 230 : 250;
+      return [v, v, v];
+    });
+    expect(await verdictsOf(automation([brighten]), scene)).toEqual({ role: 'held', tryThumb: 'held', tryWork: 'held', runner: 'held' });
+  });
+
+  it('F4: a thin second product seen only on the working copy still holds under "Only photos with one product"', async () => {
+    const boxAndWire = paint(S, S, (x, y) => {
+      if (x >= 80 && x < 360 && y >= 240 && y < 720) return PRODUCT;
+      if (x >= 560 && x < 900 && y >= 200 && y < 760 && ((x - 560) % 24 === 0 || y === 759)) return [30, 30, 30];
+      return BACKDROP;
+    });
+    expect(await verdictsOf(automation([brighten], [ONE_PRODUCT]), boxAndWire)).toEqual({ role: 'held', tryThumb: 'held', tryWork: 'held', runner: 'held' });
+  });
+});

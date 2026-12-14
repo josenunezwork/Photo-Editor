@@ -11,7 +11,7 @@
 
 import { analyseLightBackground, lightBackgroundSubjectMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PartAtlas, PartRef, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
-import { countSubjectProducts, SUBJECT_COMPONENT_LIMITS } from '@/lib/automation/generalImage/roleProgram';
+import { SUBJECT_COMPONENT_LIMITS } from '@/lib/automation/generalImage/roleProgram';
 
 export interface RecordedRoleMaskV1 {
   /** A part id `partToSymbolicRole` understands: 'subject', 'backdrop', 'whole-photo', … */
@@ -59,22 +59,61 @@ interface SubjectBlob { area: number; x0: number; x1: number; y0: number; y1: nu
 
 /**
  * The product within a not-backdrop mask: the blob(s) `countSubjectProducts` would count, on its lattice and with its
- * bridge (a shadow, cap or saucer within the bridge stays with the product). A blob under `minLargestShare` of the
+ * bridge (a shadow, cap or saucer within the bridge stays with the product), weighed in its substantial cells (dust
+ * weighs nothing). A blob under `minLargestShare` of the
  * largest (a crumb, dust, a line of caption glyphs) and a caption banner in a top or bottom band apart from the
  * product (its own caption rule) are dropped. Returns `alpha` itself when nothing is dropped, so a plain photo's
  * mask is unchanged to the byte.
  */
 export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, height: number): Uint8Array {
-  const { grid, bridgeShortSide, minLargestShare } = SUBJECT_COMPONENT_LIMITS;
+  const { grid, bridgeShortSide, minLargestShare, substantialCells } = SUBJECT_COMPONENT_LIMITS;
   if (width <= 0 || height <= 0 || alpha.length !== width * height) return alpha;
   const cells = grid * grid;
   const cellX = new Int32Array(width);
   for (let x = 0; x < width; x++) cellX[x] = Math.min(grid - 1, Math.floor((x * grid) / width));
   const cellRow = (y: number) => Math.min(grid - 1, Math.floor((y * grid) / height)) * grid;
+  // As `countSubjectProducts`: a cell is on if any pixel in it is on; it WEIGHS 1 only when it holds a pixel of an
+  // 8-connected pixel component (runs joined 8-connected or a knight's move apart) spanning `substantialCells` cell
+  // sides. A speck or a dust clump weighs nothing, so dust can never outweigh a product.
   const on = new Uint8Array(cells);
+  const runX0: number[] = [], runX1: number[] = [], runRow: number[] = [], up: number[] = [];
+  const boxX0: number[] = [], boxX1: number[] = [], boxY0: number[] = [], boxY1: number[] = [];
+  const root = (i: number): number => {
+    while (up[i] !== i) { up[i] = up[up[i]!]!; i = up[i]!; }
+    return i;
+  };
+  const join = (q: number, id: number) => {
+    const a = root(q), b = root(id);
+    if (a === b) return;
+    up[b] = a;
+    boxX0[a] = Math.min(boxX0[a]!, boxX0[b]!); boxX1[a] = Math.max(boxX1[a]!, boxX1[b]!);
+    boxY0[a] = Math.min(boxY0[a]!, boxY0[b]!); boxY1[a] = Math.max(boxY1[a]!, boxY1[b]!);
+  };
+  let above2 = 0, above = 0, aboveEnd = 0;
   for (let y = 0; y < height; y++) {
-    const row = cellRow(y), base = y * width;
-    for (let x = 0; x < width; x++) if (alpha[base + x]! > 127) on[row + cellX[x]!] = 1;
+    const row = cellRow(y), base = y * width, rowStart = runX0.length;
+    let p = above, p2 = above2;
+    for (let x = 0; x < width; x++) {
+      if (alpha[base + x]! <= 127) continue;
+      const x0 = x;
+      while (x + 1 < width && alpha[base + x + 1]! > 127) x++;
+      const id = runX0.length;
+      runX0.push(x0); runX1.push(x); runRow.push(row); up.push(id);
+      boxX0.push(x0); boxX1.push(x); boxY0.push(y); boxY1.push(y);
+      on.fill(1, row + cellX[x0]!, row + cellX[x]! + 1);
+      while (p < aboveEnd && runX1[p]! < x0 - 2) p++;
+      for (let q = p; q < aboveEnd && runX0[q]! <= x + 2; q++) join(q, id);
+      while (p2 < above && runX1[p2]! < x0 - 1) p2++;
+      for (let q = p2; q < above && runX0[q]! <= x + 1; q++) join(q, id);
+    }
+    above2 = above; above = rowStart; aboveEnd = runX0.length;
+  }
+  if (runX0.length === 0) return alpha;
+  const minSpan = Math.max(2, (substantialCells * Math.min(width, height)) / grid);
+  const weight = new Uint8Array(cells);
+  for (let i = 0; i < runX0.length; i++) {
+    const r = root(i);
+    if (Math.max(boxX1[r]! - boxX0[r]!, boxY1[r]! - boxY0[r]!) + 1 >= minSpan) weight.fill(1, runRow[i]! + cellX[runX0[i]!]!, runRow[i]! + cellX[runX1[i]!]! + 1);
   }
   const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
   const rx = Math.max(1, Math.round((halfBridge * grid) / width));
@@ -101,7 +140,7 @@ export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, heig
       const index = stack.pop()!;
       const x = index % grid, y = (index - x) / grid;
       if (on[index]) {
-        blob.area += 1;
+        blob.area += weight[index]!;
         blob.x0 = Math.min(blob.x0, x); blob.x1 = Math.max(blob.x1, x);
         blob.y0 = Math.min(blob.y0, y); blob.y1 = Math.max(blob.y1, y);
       }
@@ -123,18 +162,18 @@ export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, heig
     const wideBanner = bw / grid >= 0.65 && Math.abs((b.x0 + b.x1 + 1) / (2 * grid) - 0.5) <= 0.1;
     return b.area > 0 && inMarginBand && wideBanner && bh / grid <= 0.135 && bw * width >= 2.5 * bh * height;
   };
-  const products = blobs.filter((b) => b.area > 0 && !isCaption(b));
-  const largest = Math.max(0, ...products.map((b) => b.area));
+  // In `countSubjectProducts`' order: a caption banner apart from the substantial products (in its own band,
+  // under or over one of them) is dropped first; then every blob under `minLargestShare` of the largest (a crumb,
+  // dust, a line of small glyphs) is dropped.
+  const nonCaption = blobs.filter((b) => b.area > 0 && !isCaption(b));
+  const largestNonCaption = Math.max(0, ...nonCaption.map((b) => b.area));
+  const major = nonCaption.filter((b) => b.area >= minLargestShare * largestNonCaption);
+  const droppedCaption = (b: SubjectBlob) => isCaption(b) && major.length > 0
+    && major.every((o) => b.y1 < o.y0 || b.y0 > o.y1) && major.some((o) => Math.min(b.x1, o.x1) >= Math.max(b.x0, o.x0));
+  const largest = Math.max(0, ...blobs.filter((b) => !droppedCaption(b)).map((b) => b.area));
+  // Nothing substantial (only specks): nothing to choose between.
   if (largest === 0) return alpha;
-  const major = products.filter((b) => b.area >= minLargestShare * largest);
-  const keep = blobs.map((b) => {
-    if (major.includes(b)) return true;
-    // A caption banner stays only when it is not apart from the product (overlapping it in height, or beside it).
-    if (isCaption(b) && b.area >= minLargestShare * largest) {
-      return !(major.every((o) => b.y1 < o.y0 || b.y0 > o.y1) && major.some((o) => Math.min(b.x1, o.x1) >= Math.max(b.x0, o.x0)));
-    }
-    return false;
-  });
+  const keep = blobs.map((b) => !droppedCaption(b) && b.area >= minLargestShare * largest);
   if (keep.every(Boolean)) return alpha;
   const out = alpha.slice();
   for (let y = 0; y < height; y++) {
@@ -173,17 +212,16 @@ export function recordedRoleAtlasFromPixelsV1(sample: RecordedRoleSampleV1): Par
 
 /**
  * The role method's subject admission on one photo (read-only from `buildCataloguePartAtlas`, strict as a project
- * run): the Tier-0 product must be reliable and our product mask must overlap it by the supplied-matte floor. True
- * when there is no product to judge, and when the mask may hold more than one product: there the role method words
- * the hold as more than one product, not a missing outline, and the count rules already hold or mark the photo.
- * False when the test cannot run (fail closed: the photo holds, never guesses). `sample` is the frame the judgement
- * is made on (Try on's working-size copy, the runner's photo).
+ * run): the Tier-0 product must be reliable and our product mask must overlap it by the supplied-matte floor. Asked
+ * only when the photo's atlas has a product. Every product mask is judged, one product or several, as the role
+ * method judges every photo. False when the judged frame shows no light backdrop (the run on that frame would find
+ * no product) and when the test cannot run (fail closed: the photo holds, never guesses). `sample` is the frame the
+ * judgement is made on (Try on's working-size copy, the runner's photo).
  */
 export async function recordedAdmitSubjectV1(sample: RecordedRoleSampleV1, sourceSha256: string): Promise<boolean> {
   const notBackdrop = notBackdropMask(sample);
-  if (!notBackdrop) return true;
+  if (!notBackdrop) return false;
   const subject = recordedDominantSubjectV1(notBackdrop, sample.width, sample.height);
-  if (countSubjectProducts(subject, sample.width, sample.height).count > 1) return true;
   try {
     // Loaded on use: Try on's chunk does not carry the catalogue runner until a photo is tried.
     const [{ buildCataloguePartAtlas }, { GENERAL_IMAGE_LIMITS }] = await Promise.all([
