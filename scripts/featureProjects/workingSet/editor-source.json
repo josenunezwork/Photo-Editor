@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4817a52d3d12054285e0dcc6e535aa47daca7c13",
-  "editorRevision": "4817a52d3d12054285e0dcc6e535aa47daca7c13",
+  "qualifiedBase": "568b3d9b2ad801a814ab3293e1b2f5ac40f150d6",
+  "editorRevision": "568b3d9b2ad801a814ab3293e1b2f5ac40f150d6",
   "files": [
     {
       "path": "index.html",
@@ -8661,8 +8661,8 @@
     },
     {
       "path": "src/lib/export/encoding.ts",
-      "sha256": "e7dad7f6be58b26eb8e5515bf96a15a4dd08e06b9d930a03e3bac1db85d22a69",
-      "bytes": 19346
+      "sha256": "56903ab1a6d925a96e8fde9eb6d0082942c5911ff96d62f9f3184fae555a5513",
+      "bytes": 19789
     },
     {
       "path": "src/lib/export/exportCodecCopy.ts",
@@ -8816,8 +8816,8 @@
     },
     {
       "path": "src/lib/export/resize.ts",
-      "sha256": "0a430cb8e20afa1f00eef94aaf9a7af33fc4a4c4ec7f701039cd3bfc9323ff1d",
-      "bytes": 9443
+      "sha256": "43f9f52c87429fbfa498fa4d3ffab812165f2c18a93e34588da1348c4411c9f9",
+      "bytes": 9482
     },
     {
       "path": "src/lib/export/resolution.ts",
