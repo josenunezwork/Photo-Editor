@@ -111,6 +111,12 @@ function Request({
     onTry={() => { onTry(); onTryWith?.(settings); }} onUseOnDevice={vi.fn()} localOnly={localOnly} />;
 }
 
+/** The shared Slider is a Radix thumb: step it with the arrow keys from its current value to the target. */
+function keySliderTo(thumb: HTMLElement, target: number, step: number) {
+  const steps = Math.round((target - Number(thumb.getAttribute('aria-valuenow'))) / step);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(thumb, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
+}
+
 it('keeps the next size option distinct from the automatic photo size', async () => {
   const photoSize = { width: 1000, height: 1000 };
   render(<Request photoSize={photoSize} initialSettings={{ size: photoSize }} />);
@@ -240,8 +246,8 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
 
   await chooseOption(COPY.logoCornerLabel, COPY.logoCorners['top-left']);
-  fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }), { target: { value: '28' } });
-  fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoInsetLabel) }), { target: { value: '3.5' } });
+  keySliderTo(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }), 28, 1);
+  keySliderTo(group.getByRole('slider', { name: new RegExp(COPY.logoInsetLabel) }), 3.5, 0.5);
 
   expect(latest.logos).toMatchObject({
     policy: 'replace',
@@ -252,7 +258,7 @@ it('shows the logo question when a mark was found and builds exact recipe fields
 
   await chooseOption(COPY.logoCornerLabel, COPY.logoMatchOriginal);
   expect(latest.logos).toMatchObject({ policy: 'replace', mark: { placement: 'surface-quad' } });
-  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) })).toHaveProperty('disabled', true);
+  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }).getAttribute('data-disabled')).not.toBeNull();
   expect(view.getByText(COPY.logoSummaryMatched, { exact: false })).toBeTruthy();
 
 
