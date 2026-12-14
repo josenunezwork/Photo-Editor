@@ -41,7 +41,7 @@ function checkName(name: unknown, what: string): string {
  */
 export function driverFilesToFiles(files: readonly DriverFile[]): File[] {
   if (!Array.isArray(files) || files.length === 0) throw new Error('Driver seed refused: no files.');
-  if (files.length > SEED_MAX_FILES) throw new Error(`Driver seed refused: ${files.length.toString()} files is more than ${SEED_MAX_FILES.toString()}.`);
+  if (files.length > SEED_MAX_FILES) throw new Error(`Driver seed refused: the file count ${files.length.toString()} is over the limit of ${SEED_MAX_FILES.toString()}.`);
   let total = 0;
   return files.map((file) => {
     const name = checkName(file.name, 'a file');
@@ -49,7 +49,7 @@ export function driverFilesToFiles(files: readonly DriverFile[]): File[] {
     const bytes = typeof file.bytes === 'string' ? decodeBase64(file.bytes) : file.bytes;
     if (!(bytes instanceof Uint8Array)) throw new Error(`Driver seed refused: "${name}" has no bytes.`);
     total += bytes.byteLength;
-    if (total > SEED_MAX_BYTES) throw new Error(`Driver seed refused: more than ${SEED_MAX_BYTES.toString()} bytes in all.`);
+    if (total > SEED_MAX_BYTES) throw new Error(`Driver seed refused: the total size is over the limit of ${SEED_MAX_BYTES.toString()} bytes.`);
     const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
     return new File([copy], name, { type: file.type });
