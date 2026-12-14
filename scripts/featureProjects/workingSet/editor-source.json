@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b2902834d1f3ed6e915d57e395ac5ba26149b746",
-  "editorRevision": "b2902834d1f3ed6e915d57e395ac5ba26149b746",
+  "qualifiedBase": "d6e37ca226bf71d130297a5301588f5df11ecf5d",
+  "editorRevision": "d6e37ca226bf71d130297a5301588f5df11ecf5d",
   "files": [
     {
       "path": "index.html",
@@ -10426,8 +10426,8 @@
     },
     {
       "path": "src/lib/segmentation/sam2MaskSelection.ts",
-      "sha256": "bf4c6d7a0122c064d26129a3effdca6c84bf7ca35a4cfed7d5acb2efbdca716b",
-      "bytes": 33546
+      "sha256": "7469d64ac7e4c39d834b76f3a5a1e0d8b305a62f5e9693510ab6a92d2a4851c4",
+      "bytes": 52243
     },
     {
       "path": "src/lib/segmentation/sam2PromptEncode.ts",
@@ -11871,13 +11871,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx",
-      "sha256": "a6bc68fcfcc56d5b60cfd4a0e4fd0220101b959ee89fdfa2e5ab8cce77723c6a",
-      "bytes": 59489
+      "sha256": "337fa1f0bdaeb9c89dd1b18789fbd29ee1228fa4343fc05cbc71f8ed59fd21c3",
+      "bytes": 60630
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
-      "sha256": "3a57b5d488c8c5c9677d60f235a68e5120c82422b6a7347fd80771dbaac036b9",
-      "bytes": 10826
+      "sha256": "fc72c13e71476ed51a6b3ba3826a5a8397a273a3ec14c34bcd06f746cc3672e9",
+      "bytes": 11612
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaBrushObject.ts",
@@ -11891,8 +11891,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaCopy.ts",
-      "sha256": "5dc064f75006769cd1bbb8f11454d21270365942989abb8cc1ea080d559ab730",
-      "bytes": 2348
+      "sha256": "b5bc356202459ea2cdc3b2935fb6381f5ae9ce545187744d3967e79a9100fcd1",
+      "bytes": 2715
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaHideCover.ts",
@@ -11906,8 +11906,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSegmentation.ts",
-      "sha256": "a9c8b75cc3d6ab293800250b65c298eebc4fd668558b21ad56fa8332d9c5037f",
-      "bytes": 15145
+      "sha256": "8e0a9b127f6ab0097e560bba373f5aaa5ada40699426610922ba7b1c2025313e",
+      "bytes": 24219
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSelectorDownload.ts",
