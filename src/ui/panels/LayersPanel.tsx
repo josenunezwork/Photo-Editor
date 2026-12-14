@@ -3245,8 +3245,11 @@ const LayerRow = memo(function LayerRow({
             'transition-colors duration-150 ease-pro hover:bg-hover',
             // Inset washes preserve the name track's width while separating selected rows.
             // One selection wash (`bg-accent-surface`) on the active row; the other selected rows sit one step quieter.
-            active && 'layer-row-active bg-accent-surface text-primary before:!bg-accent-surface',
-            selected && !active && 'layer-row-selected bg-active text-primary before:!bg-hover',
+            // `before:absolute` is load-bearing: any `before:` utility gives the row a real `::before` box
+            // (`content: var(--tw-content)`), and only the dark themes position it (index.css). In Light it
+            // was an in-flow grid item that took the eye track and pushed the thumbnail over the name.
+            active && 'layer-row-active bg-accent-surface text-primary before:pointer-events-none before:absolute before:!bg-accent-surface',
+            selected && !active && 'layer-row-selected bg-active text-primary before:pointer-events-none before:absolute before:!bg-hover',
             matchedSearch && !selected && 'bg-accent-surface',
             dragging && 'opacity-45',
           )}
