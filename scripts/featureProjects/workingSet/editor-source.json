@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4dd7b1bea1fa10bec18edd6555ddf7a7e98233c9",
-  "editorRevision": "4dd7b1bea1fa10bec18edd6555ddf7a7e98233c9",
+  "qualifiedBase": "cd4f3894e49942249f6a5f9956108d409d618ca2",
+  "editorRevision": "cd4f3894e49942249f6a5f9956108d409d618ca2",
   "files": [
     {
       "path": "index.html",
@@ -12381,8 +12381,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "50595bb2406ed2af103a48d727c6bafadb2101ac1adf9cf64f3c7af9022e8e48",
-      "bytes": 172579
+      "sha256": "0c1edc1319d0128f42e56063c91b44de82eab956ba7fb34ead036006aa35228a",
+      "bytes": 173496
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -12433,6 +12433,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/host/askProjectSaveCopy.ts",
       "sha256": "ba0cf490e56ee09c64b26771a0c737d0cee64f149f87020be1ec97db0f2e1e54",
       "bytes": 850
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/host/askProjectStorageFlag.ts",
+      "sha256": "8c7e571e682ec12e1dd4f92747e58d59a2ba12c0bb757fda36080ac54d0a43e5",
+      "bytes": 887
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy.ts",
