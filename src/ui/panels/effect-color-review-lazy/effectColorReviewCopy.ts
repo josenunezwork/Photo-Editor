@@ -17,7 +17,7 @@ export const EFFECT_COLOR_EDITOR_COPY = {
   composing: 'Finish entering the color before choosing a source, restoring or applying.',
   unchanged: 'Unchanged',
   changed: 'Ready to Apply',
-  unavailable: 'The effect changed. Close this and open it again from Properties.',
+  unavailable: 'The effect changed. Reopen to keep editing.',
   apply: 'Apply Color',
   cancel: 'Cancel',
   close: 'Close',
