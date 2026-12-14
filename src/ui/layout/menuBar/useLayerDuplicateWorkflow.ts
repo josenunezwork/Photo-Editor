@@ -4,7 +4,7 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { LAYER_DUPLICATE_REQUEST } from '@/lib/layer/layerDuplicateRequest';
 import { undoableNotificationPolicy } from '@/lib/platform/notifications';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
-import { expandedLayerTreeIds, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
+import { expandedLayerTreeIds, isLayerCountHistoryLabel, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { undoNotificationAction } from '@/ui/canvas/documentEditNotifications';
 import { LAYER_DUPLICATE_COPY } from '@/ui/dialogs/layerDuplicateCopy';
@@ -286,7 +286,7 @@ export function useLayerDuplicateWorkflow() {
     if (!copy || !command || !before.document || !after.document || before.document === after.document
       || before.document.id !== after.document.id || before.documentReplacementEpoch !== after.documentReplacementEpoch
       || before.history.undoStack.includes(command) || before.history.redoStack.includes(command)
-      || command.label !== 'Duplicate layer' || commandPublishedForDocument(after.document) !== command
+      || !isLayerCountHistoryLabel(command.label, 'Duplicate') || commandPublishedForDocument(after.document) !== command
       || !documentsSharePublishedLineage(before.document, after.document)
       || before.document.layers.some((layer) => layer.id === copy.id)) return;
     const document = after.document;
