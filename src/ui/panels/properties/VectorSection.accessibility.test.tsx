@@ -184,7 +184,7 @@ describe('VectorSection accessible tree', () => {
         'button "Fill enabled" [aria-pressed=true]',
         'button "Stroke enabled" [aria-pressed=true]',
         'button "Gradient disabled" [aria-pressed=false]',
-        'combobox "Gradient kind" [aria-expanded=false, disabled=true]',
+        'combobox "Gradient kind" [aria-disabled=true, aria-expanded=false]',
         'spinbutton "Stroke width" [value="2"]',
         'combobox "Stroke align" [aria-expanded=false]',
         'combobox "Stroke cap" [aria-expanded=false]',

@@ -1426,7 +1426,7 @@ describe('preset and specialist controls', () => {
     act(() => useEditorStore.getState().setLayerLocked(layer.id, true));
     const disabledX = screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit X position`) });
     expect(disabledX.getAttribute('aria-disabled')).toBe('true');
-    expect(disabledX.getAttribute('tabindex')).toBe('0');
+    expect(disabledX.tabIndex).toBe(0);
     expect(screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit rotation angle`) }).getAttribute('aria-disabled')).toBe('true');
   });
 

@@ -83,9 +83,9 @@ export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, inpu
     if (field.value !== canonical) field.value = canonical;
   });
 
-  // A disabled NumberInput can replace its input with an accessible readout.
-  // Cancel the local edit before that replacement so re-enabling cannot revive
-  // an edit that never received its normal blur event.
+  // The field stays mounted when disabled, but a disabled field must not keep an
+  // uncommitted edit: drop the draft so re-enabling (or a later blur) cannot revive
+  // or commit an edit made before the field became unavailable.
   useEffect(() => {
     if (rest.disabled) {
       cancelledRef.current = false;
