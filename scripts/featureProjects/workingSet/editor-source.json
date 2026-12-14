@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fed505866441448f5155ee04fdef7ba9c8932c27",
-  "editorRevision": "fed505866441448f5155ee04fdef7ba9c8932c27",
+  "qualifiedBase": "5c93cf7a1dbf40896cbdf14a2cf877eaa2e30028",
+  "editorRevision": "5c93cf7a1dbf40896cbdf14a2cf877eaa2e30028",
   "files": [
     {
       "path": "index.html",
@@ -12646,8 +12646,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFollowups.tsx",
-      "sha256": "c124ddd0ec950e667002ecc02a692684ee5481c15c54c6194df830b398a79fea",
-      "bytes": 5267
+      "sha256": "fce2a19f2614c0f84fe4d64c14e7c63e3eb118b684c675dc79dc5d052d83021c",
+      "bytes": 6985
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageInspectorDialog.tsx",
