@@ -30,4 +30,23 @@ describe('export tile estimate', () => {
       async pixels => new Blob([new Uint8Array(pixels.width * pixels.height)]));
     expect(webp.estimate).toBe(23_040_000);
   });
+  it('does not scale fixed per-file bytes (headers, ICC, metadata) by the area ratio', async () => {
+    const tiles = Array.from({ length: 36 }, (_, index) => ({ width: 256, height: 256, data: new Uint8Array(256 * 256 * 4).fill(index) }));
+    let encodes = 0;
+    const encode = async (pixels: { width: number; height: number }) => { encodes += 1; return new Blob([new Uint8Array(1000 + pixels.width * pixels.height)]); };
+    const result = await encodeExportSample({ tiles, visible: tiles[0]!, width: 6000, height: 4000 }, { format: 'jpeg', quality: 0.82 }, encode);
+    expect(Math.abs(result.estimate - (1000 + 6000 * 4000)) / (1000 + 6000 * 4000)).toBeLessThan(0.01);
+    // A compressing codec at a small export: 20 kB of ICC/tables/metadata against a ~1.5 MB payload.
+    const compressed = async (pixels: { width: number; height: number }) => new Blob([new Uint8Array(20_000 + Math.floor(pixels.width * pixels.height / 16))]);
+    const truth = 20_000 + 6000 * 4000 / 16;
+    const small = await encodeExportSample({ tiles, visible: tiles[0]!, width: 6000, height: 4000 }, { format: 'jpeg', quality: 0.82 }, compressed);
+    expect(Math.abs(small.estimate - truth) / truth).toBeLessThan(0.01);
+    expect(encodes).toBe(3);
+  });
+  it('falls back to the area ratio for an atlas no larger than the probe', async () => {
+    const tiles = Array.from({ length: 4 }, () => ({ width: 2, height: 2, data: new Uint8Array(16) }));
+    const result = await encodeExportSample({ tiles, visible: tiles[0]!, width: 40, height: 40 }, { format: 'png' },
+      async pixels => new Blob([new Uint8Array(100 + pixels.width * pixels.height)]));
+    expect(result.estimate).toBe(Math.round(116 * 1600 / 16));
+  });
 });
