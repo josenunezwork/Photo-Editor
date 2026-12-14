@@ -7,7 +7,13 @@ import {
 } from '@/lib/automation/provider/desktopCliProviderTurn';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
-import type { RecordedAutomationV1 } from './recordedAutomationTypes';
+import { sampleRecordedAutomationJson } from './recordedAutomationFixtures';
+import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
+import {
+  canonicalRecordedAutomationJsonV1,
+  parseStoredRecordedAutomationV1,
+  recordedAutomationFileTextV1,
+} from './recordedAutomationValidation';
 import { syntheticRecordedAutomation, syntheticRecordingContexts } from './recordedCompileTestRecording';
 import { packRecordedCompileRequestV1, type RecordedCompilePacketV1 } from './recordedContextPacket';
 import {
@@ -261,5 +267,96 @@ describe('review round 1: the grant, the picture and the packet are bound to wha
       expect(parseRecordedCompileAnswerV1({ answers: [{ stepId: 's2', choice: 0, say }] }, packed, automation)).toBeNull();
     }
     expect(parseRecordedCompileAnswerV1({ answers: [{ stepId: 's2', choice: 0, say: 'Brighten the product, 10% warmer' }] }, packed, automation)).not.toBeNull();
+  });
+});
+
+describe('rec-askalias (Finding 1): chosenBinding deep-clones candidates so Save and Save to File succeed', () => {
+  it('F1 repro: a model-decided automation validates, exports, and has no aliased candidate objects', () => {
+    const parsed = parseStoredRecordedAutomationV1(sampleRecordedAutomationJson());
+    if (!parsed.ok) throw new Error('fixture invalid');
+    const undecidedSteps = parsed.automation.steps.map((step, index) =>
+      index === 0 ? { ...step, status: 'needs-decision' as const } : step,
+    );
+    const target = undecidedSteps[0]!;
+    expect(target.candidates?.length ?? 0).toBeGreaterThanOrEqual(2);
+
+    // Pick every candidate kind (role, find without noun, find with noun, relative-box) and verify zero aliasing.
+    for (const [choice, noun] of [[0, undefined], [1, undefined], [1, 'shoe box'], [2, undefined]] as const) {
+      const decidedSteps = applyRecordedCompileAnswerV1(undecidedSteps, {
+        answers: [{ stepId: target.id, choice, ...(noun !== undefined ? { noun } : {}) }],
+      });
+      const decided = decidedSteps[0]!;
+      const chosenCandidate = decided.candidates![choice]!;
+      expect(decided.binding).not.toBe(chosenCandidate);
+      if (decided.binding.kind === 'role' && chosenCandidate.kind === 'role') {
+        expect(decided.binding.where).not.toBe(chosenCandidate.where);
+      }
+      const nextAutomation: RecordedAutomationV1 = { ...parsed.automation, steps: decidedSteps };
+      const check = parseStoredRecordedAutomationV1(nextAutomation);
+      expect(check.ok).toBe(true);
+      const fileText = recordedAutomationFileTextV1(nextAutomation);
+      expect(fileText).not.toBeNull();
+      if (check.ok) expect(canonicalRecordedAutomationJsonV1(check.automation)).toBe(fileText);
+    }
+  });
+
+  it('deep-clones nested binding structures (anchor with role of, relative-box with role of, frame, literal)', () => {
+    const parsed = parseStoredRecordedAutomationV1(sampleRecordedAutomationJson());
+    if (!parsed.ok) throw new Error('fixture invalid');
+    const roleStep = parsed.automation.steps[0]!;
+    const textStep = parsed.automation.steps[1]!;
+    const frameStep = parsed.automation.steps[3]!;
+    const steps: RecordedStepV1[] = [
+      {
+        ...roleStep,
+        status: 'needs-decision',
+        candidates: [
+          { kind: 'relative-box', of: { role: 'subject' }, x0: 0.1, y0: 0.1, x1: 0.9, y1: 0.9 },
+          { kind: 'literal' },
+        ],
+      } as RecordedStepV1,
+      {
+        ...textStep,
+        status: 'needs-decision',
+        candidates: [
+          { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 },
+          { kind: 'literal' },
+        ],
+      } as RecordedStepV1,
+      parsed.automation.steps[2]!,
+      {
+        ...frameStep,
+        status: 'needs-decision',
+        candidates: [
+          { kind: 'frame', frame: { kind: 'frame', width: 2000, height: 2000, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255] } },
+          { kind: 'literal' },
+        ],
+      } as RecordedStepV1,
+    ];
+
+    const decidedSteps = applyRecordedCompileAnswerV1(steps, {
+      answers: [
+        { stepId: roleStep.id, choice: 0 },
+        { stepId: textStep.id, choice: 0 },
+        { stepId: frameStep.id, choice: 0 },
+      ],
+    });
+    const nextAutomation: RecordedAutomationV1 = { ...parsed.automation, steps: decidedSteps };
+    expect(parseStoredRecordedAutomationV1(nextAutomation).ok).toBe(true);
+    expect(recordedAutomationFileTextV1(nextAutomation)).not.toBeNull();
+    // Nested objects must not share identity with candidates.
+    const boxStep = decidedSteps[0]!;
+    if (boxStep.binding.kind === 'relative-box' && boxStep.candidates![0]!.kind === 'relative-box') {
+      expect(boxStep.binding.of).not.toBe(boxStep.candidates![0]!.of);
+    }
+    const anchorStep = decidedSteps[1]!;
+    if (anchorStep.binding.kind === 'anchor' && anchorStep.candidates![0]!.kind === 'anchor') {
+      expect(anchorStep.binding.of).not.toBe(anchorStep.candidates![0]!.of);
+    }
+    const reframeStep = decidedSteps[3]!;
+    if (reframeStep.binding.kind === 'frame' && reframeStep.candidates![0]!.kind === 'frame') {
+      expect(reframeStep.binding.frame).not.toBe(reframeStep.candidates![0]!.frame);
+      expect(reframeStep.binding.frame.padding).not.toBe(reframeStep.candidates![0]!.frame.padding);
+    }
   });
 });

@@ -326,8 +326,10 @@ function parseStoredAnswerConstraints(answer: CompileAnswerV1, packet: RecordedC
 // --- Applying an answer -----------------------------------------------------------------------------
 
 function chosenBinding(candidate: RecordedBindingV1, noun: string | undefined): RecordedBindingV1 {
-  if (noun === undefined || candidate.kind !== 'role' || !('kind' in candidate.where) || candidate.where.kind !== 'find') return candidate;
-  return { kind: 'role', where: { ...candidate.where, noun } };
+  // Deep-clone so step.binding never aliases step.candidates[i] (canonicalStableJson rejects aliases).
+  const binding = structuredClone(candidate);
+  if (noun === undefined || binding.kind !== 'role' || !('kind' in binding.where) || binding.where.kind !== 'find') return binding;
+  return { kind: 'role', where: { ...binding.where, noun } };
 }
 
 /**

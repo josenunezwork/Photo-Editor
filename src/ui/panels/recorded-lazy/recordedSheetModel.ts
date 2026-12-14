@@ -338,6 +338,37 @@ export interface RecordedSteerViewV1 {
   readonly constraints: readonly RecordedConstraintV1[];
 }
 
+/** Live steps captured by `recordedSteerViewV1` so `withKeptModelRulesV1` can drop dangling step-bound constraints without changing the view shape. */
+const steerViewSteps = new WeakMap<RecordedSteerViewV1, readonly RecordedStepV1[]>();
+
+/** Binding kinds allowed per step kind, matching `parseRecordedBindingV1`. */
+const STEP_ALLOWED_BINDINGS: Readonly<Record<RecordedStepV1['kind'], ReadonlySet<RecordedBindingV1['kind']>>> = {
+  'role-layer': new Set(['role', 'relative-box', 'literal']),
+  reframe: new Set(['frame', 'relative-box', 'literal']),
+  document: new Set(['anchor', 'relative-box', 'literal']),
+};
+
+/** True when every `stepId` the constraint references still exists in `steps` with a valid kind and frame order. */
+function constraintMatchesStepsV1(constraint: RecordedConstraintV1, steps: readonly RecordedStepV1[]): boolean {
+  if (constraint.kind === 'pin') {
+    const stepIndex = steps.findIndex((candidate) => candidate.id === constraint.stepId);
+    if (stepIndex < 0) return false;
+    const step = steps[stepIndex]!;
+    if ('color' in constraint) return step.kind === 'role-layer';
+    if (!STEP_ALLOWED_BINDINGS[step.kind].has(constraint.binding.kind)) return false;
+    if (constraint.binding.kind === 'relative-box' && constraint.binding.of !== 'canvas') {
+      const frameAt = steps.findIndex((candidate) => candidate.kind === 'reframe' && candidate.status !== 'cannot-repeat');
+      if (frameAt >= 0 && stepIndex > frameAt) return false;
+    }
+    return true;
+  }
+  if (constraint.kind === 'tone' && constraint.stepId !== undefined) {
+    const step = steps.find((candidate) => candidate.id === constraint.stepId);
+    return step !== undefined && step.kind === 'role-layer';
+  }
+  return true;
+}
+
 /** Turns the Guide it text into chips at once; `removed` holds chip keys the person removed. */
 export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1[], removed: ReadonlySet<string>): RecordedSteerViewV1 {
   const parsed = parseRecordedSteerV1(text, steps);
@@ -355,7 +386,9 @@ export function recordedSteerViewV1(text: string, steps: readonly RecordedStepV1
     chips.push({ key, label: describeRecordedConstraintV1(constraint), constraint });
     constraints.push(constraint);
   }
-  return { chips, unmapped, constraints };
+  const view: RecordedSteerViewV1 = { chips, unmapped, constraints };
+  steerViewSteps.set(view, steps);
+  return view;
 }
 
 /**
@@ -467,27 +500,47 @@ export interface RecordedKeptModelRuleV1 {
 
 /**
  * The steering view with kept model rules applied: each kept rule whose phrase is still Not understood takes that
- * phrase's place (chip in, Not understood entry out). A kept rule whose phrase is gone from the text drops out.
+ * phrase's place (chip in, Not understood entry out). A kept rule whose phrase is gone from the text drops out,
+ * and constraints whose `stepId` no longer exists (or no longer fits) are dropped; rules left with no constraints
+ * drop out of `kept` so Save and Save to File never emit a dangling `stepId`.
  */
-export function withKeptModelRulesV1(view: RecordedSteerViewV1, kept: readonly RecordedKeptModelRuleV1[]): RecordedSteerViewV1 & { readonly kept: readonly RecordedKeptModelRuleV1[] } {
-  const live = kept.filter((rule) => view.unmapped.includes(rule.phrase));
-  if (live.length === 0) return { ...view, kept: [] };
-  const phrases = new Set(live.map((rule) => rule.phrase));
+export function withKeptModelRulesV1(
+  view: RecordedSteerViewV1,
+  kept: readonly RecordedKeptModelRuleV1[],
+  steps?: readonly RecordedStepV1[],
+): RecordedSteerViewV1 & { readonly kept: readonly RecordedKeptModelRuleV1[] } {
+  const liveSteps = steps ?? steerViewSteps.get(view);
+  const active: { readonly rule: RecordedKeptModelRuleV1; readonly constraints: readonly RecordedConstraintV1[] }[] = [];
+  for (const rule of kept) {
+    if (!view.unmapped.includes(rule.phrase)) continue;
+    const surviving = liveSteps
+      ? rule.constraints.filter((constraint) => constraintMatchesStepsV1(constraint, liveSteps))
+      : rule.constraints;
+    if (surviving.length === 0) continue;
+    active.push({ rule, constraints: surviving });
+  }
+  if (active.length === 0) return { ...view, kept: [] };
+  const phrases = new Set(active.map((entry) => entry.rule.phrase));
   const constraints: RecordedConstraintV1[] = [];
   for (const constraint of view.constraints) {
     if (constraint.kind === 'unmapped' && phrases.has(constraint.text)) continue;
     constraints.push(constraint);
   }
   const seen = new Set(constraints.map(stableKey));
-  for (const rule of live) {
-    for (const constraint of rule.constraints) {
+  for (const entry of active) {
+    for (const constraint of entry.constraints) {
       const key = stableKey(constraint);
       if (seen.has(key) || constraints.length >= RECORDED_AUTOMATION_LIMITS.maxConstraints) continue;
       seen.add(key);
-      constraints.push(constraint);
+      constraints.push(structuredClone(constraint));
     }
   }
-  return { chips: view.chips, unmapped: view.unmapped.filter((text) => !phrases.has(text)), constraints, kept: live };
+  return {
+    chips: view.chips,
+    unmapped: view.unmapped.filter((text) => !phrases.has(text)),
+    constraints,
+    kept: active.map((entry) => entry.rule),
+  };
 }
 
 /** The one line shown after a send. Only an answer changes the steps; every other outcome leaves them as recorded. */
@@ -525,7 +578,8 @@ export function recordedCheckViewV1(steps: readonly RecordedStepV1[]): RecordedS
     if (step.status === 'cannot-repeat') return step;
     const choices = stepBindingChoicesV1(step);
     if (choices.length < 2) return step;
-    return { ...step, status: 'needs-decision', candidates: choices } as RecordedStepV1;
+    // Deep-clone candidates so choices[0] never aliases step.binding (canonicalStableJson rejects aliases).
+    return { ...step, status: 'needs-decision', candidates: choices.map((choice) => structuredClone(choice)) } as RecordedStepV1;
   });
 }
 
