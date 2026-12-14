@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b87d1cf5be86109077cdefe3061602838b198436",
-  "editorRevision": "b87d1cf5be86109077cdefe3061602838b198436",
+  "qualifiedBase": "7961127c24abf4fbfea24510898c54adca9001e9",
+  "editorRevision": "7961127c24abf4fbfea24510898c54adca9001e9",
   "files": [
     {
       "path": "index.html",
@@ -10746,8 +10746,8 @@
     },
     {
       "path": "src/lib/shell/healReadout.ts",
-      "sha256": "24f390690d420a730505bdf532ee6827359b23107be66aa7fa1723e30ed0c1a3",
-      "bytes": 1134
+      "sha256": "8a28efc7cd76f59a3525d8b48621b24c66fcec2002e3d7b6fe6f469762583840",
+      "bytes": 1736
     },
     {
       "path": "src/lib/shell/hubOpenTransition.ts",
@@ -11726,8 +11726,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSelectedAreaAction.tsx",
-      "sha256": "07a9f7442f78212c64ad98edf59260510d6f98a876570f0d3616c8ee108d1d51",
-      "bytes": 1648
+      "sha256": "9e32eef93152046fdab611747ea464f20694d0f1084a54c93892619d7e6b7fc9",
+      "bytes": 2252
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx",
@@ -11998,6 +11998,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/askRouteLineCopy.ts",
       "sha256": "e56a1c3e316c5de8286c464cb795adcb331488f0507990eac6f7d12ea62fbf5c",
       "bytes": 717
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/askSelectedAreaCopy.ts",
+      "sha256": "b71df6ce76665a7b5c279c93024caddddf6302328d736555bce4dfaa473125a1",
+      "bytes": 731
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSessionMessages.ts",
@@ -14331,8 +14336,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "5d8a845effff7ac9a5a0666df4ce4f2db3c000e32e317d63a96558c0efdaacfb",
-      "bytes": 339538
+      "sha256": "41fba365a47e9b8b64fde342477e4317be0a1038cff2a625fd331bc4c08ca544",
+      "bytes": 340002
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -16136,8 +16141,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "0dbfe300a59e7d987ea3adfa95ba2ef49744bd953500bd9d5a1b5f2d84111e05",
-      "bytes": 110928
+      "sha256": "80973a3ce7a7a2babd285acf439b4348dc648df75f8259d4090f0676c97340d3",
+      "bytes": 111236
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -16281,8 +16286,8 @@
     },
     {
       "path": "src/ui/layout/toolOptionsBarCopy.ts",
-      "sha256": "02d7c14d6c605771fef59227c8fc52c1c5c3f90b1d75157b246ba15a2cf4729f",
-      "bytes": 10420
+      "sha256": "6fa58b2538d080fd4eaa35de38a111196a3947d5a6c685d707ae67e9e2560a86",
+      "bytes": 10628
     },
     {
       "path": "src/ui/layout/toolOptionsOverflow.ts",
