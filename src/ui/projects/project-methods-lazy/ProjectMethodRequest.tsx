@@ -24,6 +24,7 @@ import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { ChevronDown } from 'lucide-react';
+import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { FormRow, FormSection } from './ProjectMethodFormRows';
@@ -471,8 +472,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
                 value={settings.background.toLowerCase()}
               />
               <div className="flex items-center gap-2">
-                <input aria-label={COPY.pickBackground} className="focus-ring h-7 w-7 cursor-pointer rounded border border-border bg-input"
-                  onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })} type="color"
+                <ColorSwatch hideLabel label={COPY.pickBackground} onChange={color => onSettingsChange({ ...settings, background: color })}
                   value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
                 <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
                   className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
