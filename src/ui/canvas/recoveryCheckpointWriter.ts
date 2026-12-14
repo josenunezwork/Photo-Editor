@@ -3,6 +3,7 @@ import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpoint
 import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions } from '@/lib/platform/sessionRecovery';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
+import { recoveryProjectLinkFor } from './recoveryProjectLink';
 
 type Pixels = Pick<
   SaveTiledRecoverySessionOptions,
@@ -33,7 +34,8 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixel
   try {
     await pixels.prepareDocument?.(document);
     const result = await saveTiledRecoverySession({
-      document, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport, ...pixels,
+      document, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport,
+      projectLink: recoveryProjectLinkFor(document.id), ...pixels,
     });
     if (result.status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);
     return { tab, saved: result.status === 'saved' || result.status === 'unchanged', current };

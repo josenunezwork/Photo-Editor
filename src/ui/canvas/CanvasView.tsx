@@ -126,6 +126,7 @@ import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { prepareRecoveryProjectLink } from './recoveryProjectLink';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
@@ -5663,6 +5664,8 @@ export function CanvasView() {
         );
       }
 
+      // Read before the document goes live; a missing project or photo restores unlinked.
+      const linkRestoredDocument = await prepareRecoveryProjectLink(session.projectLink);
       const sourceDocument: EditorDocument = {
         ...migrateRecoveryDocumentMetadata(session.document),
         selection,
@@ -5736,6 +5739,7 @@ export function CanvasView() {
           runtimeProject.document.selection?.data ?? null,
         );
         setLoadedDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections });
+        linkRestoredDocument(runtimeProject.document.id);
         setViewport(session.viewport);
         compositor.invalidate();
       } catch (error) {
