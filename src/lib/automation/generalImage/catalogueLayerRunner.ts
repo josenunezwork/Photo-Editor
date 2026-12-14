@@ -824,6 +824,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   const cornerMarksDetected = atlas.listParts().filter(id =>
     id === 'corner-marks' || id.startsWith('corner-mark') || id === 'learned-brand-marks').length;
 
+  const moreThanOneProduct = (compiled.ambiguousRoles ?? []).includes('subject');
   const doubts: Doubt[] = [];
   let strictFrameScale: number | null = null;
   if (input.strictProjectMethod && !personDetected && compiled.program.reframe) {
@@ -834,7 +835,9 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     strictFrameScale = frame?.transform.scale ?? null;
     const maximum = input.template.reframe?.kind === 'frame' ? input.template.reframe.maxEnlargement : undefined;
     if (!frame || (reframe.kind === 'frame' && (!subject?.reliable || !subject.alpha.some(value => value >= 128)))) {
-      doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null, from: 'measured',
+      const layerId = moreThanOneProduct && frame && reframe.kind === 'frame' && subject && !subject.reliable
+        && subject.alpha.some(value => value >= 128) ? 'more-than-one-product' : 'compile';
+      doubts.push({ layerId, primitive: 'composition', about: 'where', box: null, from: 'measured',
         gating: true, note: 'The saved frame could not be safely located on this photo.' });
     } else if (frame.transform.scale > (maximum ?? input.template.policies.maxEnlargement ?? 4)
       || (reframe.kind === 'upscale' && Math.max(frame.transform.output.width / atlas.nativeSize.width,
@@ -845,7 +848,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   }
   for (const missing of compiled.missingRequiredRoles) {
     doubts.push({
-      layerId: 'compile',
+      layerId: missing === 'subject' && moreThanOneProduct ? 'more-than-one-product' : 'compile',
       primitive: 'composition',
       about: 'where',
       box: null,
@@ -855,7 +858,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     });
   }
   for (const note of compiled.boxHolds ?? []) {
-    doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null, from: 'measured', gating: true, note });
+    doubts.push({ layerId: boxHoldLayerId(note), primitive: 'composition', about: 'where', box: null, from: 'measured', gating: true, note });
   }
   if (input.strictProjectMethod) {
     // An optional layer whose roles are simply absent is a clean no-op, unless a mark was detected on this photo
@@ -871,13 +874,22 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       && [...input.template.pre, ...input.template.post].some(layer => layer.id === layerId && roleWhereNamesMark(layer.where)));
     const unavailable = [...(compiled.ambiguousRoles ?? []), ...(compiled.incompatibleParameters ?? []),
       ...compiled.skippedOptionalLayerIds.filter(layerId => !cleanlySkipped(layerId))];
+    const subjectOnlyUnreliable = new Set<string>();
     for (const layer of personDetected ? [] : [...compiled.program.pre, ...compiled.program.post]) {
       const matte = ports.resolveMatte(layer.where, layer.protect, atlas, 'native-roi');
-      if (!matte.reliable || !matte.alpha.some(value => value > 0)) unavailable.push(layer.id);
+      if (!matte.reliable || !matte.alpha.some(value => value > 0)) {
+        unavailable.push(layer.id);
+        if (moreThanOneProduct && !matte.reliable && matte.alpha.some(value => value > 0)
+          && unreliableOnlyFromSubject(layer.where, layer.protect, atlas)) {
+          subjectOnlyUnreliable.add(layer.id);
+        }
+      }
       if (compiled.boundRoles['brand-mark-slot'] === 'full-frame') unavailable.push('brand-mark-slot');
     }
     for (const item of new Set(unavailable)) {
-      doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null,
+      const layerId = moreThanOneProduct && (item === 'subject' || subjectOnlyUnreliable.has(item))
+        ? 'more-than-one-product' : 'compile';
+      doubts.push({ layerId, primitive: 'composition', about: 'where', box: null,
         from: 'measured', gating: true, note: `The saved edit cannot be safely bound to "${item}" on this photo.` });
     }
   }
@@ -998,6 +1010,31 @@ function toneSyncExposure(template: RoleProgram, program: LayerProgram, photoExp
     return Number.isFinite(move) ? [photoExposureLog2 + move] : [];
   });
   return values.length ? { toneSyncExposureLog2: Object.freeze(values) } : {};
+}
+
+function boxHoldLayerId(note: string): string {
+  if (note === 'A fixed place falls off the canvas on this photo.') return 'place-outside';
+  if (note === 'A fixed place is too small to cover a pixel on this photo.') return 'place-too-small';
+  return 'compile';
+}
+
+function matteParts(expr: MatteExpr): PartRef[] {
+  if ('part' in expr || 'pick' in expr) return [expr];
+  if ('rect' in expr) return [];
+  if ('union' in expr) return expr.union.flatMap(matteParts);
+  if ('intersect' in expr) return expr.intersect.flatMap(matteParts);
+  if ('minus' in expr) return [...matteParts(expr.minus[0]), ...matteParts(expr.minus[1])];
+  if ('ring' in expr) return matteParts(expr.ring);
+  if ('holesOf' in expr) return matteParts(expr.holesOf);
+  return matteParts(expr.not);
+}
+
+/** True when a layer's unreliability stems solely from the subject/backdrop matte refused for multiple products. */
+function unreliableOnlyFromSubject(where: MatteExpr, protect: MatteExpr | undefined, atlas: PartAtlas): boolean {
+  const parts = [...matteParts(where), ...(protect ? matteParts(protect) : [])];
+  const unreliable = parts.filter(ref => !atlas.isReliable(ref));
+  return unreliable.length > 0 && unreliable.every(ref =>
+    'part' in ref && (partToSymbolicRole(ref.part, atlas.getPartMeta?.(ref)?.kind) === 'subject' || ref.part === 'backdrop'));
 }
 
 function roleWhereNamesMark(where: RoleMatteExpr): boolean {

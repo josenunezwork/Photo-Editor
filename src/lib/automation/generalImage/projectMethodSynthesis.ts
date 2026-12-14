@@ -237,12 +237,17 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
   if (m.personDetected) reasons.push('person-detected');
   if (m.outsideMatteMaxDelta > 0) reasons.push('outside-matte-delta');
   if (result.degradations.length) reasons.push('operation-not-supported');
-  if (result.verdict.doubts.some(doubt => doubt.layerId === 'compile')) reasons.push('required-role-missing');
+  const hasDoubt = (layerId: string) => result.verdict.doubts.some(doubt => doubt.layerId === layerId);
+  const moreThanOneProduct = hasDoubt('more-than-one-product');
+  if (moreThanOneProduct) reasons.push('more-than-one-product');
+  if (hasDoubt('place-outside')) reasons.push('place-outside');
+  if (hasDoubt('place-too-small')) reasons.push('place-too-small');
+  if (hasDoubt('compile')) reasons.push('required-role-missing');
   const frame = result.program.reframe;
   const needsSubject = (frame?.kind === 'frame' && frame.subject) || [...program.pre, ...program.post].some(layer =>
     refersTo(layer.where, 'subject') || (layer.protect && refersTo(layer.protect, 'subject')));
-  if (needsSubject && !m.subjectReliable) reasons.push('subject-unreliable');
-  if (result.verdict.doubts.some(doubt => doubt.layerId === 'enlargement-limit')) reasons.push('enlargement-exceeded');
+  if (needsSubject && !m.subjectReliable && !moreThanOneProduct) reasons.push('subject-unreliable');
+  if (hasDoubt('enlargement-limit')) reasons.push('enlargement-exceeded');
   if (!reasons.length && (m.outputWidth !== (frame?.width || m.width) || m.outputHeight !== (frame?.height || m.height))) {
     reasons.push('output-size-mismatch');
   }
