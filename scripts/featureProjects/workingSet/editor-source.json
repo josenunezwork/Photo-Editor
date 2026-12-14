@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b96fc323c7ed8075d1f385840d414b42c1801c98",
-  "editorRevision": "b96fc323c7ed8075d1f385840d414b42c1801c98",
+  "qualifiedBase": "fb6bb241513158733780e5040dc47fad9b125142",
+  "editorRevision": "fb6bb241513158733780e5040dc47fad9b125142",
   "files": [
     {
       "path": "index.html",
@@ -15251,8 +15251,8 @@
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
-      "sha256": "19ae9d36a7da15034c9817c98df5a6cf4015b105a1e28444e740ab4c16d18335",
-      "bytes": 6277
+      "sha256": "19e2e655b46ada00c161b432f365f596eaff44011b14d760739ee2eab32e99f8",
+      "bytes": 6788
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialogHost.tsx",
@@ -15311,8 +15311,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportQueuePanel.tsx",
-      "sha256": "a3b2f64865c1cbe3e664605eb010ba8fb43ba3540cdfe7cebdde21ed9221ec48",
-      "bytes": 17710
+      "sha256": "79f4837b0d6e04cd3ca34afdaab386f4fc71c11a14c64650c0ef49e0c8d27d13",
+      "bytes": 18696
     },
     {
       "path": "src/ui/dialogs/ExportRunManifest.tsx",
@@ -15361,8 +15361,8 @@
     },
     {
       "path": "src/ui/dialogs/MaskCommandDialog.tsx",
-      "sha256": "403ccd1ddfa1cd56eecd73d1c3a074af8f8b3215f53f93c3f11bcda1f85d9eec",
-      "bytes": 3634
+      "sha256": "cd00c577aab01f755e232b270a1914f63bb999b67df0eac39bfa959d86398515",
+      "bytes": 4007
     },
     {
       "path": "src/ui/dialogs/NewGroupDialog.tsx",
@@ -15371,8 +15371,8 @@
     },
     {
       "path": "src/ui/dialogs/NewGuideDialog.tsx",
-      "sha256": "fad48f4c8076bf4454b4eb540691ef4783a6e8946796ec5b3333b477bc935f01",
-      "bytes": 3900
+      "sha256": "f9e12dc1cb352b90f0c4846157ab28d209fe4dc63e158d5a8abcd89d1475ba9b",
+      "bytes": 4814
     },
     {
       "path": "src/ui/dialogs/NewLayerDialog.tsx",
@@ -15381,8 +15381,8 @@
     },
     {
       "path": "src/ui/dialogs/PhotoActionDialog.tsx",
-      "sha256": "a2be21eb047979226ebfe3d5c5340c51f5e84d8953b4ae21c72edf28196e7aa9",
-      "bytes": 9298
+      "sha256": "f8ca12d3b7ab44aab96459644f9c1abe0cd5f9b16486ca2819b4f335949c5e3b",
+      "bytes": 9729
     },
     {
       "path": "src/ui/dialogs/PhotoActionPreviewHost.tsx",
