@@ -46,7 +46,7 @@ export const PROJECT_ROLE_METHOD_COPY = {
   more: 'More',
   chooseFewer: 'Select up to 300 photos in the project to check a batch.',
   checking: (done: number, total: number) => `Checking photo ${done} of ${total}…`,
-  stoppedAfter: (done: number, total: number) => `Stopped after ${done} of ${total} photos.`,
+  stoppedAfter: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
   summary: (ready: number, held: number) => `${ready} ready · ${held} held for review`,
   batchScope: (count: number) => `Checking ${countNoun(count, 'photo')} in this project, not counting the samples.`,
   ready: 'Ready to Export',
