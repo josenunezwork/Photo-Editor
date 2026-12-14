@@ -1288,6 +1288,40 @@ function linkPublishedDocumentPair(predecessor: Document, published: Document): 
   return token;
 }
 
+// The undo target a keyed (coalescing) document command actually restores. A gesture's later steps
+// merge into that entry, so they inherit this target rather than the caller's retained document.
+const gestureUndoDocuments = new WeakMap<Command, Document>();
+
+/**
+ * Decides the undo target of a keyed (gesture) document command. A gesture's `undoDocument` is the
+ * document from before its run began, so it is a valid target only while the run's own entry tops
+ * History. `coalesceKey`/`supplied` are the incoming command's; `topCoalesceKey`/`recorded` describe
+ * the top History entry and the undo target recorded for it (if any). A raster commit settled just
+ * before this command pushes its own row, so the run's entry no longer tops History.
+ *
+ * - Merging into a recorded same-key entry always keeps that entry's target, whatever was supplied.
+ * - An unrecorded same-key entry (pushed by a non-gesture path such as commitDocumentChange or
+ *   commitCompletedResourceCommand) is never merged into: merging would replace that entry, dispose
+ *   its retained data and lose its edit from Undo. The command becomes its own entry, undoing to
+ *   the current document; that entry is recorded, so the run's later steps merge into it.
+ * - With nothing to merge into, a stale target is dropped (the entry undoes to the document it was
+ *   applied to) and the key is kept so the run's later steps merge into this entry.
+ */
+export function decideGestureUndoTarget<D>(input: {
+  coalesceKey: string | undefined;
+  topCoalesceKey: string | undefined;
+  recorded: D | undefined;
+  supplied: D | undefined;
+  current: D | null;
+}): { undoDocument: D | undefined; coalesce: boolean } {
+  const { coalesceKey, topCoalesceKey, recorded, supplied, current } = input;
+  const merging = coalesceKey !== undefined && topCoalesceKey === coalesceKey;
+  const stale = supplied !== undefined && supplied !== current;
+  if (merging && recorded !== undefined) return { undoDocument: recorded, coalesce: true };
+  if (merging) return { undoDocument: undefined, coalesce: false };
+  return { undoDocument: stale ? undefined : supplied, coalesce: true };
+}
+
 let pendingRasterCommitFlush: (() => void) | null = null;
 let flushingPendingRasterCommit = false;
 let isHistoryTransactionBusy: () => boolean = () => false;
@@ -2162,6 +2196,26 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     throw new Error('Vector pixels could not be installed atomically.');
   };
 
+  // Applies decideGestureUndoTarget to a command's options. Call after settling any pending raster
+  // commit. Returns `options` itself when nothing changes, so a second resolve is a no-op.
+  const resolveGestureUndoOptions = <T extends Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>>(
+    options: T | undefined,
+  ): T | undefined => {
+    if (!options) return options;
+    const top = get().history.undoStack.at(-1);
+    const decision = decideGestureUndoTarget({
+      coalesceKey: options.coalesceKey,
+      topCoalesceKey: top?.coalesceKey,
+      recorded: top ? gestureUndoDocuments.get(top) : undefined,
+      supplied: options.undoDocument,
+      current: get().document,
+    });
+    if (decision.undoDocument === options.undoDocument && decision.coalesce) return options;
+    const { undoDocument: _supplied, ...rest } = options;
+    const next = { ...rest, ...(decision.undoDocument ? { undoDocument: decision.undoDocument } : {}) };
+    return (decision.coalesce ? next : { ...next, coalesceKey: undefined }) as T;
+  };
+
   const commandWithFreshCanvasLifecycle = (
     command: Command,
     options: DocumentMutationOptions | undefined,
@@ -2711,6 +2765,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
     const nativeWitness = completedDocumentCommandWitnesses.get(command);
     if (nativeWitness) completedDocumentCommandWitnesses.set(contextualCommand, nativeWitness);
+    const gestureUndoDocument = gestureUndoDocuments.get(command);
+    if (gestureUndoDocument) gestureUndoDocuments.set(contextualCommand, gestureUndoDocument);
     inheritSelectionCommandEndpoints(command, contextualCommand);
     const source = get();
     const publicationAttempt: CommandDocumentPublicationAttempt = {
@@ -3263,6 +3319,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
+    options = resolveGestureUndoOptions(options);
     const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, beforeState.selectedLayerIds);
     const undoDocument = options?.undoDocument ?? before;
     const undoSelectedLayerIds = undoDocument === before
@@ -3312,6 +3369,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
     };
     if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
+    if (options?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
     executeCommand(command, options);
   };
 
@@ -3325,6 +3383,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     onResourceEntry?: () => void,
   ) => {
     flushPendingRasterCommit();
+    options = resolveGestureUndoOptions(options);
     const source = get();
     const layer = findLayerById(source.document?.layers, layerId);
     if (!source.document) return false;
@@ -6649,8 +6708,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     setVectorSelection: (ref) => {
       set((state) => (state.vectorSelection === ref ? {} : { vectorSelection: ref }));
     },
-    updateVectorContent: (layerId, content, label, options) => {
+    updateVectorContent: (layerId, content, label, requestedOptions) => {
+      // Settle first: the pre-run source and undo target below must come from the settled document.
+      flushPendingRasterCommit();
       const document = get().document;
+      const options = resolveGestureUndoOptions(requestedOptions);
       const layer = findLayerById(document?.layers, layerId) ?? null;
 
       if (!document || !layer?.vector || layer.locked) {
