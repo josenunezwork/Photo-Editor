@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](./LICENSE)
 
 <a href="./docs/readme/readme-editor-layers.jpg">
-  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor in the Pro workspace with a layered banner: two text layers over a product photo, the Layers panel, and the Inspector editing the photo's Color Temperature effect" width="1100" />
+  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor with a Cosy Season headline, a subhead and a candle photo as three layers, and a Color Temperature adjustment open in the Inspector" width="1100" />
 </a>
 
 </div>
@@ -17,16 +17,15 @@
 ### See it in ninety seconds
 
 <a href="./docs/readme/showcase.mp4">
-  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then a split wipe takes eight mismatched supplier photos to one white look" width="800" />
+  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask puts a backpack on a white background with a before and after wipe, then Make These Consistent applies one look to six photos" width="800" />
 </a>
 
-**[Watch the full showcase video (1:36, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on
-single messy photos, pointing at an object and saying what to change, a suggested look run across an eight-photo catalogue, and the layered editor. It is a
-real, unstaged recording: every result is the app's own output from that take. The image engine planned with
-Gemini 4 Hydrogen through the Antigravity CLI (`agy`). Long waits are shortened and labelled on screen. Every
+**[Watch the full showcase video (1:29, MP4)](./docs/readme/showcase.mp4)**: Ask cuts out a backpack on the device,
+Make These Consistent suggests a white look for eight product photos and runs it on all of them, a live Exposure slider in the layered editor, and a recorded automation that is saved, run on a project, checked and exported. It is a
+real, unstaged recording: every result is the app's own output from that take. Long waits are shortened and labelled on screen. Every
 photo was generated for the video with paid image generation, so no real products or brands appear.
 
-[Full quality (2880×1800, 60 fps, about 57 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
+[Full quality (2880×1800, 60 fps, about 23 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
 
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
 algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
@@ -67,7 +66,7 @@ The feature counts below come from the runtime registries:
 | **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | **24** live-preview look presets |
 
-<img src="./docs/readme/clip-live-slider.gif" alt="A candle photo in the Pro workspace: the pointer drags the Exposure slider in the Inspector's effect stack up and then down, and the photo brightens and darkens live as it moves" width="720" />
+<img src="./docs/readme/clip-live-slider.gif" alt="The pointer drags the Exposure slider in the Inspector, and the candle photo brightens and darkens live" width="720" />
 
 *Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
@@ -82,7 +81,7 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 ### Projects
 
 <a href="./docs/readme/readme-project-hub.jpg">
-  <img src="./docs/readme/readme-project-hub.jpg" alt="The Project Hub listing eight local projects of product photos, with colour labels and photo counts" width="800" />
+  <img src="./docs/readme/readme-project-hub.jpg" alt="The Project Hub showing eight colour-labelled projects as photo mosaics" width="800" />
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
@@ -98,7 +97,7 @@ walk the whole flow first.
 See [The Project Hub](./docs/manual/project-hub.md).
 
 <a href="./docs/readme/readme-project-photos.jpg">
-  <img src="./docs/readme/readme-project-photos.jpg" alt="A project holding twelve product photos with mixed backgrounds. Above the grid the page suggests a white look tried on three sample photos, before and after, with chips for size, background, room and a soft shadow" width="800" />
+  <img src="./docs/readme/readme-project-photos.jpg" alt="A project page with a suggested look, Before and After cards and the photo grid" width="800" />
 </a>
 
 ### Project methods: one edit for a whole catalogue
@@ -106,7 +105,7 @@ See [The Project Hub](./docs/manual/project-hub.md).
 Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
 
-<img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look for a project of supplier photos: its Before and After sample pairs fill in on one white background, then a tap on the Soft Shadow chip updates the pairs in place" width="800" />
+<img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look: the Before and After sample pairs fill in on one white background, then the Soft Shadow toggle is turned on and the pairs update" width="800" />
 
 *A look suggested from three sample photos: tap a change and the sample pairs update before anything runs.*
 
@@ -121,7 +120,7 @@ photos, run it on hundreds of photos on the device, review the results, then exp
   before **Keep All Ready**. **Undo the N That Differ** undoes the kept ones through each photo's own
   Undo, and **Stop** ends it after the photo in progress.
 
-<img src="./docs/readme/clip-review-differ.gif" alt="The Sample Photos project of six product photos: Use This Look on All 6 is clicked and each tile goes from Working to Ready in turn. Review opens, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Hold the 2 That Differ puts both on hold" width="800" />
+<img src="./docs/readme/clip-review-differ.gif" alt="The Sample products project of six product photos: Use This Look on All 6 is clicked and each tile goes from Working to Ready in turn. Review opens, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Hold the 2 That Differ puts both on hold" width="800" />
 
 *Run a look on the sample photos, then let review find the two results that do not match the rest and hold both in one press.*
 
@@ -149,7 +148,7 @@ Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.m
 
 ### Recorded automations: record an edit once, repeat it
 
-<img src="./docs/readme/record-automation.gif" alt="A two-mugs photo: Record, a box on one mug with more vibrance, Stop; the Automation sheet maps “skip photos with people” to a hold rule; Ask a model to check these steps sends the steps to Claude Haiku, which suggests the whole photo, and Use this applies it; the steps are tried on three photos; after Save, Run Automation… on a project approves three samples and checks the rest: two product photos ready, two photos of people held for review" width="800" />
+<img src="./docs/readme/record-automation.gif" alt="Record a brightened background and Stop, guide it with “skip photos with people”, let Claude Haiku decide the step applies to the background of every photo, try it on three photos (the one with a person is held), save, then Run Automation on a project with three approved samples: 3 photos ready, 4 held for review, and the ready ones exported" width="800" />
 
 *Record an edit once, steer it in plain words, try it on three photos, then run it on a project: products come back ready and photos of people are held for review.*
 
@@ -189,13 +188,13 @@ npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
 
-<img src="./docs/readme/clip-remove.gif" alt="A green mug on a wooden table with a spoon beside it: one Point click on the spoon outlines the whole spoon, “remove this” is typed, Send with photo is clicked on the card, and the engine's result shows the table with the spoon and its shadow gone and the crumbs around it still there" width="800" />
+<img src="./docs/readme/clip-remove.gif" alt="A mug on a wooden table with a spoon beside it: the spoon is brushed over, “remove this” is typed and Send with photo is clicked; the spoon is gone, 0 pixels changed outside the marked area, and the engine's check flags a faint leftover shadow" width="800" />
 
-*Click the spoon, type “remove this” and send it with the photo: the engine plans the edit (here with Claude Sonnet 5.5 through `agy`), one paid image call (Nano Banana 3) fills the gap, and 0 pixels change outside it (the 52 s wait is cut).*
+*Brush over the spoon, type “remove this” and send it with the photo: the engine plans the edit (here with Claude Sonnet 5.5 through the Claude CLI), one paid image call (Nano Banana 3) fills the gap, and 0 pixels change outside it. The engine's check flagged a faint leftover shadow, so it asks you to fix it or keep it (the wait is cut).*
 
-<img src="./docs/readme/clip-graphic.gif" alt="An amber candle jar on pink faux fur with Ask open: a logo file is attached in the Ask box, “print this logo on the front of the jar” is typed, “Let Gemini see this logo” is ticked on the Send card and Send with photo is clicked, and the result shows the logo, a ring with a leaf beside the word SPRIG, printed on the front of the glass jar" width="800" />
+<img src="./docs/readme/clip-graphic.gif" alt="An amber candle jar on pink faux fur: the jar is outlined with one Point click, “print this logo on the front of the jar” is typed, a logo file is attached and ticked on the Send card, and the result shows the logo, a ring with a leaf beside the word HANDMADE, printed on the jar, with Graphic size and placement sliders to fine-tune it" width="800" />
 
-*Attach a logo, tick it for sending, and ask: the engine plans the print (here with Claude Sonnet 5.5 through `agy`), one paid image call prints it onto the jar, and the engine checks the print against your graphic before showing it. If the print does not match, you get the on-device placement instead (the 22 s wait is cut).*
+*Attach a logo, tick it for sending, and ask: the engine plans the print (here with Claude Sonnet 5.5 through the Claude CLI), places the logo on the jar on this device, and shows it ready to keep with Graphic size and placement sliders to fine-tune it (the wait is cut).*
 
 If the engine cannot do one part of a request, it does the rest and says which part it left out
 and why. A reference photo you attach and approve for sending is shown to the planner, so it
