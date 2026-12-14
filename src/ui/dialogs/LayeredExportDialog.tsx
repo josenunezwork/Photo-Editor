@@ -1,5 +1,5 @@
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
-import { useId, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, Select, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
@@ -18,6 +18,11 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
   const inputRef = useRef<HTMLInputElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const composingRef = useRef<LayeredExportDialogRequest | null>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
+  const prepareRef = useRef<HTMLButtonElement>(null);
+  const downloadRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const lastPhaseRef = useRef<typeof state.phase | null>(null);
   const nameId = useId();
   const nameHelpId = useId();
   const { details, phase } = state;
@@ -38,6 +43,22 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
   // useLayeredExportWorkflow waits for that separate decision. Each phase
   // shows only the step it can take, and that step is the one primary, last.
   const reviewing = phase === 'ready' || phase === 'requesting' || phase === 'releasing';
+  // Each step swaps the footer's buttons, so the one just pressed unmounts.
+  // Move focus to the next step only when it was lost with that button; focus
+  // the person moved elsewhere (the name field, the format menu) stays put.
+  useLayoutEffect(() => {
+    const previous = lastPhaseRef.current;
+    lastPhaseRef.current = phase;
+    const footer = footerRef.current;
+    if (previous === null || previous === phase || !footer) return;
+    const target = phase === 'ready' ? downloadRef.current : phase === 'finished' ? closeRef.current
+      : phase === 'editing' || phase === 'failed' ? prepareRef.current : null;
+    if (!target) return;
+    const active = footer.ownerDocument.activeElement;
+    const lost = active === null || active === footer.ownerDocument.body
+      || active === footer.closest('[role="dialog"]') || !active.isConnected;
+    if (lost) target.focus();
+  }, [phase]);
   const message = phase === 'preparing' ? COPY.preparing : phase === 'releasing' ? COPY.releasing : phase === 'requesting' ? COPY.requesting
     : phase === 'ready' ? COPY.ready : state.result?.status === 'download-requested' ? COPY.requested
       : state.result?.status === 'download-unconfirmed' ? COPY.unconfirmed
@@ -85,13 +106,13 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
         {message}{reference.message ? <span className="mt-1 block">{reference.message}</span> : null}
       </div>
       {state.error ? <p role="alert" className="rounded border border-danger bg-danger-surface p-3 text-[12px] text-primary">{state.error}</p> : null}
-      <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
-        <button type="button" className={phase === 'finished' ? primaryButtonClass : secondaryButtonClass} onClick={close}>{phase === 'finished' ? COPY.done : phase === 'ready' ? COPY.discard : COPY.cancel}</button>
+      <div ref={footerRef} className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
+        <button ref={closeRef} type="button" className={phase === 'finished' ? primaryButtonClass : secondaryButtonClass} onClick={close}>{phase === 'finished' ? COPY.done : phase === 'ready' ? COPY.discard : COPY.cancel}</button>
         {phase === 'finished' ? null : reviewing ? <>
           <button type="button" aria-disabled={!canChangeSettings} className={secondaryButtonClass}
             onClick={() => { if (canChangeSettings) void changeSettings(); }}>{COPY.changeSettings}</button>
-          <button type="button" aria-disabled={!canDownload} className={primaryButtonClass} onClick={downloadFromControl}>{COPY.download}</button>
-        </> : <button type="button" aria-disabled={!canPrepare} className={primaryButtonClass} onClick={prepareFromControl}>{retryPhotoshop ? photoshopSupportCopy.retry : COPY.prepare}</button>}
+          <button ref={downloadRef} type="button" aria-disabled={!canDownload} className={primaryButtonClass} onClick={downloadFromControl}>{COPY.download}</button>
+        </> : <button ref={prepareRef} type="button" aria-disabled={!canPrepare} className={primaryButtonClass} onClick={prepareFromControl}>{retryPhotoshop ? photoshopSupportCopy.retry : COPY.prepare}</button>}
       </div>
     </form>
   </Dialog>;
