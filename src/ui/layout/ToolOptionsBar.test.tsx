@@ -1361,7 +1361,11 @@ describe('preset and specialist controls', () => {
     if (!editedStop || !deletedStop) throw new Error('Expected two distinct added gradient stops.');
     const ordinalFor = (id: string) => useEditorStore.getState().toolOptions.gradientStops.findIndex((stop) => stop.id === id) + 1;
 
-    fireEvent.change(screen.getByLabelText(toolOptionsBarCopy.gradientStopColor(ordinalFor(editedStop.id))), { target: { value: '#123456' } });
+    // The stop swatch opens the in-app picker; type the hex there.
+    fireEvent.click(screen.getByRole('button', { name: toolOptionsBarCopy.gradientStopColor(ordinalFor(editedStop.id)) }));
+    const stopHex = screen.getByRole('textbox', { name: 'Hex' });
+    fireEvent.change(stopHex, { target: { value: '#123456' } });
+    fireEvent.keyDown(stopHex, { key: 'Enter' });
     expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === editedStop.id)?.color).toBe('#123456');
     expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === deletedStop.id)?.color).toBe('#ffffff');
 
