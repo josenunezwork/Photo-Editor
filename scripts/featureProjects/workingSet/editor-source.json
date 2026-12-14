@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2fcee113900f66e5bb0a8df4af29aebac0716d39",
-  "editorRevision": "2fcee113900f66e5bb0a8df4af29aebac0716d39",
+  "qualifiedBase": "cfa3750890ee4a0aed4cb689342cd337abd5cf3e",
+  "editorRevision": "cfa3750890ee4a0aed4cb689342cd337abd5cf3e",
   "files": [
     {
       "path": "index.html",
@@ -736,8 +736,8 @@
     },
     {
       "path": "scripts/check-ui-contract.ts",
-      "sha256": "1bc6543e1e258d4e7edb77b4f39a389729b7afbc08451db53e8cd89ad3164881",
-      "bytes": 98790
+      "sha256": "917c4455ee215a0935b28dcf23307a6ff046f5abb9619d4301f273dae144db7f",
+      "bytes": 108877
     },
     {
       "path": "scripts/check-vendor-bundle-digest.ts",
@@ -9106,8 +9106,8 @@
     },
     {
       "path": "src/lib/layer/layerAlign.ts",
-      "sha256": "d2fdaaf8d88d46720b77ca8870446c6fdf46a2a09280e5f211ef04218629d7f5",
-      "bytes": 8107
+      "sha256": "4e1ba2c198a8e6263308a03cd1644c4622045af8ecdc3720796cae61d313382c",
+      "bytes": 8711
     },
     {
       "path": "src/lib/layer/layerAlignment.ts",
@@ -9156,8 +9156,8 @@
     },
     {
       "path": "src/lib/layer/layerMerge.ts",
-      "sha256": "a17b883e334431d7090264bbd5f21cc1f73f24613e7e72391fc0e4530ae8d7bd",
-      "bytes": 4557
+      "sha256": "ddc5e520872c5d74807d59d8fff453e4e197aa69d4f9519c40fefdb575bde9ba",
+      "bytes": 5491
     },
     {
       "path": "src/lib/layer/layerMeta.ts",
@@ -9356,8 +9356,8 @@
     },
     {
       "path": "src/lib/library/hubSearch.ts",
-      "sha256": "ae349def0655ab5f44b27c52ac7759c34362253ca19df2833e050a5657f4c056",
-      "bytes": 11137
+      "sha256": "7ffa9e636be83db5c531a344efa9566fd43dbf073fe5941efb7eb8d6ddb353a5",
+      "bytes": 11217
     },
     {
       "path": "src/lib/library/imageCollectionSchema.ts",
@@ -9906,8 +9906,8 @@
     },
     {
       "path": "src/lib/pixelOps/exposureFusion.ts",
-      "sha256": "d24795e8c91feaebbe7f45b830d0b41714024c39c08707911d33d7a20d22845d",
-      "bytes": 3075
+      "sha256": "ef9e2d085b4b0de7d1ee7bf2144ed50644c33a147dbf22e8bf4bfaff903f462f",
+      "bytes": 3089
     },
     {
       "path": "src/lib/pixelOps/filtersWasm.ts",
@@ -9921,8 +9921,8 @@
     },
     {
       "path": "src/lib/pixelOps/focusStack.ts",
-      "sha256": "237c560d3664233616e74a4a7c98923e4f4a045d1c9931214d743b08ec57180a",
-      "bytes": 3996
+      "sha256": "c07f4c8bc3053f701e7eb68a70c76696e29814003249c2032bb5973c54756f13",
+      "bytes": 5364
     },
     {
       "path": "src/lib/pixelOps/halftoneCmyk.ts",
@@ -9931,8 +9931,8 @@
     },
     {
       "path": "src/lib/pixelOps/imagePyramid.ts",
-      "sha256": "185926ea62f7ebfa878cdb2e44f88c71ee66c9c458522e302d2da5f1149b062d",
-      "bytes": 15726
+      "sha256": "25b1f71b5aadd46a653e757d7cfd1d0788e61e9e157ec1d644bf923c5c91ede6",
+      "bytes": 19267
     },
     {
       "path": "src/lib/pixelOps/kuwahara.ts",
@@ -10351,8 +10351,8 @@
     },
     {
       "path": "src/lib/recent/recent.ts",
-      "sha256": "33cca431a2a4d74017696eab117e689db098b6f30d5baab3e9daa853de1d03f8",
-      "bytes": 8572
+      "sha256": "3475f4ed3070ebf9754b8ecfec93abd53c67c41c1bcf45d4a8492b37705cec1f",
+      "bytes": 8574
     },
     {
       "path": "src/lib/recent/recentColors.ts",
@@ -17678,6 +17678,11 @@
       "path": "src/ui/primitives/TooltipIconButton.tsx",
       "sha256": "d27721ec81df573aec75bf081c03b0210201a1875ea74c9accaf485785b11450",
       "bytes": 1674
+    },
+    {
+      "path": "src/ui/primitives/busyRefusal.ts",
+      "sha256": "b61400923f87c0472071404e7198e61de7201c2d96f82849f36a172a872a4c97",
+      "bytes": 1488
     },
     {
       "path": "src/ui/primitives/clampNotice.tsx",
