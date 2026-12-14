@@ -1,11 +1,11 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { DialogButtons, Dialog, DraftNumberInput } from '@/ui/primitives';
 import { DOCUMENT_SIZE_PRESETS, presetMatchesSize, presetSizeLabel } from '@/lib/document/documentPresets';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 
 import { LAYER_FILL_DIALOG_WIDTH_CLASS, LayerFillChoice } from './LayerFillChoice';
-import { SizeFields } from './SizeOnlyDialog';
+import { ClampNotice, clampNoticeText, SizeFields } from './SizeOnlyDialog';
 
 interface DocumentSizeDialogProps {
   actionLabel: string;
@@ -41,6 +41,17 @@ export function DocumentSizeDialog({
   width,
 }: DocumentSizeDialogProps) {
   const widthInputRef = useRef<HTMLInputElement>(null);
+  // Why a typed size or DPI was moved into range. Held here, not in the fields,
+  // so a preset can clear both; this component outlives a closed dialog, so a
+  // close clears them too.
+  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
+  const [dpiNotice, setDpiNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) {
+      setSizeNotice(null);
+      setDpiNotice(null);
+    }
+  }, [open]);
 
   return (
     <Dialog initialFocusRef={widthInputRef} open={open} onOpenChange={onOpenChange} title={title} surfaceWidthClass={LAYER_FILL_DIALOG_WIDTH_CLASS}>
@@ -66,6 +77,8 @@ export function DocumentSizeDialog({
                 ].join(' ')}
                 key={preset.label}
                 onClick={() => {
+                  setSizeNotice(null);
+                  setDpiNotice(null);
                   onWidthChange(preset.width);
                   onHeightChange(preset.height);
                 }}
@@ -79,7 +92,9 @@ export function DocumentSizeDialog({
         </div>
         <SizeFields
           height={height}
+          notice={sizeNotice}
           onHeightChange={onHeightChange}
+          onNoticeChange={setSizeNotice}
           onWidthChange={onWidthChange}
           width={width}
           widthInputRef={widthInputRef}
@@ -93,11 +108,16 @@ export function DocumentSizeDialog({
               label=""
               min={1}
               max={1200}
-              onCommit={setDpi}
+              onClamp={(typed, committed) => setDpiNotice(clampNoticeText('DPI', typed, committed))}
+              onCommit={(next) => {
+                setDpiNotice(null);
+                setDpi(next);
+              }}
               value={dpi}
             />
           </div>
         ) : null}
+        {includeDpi ? <ClampNotice text={dpiNotice} /> : null}
         <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="fill">
           <span className="text-[11px] text-muted">Fill</span>
           <LayerFillChoice label="Document fill" onValueChange={onFillChange} value={fill} />
