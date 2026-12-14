@@ -113,6 +113,8 @@ function largestStep(rendered: Uint8Array): number {
 
 const MAX_STEP = 16;
 const lamps = {
+  // White plastic under cool daylight: bluish shade (chroma about 38), near-white where lit.
+  'cool-lit-white': cylinder([140, 152, 178], [244, 247, 252]),
   // Glossy white plastic: warm room light on the shaded side (chroma about 36), near-white where lit.
   'lit-white': cylinder([174, 160, 138], [247, 245, 240]),
   // Matte cream: chroma about 42 in shade, 24 where lit.
@@ -134,8 +136,9 @@ describe('marked recolour of a pale object with a lit half', () => {
     // Shading survives: the shaded side stays darker than the lit side.
     expect(luma709(pixel(rendered, 2, 20))).toBeLessThan(luma709(pixel(rendered, 56, 20)) - 20);
     expect(largestStep(rendered)).toBeLessThanOrEqual(MAX_STEP);
-    // A true specular is light, not paint: it stays clearly brighter than the lit green beside it.
-    expect(luma709(pixel(rendered, specular, 20))).toBeGreaterThan(luma709(pixel(rendered, specular + 4, 20)) + 15);
+    // A true specular is light, not paint: it stays clearly brighter than the lit green beside it (the cool-lit side is
+    // already within 8 levels of the glint, so its margin is the smallest).
+    expect(luma709(pixel(rendered, specular, 20))).toBeGreaterThan(luma709(pixel(rendered, specular + 4, 20)) + 10);
   });
 
   it.each(Object.entries(lamps))('paints a %s cylinder black as one lit black, lit half included', (_, lamp) => {

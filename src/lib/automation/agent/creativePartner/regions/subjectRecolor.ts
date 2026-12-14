@@ -381,10 +381,17 @@ const PALE_FINISH_FLOOR_LUMA = 140;
 const PALE_FINISH_DARK_LUMA = 100;
 const PALE_FINISH_MAX_DARK_SHARE = 0.02;
 /**
- * The pale material itself must light up near white (its own lit tone, this sRGB luma): a khaki or beige body lit
- * evenly at mid-tone is a coloured object, and a white label beside it must not lend it a lit tone.
+ * The whole mark must light up near white: its lit tone (NEUTRAL_FINISH_LIT_PERCENTILE over every marked pixel, so a
+ * cool or warm tint that washes out to neutral counts alike) is at least this sRGB luma.
  */
-const PALE_FINISH_MIN_MATERIAL_LIT_LUMA = 200;
+const PALE_FINISH_MIN_LIT_LUMA = 200;
+/**
+ * One lit surface shades continuously from its floor to its lit tone. A run of more than this many luma levels with
+ * (almost) no pixels in between (each level under PALE_FINISH_GAP_SHARE of the mark) means two parts, such as an evenly
+ * lit khaki or beige body and a white label that must not lend it a lit tone: not a pale finish.
+ */
+const PALE_FINISH_MAX_GAP_LEVELS = 32;
+const PALE_FINISH_GAP_SHARE = 0.001;
 /** A pale finish has almost no saturated tones (chroma above PALE_TINT_MEAN_CHROMA + 12): at most this share. */
 const PALE_FINISH_MAX_STRONG_SHARE = 0.1;
 /** Pale tinted pixels of any other hue (a pastel cap, a pale trim) beyond this share of the mark: not one pale finish. */
@@ -551,11 +558,16 @@ function prepareNeutralFinishRecolor(
     const body = new Float64Array(256), mark = Float64Array.from(lumaHistogram);
     for (const bin of material) for (let level = 0; level < 256; level++) body[level]! += tintLuma[bin * 256 + level]!;
     for (let bin = 0; bin < 12; bin++) for (let level = 0; level < 256; level++) mark[level]! += tintLuma[bin * 256 + level]!;
-    let dark = 0;
+    let dark = 0, gap = 0, widestGap = 0;
     for (let level = 0; level < PALE_FINISH_DARK_LUMA; level++) dark += mark[level]!;
-    if (histogramPercentile(mark, total, PALE_FINISH_FLOOR_PERCENTILE) < PALE_FINISH_FLOOR_LUMA
-      || dark > total * PALE_FINISH_MAX_DARK_SHARE
-      || histogramPercentile(body, pale, NEUTRAL_FINISH_LIT_PERCENTILE) < PALE_FINISH_MIN_MATERIAL_LIT_LUMA) return undefined;
+    const floor = histogramPercentile(mark, total, PALE_FINISH_FLOOR_PERCENTILE);
+    const lit = histogramPercentile(mark, total, NEUTRAL_FINISH_LIT_PERCENTILE);
+    for (let level = floor; level <= lit; level++) {
+      gap = mark[level]! < total * PALE_FINISH_GAP_SHARE ? gap + 1 : 0;
+      widestGap = Math.max(widestGap, gap);
+    }
+    if (floor < PALE_FINISH_FLOOR_LUMA || dark > total * PALE_FINISH_MAX_DARK_SHARE || lit < PALE_FINISH_MIN_LIT_LUMA
+      || widestGap > PALE_FINISH_MAX_GAP_LEVELS) return undefined;
     // The material is painted whole; any other hue (a small logo or trim) keeps its colour.
     for (let bin = 0; bin < 12; bin++) if (binCover[bin]! >= 0) binCover[bin] = material.includes(bin) ? 1 : 0;
     for (let level = 0; level < 256; level++) lumaHistogram[level]! += body[level]!;
