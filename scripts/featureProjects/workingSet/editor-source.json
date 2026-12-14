@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3d336c03247892ed232bf75f9eaf421685bbb724",
-  "editorRevision": "3d336c03247892ed232bf75f9eaf421685bbb724",
+  "qualifiedBase": "4dd7b1bea1fa10bec18edd6555ddf7a7e98233c9",
+  "editorRevision": "4dd7b1bea1fa10bec18edd6555ddf7a7e98233c9",
   "files": [
     {
       "path": "index.html",
@@ -16446,8 +16446,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "f704bc20e316e0664ec733f2e4c2d79414b65b1035a291974b1de79d79aa3077",
-      "bytes": 94708
+      "sha256": "30b2d3976b003cba20969a11dffa2892c6ad6ca1210cf2bcad01fa64be772009",
+      "bytes": 101472
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
@@ -16781,8 +16781,8 @@
     },
     {
       "path": "src/ui/panels/historyPanelCopy.ts",
-      "sha256": "62848da9a2c24311655c2e73a46941f111283c0c5e77c35eb9cf39d1bb50b92e",
-      "bytes": 12912
+      "sha256": "1f4f5184f8418b92c980da721adc86c1112ddb2f634bdc082b14a147089eee85",
+      "bytes": 14044
     },
     {
       "path": "src/ui/panels/historyRecipeWorkflowCopy.ts",
