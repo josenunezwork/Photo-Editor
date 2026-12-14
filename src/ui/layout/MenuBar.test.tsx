@@ -1307,7 +1307,7 @@ describe('menu information architecture', () => {
       (image.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
 
     expect(group('Repair & Detail')).toEqual([
-      'Adaptive Equalize…',
+      'Local Contrast…',
       'Dehaze…',
       MATCH_COLOR_COPY.menu,
       'Match Color to Layer Below',
@@ -1316,13 +1316,13 @@ describe('menu information architecture', () => {
       'Even Out Lighting…',
       'Edge-Preserving Smooth…',
       'Flatten Noise…',
-      'Median Filter…',
+      'Remove Specks…',
       'Equalize',
     ]);
     expect(group('Artistic')).toEqual([
       'Pixel Sort…',
-      'Quantize Colors…',
-      'Superpixel Mosaic…',
+      'Reduce Colors…',
+      'Cell Mosaic…',
       'Low Poly…',
       'Ink Sketch…',
       'Stipple…',

@@ -5,8 +5,8 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-interface CapturedItem { label: string; children?: CapturedItem[]; commandId?: string; disabledReason?: string; menuOnly?: boolean }
-interface RegisteredCommand { id: string; title: string; group: string }
+interface CapturedItem { label: string; children?: CapturedItem[]; commandId?: string; disabledReason?: string; menuOnly?: boolean; onSelect?: () => void }
+interface RegisteredCommand { id: string; title: string; group: string; run?: () => void }
 
 const captured: Array<{ label: string; items: CapturedItem[] }> = [];
 let registered: readonly RegisteredCommand[] = [];
@@ -59,7 +59,7 @@ import { useEditorStore } from '@/state/editorStore';
 const ESSENTIALS_HIDDEN = [
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
   'Canny Edges…', 'Normal Map…', 'SAM 3.1 Object…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange',
-  'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff',
+  'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Text as Code', 'Try Sample: Handoff',
 ];
 const ALGORITHM_IN_PARENS = /\([^)]*\b[A-Z]{3,}\b[^)]*\)|\((?:Non-Local Means|Anisotropic Kuwahara)\)/u;
 
@@ -84,7 +84,7 @@ describe('MenuBar workspace jargon', () => {
     const pro = renderMenus('pro');
 
     expect(ESSENTIALS_HIDDEN.filter((label) => essentials.labels.includes(label))).toEqual([]);
-    expect(ESSENTIALS_HIDDEN.filter((label) => !pro.labels.includes(label))).toEqual([]);
+    expect(ESSENTIALS_HIDDEN.filter((label) => label !== 'Try Sample: Handoff' && !pro.labels.includes(label))).toEqual([]);
     expect(essentials.labels).toContain('Select Object…');
     expect(essentials.rows.find((row) => row.label === 'Select Object…')?.disabledReason ?? '').not.toMatch(/SAM/u);
     // The rows leave the menus, not the catalog: saved recipes, Ask and search still reach every command.
@@ -97,7 +97,7 @@ describe('MenuBar workspace jargon', () => {
       const { labels, commands } = renderMenus(mode);
       cleanup();
       expect(labels.filter((label) => ALGORITHM_IN_PARENS.test(label)), mode).toEqual([]);
-      expect(labels, mode).toEqual(expect.arrayContaining(['Adaptive Equalize…', 'Denoise…', 'Even Out Lighting…', 'Ink Sketch…', 'Painterly…', 'CRT Scanlines']));
+      expect(labels, mode).toEqual(expect.arrayContaining(['Local Contrast…', 'Denoise…', 'Even Out Lighting…', 'Ink Sketch…', 'Painterly…', 'CRT Scanlines']));
       // The registered ids keep their old titles' spelling.
       expect(commands, mode).toEqual(expect.arrayContaining(['editor.image.adaptive-equalize-clahe', 'editor.image.denoise-non-local-means', 'editor.image.retinex-msrcr', 'editor.image.ink-sketch-xdog', 'editor.image.painterly-anisotropic-kuwahara', 'editor.filter.scanlines-crt']));
     }
@@ -131,8 +131,44 @@ describe('MenuBar workspace jargon', () => {
     // The document has no layers, so every whole-layer filter is off for the same reason.
     const sibling = reason('Dehaze…');
     expect(sibling).toBeTruthy();
-    for (const label of ['Even Out Lighting…', 'Edge-Preserving Smooth…', 'Flatten Noise…', 'Stipple…', 'Painterly…', 'Ink Sketch…', 'Adaptive Equalize…']) {
+    for (const label of ['Even Out Lighting…', 'Edge-Preserving Smooth…', 'Flatten Noise…', 'Stipple…', 'Painterly…', 'Ink Sketch…', 'Local Contrast…', 'Remove Specks…', 'Reduce Colors…', 'Cell Mosaic…']) {
       expect(reason(label), label).toBe(sibling);
     }
+  });
+
+  // u-menuwords4: three filter names and the Handoff sample read plainly; titles and ids do not move. (The Image
+  // rotate rows keep CW/CCW for now: the Ask phrasing survey builds its command list from the menu pin's shown rows.)
+  const PLAIN_ROWS: ReadonlyArray<readonly [label: string, title: string, id: string]> = [
+    ['Remove Specks…', 'Median Filter', 'editor.image.median-filter'],
+    ['Reduce Colors…', 'Quantize Colors', 'editor.image.quantize-colors'],
+    ['Cell Mosaic…', 'Superpixel Mosaic', 'editor.image.superpixel-mosaic'],
+    ['Local Contrast…', 'Adaptive Equalize (CLAHE)', 'editor.image.adaptive-equalize-clahe'],
+  ];
+
+  it('shows the plain Image labels as menu-only rows over the commands registered under the old titles, in either workspace', () => {
+    for (const mode of ['essentials', 'pro'] as const) {
+      const { rows, labels } = renderMenus(mode);
+      const commands = registered;
+      cleanup();
+      expect(labels.filter((label) => /^Median Filter|^Quantize Colors|^Superpixel Mosaic|^Adaptive Equalize|^Try Sample: Handoff$/u.test(label)), mode).toEqual([]);
+      for (const [label, title, id] of PLAIN_ROWS) {
+        const row = rows.find((item) => item.label === label);
+        expect(row?.menuOnly, `${mode} ${label}`).toBe(true);
+        expect(typeof row?.onSelect, `${mode} ${label}`).toBe('function');
+        // Registered titles are what saved recipes, Ask and the automation catalog read.
+        expect(commands.find((item) => item.title === title && item.group === 'Image')?.id, `${mode} ${title}`).toBe(id);
+      }
+      expect(commands.map((command) => command.title), mode).toContain('Try Sample: Handoff');
+    }
+  });
+
+  it('names the Handoff sample by what it shows in Pro, keeping the Try Sample prefix and its title', () => {
+    const { rows } = renderMenus('pro');
+    const commands = registered;
+    const row = rows.find((item) => item.label === 'Try Sample: Text as Code');
+    const command = commands.find((item) => item.title === 'Try Sample: Handoff');
+    expect(row?.menuOnly).toBe(true);
+    expect(command?.id).toBe('editor.file.try-sample-handoff');
+    expect(row?.onSelect).toBe(command?.run);
   });
 });

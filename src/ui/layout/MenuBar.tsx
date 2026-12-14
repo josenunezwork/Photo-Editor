@@ -442,7 +442,7 @@ interface WorkspaceMenu { label: string; items: DropdownItem[]; paletteOnly?: Dr
  * searching for them still finds the command. The new words are palette keywords in `commandAliases.ts`.
  */
 const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
-  'Adaptive Equalize (CLAHE)…': { label: 'Adaptive Equalize…' },
+  'Adaptive Equalize (CLAHE)…': { label: 'Local Contrast…' },
   [DENOISE_PHOTO_ACTION_COPY.title + '…']: { label: 'Denoise…' },
   'Retinex (MSRCR)…': { label: 'Even Out Lighting…' },
   'Edge-Preserving Smooth (Anisotropic)…': { label: 'Edge-Preserving Smooth…' },
@@ -457,6 +457,11 @@ const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
   'Download Automation Recipe Pack': { label: 'Download Recipes' },
   'Rotate Layer 90° CCW': { label: 'Rotate Layer 90° Left' },
   'Rotate Layer 90° CW': { label: 'Rotate Layer 90° Right' },
+  'Median Filter…': { label: 'Remove Specks…' },
+  'Quantize Colors…': { label: 'Reduce Colors…' },
+  'Superpixel Mosaic…': { label: 'Cell Mosaic…' },
+  // Keeps the "Try Sample:" prefix, which Essentials reads to move the sample rows to the palette.
+  'Try Sample: Handoff': { label: 'Try Sample: Text as Code' },
 };
 
 /** Essentials' "Open Scopes Panel in Pro Workspace" rows read "Open Scopes in Pro"; the registered title keeps the long form. */
