@@ -5,9 +5,11 @@
  * project photo preparation and grid thumbnail counters, the toast stack, workspace draws
  * and the models' download progress). Nothing here schedules, delays or reorders app work.
  *
- * `idle()` resolves once no job, photo preparation or grid thumbnail is pending and the
- * workspace has not drawn for `quietMs`; on timeout it rejects with what is still pending,
- * so a take never proceeds on a guess. Toasts are reported, not waited for: an error toast
+ * `idle()` resolves once nothing has been pending (no job, photo preparation, grid thumbnail
+ * or workspace draw) for a continuous `quietMs`, measured from the call: so it always waits at
+ * least `quietMs`, which covers a repaint scheduled for the next frame and the short handoffs
+ * between counted sources (a lazy import, an observer tick, a deferred start). On timeout it
+ * rejects with what is still pending, so a take never proceeds on a guess. Toasts are reported, not waited for: an error toast
  * stays until dismissed, and dismissing is `clearToasts()`'s job.
  */
 import { pendingGridThumbnailCount } from '@/lib/library/projectGridThumbnails';
@@ -58,6 +60,15 @@ export function pendingNames(snapshot: PendingSnapshot, recentDraws: number, o: 
   return names;
 }
 
+/** A finite, non-negative option at or above `min`, else the default when absent; anything else is refused. */
+function validMs(name: string, value: number | undefined, fallback: number, min: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min) {
+    throw new Error(`Driver idle(): ${name} must be a finite number >= ${min.toString()}, got ${String(value)}.`);
+  }
+  return value;
+}
+
 export function createIdleApi(sources: IdleSources): IdleApi {
   const pending = (): PendingSnapshot => Object.freeze({
     jobs: sources.jobs(),
@@ -71,26 +82,33 @@ export function createIdleApi(sources: IdleSources): IdleApi {
   });
 
   const idle: GimpshopDriver['idle'] = async (o) => {
-    const quietMs = o?.quietMs ?? DEFAULT_QUIET_MS;
-    const timeoutMs = o?.timeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+    const quietMs = validMs('quietMs', o?.quietMs, DEFAULT_QUIET_MS, 0);
+    const timeoutMs = validMs('timeoutMs', o?.timeoutMs, DEFAULT_IDLE_TIMEOUT_MS, 1);
     const models = o?.models ?? [];
     const unknownModels = models.filter((id) => !isDriverModelId(id));
     if (unknownModels.length) {
       throw new Error(`Driver idle(): unknown model ${unknownModels.join(', ')}; known: ${DRIVER_MODEL_IDS.join(', ')}.`);
     }
     const start = sources.now();
+    // The quiet window starts at the call, restarts at every poll that sees work pending and at
+    // every workspace draw, so a gap shorter than quietMs never resolves.
+    let quietSince = start;
     for (;;) {
       const now = sources.now();
       const snapshot = pending();
       const names = pendingNames(snapshot, sources.draws.recent(quietMs, now), { quietMs, now, models });
       const elapsedMs = Math.round(now - start);
-      if (!names.length) return Object.freeze({ elapsedMs, snapshot }) satisfies IdleReport;
+      const lastDraw = snapshot.draws.lastAt;
+      if (names.some((name) => !name.startsWith('draws '))) quietSince = now;
+      else if (lastDraw !== null && lastDraw > quietSince) quietSince = lastDraw;
+      if (!names.length && now - quietSince >= quietMs) return Object.freeze({ elapsedMs, snapshot }) satisfies IdleReport;
       // A listed model that failed will not become ready by waiting.
       if (names.some((name) => name.startsWith('model ') && name.endsWith(' failed'))) {
         throw new Error(`Driver idle(): ${names.join(', ')}.`);
       }
       if (elapsedMs >= timeoutMs) {
-        throw new Error(`Driver idle() timed out after ${timeoutMs.toString()} ms: ${names.join(', ')}.`);
+        const what = names.length ? names.join(', ') : `quiet for only ${Math.round(now - quietSince).toString()} of ${quietMs.toString()} ms`;
+        throw new Error(`Driver idle() timed out after ${timeoutMs.toString()} ms: ${what}.`);
       }
       await sources.wait(IDLE_POLL_MS);
     }

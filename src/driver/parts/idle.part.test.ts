@@ -60,7 +60,7 @@ function track<T>(promise: Promise<T>) {
 }
 
 describe('driver idle', () => {
-  it.each(['jobs', 'photoPrep', 'thumbnails'] as const)('does not resolve while %s is pending, then resolves within one poll after it clears', async (key) => {
+  it.each(['jobs', 'photoPrep', 'thumbnails'] as const)('does not resolve while %s is pending, then resolves once it has been clear for quietMs', async (key) => {
     const world = fakeWorld();
     world.counts[key] = 3;
     const api = createIdleApi(world.sources);
@@ -68,11 +68,13 @@ describe('driver idle', () => {
     await world.advance(5_000);
     expect(result.settled).toBe(false);
     world.counts[key] = 0;
+    await world.advance(DEFAULT_QUIET_MS - IDLE_POLL_MS);
+    expect(result.settled).toBe(false);
     await world.advance(IDLE_POLL_MS);
     expect(result.settled).toBe(true);
     expect(result.error).toBeUndefined();
     expect(result.value?.snapshot[key]).toBe(0);
-    expect(result.value?.elapsedMs).toBe(5_000 + IDLE_POLL_MS);
+    expect(result.value?.elapsedMs).toBe(5_000 + DEFAULT_QUIET_MS);
   });
 
   it('waits until no workspace draw has happened for quietMs', async () => {
@@ -89,11 +91,28 @@ describe('driver idle', () => {
     expect(result.value?.snapshot.draws).toEqual({ count: 2, lastAt: 300 });
   });
 
-  it('resolves at once when nothing is pending', async () => {
+  it('with nothing pending, still watches for quietMs from the call before resolving', async () => {
     const world = fakeWorld();
     const result = track(createIdleApi(world.sources).idle());
-    await world.advance(0);
-    expect(result.value?.elapsedMs).toBe(0);
+    await world.advance(DEFAULT_QUIET_MS - IDLE_POLL_MS);
+    expect(result.settled).toBe(false);
+    await world.advance(IDLE_POLL_MS);
+    expect(result.value?.elapsedMs).toBe(DEFAULT_QUIET_MS);
+  });
+
+  it('refuses a non-finite or negative timeout or quiet window instead of polling forever', async () => {
+    const api = createIdleApi(fakeWorld().sources);
+    await expect(api.idle({ timeoutMs: Number.NaN })).rejects.toThrow(/timeoutMs must be a finite number/);
+    await expect(api.idle({ timeoutMs: Number.POSITIVE_INFINITY })).rejects.toThrow(/timeoutMs/);
+    await expect(api.idle({ timeoutMs: 0 })).rejects.toThrow(/timeoutMs/);
+    await expect(api.idle({ quietMs: -1 })).rejects.toThrow(/quietMs/);
+  });
+
+  it('times out with the quiet shortfall when nothing is pending but quietMs outlasts the timeout', async () => {
+    const world = fakeWorld();
+    const result = track(createIdleApi(world.sources).idle({ quietMs: 1_000, timeoutMs: 200 }));
+    await world.advance(300);
+    expect(result.error?.message).toBe('Driver idle() timed out after 200 ms: quiet for only 200 of 1000 ms.');
   });
 
   it('rejects on timeout and names what is still pending', async () => {
@@ -116,7 +135,7 @@ describe('driver idle', () => {
     const world = fakeWorld();
     world.counts.toasts = 2;
     const result = track(createIdleApi(world.sources).idle());
-    await world.advance(0);
+    await world.advance(DEFAULT_QUIET_MS);
     expect(result.value?.snapshot.toasts).toBe(2);
   });
 
@@ -130,7 +149,7 @@ describe('driver idle', () => {
     expect(unlisted.settled).toBe(true);
     expect(listed.settled).toBe(false);
     world.modelStates.objectFinder = 'ready';
-    await world.advance(IDLE_POLL_MS);
+    await world.advance(DEFAULT_QUIET_MS);
     expect(listed.settled).toBe(true);
     await expect(api.idle({ models: ['nope'] })).rejects.toThrow(/unknown model nope/);
   });
@@ -171,11 +190,75 @@ describe('the installed idle part', () => {
       await vi.advanceTimersByTimeAsync(2_000);
       expect(result.settled).toBe(false);
       app.photoPrep.mockReturnValue(0);
-      await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+      await vi.advanceTimersByTimeAsync(DEFAULT_QUIET_MS - 2 * IDLE_POLL_MS);
+      expect(result.settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(2 * IDLE_POLL_MS);
       expect(result.settled).toBe(true);
       expect(result.error).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// Review round 1 probes (kept verbatim in shape): each failed on 0df3f6c432d6.
+function probeWorld() {
+  let now = 0;
+  const timers: { at: number; fn: () => void }[] = [];
+  const draws: number[] = [];
+  const counts = { photoPrep: 0 };
+  const sources: IdleSources = {
+    jobs: () => 0, photoPrep: () => counts.photoPrep, thumbnails: () => 0, toasts: () => 0,
+    draws: { read: () => ({ count: draws.length, lastAt: draws.at(-1) ?? null }), recent: (w, at) => draws.filter((t) => at - t < w).length },
+    models: () => ({}), now: () => now,
+    wait: (ms) => new Promise<void>((r) => { timers.push({ at: now + ms, fn: r }); }),
+  };
+  const later = (ms: number, fn: () => void) => timers.push({ at: now + ms, fn });
+  const run = async (ms: number) => {
+    const end = now + ms;
+    for (;;) {
+      for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      timers.sort((a, b) => a.at - b.at);
+      const t = timers[0];
+      if (!t || t.at > end) break;
+      timers.shift(); now = t.at; t.fn();
+    }
+    now = end;
+  };
+  return { sources, draws, counts, later, run, now: () => now };
+}
+
+describe('review round 1: idle() must not resolve before the app has been quiet for quietMs', () => {
+  it('does not resolve before the repaint an action scheduled for the next frame', async () => {
+    const w = probeWorld();
+    // The action (e.g. a filter apply) schedules its workspace repaint for the next animation frame (~16 ms).
+    w.later(16, () => w.draws.push(w.now()));
+    let settledAt: number | null = null;
+    void createIdleApi(w.sources).idle({ quietMs: 500 }).then(() => { settledAt = w.now(); });
+    await w.run(2_000);
+    expect(w.draws.length).toBe(1);
+    // Idle must be after the draw (16) plus quietMs (500).
+    expect(settledAt).not.toBeNull();
+    expect(settledAt!).toBeGreaterThanOrEqual(516);
+  });
+
+  it('does not resolve in a handoff gap shorter than quietMs between two pieces of photo prep', async () => {
+    const w = probeWorld();
+    // Prep starts 10 ms after idle() is called (an effect, a lazy chunk, an IntersectionObserver tick).
+    w.later(10, () => { w.counts.photoPrep = 3; });
+    w.later(1_000, () => { w.counts.photoPrep = 0; });
+    let settledAt: number | null = null;
+    void createIdleApi(w.sources).idle({ quietMs: 500 }).then(() => { settledAt = w.now(); });
+    await w.run(3_000);
+    expect(settledAt!).toBeGreaterThanOrEqual(1_000);
+  });
+
+  it('a NaN timeout still times out', async () => {
+    const w = probeWorld();
+    w.counts.photoPrep = 1;
+    let error: unknown = null;
+    void createIdleApi(w.sources).idle({ timeoutMs: Number.NaN }).catch((e: unknown) => { error = e; });
+    await w.run(120_000 + IDLE_POLL_MS);
+    expect(error).not.toBeNull();
   });
 });
