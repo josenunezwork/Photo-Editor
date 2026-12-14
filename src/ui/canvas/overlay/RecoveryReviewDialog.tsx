@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef } from 'react';
 import { FileImage, History, Trash2 } from 'lucide-react';
 import { Dialog } from '@/ui/primitives';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { RecoveryReviewInventory, RecoveryReviewRow } from '@/ui/canvas/hooks/useRecoveryReview';
 import type { RecoveryRestoreBatchReview } from '@/ui/canvas/recoveryRestoreBatch';
 import {
