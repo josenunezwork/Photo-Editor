@@ -201,13 +201,14 @@ const UNNAMED_BACKGROUND_MAX_AREA = 0.99;
 
 /**
  * A background no detector named (rec-bgrecord): a selection reaching every edge of the frame with a hole in it (Select
- * Background around a product) on a photo where no backdrop was found. Bound to the whole canvas or the whole photo,
- * it would cover the product on every photo, so it is asked, never decided silently: "the background" (it binds where
- * a backdrop is found and holds elsewhere) or the same spot.
+ * Background around a product) that matched no found part closely enough, whether no backdrop was found or the one
+ * found differs from the selection (a vignetted sweep). Bound to the whole canvas or the whole photo, it would cover
+ * the product on every photo, so it is asked, never decided silently: "the background" (it binds where a backdrop is
+ * found and holds elsewhere) or the same spot.
  */
 export function ruleUnnamedBackgroundV1(result: RecordedRuleResultV1, selection: RecordedSelectionSummaryV1,
   context: RecordedStepContextV1): RecordedRuleResultV1 {
-  if (result.status !== 'decided' || context.backdrop !== 'none' || !spansCanvas(selection.bbox)
+  if (result.status !== 'decided' || !spansCanvas(selection.bbox)
     || !(selection.area <= UNNAMED_BACKGROUND_MAX_AREA)) return result;
   const { binding } = result;
   const wholeFrame = (binding.kind === 'relative-box' && binding.of === 'canvas' && spansCanvas(binding))
