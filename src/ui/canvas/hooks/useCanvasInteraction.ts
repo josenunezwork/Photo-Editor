@@ -264,6 +264,7 @@ import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './
 import { toolCursorClass } from './toolCursor';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { toolPressBlock, type ToolPressBlock } from './toolPressBlock';
+import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
   CanvasInteraction,
   CloneSession,
@@ -330,6 +331,15 @@ export function liveContentPaintRefusalCopy(name: string): string {
  * this refusal cannot drift from the Tool Options recipe that teaches it.
  */
 export const cloneSourceRefusalCopy = toolOptionsBarCopy.cloneSourceRefusal;
+
+/** The Color Picker in Layer mode with no pixel layer selected. */
+export const PICKER_NO_PIXEL_LAYER = 'Select a pixel layer to sample';
+
+/** The layer a Layer-mode pick reads: the active pixel layer, locked or not. */
+export function pickerSampleLayer(document: EditorDocument | null): Layer | null {
+  const layer = activeLayerOf(document);
+  return layer?.type === 'raster' ? layer : null;
+}
 
 function showCloneSourceToast(showToast: ShowNotification, documentId: string, message: string, tone: 'info' | 'success') {
   showToast(message, tone, undefined, undefined, {
@@ -3387,8 +3397,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // whenever the edit target leaves the layer, so a render-time read is current
   // wherever it matters (a Healing press on a mask).
   const spotPointArmed = activeTool === 'heal' && ports.askSpotPointActive?.() === true;
-  const pressBlock = useMemo(() => toolPressBlock({ activeTool, document, activeEditTarget, quickMaskActive, settingSource, spotPointArmed }),
-    [activeEditTarget, activeTool, document, quickMaskActive, settingSource, spotPointArmed]);
+  const cloneSourceSet = useEditorStore((state) => activeTool === 'clone' && cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
+  const moveAutoSelect = toolOptions.moveAutoSelect;
+  const pressBlock = useMemo(() => toolPressBlock({
+    activeTool, document, activeEditTarget, quickMaskActive, settingSource, spotPointArmed,
+    moveAutoSelect, guidesShown: showGuides, cloneSourceSet: activeTool === 'clone' ? cloneSourceSet : undefined,
+  }), [activeEditTarget, activeTool, cloneSourceSet, document, moveAutoSelect, showGuides, quickMaskActive, settingSource, spotPointArmed]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   pressBlockedRef.current = pressBlock !== null;
@@ -5127,10 +5141,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             toolOptions.pickerSampleSize,
           );
         } else {
-          const layer = activeRasterLayer(currentDocument);
+          // Reading pixels needs no unlocked layer, unlike `activeRasterLayer`.
+          const layer = pickerSampleLayer(currentDocument);
 
           if (!layer) {
-            report?.('No active raster layer to sample.', 'error');
+            report?.(PICKER_NO_PIXEL_LAYER, 'error');
             return null;
           }
 
@@ -5194,7 +5209,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       return color;
     },
-    [activeRasterLayer, compositorRef, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
+    [compositorRef, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
   );
 
   /**
@@ -5219,7 +5234,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const pixels = await compositor.readCompositeRegionPixelsSrgbAsync(currentDocument, { x: merged.rect.x, y: merged.rect.y, w: merged.rect.width, h: merged.rect.height });
           return pixels ? samplePixels(pixels, merged.x, merged.y, size) : null;
         }
-        const layer = activeRasterLayer(currentDocument);
+        const layer = pickerSampleLayer(currentDocument);
         if (!layer || layer.quad) return null;
         const layerPoint = documentToSourcePoint(layer, docPoint);
         const source = layerSourceSize(layer);
@@ -5231,7 +5246,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return null;
       }
     },
-    [activeRasterLayer, compositorRef, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
+    [compositorRef, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
   );
 
   const runPicker = useCallback(
@@ -8073,7 +8088,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const currentDocument = useEditorStore.getState().document;
         const layer = activeLayerOf(currentDocument);
 
-        if (!currentDocument || !layer || layer.locked || layer.type === 'adjustment') {
+        if (!currentDocument || !layer || layer.type === 'adjustment') {
+          return;
+        }
+
+        if (layer.locked) {
+          // The same reason the pointer readout gives a locked layer's drag.
+          event.preventDefault();
+          showToast(toolPressBlockCopy['move-locked'], 'info');
           return;
         }
 

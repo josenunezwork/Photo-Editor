@@ -975,6 +975,9 @@ describe('the canvas cursor agrees with the press before it happens', () => {
 
   it('shows the Clone source target while Alt is held, and the plain crosshair after', () => {
     act(() => useEditorStore.getState().setDocument(blank()));
+    // With no source a Clone press is refused, so the cursor says so (toolPressBlock 'clone-source').
+    const documentId = useEditorStore.getState().document?.id ?? '';
+    act(() => useEditorStore.setState({ cloneSource: { documentId, point: { x: 4, y: 4 } } }));
     const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'clone' as const, showToast: vi.fn() } });
     expect(result.current.cursorClass).toBe('cursor-crosshair');
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true })); });
