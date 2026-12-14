@@ -14,7 +14,7 @@ import type { RecordedTextPainterV1 } from './recordedDocumentRender';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import type { RecordedReplayHoldV1 } from './recordedReplay';
 import type { RecordedRoleSampleV1 } from './recordedRoleAtlas';
-import { recordedPeopleCheckNeededV1, recordedTryOnRenderV1, type RecordedPeopleCheckV1 } from './useRecordedReplayDraft';
+import { recordedJudgeFrameV1, recordedPeopleCheckNeededV1, recordedTryOnRenderV1, type RecordedPeopleCheckV1 } from './useRecordedReplayDraft';
 
 /** Same cap as `MAX_ROLE_METHOD_PHOTOS`. */
 export const RECORDED_PROJECT_RUN_MAX_PHOTOS = 300;
@@ -47,8 +47,12 @@ async function runPhoto(automation: RecordedAutomationV1, photoId: string, pixel
   // Try on's own render (facts, role tier, document steps on a detached copy), so the output equals its after picture.
   const sourceDigest = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
   signal?.throwIfAborted();
+  // One judge frame (rec-onejudge): above the pixel limit the product is found, counted and bound on the same 1024 px
+  // frame Try on judges on; the output is still drawn on the full photo. Smaller photos are their own judge frame.
+  const judgeOn = recordedJudgeFrameV1(pixels);
   const { replay, after, roleTier, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
     { ...(options.textPainter !== undefined ? { textPainter: options.textPainter } : {}), ...(signal ? { signal } : {}),
+      ...(judgeOn !== pixels ? { judgeOn } : {}),
       ...(pixels.peopleChecked !== undefined ? { peopleChecked: pixels.peopleChecked } : {}) });
   signal?.throwIfAborted();
   const holds = replay.status === 'nothing'

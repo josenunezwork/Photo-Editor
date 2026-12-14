@@ -7,17 +7,20 @@
  */
 
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import { subjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
 import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, recordedHoldSentenceV1, recordedTextHoldSentenceV1 } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { planRecordedReplayV1, recordedHoldsOfV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
 import { recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1, type RecordedRasterV1, type RecordedTextPainterV1 } from './recordedDocumentRender';
-import { recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 
 export const RECORDED_REPLAY_DRAFT_MAX_PHOTOS = 3;
+
+export { recordedJudgeFrameSizeV1, recordedJudgeFrameV1 } from './recordedRoleAtlas';
 
 export const RECORDED_REPLAY_DRAFT_COPY = Object.freeze({
   title: 'Try on 3 photos',
@@ -52,6 +55,13 @@ export interface RecordedReplayDraftInputV1 {
   readonly name: string;
   /** The photo, already decoded and downscaled to a thumbnail. */
   readonly pixels: RecordedRoleSampleV1;
+  /** The photo at the people check's working size (long edge up to 768). Omitted: `pixels` is used. */
+  readonly working?: RecordedRoleSampleV1;
+  /**
+   * The photo as the project run analyses it (`recordedJudgeFrameSizeV1`): the product is found, counted, admitted
+   * and bound on it, so Try on and the run judge the same pixels. Omitted: `working`, then `pixels`.
+   */
+  readonly judge?: RecordedRoleSampleV1;
   /** The photo's own size before downscaling; omitted: `pixels` is the photo at its size. */
   readonly photoSize?: Readonly<{ width: number; height: number }>;
   /** The people check, when the caller already ran it; otherwise `checkPeople` runs it (only when needed). */
@@ -138,6 +148,11 @@ export interface RecordedReplayDraftOptionsV1 {
    * this size, as the project run does on the full photo, and only the after picture is drawn on the copy.
    */
   readonly photoSize?: Readonly<{ width: number; height: number }>;
+  /**
+   * The frame the parts are found, counted, bound and admitted on (`recordedAdmitSubjectV1`), when `pixels` is a
+   * thumbnail: Try on's analysis frame (`judge`). Omitted: `pixels`, as the project run judges its own photo.
+   */
+  readonly judgeOn?: RecordedRoleSampleV1;
 }
 
 /** "Couldn't check for people": the binding with one more whole-photo hold, so the photo is held. */
@@ -164,7 +179,11 @@ export interface RecordedTryOnRenderV1 {
 export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pixels: RecordedRoleSampleV1,
   options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedTryOnRenderV1> {
   const compiled = compileRecordedForReplayV1(automation);
-  const atlas = recordedRoleAtlasFromPixelsV1(pixels);
+  // One judge (rec-onejudge): the parts are found, counted and bound on the judged frame (Try on's analysis frame, the
+  // runner's photo), as the role method reads the photo; a thumbnail blurs thin parts away. Only the after picture
+  // reads the thumbnail's own masks.
+  const judgeOn = options.judgeOn ?? pixels;
+  const found = recordedRoleAtlasFromPixelsV1(judgeOn);
   // Bound at the photo's own size, so a thumbnail gets the same places, font sizes and holds as the full photo.
   const photoSize = options.photoSize ?? null;
   const size = photoSize ? { width: photoSize.width, height: photoSize.height } : { width: pixels.width, height: pixels.height };
@@ -174,6 +193,15 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   };
   const sourceSha256 = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
   options.signal?.throwIfAborted();
+  // The role method's own subject admission; a product it would not trust is not there.
+  const admitted = found.listParts().includes('subject') ? await recordedAdmitSubjectV1(judgeOn, sourceSha256) : true;
+  options.signal?.throwIfAborted();
+  // Under "Only photos with one product", a turned-down mask that counts as more than one product stays, so the
+  // photo is held in the role method's words ("more than one product", not a missing outline).
+  const several = compiled.holds.some((hold) => hold.role === 'subject') && found.listParts().includes('subject')
+    && subjectProductsV1(found).count > 1;
+  const atlas = recordedAdmittedAtlasV1(found, admitted || several);
+  const previewAtlas = judgeOn === pixels ? atlas : recordedAdmittedAtlasV1(recordedRoleAtlasFromPixelsV1(pixels), admitted || several);
   let context = buildRecordedStepContextV1(document, null, atlas);
   const checksPeople = recordedPeopleCheckNeededV1(compiled);
   // Only an automation with the person rule reads the check, so every other automation binds exactly as before.
@@ -185,7 +213,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   let after = null as RecordedRasterV1 | null;
   let roleTier: RecordedTryOnRenderV1['roleTier'] = 'not-tried';
   if (layerProgram) {
-    after = await previewLayerProgram(layerProgram, atlas, pixels);
+    after = await previewLayerProgram(layerProgram, previewAtlas, pixels);
     options.signal?.throwIfAborted();
     roleTier = after ? 'rendered' : 'unrendered';
   }
@@ -203,15 +231,17 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
 /** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
 export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV1, input: RecordedReplayDraftInputV1,
   options: RecordedReplayDraftOptionsV1 = {}, checkPeople?: RecordedPeopleCheckerV1): Promise<RecordedReplayDraftPhotoV1> {
-  const { pixels, photoSize } = input;
-  // The same people answer the project run uses (rec-people), so Try on and the run agree.
+  const { pixels, photoSize, working, judge } = input;
+  // The same people answer the project run uses (rec-people), so Try on and the run agree: on the working-size copy
+  // when there is one, as the run checks its working frame, not on the thumbnail.
   let peopleChecked = input.peopleChecked ?? options.peopleChecked;
   if (peopleChecked === undefined && checkPeople && recordedPeopleCheckNeededV1(compileRecordedForReplayV1(automation))) {
-    try { peopleChecked = await checkPeople(pixels, options.signal); } catch { peopleChecked = 'unavailable'; }
+    try { peopleChecked = await checkPeople(working ?? pixels, options.signal); } catch { peopleChecked = 'unavailable'; }
     options.signal?.throwIfAborted();
   }
   const { replay, after, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
-    { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}) });
+    { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}),
+      ...(judge ?? working ? { judgeOn: judge ?? working } : {}) });
   const failed = new Map<string, string>();
   // Where each document step is placed once steering pins apply, read only when a text is held.
   let placed = null as ReturnType<typeof compileRecordedForReplayV1>['documentSteps'] | null;

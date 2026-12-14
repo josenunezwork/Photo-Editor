@@ -5,6 +5,7 @@ import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAut
 import {
   RECORDED_REPLAY_DRAFT_COPY,
   RECORDED_REPLAY_DRAFT_MAX_PHOTOS,
+  recordedJudgeFrameSizeV1,
   type RecordedReplayDraftInputV1,
 } from '@/lib/automation/recorded/useRecordedReplayDraft';
 
@@ -24,22 +25,35 @@ export function unreadableLabelV1(count: number, of: number): string {
 }
 
 const THUMB_EDGE = 160;
+/** The people check's working frame, as the run's. */
+const RECORDED_TRY_WORKING_EDGE = 768;
 const SMALL_BUTTON = 'focus-ring-within cursor-pointer rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
 
-/** Decodes a picked file to a small RGBA thumbnail in the browser, with the photo's own size. */
+function drawSized(bitmap: ImageBitmap, width: number, height: number): { width: number; height: number; data: Uint8Array } {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error(RECORDED_REPLAY_DRAFT_COPY.unreadable);
+  context.drawImage(bitmap, 0, 0, width, height);
+  return { width, height, data: new Uint8Array(context.getImageData(0, 0, width, height).data.buffer) };
+}
+
+function drawAt(bitmap: ImageBitmap, edge: number): { width: number; height: number; data: Uint8Array } {
+  const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
+  return drawSized(bitmap, Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
+}
+
+/**
+ * Decodes a picked file to a small RGBA thumbnail in the browser, with the photo's own size, a working-size copy for
+ * the people check, and the run's own analysis frame (`recordedJudgeFrameSizeV1`), on which the product is judged.
+ */
 export async function decodeRecordedTryPhotoV1(file: File): Promise<RecordedReplayDraftInputV1> {
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, THUMB_EDGE / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error(RECORDED_REPLAY_DRAFT_COPY.unreadable);
-    context.drawImage(bitmap, 0, 0, width, height);
-    const data = new Uint8Array(context.getImageData(0, 0, width, height).data.buffer);
+    const pixels = drawAt(bitmap, THUMB_EDGE);
+    const judge = recordedJudgeFrameSizeV1(bitmap.width, bitmap.height);
     // The photo's own size goes with the thumbnail: the automation is bound and judged at that size.
-    return { photoId: `${file.name}:${file.size.toString()}:${file.lastModified.toString()}`, name: file.name, pixels: { width, height, data },
+    return { photoId: `${file.name}:${file.size.toString()}:${file.lastModified.toString()}`, name: file.name, pixels,
+      working: drawAt(bitmap, RECORDED_TRY_WORKING_EDGE), judge: drawSized(bitmap, judge.width, judge.height),
       photoSize: { width: bitmap.width, height: bitmap.height } };
   } finally {
     bitmap.close();
