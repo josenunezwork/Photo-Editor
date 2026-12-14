@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 //
-// UX13 C3: the finder explained its keys in a 24-word sentence above the list.
-// The keys now sit in one short visible line, and the full sentence is the
-// search field's accessible description, so a screen reader still hears every
-// key and no fact is dropped.
+// Open Documents key help and empty-count copy:
+// - The keys appear once as a single short visible line that also serves as
+//   the search field's accessible description (no second sr-only copy).
+// - When no documents are open, the count line says "No open documents" once
+//   (never "0 documents shown of 0", and not echoed a second time in status).
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -51,20 +52,56 @@ describe('Open Documents key help', () => {
     expect((freshSearch as HTMLInputElement).value).toBe('');
   });
 
-  it('shows the keys in one short line and keeps the full sentence as the field description', async () => {
+  it('shows the keys once as both the visible line and the search field description', async () => {
     render(<TooltipProvider><DocumentNavigator activeTabId="a" busy={false} onActivate={vi.fn(async () => true)} open showTrigger={false} tabs={[tab]} /></TooltipProvider>);
 
     const search = await screen.findByRole('combobox', { name: copy.search });
     const description = document.getElementById(search.getAttribute('aria-describedby') ?? '');
 
-    expect(description?.textContent).toBe(copy.keyboardHint);
-    expect(description?.className).toContain('sr-only');
-    // One line a person reads, not a second copy a screen reader hears.
     const short = screen.getByText(copy.keyboardHintShort);
-    expect(short.getAttribute('aria-hidden')).toBe('true');
+    expect(description).toBe(short);
+    expect(short.getAttribute('aria-hidden')).toBeNull();
+    expect(short.className).not.toContain('sr-only');
+    expect(screen.getAllByText(copy.keyboardHintShort)).toHaveLength(1);
+    expect(screen.queryByText(copy.keyboardHint)).toBeNull();
     expect(copy.keyboardHintShort.split(/\s+/u).length).toBeLessThanOrEqual(12);
-    // The long sentence is printed nowhere a person reads it.
-    expect(screen.getAllByText(copy.keyboardHint)).toEqual([description]);
+  });
+
+  it('shows "No open documents" once and omits "0 documents shown of 0" when no documents are open', async () => {
+    render(<TooltipProvider><DocumentNavigator activeTabId={null} busy={false} onActivate={vi.fn(async () => true)} open showTrigger={false} tabs={[]} /></TooltipProvider>);
+
+    await screen.findByRole('combobox', { name: copy.search });
+    // Wait past ANNOUNCEMENT_SETTLE_MS (350 ms) to verify the status live region does not repeat the count.
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+    });
+
+    expect(screen.getAllByText('No open documents')).toHaveLength(1);
+    expect(screen.queryByText(/0 documents shown of 0/i)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.getAllByText(copy.keyboardHintShort)).toHaveLength(1);
+    expect(screen.queryByText(copy.keyboardHint)).toBeNull();
+  });
+
+  it('keeps the filtered count when documents are open and still announces lost selection if the last document closes', async () => {
+    const user = userEvent.setup();
+    const onActivate = vi.fn(async () => true);
+    const { rerender } = render(<TooltipProvider><DocumentNavigator activeTabId="a" busy={false} onActivate={onActivate} open showTrigger={false} tabs={[tab]} /></TooltipProvider>);
+
+    const search = await screen.findByRole('combobox', { name: copy.search });
+    await user.type(search, 'no-such-document');
+
+    expect(screen.getByText(copy.resultCount(0, 1))).toBeTruthy();
+    expect(screen.getByText(copy.empty)).toBeTruthy();
+    expect(screen.queryByText('No open documents')).toBeNull();
+
+    await user.clear(search);
+    expect(screen.getByRole('option')).toBeTruthy();
+
+    rerender(<TooltipProvider><DocumentNavigator activeTabId={null} busy={false} onActivate={onActivate} open showTrigger={false} tabs={[]} /></TooltipProvider>);
+
+    expect(screen.getAllByText('No open documents')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe(copy.selectionLost);
   });
 
   it('spells the jump keys for one platform, never both at once', () => {
