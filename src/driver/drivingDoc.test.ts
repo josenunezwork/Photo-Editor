@@ -4,8 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { DRIVE_STEP_KINDS } from '../../scripts/drive/lib/scenario';
-import { DRIVER_ANCHORS } from './driverAnchors';
+import { DRIVE_STEP_KINDS } from '@/../scripts/drive/lib/scenario';
+import { DRIVER_ANCHORS } from '@/driver/driverAnchors';
 
 const root = join(__dirname, '../..');
 const doc = readFileSync(join(root, 'docs/agents/driving-the-app.md'), 'utf8');
