@@ -11,7 +11,7 @@
 
 import { analyseLightBackground, lightBackgroundSubjectMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PartAtlas, PartRef, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
-import { SUBJECT_COMPONENT_LIMITS } from '@/lib/automation/generalImage/roleProgram';
+import { countSubjectProducts, SUBJECT_COMPONENT_LIMITS, type SubjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
 
 export interface RecordedRoleMaskV1 {
   /** A part id `partToSymbolicRole` understands: 'subject', 'backdrop', 'whole-photo', … */
@@ -59,10 +59,9 @@ interface SubjectBlob { area: number; x0: number; x1: number; y0: number; y1: nu
 
 /**
  * The product within a not-backdrop mask: the blob(s) `countSubjectProducts` would count, on its lattice and with its
- * bridge (a shadow, cap or saucer within the bridge stays with the product), weighed in its substantial cells (dust
- * weighs nothing). A blob under `minLargestShare` of the
- * largest (a crumb, dust, a line of caption glyphs) and a caption banner in a top or bottom band apart from the
- * product (its own caption rule) are dropped. Returns `alpha` itself when nothing is dropped, so a plain photo's
+ * bridge (a shadow, cap or saucer within the bridge stays with the product), weighed in its substantial cells. Specks
+ * and dust are dropped, as is a blob under `minLargestShare` of the largest (a crumb, a line of caption glyphs) and a
+ * caption banner smaller than the product, in a top or bottom band apart from it (the counter's caption rule). Returns `alpha` itself when nothing is dropped, so a plain photo's
  * mask is unchanged to the byte.
  */
 export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, height: number): Uint8Array {
@@ -72,11 +71,10 @@ export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, heig
   const cellX = new Int32Array(width);
   for (let x = 0; x < width; x++) cellX[x] = Math.min(grid - 1, Math.floor((x * grid) / width));
   const cellRow = (y: number) => Math.min(grid - 1, Math.floor((y * grid) / height)) * grid;
-  // As `countSubjectProducts`: a cell is on if any pixel in it is on; it WEIGHS 1 only when it holds a pixel of an
-  // 8-connected pixel component (runs joined 8-connected or a knight's move apart) spanning `substantialCells` cell
-  // sides. A speck or a dust clump weighs nothing, so dust can never outweigh a product.
-  const on = new Uint8Array(cells);
-  const runX0: number[] = [], runX1: number[] = [], runRow: number[] = [], up: number[] = [];
+  // As `countSubjectProducts`: a cell WEIGHS 1 only when it holds a pixel of an 8-connected pixel component (runs
+  // joined 8-connected or a knight's move apart) spanning `substantialCells` cell sides. Unlike the counter, a speck
+  // or dust clump is dropped outright: it neither weighs, nor bridges, nor stays in the product.
+  const runX0: number[] = [], runX1: number[] = [], runRow: number[] = [], rowOf: number[] = [], up: number[] = [];
   const boxX0: number[] = [], boxX1: number[] = [], boxY0: number[] = [], boxY1: number[] = [];
   const root = (i: number): number => {
     while (up[i] !== i) { up[i] = up[up[i]!]!; i = up[i]!; }
@@ -98,9 +96,8 @@ export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, heig
       const x0 = x;
       while (x + 1 < width && alpha[base + x + 1]! > 127) x++;
       const id = runX0.length;
-      runX0.push(x0); runX1.push(x); runRow.push(row); up.push(id);
+      runX0.push(x0); runX1.push(x); runRow.push(row); rowOf.push(y); up.push(id);
       boxX0.push(x0); boxX1.push(x); boxY0.push(y); boxY1.push(y);
-      on.fill(1, row + cellX[x0]!, row + cellX[x]! + 1);
       while (p < aboveEnd && runX1[p]! < x0 - 2) p++;
       for (let q = p; q < aboveEnd && runX0[q]! <= x + 2; q++) join(q, id);
       while (p2 < above && runX1[p2]! < x0 - 1) p2++;
@@ -111,17 +108,23 @@ export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, heig
   if (runX0.length === 0) return alpha;
   const minSpan = Math.max(2, (substantialCells * Math.min(width, height)) / grid);
   const weight = new Uint8Array(cells);
+  const speck = new Uint8Array(runX0.length);
+  let specks = 0;
   for (let i = 0; i < runX0.length; i++) {
     const r = root(i);
     if (Math.max(boxX1[r]! - boxX0[r]!, boxY1[r]! - boxY0[r]!) + 1 >= minSpan) weight.fill(1, runRow[i]! + cellX[runX0[i]!]!, runRow[i]! + cellX[runX1[i]!]! + 1);
+    else { speck[i] = 1; specks += 1; }
   }
+  // Only specks: nothing to choose between.
+  if (specks === runX0.length) return alpha;
   const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
   const rx = Math.max(1, Math.round((halfBridge * grid) / width));
   const ry = Math.max(1, Math.round((halfBridge * grid) / height));
   const grown = new Uint8Array(cells);
   for (let y = 0; y < grid; y++) {
     for (let x = 0; x < grid; x++) {
-      if (!on[y * grid + x]) continue;
+      // Specks and dust are never the product and never join it: only substantial cells grow and connect.
+      if (!weight[y * grid + x]) continue;
       for (let yy = Math.max(0, y - ry); yy <= Math.min(grid - 1, y + ry); yy++) {
         grown.fill(1, yy * grid + Math.max(0, x - rx), yy * grid + Math.min(grid - 1, x + rx) + 1);
       }
@@ -139,8 +142,8 @@ export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, heig
     while (stack.length > 0) {
       const index = stack.pop()!;
       const x = index % grid, y = (index - x) / grid;
-      if (on[index]) {
-        blob.area += weight[index]!;
+      if (weight[index]) {
+        blob.area += 1;
         blob.x0 = Math.min(blob.x0, x); blob.x1 = Math.max(blob.x1, x);
         blob.y0 = Math.min(blob.y0, y); blob.y1 = Math.max(blob.y1, y);
       }
@@ -154,7 +157,7 @@ export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, heig
       }
     }
   }
-  if (blobs.length <= 1) return alpha;
+  if (blobs.length <= 1 && specks === 0) return alpha;
   // The caption banner rule of `countSubjectProducts`: centred, near full width, short, in a top or bottom band.
   const isCaption = (b: SubjectBlob) => {
     const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
@@ -168,19 +171,24 @@ export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, heig
   const nonCaption = blobs.filter((b) => b.area > 0 && !isCaption(b));
   const largestNonCaption = Math.max(0, ...nonCaption.map((b) => b.area));
   const major = nonCaption.filter((b) => b.area >= minLargestShare * largestNonCaption);
-  const droppedCaption = (b: SubjectBlob) => isCaption(b) && major.length > 0
+  // A caption is smaller than the product it labels: a wide product in a bottom band is never dropped for a crumb.
+  const droppedCaption = (b: SubjectBlob) => isCaption(b) && b.area < largestNonCaption && major.length > 0
     && major.every((o) => b.y1 < o.y0 || b.y0 > o.y1) && major.some((o) => Math.min(b.x1, o.x1) >= Math.max(b.x0, o.x0));
   const largest = Math.max(0, ...blobs.filter((b) => !droppedCaption(b)).map((b) => b.area));
-  // Nothing substantial (only specks): nothing to choose between.
-  if (largest === 0) return alpha;
   const keep = blobs.map((b) => !droppedCaption(b) && b.area >= minLargestShare * largest);
-  if (keep.every(Boolean)) return alpha;
+  if (specks === 0 && keep.every(Boolean)) return alpha;
   const out = alpha.slice();
+  // Specks go; then every pixel in a dropped blob's cells (soft edges included).
+  for (let i = 0; i < runX0.length; i++) {
+    if (!speck[i]) continue;
+    const base = rowOf[i]! * width;
+    out.fill(0, base + runX0[i]!, base + runX1[i]! + 1);
+  }
   for (let y = 0; y < height; y++) {
     const row = cellRow(y), base = y * width;
     for (let x = 0; x < width; x++) {
       const id = label[row + cellX[x]!]!;
-      if (out[base + x]! > 0 && (id === 0 || !keep[id - 1])) out[base + x] = 0;
+      if (id > 0 && !keep[id - 1] && out[base + x]! > 0) out[base + x] = 0;
     }
   }
   return out;
@@ -208,6 +216,13 @@ export function recordedRoleAtlasFromPixelsV1(sample: RecordedRoleSampleV1): Par
     parts.push({ id: 'backdrop', alpha: notBackdrop.map((value) => 255 - value), reliable: true });
   }
   return recordedRoleAtlasFromMasksV1(width, height, parts);
+}
+
+/** Products on a frame, counted as the binding counts them (`countSubjectProducts` on this file's product mask). */
+export function recordedProductsOnV1(sample: RecordedRoleSampleV1): SubjectProductsV1 {
+  const notBackdrop = notBackdropMask(sample);
+  return notBackdrop ? countSubjectProducts(recordedDominantSubjectV1(notBackdrop, sample.width, sample.height), sample.width, sample.height)
+    : { count: 0, ambiguous: false };
 }
 
 /**

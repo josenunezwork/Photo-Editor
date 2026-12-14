@@ -243,3 +243,54 @@ describe('one judge: review round 1', () => {
     expect(await verdictsOf(automation([brighten], [ONE_PRODUCT]), boxAndWire)).toEqual({ role: 'held', tryThumb: 'held', tryWork: 'held', runner: 'held' });
   });
 });
+
+// Review round 2 (agy-neon R2-F1..F3).
+const brightenBackdrop = {
+  id: 's1', say: 'Brighten the background', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+  literal: { id: 's1', kind: 'adjust', intent: 'Brighten', where: { role: 'backdrop' }, node: { type: 'brightness-contrast', params: { brightness: 0.4 } } },
+  binding: { kind: 'role', where: { role: 'backdrop' } }, status: 'decided',
+} as unknown as RecordedStepV1;
+
+describe('one judge: review round 2', () => {
+  it('R2-F1: dust spread over the whole backdrop is not the product, even where it touches it', async () => {
+    const W = 1000;
+    let seed = 11;
+    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const full = paint(W, W, (x, y) => {
+      if (x >= 150 && x < 350 && y >= 400 && y < 600) return [60, 60, 60];
+      if (rand() < 0.015) return [150, 150, 150];
+      return [246, 246, 246];
+    });
+    const subject = roleAtlas.recordedRoleAtlasFromPixelsV1(full).getMask({ part: 'subject' }, 'working')!;
+    let dustOnRight = 0;
+    for (let y = 0; y < W; y++) for (let x = 700; x < W; x++) if (subject[y * W + x]! > 127) dustOnRight++;
+    expect({ productCenter: subject[500 * W + 250], dustOnRight, verdicts: await verdictsOf(automation([brighten]), full) }).toEqual({
+      productCenter: 255, dustOnRight: 0, verdicts: { role: 'applies', tryThumb: 'applies', tryWork: 'applies', runner: 'applies' },
+    });
+  });
+
+  it('R2-F2: a wide bottom-band product is never dropped as a caption in favour of a crumb', async () => {
+    const ruler = paint(S, S, (x, y) => {
+      if (x >= 100 && x < 860 && y >= 830 && y < 910) return PRODUCT;
+      if (x >= 450 && x < 466 && y >= 200 && y < 216) return [80, 80, 80];
+      return BACKDROP;
+    });
+    const subject = roleAtlas.recordedRoleAtlasFromPixelsV1(ruler).getMask({ part: 'subject' }, 'working')!;
+    expect({ rulerCenter: subject[870 * S + 480], crumbCenter: subject[208 * S + 458], verdicts: await verdictsOf(automation([brighten]), ruler) }).toEqual({
+      rulerCenter: 255, crumbCenter: 0, verdicts: { role: 'applies', tryThumb: 'applies', tryWork: 'applies', runner: 'applies' },
+    });
+  });
+
+  it('R2-F3: under "Only photos with one product", products are counted on the working copy too', async () => {
+    const boxAndWire = paint(S, S, (x, y) => {
+      if (x >= 80 && x < 360 && y >= 240 && y < 720) return PRODUCT;
+      if (x >= 560 && x < 900 && y >= 200 && y < 760 && ((x - 560) % 24 === 0 || y === 759)) return [30, 30, 30];
+      return BACKDROP;
+    });
+    const { role, tryWork, runner } = await verdictsOf(automation([brightenBackdrop], [ONE_PRODUCT]), boxAndWire);
+    expect({ role, tryWork, runner }).toEqual({ role: 'held', tryWork: 'held', runner: 'held' });
+    const tried = await recordedReplayDraftPhotoV1(automation([brighten], [ONE_PRODUCT]), { photoId: 'p', name: 'p',
+      pixels: shrink(boxAndWire, 160), working: shrink(boxAndWire, 768) });
+    expect(tried.steps[0]!.reason).not.toBe(RECORDED_HOLD_REASON_COPY['part-missing']);
+  });
+});
