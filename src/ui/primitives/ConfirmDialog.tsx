@@ -20,7 +20,10 @@ interface ConfirmDialogProps {
 }
 
 export const CONFIRM_DIALOG_ACCESSIBILITY = {
+  /** Outside clicks never close a confirmation. */
   dismissable: false,
+  /** On a Mac, Escape is Cancel: it closes an idle confirmation, never one whose action is running. */
+  escapeCancels: 'when-idle',
   initialFocusTarget: 'cancel',
   role: 'alertdialog',
   showCloseButton: false,
@@ -89,6 +92,7 @@ export function ConfirmDialog({
       description={body}
       descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
       dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
+      escapeDismissable={!confirming}
       initialFocusRef={cancelButtonRef}
       onOpenChange={onOpenChange}
       overlayClassName={overlayClassName}
