@@ -37,6 +37,12 @@ function labelFor(kind: SelectionKind): string {
   return CANDIDATES.find((candidate) => candidate.value === kind)?.label ?? 'Local selection';
 }
 
+function findTargetLabel(kind: SelectionKind): string {
+  if (kind === 'subject') return 'Subject';
+  if (kind === 'background') return 'Background';
+  return 'Sky';
+}
+
 export function localSegmentationSelectionCoverage(candidate: LocalSegmentationSelectionCandidate): Uint8Array | null {
   const alpha = readLocalSegmentationSelectionCandidateAlpha8(candidate);
   if (!alpha) return null;
@@ -133,6 +139,10 @@ export function LocalSegmentationSelectionDialog({
     context.putImageData(image, 0, 0);
   }, [binding.height, binding.width, candidate, rgba]);
 
+  const targetLabel = findTargetLabel(kind);
+  const strictnessPercent = Math.round(threshold * 100);
+  const findButtonLabel = candidate ? 'Find Again' : `Find ${targetLabel}`;
+
   const generate = async () => {
     if (busy) return;
     controllerRef.current?.abort();
@@ -140,19 +150,19 @@ export function LocalSegmentationSelectionDialog({
     controllerRef.current = controller;
     setCandidate(null);
     setBusy(true);
-    setMessage('Generating a local candidate…');
+    setMessage(`Finding ${targetLabel.toLowerCase()}…`);
     try {
       const runtime = suppliedRuntime ?? runtimeRef.current ?? new LocalSegmentationRuntime();
       runtimeRef.current = runtime;
       const next = await runtime.segmentSelection({ binding, rgba, kind, threshold, signal: controller.signal });
       if (controller.signal.aborted || controllerRef.current !== controller) return;
       setCandidate(next);
-      setMessage(`${labelFor(kind)} candidate ready. Inspect the blue overlay before using it.`);
+      setMessage(`${targetLabel} preview ready. Check the blue area before using it.`);
     } catch (error) {
       if (controller.signal.aborted || error instanceof LocalSegmentationCancelledError) {
-        setMessage('Local candidate generation was cancelled.');
+        setMessage('Selection search stopped.');
       } else {
-        setMessage('This device could not generate a local candidate. Try another candidate or continue with manual selection tools.');
+        setMessage("This device couldn't find that selection. Try another option or use the manual selection tools.");
       }
     } finally {
       if (controllerRef.current === controller) setBusy(false);
@@ -163,7 +173,7 @@ export function LocalSegmentationSelectionDialog({
     controllerRef.current?.abort();
     controllerRef.current = null;
     setBusy(false);
-    setMessage('Local candidate generation was cancelled.');
+    setMessage('Selection search stopped.');
     requestAnimationFrame(() => generateButtonRef.current?.focus());
   };
 
@@ -177,14 +187,14 @@ export function LocalSegmentationSelectionDialog({
     const token = mintLocalSegmentationSelectionAcceptanceToken(candidate, binding);
     if (!token) {
       setCandidate(null);
-      setMessage('The document changed. Generate and review a fresh local candidate.');
+      setMessage('The photo changed. Find the selection again before using it.');
       return;
     }
     const accepted = await consumeLocalSegmentationSelectionAcceptanceToken(token, candidate, binding);
     const alpha = accepted ? readAcceptedLocalSegmentationSelectionAlpha8(accepted) : null;
     if (!accepted || !alpha) {
       setCandidate(null);
-      setMessage('The document changed before this candidate could be accepted. Generate a fresh local candidate.');
+      setMessage('The photo changed before the selection could be applied. Find it again first.');
       return;
     }
     const coverage = Float32Array.from(alpha, (value) => value / 255);
@@ -193,33 +203,33 @@ export function LocalSegmentationSelectionDialog({
 
   return (
     <Dialog
-      description="Runs the bundled model only on this device. Review the preview before it becomes an ordinary document selection."
+      description="Runs only on this device. Check the preview before turning it into a selection."
       onOpenChange={handleOpenChange}
       open={open}
       title="Select Subject, Background, or Sky"
     >
       <div aria-busy={busy} className="grid gap-3">
-        <p className="text-[12px] leading-5 text-secondary">No image bytes leave this device. This local candidate cannot choose a treatment or modify pixels; accepting it only creates a normal selection you can refine, feather, invert, or turn into a mask.</p>
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,auto)]">
+        <p className="text-[12px] leading-5 text-secondary">Nothing leaves this device. This only makes a selection. It doesn&apos;t change any pixels. You can refine, feather, invert, or turn it into a mask.</p>
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,1fr)]">
           <label className="grid gap-1 text-[11px] text-muted">
-            Candidate
-            <select aria-label="Local selection candidate" className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-primary" disabled={busy} onChange={(event) => { setKind(event.target.value as SelectionKind); setCandidate(null); setMessage('Candidate settings changed. Generate a fresh local candidate.'); }} value={kind}>
+            What to select
+            <select aria-label="What to select" className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-primary" disabled={busy} onChange={(event) => { setKind(event.target.value as SelectionKind); setCandidate(null); setMessage('Settings changed. Find the selection again to update the preview.'); }} value={kind}>
               {CANDIDATES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
             </select>
           </label>
           <label className="grid gap-1 text-[11px] text-muted">
-            Confidence {threshold.toFixed(2)}
-            <input aria-label="Local selection confidence" className="focus-ring min-h-11 accent-accent" disabled={busy} max="0.8" min="0.35" onChange={(event) => { setThreshold(Number(event.target.value)); setCandidate(null); setMessage('Candidate settings changed. Generate a fresh local candidate.'); }} step="0.05" type="range" value={threshold} />
+            Strictness {strictnessPercent}% · higher selects less
+            <input aria-label="Selection strictness" aria-valuetext={`${strictnessPercent}%`} className="focus-ring min-h-11 accent-accent" disabled={busy} max="0.8" min="0.35" onChange={(event) => { setThreshold(Number(event.target.value)); setCandidate(null); setMessage('Settings changed. Find the selection again to update the preview.'); }} step="0.05" type="range" value={threshold} />
           </label>
         </div>
-        {kind === 'sky-estimate' ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">Sky is an experimental local top-edge estimate, not a model class. Inspect its boundary carefully.</p> : null}
-        {candidate ? <canvas aria-label="Local selection candidate overlay" className="max-h-[55vh] w-full rounded border border-border bg-canvas object-contain" ref={canvasRef} role="img" /> : <div className="rounded border border-border bg-input p-4 text-[12px] text-muted">Generate a candidate to review its exact local overlay.</div>}
+        {kind === 'sky-estimate' ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">Sky is an experimental estimate along the top edge. Check its boundary carefully.</p> : null}
+        {candidate ? <canvas aria-label="Selection preview overlay" className="max-h-[55vh] w-full rounded border border-border bg-canvas object-contain" ref={canvasRef} role="img" /> : <div className="rounded border border-border bg-input p-4 text-[12px] text-muted">Choose Find {targetLabel} to preview the selection.</div>}
         {message ? <p aria-live="polite" className="text-[12px] text-secondary" role="status">{message}</p> : null}
       </div>
       <div className={DIALOG_FOOTER_CLASS}>
-        {busy ? <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={cancelGeneration} type="button">Cancel Local Generation</button> : null}
+        {busy ? <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={cancelGeneration} type="button">Stop</button> : null}
         <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => handleOpenChange(false)} type="button">Cancel</button>
-        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={busy} onClick={() => void generate()} ref={generateButtonRef} type="button">Generate Locally</button>
+        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={busy} onClick={() => void generate()} ref={generateButtonRef} type="button">{findButtonLabel}</button>
         <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-45" disabled={!candidate || busy} onClick={() => void accept('selection')} ref={useSelectionButtonRef} type="button">Use Selection</button>
         <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={!candidate || busy || candidate?.selectionDescriptor.candidate !== 'subject'} onClick={() => void accept('remove-background')} type="button">Remove Background…</button>
       </div>
