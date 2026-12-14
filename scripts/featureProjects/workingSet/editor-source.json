@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "82c881812bb3236d3a9643e3027ef3ff13522ed8",
-  "editorRevision": "82c881812bb3236d3a9643e3027ef3ff13522ed8",
+  "qualifiedBase": "66d29af412943faf99178f66211fdf83a3fc62d0",
+  "editorRevision": "66d29af412943faf99178f66211fdf83a3fc62d0",
   "files": [
     {
       "path": "index.html",
@@ -7846,8 +7846,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedModelCompile.ts",
-      "sha256": "b24182bac2deacc7e1dd01addb816c9d82567d43de36ccee8f5e59cf87ec79ce",
-      "bytes": 27717
+      "sha256": "7a6bcab750c67c3e54c292fef0551fdc985a2d661db948ee3220511386df19f9",
+      "bytes": 27857
     },
     {
       "path": "src/lib/automation/recorded/recordedProjectRun.ts",
@@ -17346,8 +17346,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedSheetModel.ts",
-      "sha256": "5b832ef1a7ec29556a39fbc59275ee1221c10a3a5df73776b643dced4dc5f84d",
-      "bytes": 27672
+      "sha256": "109dc6e8e82c626087882755146fbe9cdf44f1198e9cd5e42350778025738d2e",
+      "bytes": 30390
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedAskSources.ts",
