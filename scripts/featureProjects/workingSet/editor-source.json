@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dc25bae5d2957d1cc61642980062f3914baecbb3",
-  "editorRevision": "dc25bae5d2957d1cc61642980062f3914baecbb3",
+  "qualifiedBase": "4feeabcbee59c4155481ed77d036a239c2029f78",
+  "editorRevision": "4feeabcbee59c4155481ed77d036a239c2029f78",
   "files": [
     {
       "path": "index.html",
@@ -11731,13 +11731,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx",
-      "sha256": "2d44dae6813d09f9cd67ff03d2cae5c54664b7e324687d253ba0e402784e2d68",
-      "bytes": 5708
+      "sha256": "df2b8e04183f8870e58f3222ab8b29b4e821e3a127760cee81bbff898a2d108a",
+      "bytes": 6110
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx",
-      "sha256": "30e519b06a4bb21271d41a20a64af71cad4776951980e1c6a90b03c0dfc9c28e",
-      "bytes": 11877
+      "sha256": "452921dfbbabd9579ba928f6a29ee5da04d7ce69ac1bd60e5c9a36fa8f7d7fbd",
+      "bytes": 11899
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
@@ -12016,8 +12016,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetCopy.ts",
-      "sha256": "b71d8821b1ccb3a915d389e880667e4fde36b7cbd2d2d35c5575ef36746c70b6",
-      "bytes": 22712
+      "sha256": "8e4240232397695b040e674c931984e66920e08d65ce8a5be911d31343ab2382",
+      "bytes": 22901
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts",
@@ -16141,8 +16141,8 @@
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "03232c9abe2f9fd2ea9bfd680feab69a50ce6aeeda680aa8b5e8bfaabbe66dd6",
-      "bytes": 32883
+      "sha256": "12246e0973ddcacb4c789d35b09db43b7a13149c52c2731b09cb055d04b1c952",
+      "bytes": 33887
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
@@ -17841,8 +17841,8 @@
     },
     {
       "path": "src/ui/projects/ProjectTriageResults.tsx",
-      "sha256": "9eefb08cd208a8bcdb0077537c58a7d06f97c752746dcaba685cd4fe9d6429c5",
-      "bytes": 2640
+      "sha256": "29e8d3062e974b562a8c969a41b07d07f1a29a97d5f212732242784d724b6d05",
+      "bytes": 2804
     },
     {
       "path": "src/ui/projects/ProjectVersionEvictionDialog.tsx",
