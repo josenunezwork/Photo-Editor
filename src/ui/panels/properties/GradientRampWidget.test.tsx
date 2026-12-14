@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { GradientRamp } from '@/model/AdjustmentNode';
@@ -22,6 +23,12 @@ function renderWidget(value: GradientRamp) {
   const onSet = vi.fn<(next: GradientRamp) => void>();
   render(<GradientRampWidget createGesture={() => null} onSet={onSet} ramp={value} />);
   return onSet;
+}
+
+/** A parent that stores what the widget writes, as ParamControl's store does. */
+function StatefulWidget({ initial }: { initial: GradientRamp }) {
+  const [value, setValue] = useState(initial);
+  return <GradientRampWidget createGesture={() => null} onSet={setValue} ramp={value} />;
 }
 
 afterEach(cleanup);
@@ -93,5 +100,46 @@ describe('GradientRampWidget', () => {
     fireEvent.change(color, { target: { value: '#330000' } });
     expect(onSet).toHaveBeenCalledTimes(1);
     expect(onSet.mock.calls[0]![0].stops.find((stop) => stop.id === 'stop-0')?.color).toBe('#330000');
+  });
+
+  it('keeps focus on a remaining Remove button after removing a stop', () => {
+    render(<StatefulWidget initial={ramp(4)} />);
+    const remove = screen.getByRole('button', { name: 'Remove gradient stop 3' });
+    remove.focus();
+    act(() => { fireEvent.click(remove); });
+    expect(screen.getAllByRole('button', { name: /^Remove gradient stop/ }).length).toBe(3);
+    expect(document.activeElement).not.toBe(document.body);
+    // The previous stop (now stop 2) takes focus.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove gradient stop 2' }));
+  });
+
+  it('moves focus to the next stop when the first stop is removed', () => {
+    render(<StatefulWidget initial={ramp(4)} />);
+    const remove = screen.getByRole('button', { name: 'Remove gradient stop 1' });
+    remove.focus();
+    act(() => { fireEvent.click(remove); });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove gradient stop 1' }));
+    expect(document.activeElement?.getAttribute('data-gradient-stop-id')).toBe('stop-1');
+  });
+
+  it('moves focus to Add Stop when the remaining Remove buttons become unavailable', () => {
+    render(<StatefulWidget initial={ramp(3)} />);
+    const remove = screen.getByRole('button', { name: 'Remove gradient stop 2' });
+    remove.focus();
+    act(() => { fireEvent.click(remove); });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add Stop' }));
+  });
+
+  it('keeps focus on Add Stop when it reaches the stop limit', () => {
+    render(<StatefulWidget initial={ramp(31)} />);
+    const add = screen.getByRole('button', { name: 'Add Stop' });
+    expect(add.getAttribute('aria-disabled')).toBeNull();
+    add.focus();
+    act(() => { fireEvent.click(add); });
+    expect(screen.getAllByRole('button', { name: /^Remove gradient stop/ }).length).toBe(32);
+    expect(document.activeElement).toBe(add);
+    expect(add.isConnected).toBe(true);
+    expect(add.getAttribute('aria-disabled')).toBe('true');
   });
 });
