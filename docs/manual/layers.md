@@ -51,7 +51,7 @@ list is the layer painted last.
 
 A **Smart Object** is the same pattern again: a raster layer carrying a placed-document sidecar. It
 is named by its kind wherever the panel names a layer — the row tooltip, the copyable stack summary,
-the copyable active-layer status, the Properties header and the status bar all read *Smart Object
+the copyable active-layer status, the Inspector header and the status bar all read *Smart Object
 layer* rather than *Raster layer*.
 
 Text and vector layers are raster layers with an extra sidecar, which is why they accept raster
@@ -719,7 +719,7 @@ The range strips show the ranges, not a preview of the photo.
 Resetting a range or restoring the original values changes only what is in the dialog. **Apply Ranges** commits both bands
 and the channel as one edit with one Undo step; if nothing changed, nothing is added.
 Closing without applying leaves the layer unchanged. If the layer changes while the dialog is open,
-close it and open it again from Properties. The quick tracks and their controls still work.
+close it and open it again from Inspector. The quick tracks and their controls still work.
 
 Boundaries worth knowing:
 
