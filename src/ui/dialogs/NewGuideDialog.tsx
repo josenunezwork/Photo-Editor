@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DialogButtons, Dialog, DraftNumberInput, Select } from '@/ui/primitives';
 import type { GuideOrientation } from '@/model/Guide';
 
-import { NEW_GUIDE_DIALOG_COPY } from './newGuideDialogCopy';
+import { NEW_GUIDE_DIALOG_COPY, axisClampedNoticeText } from './newGuideDialogCopy';
 import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
 export function NewGuideDialog({
@@ -73,8 +73,17 @@ export function NewGuideDialog({
               const nextMaximum = next === 'vertical' ? documentWidth : documentHeight;
               // A tall document switched to the short axis used to strand a
               // position the dialog would then refuse to submit.
+              // The clamp says why, like a typed value that clamps.
               if (nextMaximum !== null && position > nextMaximum) {
                 onPositionChange(nextMaximum);
+                setNotice(axisClampedNoticeText(
+                  next === 'vertical' ? 'X position' : 'Y position',
+                  position,
+                  nextMaximum,
+                  next === 'vertical' ? 'width' : 'height',
+                ));
+              } else {
+                setNotice(null);
               }
               onOrientationChange(next);
             }}
