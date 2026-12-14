@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "93dbd2900f65e14d300d127c934f03bfa301eb28",
-  "editorRevision": "93dbd2900f65e14d300d127c934f03bfa301eb28",
+  "qualifiedBase": "224888678eefef9e89321119b96101147c9534df",
+  "editorRevision": "224888678eefef9e89321119b96101147c9534df",
   "files": [
     {
       "path": "index.html",
@@ -17006,8 +17006,8 @@
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
-      "sha256": "ad343e57d3d0a70c9b8480850c3b1b8b7879af1eb2c9ad2f0d155b1f51e07b51",
-      "bytes": 6828
+      "sha256": "a4eebfe1bde0d82c21349fad1f72fb5f9c0fdf7d0b914bd3d62bd9d8b4778076",
+      "bytes": 7195
     },
     {
       "path": "src/ui/panels/properties/SaveLookWorkspace.tsx",
@@ -17016,13 +17016,13 @@
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectStateControls.tsx",
-      "sha256": "6b521e10475bbe070a178b3904c419d08b5e67a5f8e4ee4ea21406abfe3062b8",
-      "bytes": 1565
+      "sha256": "680c74cce64bf5a654339216dd8f73d792c39db8ed6143cbaee3c56f186129a2",
+      "bytes": 1709
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectToolbar.tsx",
-      "sha256": "a2983f181fa288c47bf79e5508daa2bed860e62945ba4696529d905bae9b60c7",
-      "bytes": 8081
+      "sha256": "b09382fa3c9be2467a0acb020073612d324b914c86f8d2cba2a4edcd52386eef",
+      "bytes": 8089
     },
     {
       "path": "src/ui/panels/properties/TextMetricField.tsx",
@@ -17121,8 +17121,8 @@
     },
     {
       "path": "src/ui/panels/properties/effectWorkspaceCopy.ts",
-      "sha256": "10f083cc8615fa665119edb3d22b731a35a0234d35b04276ee7f4f449a201f00",
-      "bytes": 5119
+      "sha256": "7cba93f225ef8f9b94a30633116c80279b5a9d06d29b3c4f4ec152272f00daf2",
+      "bytes": 5422
     },
     {
       "path": "src/ui/panels/properties/gradientRampReviewCopy.ts",
@@ -17156,8 +17156,8 @@
     },
     {
       "path": "src/ui/panels/properties/rangeAdjustmentCopy.ts",
-      "sha256": "9fb9adbaeb2843a8a80ae486a5370d68170b7a2897ab2f87c68daf9033c6c31f",
-      "bytes": 487
+      "sha256": "af6e0af6fbc71a0aceae14b5dddb52ce37e1a8d97ef3a49e7befc33d7a4b9808",
+      "bytes": 520
     },
     {
       "path": "src/ui/panels/properties/saveLookCopy.ts",
