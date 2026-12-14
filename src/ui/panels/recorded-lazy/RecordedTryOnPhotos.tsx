@@ -19,12 +19,12 @@ export function tryingLabelV1(count: number): string {
 
 /** A clear error naming how many picked photos could not be opened. */
 export function unreadableLabelV1(count: number, of: number): string {
-  if (count >= of) return (of === 1 ? 'The photo could not be read.' : 'None of the ' + countNoun(of, 'photo') + ' could be read.') + ' Try JPEG or PNG files.';
-  return 'Skipped ' + countNoun(count, 'photo') + ' that could not be read.';
+  if (count >= of) return of === 1 ? 'The photo could not be read.' : 'None of the ' + countNoun(of, 'photo') + ' could be read.';
+  return countNoun(count, 'photo') + ' could not be read.';
 }
 
 const THUMB_EDGE = 160;
-const SMALL_BUTTON = 'focus-ring cursor-pointer rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
+const SMALL_BUTTON = 'focus-ring-within cursor-pointer rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
 
 /** Decodes a picked file to a small RGBA thumbnail in the browser. */
 export async function decodeRecordedTryPhotoV1(file: File): Promise<RecordedReplayDraftInputV1> {
@@ -90,10 +90,14 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
   const [unreadable, setUnreadable] = useState({ count: 0, of: 0 });
   // Photos picked and still being opened, so the card shows progress the moment the picker closes.
   const [opening, setOpening] = useState(0);
-  useEffect(() => setUnreadable({ count: 0, of: 0 }), [automation]);
+  // How many photos were picked, when that is more than the limit, so the card can say some were left out.
+  const [pickedCount, setPickedCount] = useState(0);
+  useEffect(() => { setUnreadable({ count: 0, of: 0 }); setPickedCount(0); }, [automation]);
   const pick = (files: FileList | File[] | null) => {
-    const chosen = Array.from(files ?? []).slice(0, RECORDED_REPLAY_DRAFT_MAX_PHOTOS);
+    const picked = Array.from(files ?? []);
+    const chosen = picked.slice(0, RECORDED_REPLAY_DRAFT_MAX_PHOTOS);
     if (chosen.length === 0) return;
+    setPickedCount(picked.length);
     setUnreadable({ count: 0, of: 0 });
     setOpening(chosen.length);
     void Promise.allSettled(chosen.map((file) => withTimeout(decode(file), decodeTimeoutMs))).then((results) => {
@@ -122,6 +126,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
         />
       </label>
       {progress ? <p aria-live="polite" className="text-[11px] text-secondary" role="status">{progress}</p> : null}
+      {pickedCount > RECORDED_REPLAY_DRAFT_MAX_PHOTOS ? <p className="text-[11px] text-secondary">{'Tried the first ' + String(RECORDED_REPLAY_DRAFT_MAX_PHOTOS) + ' of ' + String(pickedCount) + ' photos.'}</p> : null}
       {unreadable.count > 0 ? <p className="text-[11px] text-danger" role="alert">{unreadableLabelV1(unreadable.count, unreadable.of)}</p> : null}
       {state.status === 'done' ? (
         <ul className="space-y-2">
@@ -137,7 +142,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
                     <li className="text-[11px] text-secondary" key={step.stepId}>
                       <span aria-hidden="true">{step.ok ? '✓ ' : '✗ '}</span>
                       <span className="text-primary">{step.say}</span>
-                      <span>{' · ' + (step.ok ? RECORDED_REPLAY_DRAFT_COPY.applies : step.reason ?? '')}</span>
+                      {step.ok ? <span className="sr-only">{RECORDED_REPLAY_DRAFT_COPY.applies}</span> : <span>{' · ' + (step.reason ?? '')}</span>}
                     </li>
                   ))}
                 </ol>
