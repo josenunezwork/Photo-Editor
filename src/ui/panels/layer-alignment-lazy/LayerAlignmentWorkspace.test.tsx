@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { useEditorStore } from '@/state/editorStore';
+import { LayerAlignmentWorkspace, type LayerAlignmentWorkspaceProps } from './LayerAlignmentWorkspace';
+import type { LayerAlignmentReview, LayerAlignmentRow } from './layerAlignmentReviewModel';
+import { LAYER_ALIGNMENT_REVIEW_COPY as COPY } from './layerAlignmentReviewCopy';
+
+afterEach(() => { cleanup(); useEditorStore.setState({ layerThumbnails: {} }); });
+
+const choices = { left: { x: 0, y: 5 }, right: { x: 60, y: 5 }, top: { x: 10, y: 0 }, bottom: { x: 10, y: 70 },
+  'horizontal-center': { x: 30, y: 5 }, 'vertical-center': { x: 10, y: 35 } };
+const row = (id: string, extra: Partial<LayerAlignmentRow> = {}): LayerAlignmentRow => ({
+  id, path: id + ' path', current: { x: 10, y: 5 }, hidden: false, collapsed: false, transformed: false, block: null,
+  choices: { canvas: choices, selection: null }, ...extra,
+});
+const review = (extra: Partial<LayerAlignmentReview> = {}): LayerAlignmentReview => ({
+  memberIds: ['a', 'b'], members: [row('a'), row('b')], reason: null,
+  bounds: { canvas: { x: 0, y: 0, w: 100, h: 80 }, selection: null }, ...extra,
+});
+function open(props: Partial<LayerAlignmentWorkspaceProps> = {}) {
+  const onApply = vi.fn();
+  render(<LayerAlignmentWorkspace bindContent={() => {}} documentName="scene" message="" onApply={onApply} onClose={() => {}}
+    onPresent={() => true} phase="ready" review={review()} {...props} />);
+  return { onApply };
+}
+const closedDetailsText = () => [...document.querySelectorAll('details:not([open])')].map((node) => node.textContent ?? '').join('\n');
+
+describe('Align Layers review', () => {
+  it('shows an icon tile, a short subtitle and one diagram card per alignment', () => {
+    open();
+    expect(document.querySelector('[data-dialog-icon-tile]')).toBeTruthy();
+    expect(screen.getByText(COPY.subtitle)).toBeTruthy();
+    expect(document.querySelectorAll('[data-align-diagram]').length).toBe(6);
+  });
+
+  it('applies the chosen alignment and reference', () => {
+    const { onApply } = open();
+    fireEvent.click(screen.getByRole('radio', { name: COPY.kinds.right }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
+    expect(onApply).toHaveBeenCalledWith('right', 'canvas');
+  });
+
+  it('keeps the selection reason and does not apply when the reference is unavailable', () => {
+    const { onApply } = open();
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: COPY.reference })).getByRole('radio', { name: new RegExp(COPY.targets.selection) }));
+    expect(screen.getByText(COPY.selectionUnavailable)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('keeps each blocked layer visible, outside the closed Details', () => {
+    open({ review: review({ members: [row('a'), row('b', { block: COPY.block('locked'), choices: { canvas: null, selection: null } })] }) });
+    expect(screen.getByText(COPY.blockedRow('b path', COPY.block('locked'))).closest('details')).toBeNull();
+  });
+
+  it('moves the explanations behind How it works and keeps them reachable', () => {
+    open();
+    const hidden = closedDetailsText();
+    for (const line of [COPY.description, COPY.behavior, COPY.geometry, COPY.selectionBounds, COPY.complete, COPY.coordinates({ x: 10, y: 5 })]) expect(hidden).toContain(line);
+    expect(screen.getByText(COPY.bounds(0, 0, 100, 80))).toBeTruthy();
+  });
+
+  it('does not change or apply while the review is not ready', () => {
+    const { onApply } = open({ phase: 'running' });
+    fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+});
