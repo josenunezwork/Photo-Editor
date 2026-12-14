@@ -142,6 +142,7 @@ import {
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
+import { guidePositionText, hudPanelWidth, pickedColorDetailText, rotationAngleText } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -463,9 +464,6 @@ import {
   guidePositionAnnouncement,
   guideStrokeStyle,
   guidesWithDraft,
-  pickerSampleSizeShortLabel,
-  pickerSourceShortLabel,
-  pickerTargetShortLabel,
   RulerOverlay,
   strokeDocumentPolylines,
   vectorAnchorsInDocumentSpace,
@@ -4286,9 +4284,13 @@ export function CanvasView() {
       }
 
       const anchor = toScreen({ x: lastPickedColor.x + 0.5, y: lastPickedColor.y + 0.5 });
-      const sampleLabel = pickerSampleSizeShortLabel(lastPickedColor.sampleSize);
-      const detailText = pickerTargetShortLabel(lastPickedColor.target) + ' · ' + pickerSourceShortLabel(lastPickedColor.source) + ' · ' + sampleLabel;
-      const panelWidth = 154;
+      const detailText = pickedColorDetailText(lastPickedColor);
+      // The panel fits its widest line: swatch (39 px) on the left, 10 px on the right.
+      context.font = '12px Inter, system-ui, sans-serif';
+      const hexWidth = context.measureText(lastPickedColor.hex).width;
+      context.font = '10px Inter, system-ui, sans-serif';
+      const detailWidth = context.measureText(detailText).width;
+      const panelWidth = hudPanelWidth([hexWidth, detailWidth], 49, canvasSize.width, 120);
       const panelHeight = 39;
       const panelX = clampNumber(anchor.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
       const panelY = clampNumber(anchor.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
@@ -4325,6 +4327,24 @@ export function CanvasView() {
       context.font = '10px Inter, system-ui, sans-serif';
       context.fillStyle = '#a6a6b0';
       context.fillText(detailText, panelX + 39, panelY + 30);
+    };
+
+    // A one-line readout in the Eyedropper panel's style, offset from a screen point.
+    const drawHudPill = (text: string, anchor: { x: number; y: number }) => {
+      context.font = '11px Inter, system-ui, sans-serif';
+      const pillWidth = hudPanelWidth([context.measureText(text).width], 16, canvasSize.width);
+      const pillHeight = 20;
+      const pillX = clampNumber(anchor.x + 14, 6, Math.max(6, canvasSize.width - pillWidth - 6));
+      const pillY = clampNumber(anchor.y + 14, 6, Math.max(6, canvasSize.height - pillHeight - 6));
+
+      context.setLineDash([]);
+      context.lineWidth = 1;
+      context.fillStyle = 'rgba(31,31,34,0.94)';
+      context.strokeStyle = 'rgba(58,58,66,0.98)';
+      context.fillRect(pillX, pillY, pillWidth, pillHeight);
+      context.strokeRect(pillX + 0.5, pillY + 0.5, pillWidth - 1, pillHeight - 1);
+      context.fillStyle = '#ececf0';
+      context.fillText(text, pillX + 8, pillY + 14);
     };
 
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
@@ -4557,6 +4577,10 @@ export function CanvasView() {
           size: { w: interaction.rect.w, h: interaction.rect.h },
         }), '#5a98ff');
         drawRectMeasurement(interaction.rect);
+
+        if (interaction.mode === 'rotate') {
+          drawHudPill(rotationAngleText(interaction.rotation), toScreen(interaction.current));
+        }
       } else if (activeTool === 'transform' && document) {
         const layer = activeRasterLayer(document);
 
@@ -4591,6 +4615,10 @@ export function CanvasView() {
       }
 
       drawPickedColorHud();
+
+      if (guideDraft && document) {
+        drawHudPill(guidePositionText(guideDraft.orientation, guideDraft.position), toScreen(guideDraft.point));
+      }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
         const source = toScreen(sourcePoint);
