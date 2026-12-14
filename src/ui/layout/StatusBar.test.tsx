@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const canvasActionsMock = vi.hoisted(() => ({
@@ -8,7 +8,11 @@ const canvasActionsMock = vi.hoisted(() => ({
 }));
 
 vi.mock('@/ui/primitives', () => ({
-  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+  Tooltip: ({ children, content }: { children: ReactNode; content?: ReactNode }) => (
+    isValidElement(children) && typeof content === 'string'
+      ? cloneElement(children as ReactElement<Record<string, unknown>>, { 'data-tooltip': content })
+      : <>{children}</>
+  ),
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => canvasActionsMock.current,
@@ -26,6 +30,7 @@ import {
   askAreaHintText,
   toolHintText,
 } from '@/lib/shell/toolHints';
+import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { statusBarLayerMeta } from '@/lib/shell/statusBar';
 import { createBlankDocument, updateLayer } from '@/model/Document';
 import { createTextContent, type Layer } from '@/model/Layer';
@@ -141,7 +146,12 @@ describe('StatusBar', () => {
     expect(footer.getAttribute('data-document-state')).toBe('empty');
     expect(footer.getAttribute('data-experience-mode')).toBe('essentials');
     expect(footer.textContent).toContain('No document');
-    expect(footer.textContent).toContain('Open, paste, or create a document to start editing.');
+    const openKey = shortcutGlyphLabel(SHORTCUTS.open);
+    const pasteKey = shortcutGlyphLabel(shortcutDisplayLabel('Cmd+V'));
+    const newKey = shortcutGlyphLabel(SHORTCUTS.newDocument);
+    expect(footer.textContent).toContain(SHORTCUTS.open);
+    expect(footer.textContent).toContain(SHORTCUTS.newDocument);
+    expect(footer.textContent).toContain(`Open (${openKey}), paste (${pasteKey}), or create (${newKey}) a document to start editing.`);
     // UX11 B1: the tool rail names the tool; the bar does not repeat it.
     expect(footer.textContent).not.toContain('Tool:');
     expect(footer.textContent).not.toContain('Brush');
@@ -247,6 +257,28 @@ describe('StatusBar', () => {
     expectStatusField(documentMemoryStatusMeta(document, nextHistory).ariaLabel);
     expect(screen.queryByText(/^Viewport zoom/)).toBeNull();
     expect(footer.textContent).toContain('x -, y -');
+  });
+
+  it('gives the Pro image size and print resolution readouts tooltips as plain text', () => {
+    const document = createBlankDocument(1200, 800, 'Print study', 300);
+    useEditorStore.setState({ document, experienceMode: 'pro' });
+    render(<StatusBar />);
+
+    const sizeSpoken = expectStatusField('Image size: 1200 × 800 px', '1200 × 800 px');
+    const sizeHost = sizeSpoken.parentElement!;
+    expect(sizeHost.getAttribute('data-tooltip')).toBe(
+      `Image size — change with Image › Image Size (${shortcutGlyphLabel(SHORTCUTS.imageSize)})`,
+    );
+    expect(sizeHost.hasAttribute('title')).toBe(false);
+    expect(sizeHost.closest('button')).toBeNull();
+
+    const dpiSpoken = expectStatusField('Print resolution: 300 dpi', '300 dpi');
+    const dpiHost = dpiSpoken.parentElement!;
+    expect(dpiHost.getAttribute('data-tooltip')).toContain('Print resolution');
+    // Image › Image Size edits pixel dimensions only, not DPI, so the tooltip must not send users there.
+    expect(dpiHost.getAttribute('data-tooltip')).not.toContain('Image Size');
+    expect(dpiHost.hasAttribute('title')).toBe(false);
+    expect(dpiHost.closest('button')).toBeNull();
   });
 
   it('marks the ambiguous Pro facts with a hidden icon and leaves the spoken sentence alone', () => {

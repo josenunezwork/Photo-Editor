@@ -25,6 +25,7 @@ import {
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
 import { toolHintStatusMeta } from '@/lib/shell/toolHints';
+import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
 import { Dialog, Tooltip } from '@/ui/primitives';
@@ -234,6 +235,41 @@ function StatusBarCursorField() {
   );
 }
 
+const PASTE_SHORTCUT = shortcutDisplayLabel('Cmd+V');
+
+/**
+ * Inserts the viewer's keyboard shortcuts into the shared no-document hint from
+ * `toolHints.ts`, keeping one source sentence so the empty bar cannot drift.
+ */
+function noDocumentHintWithShortcuts(baseHint: string): string {
+  const open = shortcutGlyphLabel(SHORTCUTS.open);
+  const paste = shortcutGlyphLabel(PASTE_SHORTCUT);
+  const create = shortcutGlyphLabel(SHORTCUTS.newDocument);
+  return baseHint
+    .replace(/\bOpen\b/, `Open (${open})`)
+    .replace(/\bpaste\b/, `paste (${paste})`)
+    .replace(/\bcreate\b/, `create (${create})`);
+}
+
+function documentSizeStatusMeta(width: number, height: number): StatusBarMeta {
+  const label = dimensionText(width, height);
+  return {
+    ariaLabel: 'Image size: ' + label,
+    label,
+    tooltip: 'Image size — change with Image › Image Size (' + shortcutGlyphLabel(SHORTCUTS.imageSize) + ')',
+  };
+}
+
+function documentResolutionStatusMeta(dpi: number): StatusBarMeta {
+  const label = dpi.toString() + ' dpi';
+  return {
+    ariaLabel: 'Print resolution: ' + label,
+    label,
+    // Image › Image Size edits pixel dimensions only, not DPI; describe where DPI comes from rather than pointing there.
+    tooltip: 'Print resolution — set when creating or opening the document; saved with exported files',
+  };
+}
+
 export function StatusBar() {
   const experienceMode = useEditorStore((state) => state.experienceMode);
   // Nothing in the bar shows an effect's parameter values or opacity, so a slider drag
@@ -309,7 +345,7 @@ export function StatusBar() {
         <span className="shrink-0 font-medium text-secondary">No document</span>
         <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border" />
         <span className="min-w-0 flex-1 truncate text-muted">
-          Open, paste, or create a document to start editing.
+          {noDocumentHintWithShortcuts(hintMeta.label)}
         </span>
       </footer>
     );
@@ -383,8 +419,8 @@ export function StatusBar() {
         {askAreaDot}<StatusValue className="truncate text-secondary" meta={hintMeta} />
       </span>
       <StatusBarColorPipelineField colorSettings={document.colorSettings} />
-      <span className={statusBarFieldClass('document-size') + ' ' + FACT_DOT}>{dimensionText(document.width, document.height)}</span>
-      <span className={statusBarFieldClass('document-dpi') + ' ' + FACT_DOT}>{document.dpi.toString() + ' dpi'}</span>
+      <span className={statusBarFieldClass('document-size') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={documentSizeStatusMeta(document.width, document.height)} /></span>
+      <span className={statusBarFieldClass('document-dpi') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={documentResolutionStatusMeta(document.dpi)} /></span>
       <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center ' + FACT_DOT}><StatusValue icon={Layers} meta={documentStructureMeta} /></span>
       <span className={statusBarFieldClass('memory') + ' ' + FACT_DOT}><StatusValue className="text-secondary" icon={MemoryStick} meta={memoryMeta} /></span>
       <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center ' + FACT_DOT}>
