@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3afa0ce6f96f4a8f9b61eb0626757c5acd1d8d2d",
-  "editorRevision": "3afa0ce6f96f4a8f9b61eb0626757c5acd1d8d2d",
+  "qualifiedBase": "c1e1fbbfd03f5b5ec26d3f611f0af6b659a7f4a4",
+  "editorRevision": "c1e1fbbfd03f5b5ec26d3f611f0af6b659a7f4a4",
   "files": [
     {
       "path": "index.html",
@@ -14611,8 +14611,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
-      "sha256": "e7a0d5044be44742d508e461fe99e15d4b5b3b8f4a6cf13a48c0e0ea2a8290d1",
-      "bytes": 19439
+      "sha256": "55b9986e03aa727416f469bac9bdca6eb4cdfbd2150a6c515660de3b320607a8",
+      "bytes": 20899
     },
     {
       "path": "src/ui/canvas/overlay/PerfHud.tsx",
