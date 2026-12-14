@@ -108,15 +108,26 @@ a **Review Recovery Checkpoints** button appears there. It is hidden while the n
 review itself is open and returns when you dismiss the notice or close the review with checkpoints
 still waiting.
 
-**Start.** The drop area comes first: drop a photo or a `.gimpshop`, `.ora` or `.psd` document on
-it, or press its one button, **Open File**. Dropping or pasting a photo on the Start screen always
-opens it as a visible document tab, even if other documents are already open. Below it is one row
-of **New Canvas**, **Paste Image** and **Open Sample Document**. On browsers with a directory
-picker, **Import Folder as Project…** is visible on Start. It adds up to 5,000 supported files
-from six folder levels to one project, without opening each photo in a tab. **More starting options**
-holds **Open Folder in Tabs** (or **Select Multiple Images** without a directory picker),
-**Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**, the sample tours
-and the canvas presets. The disclosure is closed by default in both workspaces and
+**Start.** On browsers with a directory picker, Start leads with *Bring in a folder of photos* and
+two buttons: **Import Folder as Project…** and **Try a Sample Project**. Import Folder as Project adds
+up to 5,000 supported files from six folder levels to one project, without opening each photo in a
+tab. Try a Sample Project draws six product photos on this device and makes them into a project, so
+you can try the project flow without your own photos. Below them is one row: **Open File**,
+**Import from Photos…** (desktop app only), **New Project**, **Paste Image** and **New Canvas**.
+Without a directory picker, Start leads with *Start with a photo*, **Open File** is the main button,
+and **Try a Sample Project** joins that row after **New Project**.
+
+Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
+photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
+visible document tab, even if other documents are already open.
+
+Start offers two more samples, and neither makes a project. **Or try a sample** shows two illustrated
+scenes, *Citrus still life* and *Evening hills*; choosing one opens that single photo in the editor.
+**Open Sample Document** opens a layered demo document in the editor.
+
+**More starting options** holds **Open Folder in Tabs** (or **Select Multiple Images** without a
+directory picker), **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
+the sample tours and the canvas presets. The disclosure is closed by default in both workspaces and
 remembers whether you left it open on this device. The projects line below is one quiet row.
 
 **Search.** A search box sits in the header and appears only once your library has content
@@ -158,7 +169,7 @@ behaviour to expect:
   first time in a new session. If remembered read access cannot be used, an informational
   notice names the file and asks you to choose it again in the file picker. The notice
   is also retained in notification history.
-- **Safari and Firefox** cannot persist file handles, so the card reads **Pick *name*
+- **Safari and Firefox** cannot persist file handles, so the card reads **Choose *name*
   again** and reopens the file picker. Nothing is disabled; the browser's security model
   requires you to re-select the file.
 
