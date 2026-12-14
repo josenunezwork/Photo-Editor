@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type SelectStubProps = {
@@ -105,6 +105,37 @@ function visibleReason(text: string): HTMLElement | undefined {
   return screen.queryAllByText(text).find((element) => element.tagName === 'P');
 }
 
+
+/**
+ * The real owner keeps the numbers in state and reads them when Add fires, so
+ * the harness does too: `submitted` holds what Add would have created with.
+ */
+function StatefulDialog({ submitted }: { submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> }) {
+  const [fontSize, setFontSize] = useState(24);
+  const [lineHeight, setLineHeight] = useState(1.25);
+  const [letterSpacing, setLetterSpacing] = useState(0);
+
+  return (
+    <TooltipProvider>
+      <TextLayerDialog
+        {...createProps({
+          fontSize,
+          letterSpacing,
+          lineHeight,
+          onFontSizeChange: setFontSize,
+          onLetterSpacingChange: setLetterSpacing,
+          onLineHeightChange: setLineHeight,
+          onSubmit: () => submitted.push({ fontSize, letterSpacing, lineHeight }),
+        })}
+      />
+    </TooltipProvider>
+  );
+}
+
+function spin(name: string): HTMLInputElement {
+  return screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+}
+
 afterEach(() => {
   cleanup();
 });
@@ -181,8 +212,11 @@ describe('TextLayerDialog', () => {
     expect({ min: lineHeight?.min, max: lineHeight?.max, step: lineHeight?.step }).toEqual({ min: '0.5', max: '3', step: '0.05' });
     expect({ min: tracking?.min, max: tracking?.max, step: tracking?.step }).toEqual({ min: '-20', max: '80', step: '0.5' });
     fireEvent.change(size!, { target: { value: '48' } });
+    fireEvent.blur(size!);
     fireEvent.change(lineHeight!, { target: { value: '1.6' } });
+    fireEvent.blur(lineHeight!);
     fireEvent.change(tracking!, { target: { value: '3.5' } });
+    fireEvent.blur(tracking!);
 
     const color = document.querySelector<HTMLInputElement>('input[type="color"]');
     expect(color).not.toBeNull();
@@ -200,8 +234,11 @@ describe('TextLayerDialog', () => {
     expect(props.onColorChange).toHaveBeenCalledWith('#12ab34');
 
     fireEvent.change(size!, { target: { value: '' } });
+    fireEvent.blur(size!);
     fireEvent.change(lineHeight!, { target: { value: '' } });
+    fireEvent.blur(lineHeight!);
     fireEvent.change(tracking!, { target: { value: '' } });
+    fireEvent.blur(tracking!);
     expect(props.onFontSizeChange).toHaveBeenCalledTimes(1);
     expect(props.onLineHeightChange).toHaveBeenCalledTimes(1);
     expect(props.onLetterSpacingChange).toHaveBeenCalledTimes(1);
@@ -236,6 +273,68 @@ describe('TextLayerDialog', () => {
     expect(TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel).toBe('Spacing');
     const row = spacing.closest('.grid');
     expect(row?.firstElementChild?.textContent).toBe('Spacing');
+  });
+
+  it('clamps a typed Size above the range to 400 when Add is clicked', async () => {
+    const user = userEvent.setup();
+    const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
+    render(<StatefulDialog submitted={submitted} />);
+
+    const size = spin(TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel);
+    await user.click(size);
+    await user.clear(size);
+    await user.type(size, '999');
+    await user.click(screen.getByRole('button', { name: 'Add Text Layer' }));
+
+    expect(submitted).toEqual([{ fontSize: 400, letterSpacing: 0, lineHeight: 1.25 }]);
+    expect(size.value).toBe('400');
+  });
+
+  it('clamps a typed Size below the range to 6, and Enter in the field commits before Add runs', async () => {
+    const user = userEvent.setup();
+    const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
+    render(<StatefulDialog submitted={submitted} />);
+
+    const size = spin(TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel);
+    await user.click(size);
+    await user.clear(size);
+    await user.type(size, '2{Enter}');
+
+    expect(submitted).toEqual([{ fontSize: 6, letterSpacing: 0, lineHeight: 1.25 }]);
+  });
+
+  it('clamps Line height and Spacing into their ranges', async () => {
+    const user = userEvent.setup();
+    const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
+    render(<StatefulDialog submitted={submitted} />);
+
+    const lineHeight = spin(TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel);
+    await user.click(lineHeight);
+    await user.clear(lineHeight);
+    await user.type(lineHeight, '9');
+    const spacing = spin(TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel);
+    await user.click(spacing);
+    await user.clear(spacing);
+    await user.type(spacing, '-500');
+    await user.click(screen.getByRole('button', { name: 'Add Text Layer' }));
+
+    expect(submitted).toEqual([{ fontSize: 24, letterSpacing: -20, lineHeight: 3 }]);
+  });
+
+  it('restores the previous value, not 0, when a field is emptied and left', async () => {
+    const user = userEvent.setup();
+    const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
+    render(<StatefulDialog submitted={submitted} />);
+
+    const size = spin(TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel);
+    await user.click(size);
+    await user.clear(size);
+    expect(size.value).toBe('');
+    fireEvent.blur(size);
+    expect(size.value).toBe('24');
+
+    await user.click(screen.getByRole('button', { name: 'Add Text Layer' }));
+    expect(submitted).toEqual([{ fontSize: 24, letterSpacing: 0, lineHeight: 1.25 }]);
   });
 
   it('routes both Cancel and the dialog close affordance through onOpenChange(false)', async () => {
