@@ -15,6 +15,8 @@ interface ZoomDraftOptions {
   parser: ZoomParser;
   applyPercent: (percent: number) => ViewportZoomNavigationResult;
   onConfirmed?: (zoom: number) => void;
+  /** ArrowUp / ArrowDown in the field step the live zoom, as GIMP's and Photoshop's zoom combos do. */
+  onStep?: (direction: 'in' | 'out') => void;
 }
 
 interface ZoomDraft {
@@ -199,7 +201,21 @@ export function useViewportZoomDraft(options: ZoomDraftOptions) {
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
       || composingRef.current || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-      || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+      || (event.key !== 'Enter' && event.key !== 'Escape' && event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      const { onStep, disabled } = optionsRef.current;
+      if (!onStep) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (disabled || draftRef.current?.phase === 'settling') return;
+      // A step starts from the live zoom, so a typed draft is dropped first and
+      // the field then shows the stepped value. Focus stays in the field.
+      draftRef.current = null;
+      setText(null);
+      setNotice(null);
+      onStep(event.key === 'ArrowUp' ? 'in' : 'out');
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
