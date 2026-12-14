@@ -23,6 +23,8 @@ export const HOT_FOLDER_COPY = {
   resume: 'Resume',
   stop: 'Stop Watching',
   watching: (folder: string, look: string) => `Watching “${folder}” for new photos. They get “${look}”.`,
+  /** While saved Looks load, or when the running Look is no longer saved: never a raw id. */
+  watchingNoLook: (folder: string) => `Watching “${folder}” for new photos.`,
   counts: (queued: number, done: number, failed: number) => [
     `${queued} waiting`, `${done} saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
   ].join(' · '),
