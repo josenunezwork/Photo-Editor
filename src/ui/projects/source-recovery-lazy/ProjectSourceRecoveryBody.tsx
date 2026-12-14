@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
+import { Checkbox } from '@/ui/primitives';
 import { SOURCE_RECOVERY_COPY as COPY } from './sourceRecoveryCopy';
 import type { SourceRecoveryController } from './sourceRecoveryCoordinator';
 
@@ -20,7 +21,7 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
     <ul className="max-h-72 space-y-2 overflow-auto">
       {view.rows.slice(start, start + PAGE_SIZE).map(row => <li key={row.target.id} className="rounded border border-border p-2 text-[12px] text-primary">
         <div className="flex items-start gap-2">
-          {row.status === 'ready' ? <input type="checkbox" className="focus-ring mt-1" checked={row.selected}
+          {row.status === 'ready' ? <Checkbox checked={row.selected} label=""
             aria-label={COPY.choose(row.target.title)} onChange={() => controller.toggle(view, row.target.id)} /> : null}
           <div className="min-w-0 flex-1">
             <p className="break-words">{row.target.title}</p>

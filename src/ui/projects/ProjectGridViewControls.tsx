@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, Keyboard, LayoutGrid } from 'lucide-react';
-import { Tooltip } from '@/ui/primitives';
+import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { PROJECT_HEADER_GHOST_ICON, PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
@@ -31,13 +31,13 @@ export function ProjectGridViewControls({
       <Popover.Portal>
         <Popover.Content align="start" aria-label={COPY.view} sideOffset={6}
           className="z-40 space-y-2 rounded border border-border bg-panel-raised p-3 text-[12px] text-secondary shadow-xl">
-          <label className="flex items-center gap-2">{COPY.size}
-            <input aria-label={COPY.size} className="focus-ring w-20 accent-accent" type="range" min={0} max={2} step={1}
-              value={size} onChange={event => onSizeChange(Number(event.currentTarget.value))} />
+          <div className="flex items-center gap-2">{COPY.size}
+            <div className="w-20"><Slider label={COPY.size} min={0} max={2} step={1}
+              value={size} onChange={onSizeChange} /></div>
             <span aria-hidden="true" className="w-3">{COPY.sizes[size]}</span>
-          </label>
-          <label className="flex items-center gap-2"><input className="focus-ring accent-accent" type="checkbox" checked={square}
-            onChange={event => onSquareChange(event.currentTarget.checked)} />{COPY.square}</label>
+          </div>
+          <Checkbox checked={square} label={COPY.square}
+            onChange={event => onSquareChange(event.currentTarget.checked)} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

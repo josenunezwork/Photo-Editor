@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LibraryProject } from '@/lib/library/types';
-import { Dialog } from '@/ui/primitives';
+import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { ProjectDocumentTarget } from '@/ui/projects/projectDocumentBatch';
@@ -122,14 +122,11 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                 </p>
                 {!keeperCard && !isExcluded && warnings.length ? <p className="text-[11px] leading-4 text-primary">{COPY.hasExtras(warnings)}</p> : null}
                 {!keeperCard ? <div className="mt-auto space-y-1.5 pt-1">
-                  {!isExcluded ? <label className="flex items-center gap-1.5 text-[12px] text-primary">
-                    <input type="checkbox" className="focus-ring" aria-label={COPY.select(ref.title)} checked={remove}
+                  {!isExcluded ? <Checkbox aria-label={COPY.select(ref.title)} checked={remove} label={COPY.removeOne}
                       onChange={event => {
                         const checked = event.currentTarget.checked;
                         update(id, keeper.ref.id, current => ({ ...current, selected: new Map(current.selected).set(ref.id, checked) }));
-                      }} />
-                    {COPY.removeOne}
-                  </label> : null}
+                      }} /> : null}
                   <button type="button" className="focus-ring rounded text-[11px] text-secondary underline hover:text-primary"
                     aria-label={isExcluded ? COPY.includeAgain(ref.title) : COPY.exclude(ref.title)}
                     onClick={() => update(id, keeper.ref.id, current => {

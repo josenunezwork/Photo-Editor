@@ -59,6 +59,7 @@ import { BUTTON, marginMarkPreviewStyle } from './projectMethodsStyles';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { useRovingResultSection } from './useRovingResultSection';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
@@ -931,14 +932,15 @@ export function ProjectMethodNeedCheckGroups({
           <div className="grid min-w-0 gap-0.5">
             {tickable ? (
               <div className="flex min-w-0 items-center gap-1.5">
-                <input
+                <Checkbox
                   aria-label={SELECT_COPY.include(title)}
                   checked={ticked}
-                  className="focus-ring shrink-0 accent-accent"
+                  className="shrink-0"
                   data-project-method-check-tick={row.documentRefId}
+                  label=""
                   onChange={() => toggleRowTick(tickKey)}
+                  rowClassName="min-h-4"
                   tabIndex={tab}
-                  type="checkbox"
                 />
                 {heading}
               </div>
