@@ -94,6 +94,7 @@ export type RecordedHoldReasonKeyV1 = keyof typeof RECORDED_HOLD_REASON_COPY;
  */
 export function recordedHoldSentenceV1(hold: Readonly<{ reason: RecordedHoldReasonKeyV1; part?: RecordedRoleNameV1 }>): string {
   if (hold.reason === 'part-missing' && hold.part !== undefined && hold.part !== 'subject') return "Couldn't find " + RECORDED_PART_NAMES[hold.part];
+  if (hold.reason === 'box-too-thin' && hold.part !== undefined && hold.part !== 'subject') return 'The box on ' + RECORDED_PART_NAMES[hold.part] + ' is too thin to change anything on this photo';
   return RECORDED_HOLD_REASON_COPY[hold.reason];
 }
 

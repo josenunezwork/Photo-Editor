@@ -736,7 +736,7 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
       };
       const thinOnGrid = [context.size, photo.atlas.workingSize, photo.atlas.nativeSize].some((grid) => rectPixelArea(norm, grid) === 0);
       if (thinOnGrid && of !== 'canvas') {
-        fail(entry.stepId, 'box-too-thin');
+        fail(entry.stepId, 'box-too-thin', of.role);
         continue;
       }
       fail(entry.stepId, of === 'canvas' ? 'box-outside' : 'part-missing', of === 'canvas' ? null : of.role);
@@ -755,7 +755,7 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     // A canvas box under one pixel on the smallest draft grid holds on every photo (save time reads the same rule);
     // a part box is judged only on the grids it is written on, as the role method does.
     if ((of === 'canvas' && rectPixelArea(rect, RECORDED_MIN_BOX_GRID) === 0) || grids.some((grid) => rectPixelArea(rect, grid) === 0)) {
-      fail(entry.stepId, 'box-too-thin');
+      fail(entry.stepId, 'box-too-thin', of === 'canvas' ? null : of.role);
       continue;
     }
     placements.push({ stepId: entry.stepId, layer: copy(entry.layer), box });
