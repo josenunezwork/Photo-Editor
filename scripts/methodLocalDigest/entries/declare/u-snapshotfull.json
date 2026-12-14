@@ -1,0 +1,1 @@
+{ "lane": "u-snapshotfull", "files": ["src/lib/library/projectDocuments.ts"], "kind": "equivalent", "reason": "Copy-only: formatSnapshotSpaceExhaustedMessage and the single-record blocked message return different sentences; no byte, decision, storage or pixel computation changed, so no saved Look can produce different output or holds." }

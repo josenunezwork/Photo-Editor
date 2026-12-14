@@ -350,8 +350,8 @@ describe('ProjectPanel save-version document identity', () => {
     render(<ProjectPanel />);
 
     await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
-    const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Snapshot?' });
-    await user.click(within(fallback).getByRole('button', { name: 'Save Flattened Snapshot' }));
+    const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Version?' });
+    await user.click(within(fallback).getByRole('button', { name: 'Save Flattened' }));
 
     await waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
     expect(capture).toHaveBeenCalledWith('flattened', {
@@ -381,8 +381,8 @@ describe('ProjectPanel save-version document identity', () => {
     render(<ProjectPanel />);
 
     await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
-    const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Snapshot?' });
-    await user.click(within(fallback).getByRole('button', { name: 'Save Flattened Snapshot' }));
+    const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Version?' });
+    await user.click(within(fallback).getByRole('button', { name: 'Save Flattened' }));
 
     await waitFor(() => expect(pushDocumentVersionIfCapacity).toHaveBeenCalledWith('project-1', 'snapshot-ref', {
       estimatedBytes: 2048,
