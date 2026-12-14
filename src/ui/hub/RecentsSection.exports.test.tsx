@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { recordProjectExportReceipt, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryProject } from '@/lib/library/types';
+import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
@@ -28,11 +29,19 @@ function renderRecents(recentPreview: Parameters<typeof RecentsSection>[0]['rece
   return { onOpenRecent, onOpenFilePicker };
 }
 
+const desktopHost = Object.freeze({
+  ...webPlatformHost,
+  memory: Object.freeze({ limits: () => Promise.resolve({ totalBytes: 1, jsHeapBytes: 1 }) }),
+}) as unknown as PlatformHost;
+
 beforeEach(() => {
   localStorage.clear();
   vi.mocked(openProjectHub).mockClear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  installPlatformHost(webPlatformHost);
+});
 
 it('opens only a live project from its receipt and does nothing else', () => {
   const fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -75,4 +84,20 @@ it('shows exports above the empty state and above existing file recents, and upd
   expect(exportsHeading.compareDocumentPosition(filesHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Choose Shop.jpg again' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Pick / })).toBeNull();
+});
+
+it('uses desktop export and recents wording on desktop without browser phrases', () => {
+  installPlatformHost(desktopHost);
+  useLibraryStore.setState({ projects: [project('p-live', 'Catalogue', 1)] });
+  recordProjectExportReceipt(receipt({ id: 'r-zip', delivery: 'zip', total: 4, requested: 4, at: Date.now() - 1_000 }));
+  recordProjectExportReceipt(receipt({ id: 'r-dl', delivery: 'downloads', total: 4, requested: 2, failed: 2, at: Date.now() - 2_000 }));
+
+  renderRecents([{ id: 'p', name: 'Shop.gimpshop', kind: 'project', timestamp: 1 }]);
+
+  expect(screen.getByText('Exports saved on this Mac')).toBeTruthy();
+  expect(screen.getByText('Saved ZIP · 4 photos')).toBeTruthy();
+  expect(screen.getByText('Saved to Downloads · 2 of 4 photos')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Open Catalogue · Saved ZIP · 4 photos' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Open Shop.gimpshop' })).toBeTruthy();
+  expect(screen.queryByText(/requested|file picker|Choose .* again|Pick /i)).toBeNull();
 });
