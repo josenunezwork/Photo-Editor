@@ -105,6 +105,40 @@ describe('the photo on the Hub while it opens', () => {
     }
   });
 
+  it('gives keyboard focus back to the control that started the open when the open fails', () => {
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      outside.focus();
+      act(() => { beginHubOpeningPhoto(new File(['png'], 'mug.png', { type: 'image/png' })); });
+      const mounted = renderHub(true);
+      // A browser blurs a control that turns inert; jsdom does not, so drop focus the way the browser would.
+      outside.blur();
+      expect(document.activeElement).toBe(document.body);
+      mounted.unmount();
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it('leaves focus alone when something else holds it as the layer goes', () => {
+    const opener = document.createElement('button');
+    const other = document.createElement('button');
+    document.body.append(opener, other);
+    try {
+      opener.focus();
+      act(() => { beginHubOpeningPhoto(new File(['png'], 'mug.png', { type: 'image/png' })); });
+      const mounted = renderHub(true);
+      other.focus();
+      mounted.unmount();
+      expect(document.activeElement).toBe(other);
+    } finally {
+      opener.remove();
+      other.remove();
+    }
+  });
+
   it('names the photo without its extension', () => {
     expect(HUB_OPENING_PHOTO_COPY.opening('mug.png')).toBe('Opening mug…');
     expect(HUB_OPENING_PHOTO_COPY.opening('  ')).toBe('Opening your photo…');

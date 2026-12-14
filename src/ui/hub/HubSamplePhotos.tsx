@@ -41,7 +41,7 @@ export function HubSamplePhotos() {
     });
     return pending;
   };
-  const openSample = async (sample: typeof SAMPLES[number]) => {
+  const openSample = async (sample: typeof SAMPLES[number], button: HTMLButtonElement) => {
     if (!actions || opening.current) return;
     opening.current = true;
     setBusy(true);
@@ -56,6 +56,9 @@ export function HubSamplePhotos() {
     } finally {
       opening.current = false;
       setBusy(false);
+      // A failed open leaves the person on the Hub: keep the keyboard on the sample they chose.
+      const focused = document.activeElement;
+      if (button.isConnected && (focused === null || focused === document.body)) button.focus();
     }
   };
   return (
@@ -65,7 +68,7 @@ export function HubSamplePhotos() {
         <p className="text-[12px] text-muted">{START_SECTION_COPY.sampleDescription}</p>
       </div>
       <div className="grid max-w-[480px] grid-cols-2 gap-5">
-        {SAMPLES.map(sample => <button aria-label={START_SECTION_COPY.sampleOpen(sample.name)} className="group focus-ring min-w-0 rounded text-left disabled:opacity-50" disabled={busy || !actions} key={sample.file} onClick={() => void openSample(sample)} onFocus={() => void prepareSample(sample)} onPointerDown={() => void prepareSample(sample)} onPointerEnter={() => void prepareSample(sample)} type="button">
+        {SAMPLES.map(sample => <button aria-label={START_SECTION_COPY.sampleOpen(sample.name)} className="group focus-ring min-w-0 rounded text-left aria-disabled:opacity-50" aria-disabled={busy || !actions} key={sample.file} onClick={(event) => void openSample(sample, event.currentTarget)} onFocus={() => void prepareSample(sample)} onPointerDown={() => void prepareSample(sample)} onPointerEnter={() => void prepareSample(sample)} type="button">
           <img alt="" className="aspect-[8/5] w-full rounded object-cover transition-[filter] group-hover:brightness-110" draggable={false} height={400} src={sample.url} width={640} />
           <span className="mt-2 block text-[12px] text-secondary group-hover:text-primary">{sample.name}</span>
         </button>)}
