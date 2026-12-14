@@ -14,7 +14,8 @@ import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { planRecordedReplayV1, recordedHoldsOfV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
 import { recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1, type RecordedRasterV1, type RecordedTextPainterV1 } from './recordedDocumentRender';
-import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedBytesOfV1, recordedRoleAtlasFromPixelsV1, recordedWholePhotoAtlasV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { recordedRoleAtlasV1 } from './recordedBackdrop';
+import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedBytesOfV1, recordedWholePhotoAtlasV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 
@@ -227,7 +228,8 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   const judgeOn = options.judgeOn ?? pixels;
   // No step, hold or constraint reads a found part: skip the role search, the whole frame is all there is to bind.
   const searchRoles = recordedPlanNeedsRolesV1(compiled);
-  const found = searchRoles ? recordedRoleAtlasFromPixelsV1(judgeOn) : recordedWholePhotoAtlasV1(judgeOn.width, judgeOn.height);
+  // The background by the editor's own plain-backdrop detector (rec-bgplace), so Try on and the run find the same one.
+  const found = searchRoles ? await recordedRoleAtlasV1(judgeOn) : recordedWholePhotoAtlasV1(judgeOn.width, judgeOn.height);
   // Bound at the photo's own size, so a thumbnail gets the same places, font sizes and holds as the full photo.
   const photoSize = options.photoSize ?? null;
   const size = photoSize ? { width: photoSize.width, height: photoSize.height } : { width: pixels.width, height: pixels.height };
@@ -246,7 +248,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
     && subjectProductsV1(found).count > 1;
   const atlas = recordedAdmittedAtlasV1(found, admitted || several);
   const previewAtlas = judgeOn === pixels ? atlas
-    : recordedAdmittedAtlasV1(searchRoles ? recordedRoleAtlasFromPixelsV1(pixels) : recordedWholePhotoAtlasV1(pixels.width, pixels.height), admitted || several);
+    : recordedAdmittedAtlasV1(searchRoles ? await recordedRoleAtlasV1(pixels) : recordedWholePhotoAtlasV1(pixels.width, pixels.height), admitted || several);
   let context = buildRecordedStepContextV1(document, null, atlas);
   const checksPeople = recordedPeopleCheckNeededV1(compiled);
   // Only an automation with the person rule reads the check, so every other automation binds exactly as before.
