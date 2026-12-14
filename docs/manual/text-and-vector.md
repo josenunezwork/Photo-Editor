@@ -96,8 +96,7 @@ opens that layer's on-canvas editor rather than stacking a new layer on top. The
 uses rendered glyph coverage plus a small padding of `max(4, font size × 0.15)` pixels, so
 you do not have to hit a stroke exactly.
 
-The status-bar hint for the tool reads: *Click the canvas to place editable text with the
-current typography settings.*
+The status-bar hint for the tool reads: *Click to place text*.
 
 ### With the dialog
 
@@ -141,8 +140,10 @@ with that layer's font, size, weight, width, style, tracking, line height, align
 color, scaled by the current zoom. Its footer reads:
 
 ```
-Esc cancels · ⌘/Ctrl+Enter commits
+Esc cancels · ⌘↵ keeps
 ```
+
+On Windows and Linux it reads *Esc cancels · Ctrl+Enter keeps*.
 
 - **Esc** discards the edit; nothing is written to the document and no History entry is
   created.

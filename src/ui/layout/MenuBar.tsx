@@ -2263,10 +2263,7 @@ export function MenuBar() {
 
     setExperienceMode(mode);
     const option = experienceModeOption(mode);
-    actions?.showToast(
-      option.label + ' workspace enabled. ' + option.description,
-      'success',
-    );
+    actions?.showToast(option.label + ' workspace on', 'success');
   }, [actions, experienceMode, setExperienceMode]);
 
   const openAutomationPanel = useCallback((focus: boolean): void => {
