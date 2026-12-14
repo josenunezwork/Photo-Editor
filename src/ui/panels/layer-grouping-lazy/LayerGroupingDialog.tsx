@@ -109,7 +109,7 @@ export function LayerGroupingDialog({ review, reviewToken, documentName, phase, 
           <section className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.roots}</h3>
             <ol className="overflow-hidden rounded-floating bg-control-fill ring-1 ring-inset ring-hairline">
-              {review.roots.map((row) => <li className="flex min-w-0 items-start gap-3 border-t border-hairline px-3 py-2.5 text-[12px] first:border-t-0" key={row.id}>
+              {review.roots.map((row) => <li className="flex min-w-0 items-center gap-3 border-t border-hairline px-3 py-2.5 text-[12px] first:border-t-0" key={row.id}>
                 <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-inset text-secondary">
                   {row.descendants > 0 ? <Folder className="h-3.5 w-3.5" /> : <ImageIcon className="h-3.5 w-3.5" />}
                 </span>
