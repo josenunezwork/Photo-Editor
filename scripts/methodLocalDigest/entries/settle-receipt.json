@@ -1,14 +1,14 @@
 {
-  "base": "22be9e9143523911ff9dea0912ece4210fa0a8c56c5e3dc003851b5b4155317c",
-  "accepted": "8dead7e832627ef5c3980e4cf8858b7cd8d86b336ac657a49ffaa3f305b8ffee",
+  "base": "8dead7e832627ef5c3980e4cf8858b7cd8d86b336ac657a49ffaa3f305b8ffee",
+  "accepted": "4cf80bd5968765817cdb24157763c1904fc5ae510860bd98463a711577d2b539",
   "declarations": [
     {
-      "lane": "u-tonespacelabel",
+      "lane": "rec-pairs",
       "files": [
-        "src/engine/ops/registry.ts"
+        "src/lib/automation/generalImage/roleProgram.ts"
       ],
       "kind": "equivalent",
-      "reason": "Display labels only: renames the Levels/Curves space choice label from 'TRC' to 'Tone math' and its 'linear' option label to 'Linear light', and updates HUE_RANGE_LABELS to ['All colors', 'Reds', 'Yellows', 'Greens', 'Cyans', 'Blues', 'Magentas'] (same length 7 and fixed band order). No op type, param name, option value, min, max, step, or default changed, and no executor or shader reads param labels or HUE_RANGE_LABELS, so no saved Look can produce different output or holds."
+      "reason": "Only countSubjectProducts in roleProgram.ts changed (dropping top/bottom caption banners, joining slender agreeing-width edge-cut legs, and marking freestanding mirrored pairs ambiguous): it is read solely by RECORDED_HOLD_ONE_TEMPLATE_ID and recordedCompile.ts hold-if checks. No saved Look or catalogue method carries that template id or a hold-if constraint, and recordedHoldifMainEquiv.test.ts proves outputs/holds without hold-if are byte-identical."
     }
   ],
   "legacyIdentity": []
