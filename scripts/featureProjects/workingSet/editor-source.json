@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "605b4ae992463382a1d86e31737b94ec69af7413",
-  "editorRevision": "605b4ae992463382a1d86e31737b94ec69af7413",
+  "qualifiedBase": "3af29d1f026543c271c55e4cafa0a5600e70e968",
+  "editorRevision": "3af29d1f026543c271c55e4cafa0a5600e70e968",
   "files": [
     {
       "path": "index.html",
@@ -8831,8 +8831,8 @@
     },
     {
       "path": "src/lib/export/summary.ts",
-      "sha256": "38c70b383f59690969b25dbf68b9a8bc2bc200d2b49751761b0567851dd7a85c",
-      "bytes": 3342
+      "sha256": "f7d13ebf988b3cd10061f1f7d2aea75465406631a49c64419f8d4100ea569f12",
+      "bytes": 3680
     },
     {
       "path": "src/lib/export/tiff.ts",
@@ -8851,8 +8851,8 @@
     },
     {
       "path": "src/lib/export/workspace.ts",
-      "sha256": "18ec171cb99857059f59ad933b801fdf635df9dc66f02911464b5a9c1d72113a",
-      "bytes": 9976
+      "sha256": "20f8db6e0d9fb3c6cfdad7cf8a1abef5e7731c67e885e6a6d0566e04a5cf045c",
+      "bytes": 10846
     },
     {
       "path": "src/lib/flattenImage.ts",
