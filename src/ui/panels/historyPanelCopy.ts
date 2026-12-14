@@ -170,6 +170,22 @@ export const HISTORY_RECIPE_READY_HINT = 'Preview selected applied history steps
 export const HISTORY_RECIPE_REDO_FIRST_HINT = 'Redo an edit before recording a recipe';
 export const HISTORY_RECIPE_EDIT_FIRST_HINT = 'Make an edit before recording a recipe';
 
+/** The word at the start of the recording bar; the bar's dot and the live step count follow it. */
+export const HISTORY_RECORDING_BAR_LABEL = 'Recording';
+
+/** Short visible badge on a History row that stands for several changes the recording keeps as one step. */
+export function historyRecordingMergedBadge(count: number): string {
+  return '×' + count.toString();
+}
+
+/** Read after the row name, so a screen reader hears what the badge shows. */
+export function historyRecordingMergedSuffix(count: number): string {
+  return count.toString() + ' changes, recorded as one step';
+}
+
+/** The name of the "?" button that shows the bookmarks explainer as a tooltip. */
+export const HISTORY_BOOKMARKS_ABOUT_LABEL = 'About bookmarks';
+
 export function historyRecordingElsewhereLabel(tabTitle: string): string {
   return `Recording in ${tabTitle}`;
 }

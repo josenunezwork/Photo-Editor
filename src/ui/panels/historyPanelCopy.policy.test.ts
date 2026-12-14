@@ -74,6 +74,8 @@ const TEMPLATE_SAMPLES: Readonly<Record<string, { readonly delegatesStateLabel?:
       historyPanelCopy.historyKindFilterTooltip(true, 'Filter', 2),
     ],
   },
+  historyRecordingMergedBadge: { sample: () => [historyPanelCopy.historyRecordingMergedBadge(3)] },
+  historyRecordingMergedSuffix: { sample: () => [historyPanelCopy.historyRecordingMergedSuffix(3)] },
   historyRecordingElsewhereLabel: { sample: () => [historyPanelCopy.historyRecordingElsewhereLabel('Beach walk')] },
   historyShowRecordingTabLabel: { sample: () => [historyPanelCopy.historyShowRecordingTabLabel('Beach walk')] },
   historySnapshotCreatedToast: { sample: () => [historyPanelCopy.historySnapshotCreatedToast('Sky tone')] },
