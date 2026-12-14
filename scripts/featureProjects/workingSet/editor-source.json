@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6c9c46b46701246baf6330345bed94dd8a03f729",
-  "editorRevision": "6c9c46b46701246baf6330345bed94dd8a03f729",
+  "qualifiedBase": "20655cb3f726e4b95122c991efefee4e61c9726e",
+  "editorRevision": "20655cb3f726e4b95122c991efefee4e61c9726e",
   "files": [
     {
       "path": "index.html",
@@ -14956,8 +14956,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx",
-      "sha256": "c5bbaf57d126c3312731133558add5fb8560b3f8313d2ec8ee69756f938098c4",
-      "bytes": 12952
+      "sha256": "51f1e5558ecc331db1eac6c02ebdd17d28780f6bbb3485b53190950f1769af53",
+      "bytes": 14996
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx",
@@ -16596,13 +16596,13 @@
     },
     {
       "path": "src/ui/panels/color-comparison-lazy/CapturedColorComparison.tsx",
-      "sha256": "74586ecf4c5578d2a03dae35970b2f0b19feaf8c3b90fb6f52e595acdde5bdb7",
-      "bytes": 11167
+      "sha256": "699e436c0aa483bef339695f9f9d41bbb787841a64c5f40739a7088eb7489335",
+      "bytes": 14363
     },
     {
       "path": "src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts",
-      "sha256": "7f63d8c12161daa670bc63f926cf91b4d9eb078a83d7e14ab998468efbf94d01",
-      "bytes": 5354
+      "sha256": "81422d6db1d43592d965a24e5d498a65a075d7bec62c94c23e1b085b70cb22b1",
+      "bytes": 5583
     },
     {
       "path": "src/ui/panels/color-comparison-lazy/capturedColorComparisonModel.ts",
@@ -16611,8 +16611,8 @@
     },
     {
       "path": "src/ui/panels/color/CapturedColorComparisonLauncher.tsx",
-      "sha256": "367b42de95376cf394ece46eca8eedcee4afc3194a751a28edd711c082d868a4",
-      "bytes": 3949
+      "sha256": "d020acde77aa91f16ff2c229237f8bc693df7a9465bc20b7ddfe2f04f19422d8",
+      "bytes": 3791
     },
     {
       "path": "src/ui/panels/color/ColorChannelField.tsx",
