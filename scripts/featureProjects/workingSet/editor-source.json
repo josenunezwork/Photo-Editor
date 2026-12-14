@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3d31291af80c0c9af026a8fcc879499876b0d4da",
-  "editorRevision": "3d31291af80c0c9af026a8fcc879499876b0d4da",
+  "qualifiedBase": "9c4460c62f34697ed192b3e2069acab71ea3113d",
+  "editorRevision": "9c4460c62f34697ed192b3e2069acab71ea3113d",
   "files": [
     {
       "path": "index.html",
@@ -10986,8 +10986,8 @@
     },
     {
       "path": "src/lib/shell/toolbarNav.ts",
-      "sha256": "aa9cc698e6691ac1e16db47d7c5abb8e172c2f4c27df0f326e2ed781f47c2007",
-      "bytes": 3107
+      "sha256": "a627172a94d8fb512e8c8d52e0199193dba10b6d9efe9bd50ab1107d45c8f569",
+      "bytes": 3316
     },
     {
       "path": "src/lib/shell/touchGesture.ts",
@@ -14681,8 +14681,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
-      "sha256": "2b40edc7f4df8d8707781575c181803f6c6a75ab1314e7bbe2d928e8217021cd",
-      "bytes": 15194
+      "sha256": "4cb5e1e06ee5157c27ebaf05b78ed44c8c5feffae95e974bf8c2464cf66ee294",
+      "bytes": 15679
     },
     {
       "path": "src/ui/canvas/overlay/pixelProvenanceCopy.ts",
@@ -15286,8 +15286,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "7d2b2737611c3474c3d353163dd394041043ec6ed0dba846efa5c0dbe595d503",
-      "bytes": 131946
+      "sha256": "d805ae33f14e375cc1d648560d9225d3ea0835704e702a4ba7a9ab7487079f01",
+      "bytes": 132779
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -16231,8 +16231,8 @@
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "12246e0973ddcacb4c789d35b09db43b7a13149c52c2731b09cb055d04b1c952",
-      "bytes": 33887
+      "sha256": "261ea2781806f0467e1a1304d48730f50ad54322a31a3324c4ad1ab8a9d6754f",
+      "bytes": 34009
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
