@@ -97,7 +97,7 @@ export function Slider({
   const disabledTooltipContent = disabledTooltip ?? tooltip;
   // Pointer state for the detent and the fine drag. Both act only between a pointer-down and its release, so the
   // keyboard path (and `deferKeyboardCommit`) sees Radix's own values untouched.
-  const drag = useRef({ active: false, shift: false, lastRaw: null as number | null, virtual: 0 });
+  const drag = useRef({ active: false, start: false, shift: false, lastRaw: null as number | null, virtual: 0 });
   const trackMin = trackSpan ? Math.max(min, Math.min(trackSpan[0], trackSpan[1])) : min;
   const trackMax = trackSpan ? Math.min(max, Math.max(trackSpan[0], trackSpan[1])) : max;
   const shownValue = Math.min(trackMax, Math.max(trackMin, value));
@@ -152,6 +152,7 @@ export function Slider({
 
   const endPointer = () => {
     drag.current.active = false;
+    drag.current.start = false;
     drag.current.lastRaw = null;
   };
 
@@ -164,9 +165,17 @@ export function Slider({
       min={trackMin}
       onPointerDownCapture={(event) => {
         if (event.button !== 0) return;
-        drag.current = { active: true, shift: event.shiftKey, lastRaw: null, virtual: value };
+        // Where the pointer went down, in track values, the way Radix reads it. A press on the track jumps there
+        // (Radix's slide start, the first change while `start` holds); a press on the thumb does not, and the drag
+        // then counts the pointer's travel from this point, so a Shift-drag never jumps under the pointer first.
+        const rect = event.currentTarget.getBoundingClientRect();
+        const down = rect.width > 0 ? trackMin + ((event.clientX - rect.left) / rect.width) * (trackMax - trackMin) : value;
+        drag.current = { active: true, start: true, shift: event.shiftKey, lastRaw: roundToStep(Math.min(trackMax, Math.max(trackMin, down)), step, trackMin), virtual: value };
       }}
-      onPointerMoveCapture={(event) => { drag.current.shift = event.shiftKey; }}
+      onPointerMoveCapture={(event) => {
+        drag.current.shift = event.shiftKey;
+        drag.current.start = false;
+      }}
       onPointerUpCapture={endPointer}
       onLostPointerCapture={endPointer}
       onValueCommit={(next) => {
@@ -187,11 +196,19 @@ export function Slider({
         }
         // Radix maps the pointer to an absolute value; the fine drag follows the pointer's travel instead, so
         // Shift can be pressed and released mid-drag without the value jumping back under the pointer.
-        state.virtual = state.lastRaw === null
+        state.virtual = state.start || state.lastRaw === null
           ? raw
           : sliderFineDragValue(state.virtual, raw - state.lastRaw, fineDrag && state.shift, trackMin, trackMax);
         state.lastRaw = raw;
         onChange?.(sliderDetent(roundToStep(state.virtual, step, trackMin), origin, trackMin, trackMax));
+      }}
+      onKeyDown={(event) => {
+        // Home and End reach the legal range, not the soft span's ends: the keyboard is the exact path. Taking the
+        // key here keeps Radix from moving the value to the span's end; the keyup below (or the deferring host) commits.
+        if (disabled || (trackMin === min && trackMax === max) || (event.key !== 'Home' && event.key !== 'End')) return;
+        event.preventDefault();
+        const target = event.key === 'Home' ? min : max;
+        if (target !== value) onChange?.(target);
       }}
       onKeyUp={(event) => {
         if (

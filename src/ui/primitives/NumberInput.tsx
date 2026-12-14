@@ -31,7 +31,17 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
   scrub?: boolean;
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
+  /**
+   * `field` (default) is the filled 28px field. `inline` is the value printed on an adjustment's label row: no fill
+   * until hovered or focused, so the row reads as a label and a figure, and a click types into it.
+   */
+  variant?: 'field' | 'inline';
 }
+
+// dialog-language.md "Controls": filled (`control-fill`), no border, 8px radius, right-aligned figures; hover lifts the
+// fill, focus draws the accent ring and keeps the fill.
+const FIELD_CLASS = 'h-7 w-full rounded-md bg-control-fill px-2 hover:bg-control-fill-hover disabled:hover:bg-control-fill';
+const INLINE_CLASS = 'h-6 w-[7ch] rounded-md bg-transparent px-1 text-secondary hover:bg-control-fill-hover focus:bg-control-fill focus:text-primary disabled:hover:bg-transparent';
 
 export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(function NumberInput({
   disabledTooltip,
@@ -41,6 +51,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   scrub = false,
   tooltip,
   tooltipSide = 'bottom',
+  variant = 'field',
   ...props
 }, ref) {
   const disabled = Boolean(props.disabled);
@@ -52,8 +63,9 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   }, [inputRef]);
   const labelScrub = useLabelScrub(fieldRef, scrub && !disabled && label !== '');
   const inputClassName = clsx(
-    'control-field focus-ring numeric h-7 min-w-0 w-full rounded border border-control bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input',
-    disabled && 'cursor-not-allowed opacity-40 hover:bg-input',
+    'control-field focus-ring numeric min-w-0 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+    variant === 'inline' ? INLINE_CLASS : FIELD_CLASS,
+    disabled && 'cursor-not-allowed opacity-40',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;

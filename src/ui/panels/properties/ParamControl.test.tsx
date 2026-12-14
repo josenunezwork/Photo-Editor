@@ -124,11 +124,12 @@ describe('property slider native history gestures', () => {
       hasPointerCapture: { value: () => captured }, releasePointerCapture: { value: () => { captured = false; } } });
     fireEvent.pointerDown(root, { pointerId: 1, clientX: 50, button: 0 });
     fireEvent.pointerMove(root, { pointerId: 1, clientX: 60 });
-    expect(control.value()).toBe(1.6); expect(historySize()).toBe(0); expect(control.begin).toHaveBeenCalledOnce();
+    // The track spans Exposure's softer ±4 EV (ParameterSliderControls UI_SLIDER_SPANS), so 10% of it is 0.8 EV.
+    expect(control.value()).toBe(0.8); expect(historySize()).toBe(0); expect(control.begin).toHaveBeenCalledOnce();
     fireEvent.pointerUp(root, { pointerId: 1, clientX: 60 }); fireEvent.lostPointerCapture(root, { pointerId: 1 });
     expect(historySize()).toBe(1); expect(control.commit).toHaveBeenCalledOnce();
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.25);
-    act(() => useEditorStore.getState().redo()); expect(control.value()).toBe(1.6);
+    act(() => useEditorStore.getState().redo()); expect(control.value()).toBe(0.8);
   });
   it('settles a cancelled pointer gesture once and ignores the subsequent release', () => {
     const control = fixture(); const root = control.slider().closest('span.relative.flex') as HTMLElement;
