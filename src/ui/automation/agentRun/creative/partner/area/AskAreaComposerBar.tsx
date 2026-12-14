@@ -14,6 +14,7 @@ import {
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
+import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
 import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prefetchAskAreaSelector, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
 
 /**
@@ -154,7 +155,10 @@ export function AskAreaComposerBar({
   // A Point pick that took the background, or found no clear subject, says so here before Send.
   const pickWarning = area.finding || pickWarningState === null ? null
     : askAreaPickWarningFor(pickWarningState, openDocument.id, askAreaWarningMark(area, openDocument.selection));
-  const warningLine = pickWarning === 'background' ? ASK_AREA_COPY.pickBackground : pickWarning === 'unclear' ? ASK_AREA_COPY.pickUnclear : null;
+  const pickLine = pickWarning === 'background' ? ASK_AREA_COPY.pickBackground : pickWarning === 'unclear' ? ASK_AREA_COPY.pickUnclear : null;
+  // Any Ask mark (Point, Brush or the quick pick) that covers most of the photo says so before Send.
+  const coversMost = pickLine === null && !area.finding && area.source === 'ask' && askAreaMarkCoversMostOfPhoto(area.featheredMask);
+  const warningLine = pickLine ?? (coversMost ? ASK_AREA_COPY.markCoversMostOfPhoto : null);
   const shownHint = warningLine ?? toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
   if (!includeTools && !area.hasArea && shownHint === null) {
@@ -191,7 +195,7 @@ export function AskAreaComposerBar({
       {shownHint ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* The first-run hint is a standing instruction, not news: only live hints are announced. */}
-          <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? undefined} className="text-[11px] leading-4 text-secondary">
+          <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? (coversMost ? 'covers-most' : undefined)} className="text-[11px] leading-4 text-secondary">
             {shownHint}
           </p>
           {download ? (
