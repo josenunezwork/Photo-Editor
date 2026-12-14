@@ -110,7 +110,7 @@ describe('ProjectMethodCapabilitySteps', () => {
       `${COPY.stepProvenCounts(3, 4)} · ${COPY.stepUpdatedRelative('5 minutes ago')}`,
     );
     expect(document.querySelector('[data-project-method-step-meta="clear-top-heading"]')?.textContent).toBe(
-      `${COPY.stepProvenCounts(3, 4)} · ${COPY.stepAddedInVersion(2)}`,
+      COPY.stepProvenCounts(3, 4),
     );
 
     const holdSwitch = screen.getByRole('switch', { name: COPY.stepSwitchLabel(holdCheck.name) });
@@ -151,5 +151,21 @@ describe('ProjectMethodCapabilitySteps', () => {
     expect(document.querySelector('[data-project-method-step-meta="hold-sheets-and-kits"]')?.textContent).toBe(
       `${COPY.stepProvenInProject(3)} · ${COPY.stepAddedInVersion(1)}`,
     );
+  });
+
+  it('does not claim a version for untimestamped steps in a later Look version', () => {
+    render(
+      <ProjectMethodCapabilitySteps
+        capabilities={[makeBinding(), makeBinding({ capabilityId: 'clear-top-heading', name: 'Clear top heading' })]}
+        lookVersion={4}
+        readOnly
+      />,
+    );
+
+    const steps = document.querySelectorAll('[data-project-method-step]');
+    expect(steps.length).toBe(2);
+    for (const step of Array.from(steps)) {
+      expect(step.textContent).not.toContain(COPY.stepAddedInVersion(4));
+    }
   });
 });
