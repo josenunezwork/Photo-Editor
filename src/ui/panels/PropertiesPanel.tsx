@@ -191,7 +191,7 @@ import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText
 import { EffectStackSearch } from './properties/EffectStackSearch';
 import { SelectedEffectToolbar } from './properties/SelectedEffectToolbar';
 import { SelectedEffectStateControls } from './properties/SelectedEffectStateControls';
-import { EFFECT_WORKSPACE_COPY, effectSectionSummary, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceEditorLabel, effectWorkspaceToggleLabel } from './properties/effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, effectSectionCountLabel, effectSectionSummary, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceEditorLabel, effectWorkspaceToggleLabel } from './properties/effectWorkspaceCopy';
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
   LAYER_STYLE_PICKER_ACTIVE_OPTION_ID,
@@ -1023,7 +1023,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           {/* The layer this acts on is the dock tab's accessible name and the Layers selection; the header names the section. */}
           <div className="flex min-w-0 flex-1 items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
             <span className="shrink-0 text-[12px] font-semibold text-primary">{EFFECT_WORKSPACE_COPY.sectionTitle}</span>
-            <span className="numeric min-w-0 truncate text-[11px] text-secondary">{effectSectionSummary(effectCount)}</span>
+            {effectCount === 0
+              ? <span className="shrink-0 text-[11px] text-secondary">{effectSectionSummary(effectCount)}</span>
+              : <span className="numeric shrink-0 self-center rounded-full bg-hover px-1.5 text-[11px] leading-4 text-secondary" data-effect-count-chip="true">
+                <span aria-hidden="true">{effectSectionSummary(effectCount)}</span><span className="sr-only">{effectSectionCountLabel(effectCount)}</span>
+              </span>}
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <TooltipIconButton
@@ -1325,7 +1329,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           * so this line is a standing two-line paragraph at panel width for a control that is
           * usually idle. It stays in the accessibility tree at all times — it is the button's
           * `aria-describedby` target — but it only takes space while Solo is on, which is the
-          * moment "press Esc to restore" is an actual escape route.
+          * moment "Esc to undo" is an actual escape route.
           */}
         <p
           className={effectSoloActive
@@ -1333,7 +1337,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             : 'sr-only'}
           id={EFFECT_SOLO_HELP_ID}
         >
-          Solo previews the selected effect without changing the document · tap again or press Esc to restore
+          {EFFECT_WORKSPACE_COPY.soloHelp}
         </p>
         {effectCount > 0 ? <EffectStackSearch
           activeAnnouncement={effectBrowser.activeAnnouncement}
@@ -2452,14 +2456,13 @@ function TextEditorSection({
           </TooltipIconButton>
         </div>
         <div className="space-y-1 border-t border-border pt-1.5">
-          <p className="text-[10px] leading-4 text-muted">Rasterizing keeps the pixels and ends editable type.</p>
           <TextQuickAction
             destructive
             disabled={locked}
             icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
             label="Rasterize text layer"
             onClick={() => runInspectorEdit(() => rasterizeTextLayer(layer.id))}
-            tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Keep the pixels and stop editing this as type'}
+            tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Rasterizing keeps the pixels and ends editable type.'}
           />
         </div>
       </div>

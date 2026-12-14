@@ -18,6 +18,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
+import { EFFECT_WORKSPACE_COPY } from './properties/effectWorkspaceCopy';
 import { LOOK_EXCLUSION_COPY, SAVE_LOOK_COPY, lookChosenCount } from './properties/saveLookCopy';
 
 
@@ -335,7 +336,7 @@ describe('PropertiesPanel effects card copy', () => {
     const fixture = renderEffectStack();
 
     expect(soloHelp().className).toContain('sr-only');
-    expect(soloHelp().textContent).toContain('press Esc to restore');
+    expect(soloHelp().textContent).toBe(EFFECT_WORKSPACE_COPY.soloHelp);
 
     const documentId = useEditorStore.getState().document?.id;
 
@@ -350,7 +351,7 @@ describe('PropertiesPanel effects card copy', () => {
 
     expect(soloHelp().className).not.toContain('sr-only');
     expect(soloHelp().className).toContain('text-accent-hover');
-    expect(soloHelp().textContent).toContain('press Esc to restore');
+    expect(soloHelp().textContent).toBe(EFFECT_WORKSPACE_COPY.soloHelp);
   });
 
   it('leads with raster adjustments and puts the remembered transform before source details', () => {

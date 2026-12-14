@@ -68,11 +68,11 @@ it('keeps Reveal actionable and shows the last change as status without an Undo 
   const onReveal = vi.fn(), onUndo = vi.fn();
   render(<TooltipProvider><SelectedEffectToolbar node={{ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } }}
     index={0} total={1} filtering hidden known onAction={vi.fn()} onBack={vi.fn()} onReveal={onReveal}
-    undoLabel="Exposure" onUndo={onUndo} message="" /></TooltipProvider>);
+    undoLabel="Duplicate Exposure adjustment" onUndo={onUndo} message="" /></TooltipProvider>);
   fireEvent.click(screen.getByLabelText(EFFECT_WORKSPACE_COPY.actions));
   fireEvent.click(screen.getByRole('button', { name: EFFECT_WORKSPACE_COPY.revealSelected }));
   expect(onReveal).toHaveBeenCalledOnce();
-  expect(screen.getByRole('status').textContent).toBe('Exposure');
+  expect(screen.getByRole('status').textContent).toBe('Duplicate Exposure adjustment');
   expect(screen.queryByRole('button', { name: 'Undo Exposure' })).toBeNull();
   expect(screen.queryByRole('button', { name: EFFECT_WORKSPACE_COPY.undo })).toBeNull();
   // Up/Down stay: they are the only non-drag reorder.
@@ -201,4 +201,11 @@ it('uses sentence case and the word adjustment throughout the workspace copy', (
   expect(all.filter(text => /\beffects?\b/i.test(text))).toEqual([]);
   expect(EFFECT_WORKSPACE_COPY.resetStrength).toBe('Reset strength');
   expect(EFFECT_WORKSPACE_COPY.fullReset).toBe('Full reset');
+});
+
+it('drops an undo status that only repeats the selected adjustment\'s name', () => {
+  render(<TooltipProvider><SelectedEffectToolbar node={{ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } }}
+    index={0} total={1} filtering={false} hidden={false} known onAction={vi.fn()} onBack={vi.fn()} onReveal={vi.fn()}
+    undoLabel="Exposure" message="" /></TooltipProvider>);
+  expect(screen.queryByRole('status')).toBeNull();
 });
