@@ -496,6 +496,21 @@ export function Toolbar() {
       return;
     }
 
+    if (columns === 2 && stop.toolId !== null && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      // The two-column rail is column-major, so the tool beside this one is a
+      // whole column of rows away. An edge (or a short second column) stays put.
+      event.preventDefault();
+      event.stopPropagation();
+      const rows = Math.ceil(directTools.length / 2);
+      const target = stops[stops.indexOf(stop) + (event.key === 'ArrowRight' ? rows : -rows)];
+
+      if (target) {
+        stopRefs.current.get(target.key)?.focus({ preventScroll: true });
+      }
+
+      return;
+    }
+
     if (stop.toolId === null
       && (event.key !== 'Escape' || event.target.getAttribute('data-state') === 'open')) {
       return;
@@ -546,7 +561,7 @@ export function Toolbar() {
       ref={railRef}
       tabIndex={-1}
     >
-      <p className="sr-only" id={TOOLBAR_KEYBOARD_HINT_ID}>{TOOLBAR_COPY.keyboardInstructions}</p>
+      <p className="sr-only" id={TOOLBAR_KEYBOARD_HINT_ID}>{columns === 2 ? TOOLBAR_COPY.keyboardInstructionsGrid : TOOLBAR_COPY.keyboardInstructions}</p>
       {overflow.present ? <p className="sr-only" id={TOOLBAR_OVERFLOW_HINT_ID}>{TOOLBAR_COPY.overflowHint}</p> : null}
       {overflow.present ? (
         <Tooltip content={TOOLBAR_COPY.previous} side="right">

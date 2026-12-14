@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { registerProjectSyncBackend, useLibraryStore, type ProjectSyncBackend, type ProjectSourceRecoveryOutcome } from '@/state/libraryStore';
 import { createSourceRecoveryController } from './sourceRecoveryCoordinator';
+import { SOURCE_RECOVERY_COPY as COPY } from './sourceRecoveryCopy';
 
 const initialLibrary = useLibraryStore.getState();
 function placeholder(id: string, reason: 'remote-pending' | 'remote-handle' = 'remote-pending'): LibraryDocumentRef {
@@ -50,6 +51,20 @@ describe('reviewed source recovery scheduling', () => {
     expect(controller.getSnapshot().rows.map(row => row.status)).toEqual(['uncertain', 'ready', 'device']);
     expect(controller.getSnapshot().rows[0].outcome).toEqual({ status: 'uncertain', tileDocumentId: 'attached-first' });
     expect(recover).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
+  it('counts only the sources being recovered in the progress line', async () => {
+    let resolve!: (value: ProjectSourceRecoveryOutcome) => void;
+    const transfer = new Promise<ProjectSourceRecoveryOutcome>(done => { resolve = done; });
+    const recover = vi.fn<ProjectSyncBackend['recoverRemoteDocument']>().mockReturnValueOnce(transfer);
+    const { controller } = setup(recover);
+    controller.toggle(controller.getSnapshot(), 'first');
+    const running = controller.run(controller.getSnapshot());
+    expect(recover).toHaveBeenCalledExactlyOnceWith(project.id, 'second');
+    expect(controller.getSnapshot().message).toBe(COPY.progress('second', 1, 1));
+    resolve({ status: 'confirmed', tileDocumentId: 'attached-second' });
+    await running;
     controller.dispose();
   });
 

@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { setHistoryRecordingDocument, useHistoryRecordingStore } from '@/ui/panels/HistoryPanelRecording';
@@ -38,6 +39,7 @@ function setActiveDocument(id: string) {
 afterEach(() => {
   cleanup();
   setHistoryRecordingDocument(null);
+  useDocumentTabsStore.setState({ activeTabId: null });
   vi.restoreAllMocks();
 });
 
@@ -45,7 +47,8 @@ describe('DocumentTabStrip recording pill follows the recording document', () =>
   it('stays on the recording tab when another tab is active, and clicking returns to it with History forward', async () => {
     const focusPanel = vi.fn();
     useEditorStore.setState({ focusPanel } as never);
-    const switchDocumentTab = vi.fn(async () => undefined) as unknown as CanvasActions['switchDocumentTab'];
+    // A completed switch publishes the active tab before it resolves, as CanvasView's does.
+    const switchDocumentTab = vi.fn(async (tabId: string) => { useDocumentTabsStore.setState({ activeTabId: tabId }); }) as unknown as CanvasActions['switchDocumentTab'];
     setActiveDocument('doc-a');
     const view = render(<TooltipProvider><CanvasActionsProvider><Bridge actions={makeActions('tab-a', switchDocumentTab)} /></CanvasActionsProvider></TooltipProvider>);
     act(() => setHistoryRecordingDocument('doc-a'));
