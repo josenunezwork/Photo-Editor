@@ -2,8 +2,8 @@
  * Driver part: find a catalogued control by its stable name (`../driverAnchors.ts`).
  * Read-only: it queries the page and returns the element or its rect; it never clicks or changes anything.
  */
-import type { DriverPart } from '../driverApi';
-import { driverAnchorIds, driverAnchorSelector } from '../driverAnchors';
+import type { DriverPart } from '@/driver/driverApi';
+import { driverAnchorIds, driverAnchorSelector } from '@/driver/driverAnchors';
 
 const part: DriverPart = {
   name: 'locate',

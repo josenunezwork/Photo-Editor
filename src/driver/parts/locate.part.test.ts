@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { DRIVER_ANCHORS } from '../driverAnchors';
-import type { DriverContext } from '../driverApi';
+import { DRIVER_ANCHORS } from '@/driver/driverAnchors';
+import type { DriverContext } from '@/driver/driverApi';
 import part from './locate.part';
 
 const ctx: DriverContext = { window, document, build: { mode: 'dev', agentic: false, sha: null } };
