@@ -1097,60 +1097,27 @@ export function countSubjectProducts(values: ArrayLike<number>, width: number, h
     }
     if (blob.x1 >= 0) blobs.push(blob); // dust-only blobs (area 0) still join by edge and column, as before
   }
-  // Drop centered, near-full-width caption/price banners in a separate top or bottom band before joining, like dust:
-  // they must not count as a second product, inflate the total-area floor, or transitively bridge two products in
-  // union-find. Requiring >= 65% frame span, horizontal centering (within 10% of frame center), and horizontal overlap
-  // with a substantial non-caption blob prevents dropping a real short wide product (pen, sunglasses, strap) in a
-  // margin band or a lone wide product (e.g. a ruler near an edge).
-  const isCaptionCandidate = (b: Blob) => {
-    if (b.area === 0) return false;
-    const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
-    const inMarginBand = (b.y1 + 1) / grid <= 0.22 || b.y0 / grid >= 0.78;
-    const wideBanner = bw / grid >= 0.65 && Math.abs((b.x0 + b.x1 + 1) / (2 * grid) - 0.5) <= 0.1;
-    return inMarginBand && wideBanner && bh / grid <= 0.135 && bw * width >= 2.5 * bh * height;
-  };
-  const nonCaptionAll = blobs.filter((b) => b.area > 0 && !isCaptionCandidate(b));
-  const maxNonCaption = nonCaptionAll.reduce((m, b) => Math.max(m, b.area), 0);
-  // Ignore tiny non-caption crumbs (< minLargestShare of the main product) when checking band separation so a stray
-  // corner speck beside a caption never blocks dropping the banner.
-  const nonCaption = nonCaptionAll.filter((b) => b.area >= minLargestShare * maxNonCaption);
-  const activeBlobs = nonCaption.length > 0
-    ? blobs.filter((b) => {
-      if (
-        !isCaptionCandidate(b)
-        || !nonCaption.every((o) => b.y1 < o.y0 || b.y0 > o.y1)
-        || !nonCaption.some((o) => Math.min(b.x1, o.x1) >= Math.max(b.x0, o.x0))
-      ) return true;
-      total -= b.area;
-      return false;
-    })
-    : blobs;
   // Join stacked blobs and blobs cut by the same frame edge (union-find), then apply the size floors. Mask geometry
   // cannot always tell one product's parts from two products, so two join rules run and give three outcomes:
   // - sure: they read as one product's parts. A small part (cap, lid, tag, dust) within two bridges, or within three
   //   and a half when it sits above the larger part and is at least 0.7 of its width (a cap or lid on top); legs of one
-  //   product cut by a frame edge (each far longer across the edge than along it) within three and a half bridges, or
-  //   within five when both are slender (>= 4.2x in real pixels) and closely match in width, length (>= 0.85x) and
-  //   area (>= 0.8x, e.g. matching stool legs); or
+  //   product cut by a frame edge (each far longer across the edge than along it) within three and a half bridges; or
   //   two parts of agreeing width within two bridges (the dilation already closed the first). The 3.5 limits cover the
-  //   pinned cap + label and U-shape singles (gap 300 of 1000) without merging thicker bottles (aspect <= 4) at gap
-  //   350-400. A band within one cell of a limit stays apart.
+  //   pinned cap + label and U-shape singles (gap 300 of 1000) with a small margin, no more: wider, the same masks are
+  //   as likely two products. A band within one cell of a limit stays apart.
   // - maybe: they could be one product's parts. Within four bridges, parts of unequal area (a lid, label, reflection or
   //   shadow), stacked parts whose widths differ over 2x (a base or shadow), or legs at least half again as long across
   //   the edge as along it.
-  // - pair: two freestanding side-by-side components of agreeing area (~0.8x), shape and height (a mirrored pair such
-  //   as earrings or shoes) are held as ambiguous rather than asserted as two different products.
-  // Sure joins give one product: 1. Two or more even with maybe joins (and not a mirrored pair): clearly separate
-  // products. Between: ambiguous, held for review rather than guessed either way.
+  // Sure joins give one product: 1. Two or more even with maybe joins: clearly separate products. Between: ambiguous,
+  // held for review rather than guessed either way.
   const bridgeX = 2 * rx, bridgeY = 2 * ry;
   const agree = (p: number, q: number) => Math.min(p, q) >= 0.5 * Math.max(p, q);
-  const tightAgree = (p: number, q: number) => Math.min(p, q) >= 0.85 * Math.max(p, q);
-  const componentsJoinedBy = (maybe: boolean): Blob[] => {
-    const parent = activeBlobs.map((_, i) => i);
+  const productsJoinedBy = (maybe: boolean): number => {
+    const parent = blobs.map((_, i) => i);
     const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
-    for (let i = 0; i < activeBlobs.length; i++) {
-      for (let j = i + 1; j < activeBlobs.length; j++) {
-        const a = activeBlobs[i]!, b = activeBlobs[j]!;
+    for (let i = 0; i < blobs.length; i++) {
+      for (let j = i + 1; j < blobs.length; j++) {
+        const a = blobs[i]!, b = blobs[j]!;
         const aw = a.x1 - a.x0 + 1, bw = b.x1 - b.x0 + 1, ah = a.y1 - a.y0 + 1, bh = b.y1 - b.y0 + 1;
         const small = Math.min(a.area, b.area), large = Math.max(a.area, b.area);
         const part = small < 0.5 * large;
@@ -1163,75 +1130,33 @@ export function countSubjectProducts(values: ArrayLike<number>, width: number, h
         const gapAlong = acrossX ? gapX : gapY, bridgeAlong = acrossX ? bridgeX : bridgeY;
         const isStacked = overlap >= stackOverlap * Math.min(aw, bw);
         const legsOf = (k: number) => (acrossX && ah >= k * aw && bh >= k * bw) || (acrossY && aw >= k * ah && bw >= k * bh);
-        const legsOfPx = (k: number) =>
-          (acrossX && ah * height >= k * aw * width && bh * height >= k * bw * width)
-          || (acrossY && aw * width >= k * ah * height && bw * width >= k * bh * height);
-        const slenderLegs = legsOfPx(4.2) && tightAgree(aw, bw) && tightAgree(ah, bh)
-          && Math.min(a.area, b.area) >= 0.8 * Math.max(a.area, b.area);
         let joined: boolean;
         if (!maybe) {
           const capOnTop = smallOnTop && Math.min(aw, bw) >= 0.7 * Math.max(aw, bw);
           const stacked = isStacked && ((part && within(gapY, bridgeY, capOnTop ? 3.5 : 2))
             || (agree(aw, bw) && within(gapY, bridgeY, 2)));
-          const edgeCut = shared !== 0 && ((part && within(gapAlong, bridgeAlong, 2))
-            || (legsOf(2) && within(gapAlong, bridgeAlong, 3.5))
-            || (slenderLegs && within(gapAlong, bridgeAlong, 5))
-            || (acrossX && agree(aw, bw) && within(gapX, bridgeX, 2))
-            || (acrossY && agree(ah, bh) && within(gapY, bridgeY, 2)));
+          const edgeCut = shared !== 0 && ((part && within(gapAlong, bridgeAlong, 2)) || (legsOf(2) && within(gapAlong, bridgeAlong, 3.5))
+            || (acrossX && agree(aw, bw) && within(gapX, bridgeX, 2)) || (acrossY && agree(ah, bh) && within(gapY, bridgeY, 2)));
           joined = stacked || edgeCut;
         } else {
           const unequal = small < 0.8 * large;
           const stacked = isStacked && within(gapY, bridgeY, 4) && (unequal || !agree(aw, bw));
-          const edgeCut = shared !== 0 && ((within(gapAlong, bridgeAlong, 4) && (unequal || legsOf(1.5)))
-            || (slenderLegs && within(gapAlong, bridgeAlong, 5)));
+          const edgeCut = shared !== 0 && within(gapAlong, bridgeAlong, 4) && (unequal || legsOf(1.5));
           joined = stacked || edgeCut;
         }
         // Dust (area 0) joins anything it touches by column or edge, as before; the size floors drop it either way.
         if (joined || (small === 0 && (isStacked || shared !== 0))) parent[find(i)] = find(j);
       }
     }
-    const merged = new Map<number, Blob>();
-    // Skip dust (area 0) when aggregating boxes and edges so backdrop specks never distort a product's shape or edge bits.
-    activeBlobs.forEach((blob, i) => {
-      if (blob.area === 0) return;
-      const r = find(i);
-      const prev = merged.get(r);
-      if (!prev) {
-        merged.set(r, { ...blob });
-      } else {
-        prev.area += blob.area;
-        prev.x0 = Math.min(prev.x0, blob.x0);
-        prev.x1 = Math.max(prev.x1, blob.x1);
-        prev.y0 = Math.min(prev.y0, blob.y0);
-        prev.y1 = Math.max(prev.y1, blob.y1);
-        prev.edges |= blob.edges;
-      }
-    });
-    const largest = Math.max(...[...merged.values()].map((c) => c.area));
-    const kept: Blob[] = [];
-    for (const comp of merged.values()) {
-      if (comp.area >= minTotalShare * total && comp.area >= minLargestShare * largest) kept.push(comp);
-    }
-    return kept;
+    const areas = new Map<number, number>();
+    blobs.forEach((blob, i) => areas.set(find(i), (areas.get(find(i)) ?? 0) + blob.area));
+    const largest = Math.max(...areas.values());
+    let products = 0;
+    for (const area of areas.values()) if (area >= minTotalShare * total && area >= minLargestShare * largest) products++;
+    return Math.max(1, products);
   };
-  const isMirroredPair = (a: Blob, b: Blob): boolean => {
-    if (a.edges !== 0 || b.edges !== 0) return false;
-    const aw = a.x1 - a.x0 + 1, bw = b.x1 - b.x0 + 1, ah = a.y1 - a.y0 + 1, bh = b.y1 - b.y0 + 1;
-    const overlapX = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
-    if (overlapX > 0.2 * Math.min(aw, bw)) return false;
-    const overlapY = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1;
-    const maxH = Math.max(ah, bh);
-    const cyA = (a.y0 + a.y1) / 2, cyB = (b.y0 + b.y1) / 2;
-    if (overlapY < 0.6 * maxH || Math.abs(cyA - cyB) > 0.25 * maxH) return false;
-    const areaClose = Math.min(a.area, b.area) >= 0.75 * Math.max(a.area, b.area);
-    const shapeClose = Math.min(aw, bw) >= 0.75 * Math.max(aw, bw) && Math.min(ah, bh) >= 0.75 * Math.max(ah, bh);
-    return areaClose && shapeClose;
-  };
-  const sureParts = componentsJoinedBy(false);
-  const sure = Math.max(1, sureParts.length);
-  if (sure === 1) return { count: 1, ambiguous: false };
-  const pair = sureParts.length === 2 && isMirroredPair(sureParts[0]!, sureParts[1]!);
-  return { count: sure, ambiguous: pair || Math.max(1, componentsJoinedBy(true).length) === 1 };
+  const sure = productsJoinedBy(false);
+  return { count: sure, ambiguous: sure > 1 && productsJoinedBy(true) === 1 };
 }
 
 function subjectMaskOf(atlas: PartAtlas): Uint8Array {
