@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -11,6 +12,21 @@ import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
 
 afterEach(() => {
   cleanup();
+  installPlatformHost(webPlatformHost);
+});
+
+describe('SaveProjectAsDialog button words', () => {
+  it('uses the title verb: Save Copy on desktop, Save Copy as Download on the web', () => {
+    expect(SAVE_PROJECT_AS_DIALOG_COPY.title.startsWith('Save ')).toBe(true);
+    renderDialog();
+    expect(screen.getByRole('button', { name: 'Save Copy as Download' })).toBeTruthy();
+    cleanup();
+
+    installPlatformHost({ ...webPlatformHost, files: { reveal: async () => undefined } } as unknown as Parameters<typeof installPlatformHost>[0]);
+    renderDialog();
+    expect(screen.getByRole('button', { name: 'Save Copy' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download Copy' })).toBeNull();
+  });
 });
 
 function renderDialog({

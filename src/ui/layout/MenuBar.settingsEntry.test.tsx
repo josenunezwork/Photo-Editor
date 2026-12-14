@@ -154,7 +154,7 @@ describe('MenuBar Settings… on a fresh launch', () => {
   it('Settings… over About shows Accounts', async () => {
     const user = freshMenuBar();
     await user.click(screen.getByRole('button', { name: /^About GIMPshop/ }));
-    expect(await screen.findByRole('dialog', { name: 'GIMPshop' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'About GIMPshop' })).toBeTruthy();
     await settings();
     expect(await screen.findByTestId('accounts-dialog')).toBeTruthy();
   });

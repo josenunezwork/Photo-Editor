@@ -4489,7 +4489,7 @@ export function MenuBar() {
             width={canvasWidth}
           />
           <SizeOnlyDialog
-            actionLabel="Resize Photo"
+            actionLabel="Resize"
             aspectLocked={scaleAspectLocked}
             height={scaleHeight}
             onAspectLockedChange={setScaleAspectLock}
@@ -4499,7 +4499,7 @@ export function MenuBar() {
             onWidthChange={setLinkedScaleWidth}
             open={scaleDialogOpen}
             sizeHint={scaleSizeHint}
-            summaryLabel="Scale output"
+            summaryLabel="New size"
             title="Image Size"
             width={scaleWidth}
           />

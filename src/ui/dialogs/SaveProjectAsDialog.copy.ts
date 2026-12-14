@@ -32,7 +32,10 @@ export const SAVE_PROJECT_AS_DIALOG_COPY = {
    * are deliberate; saying them here is what makes the gesture informed.
    */
   copyNote: 'This downloads a copy, and Save stops updating any file on this device that this document was opened from.',
-  saveAction: 'Download Copy',
+  /** The title's verb on both: the desktop app writes the copy itself, a browser is handed a download. */
+  get saveAction(): string {
+    return savesGoStraightToDownloads() ? 'Save Copy' : 'Save Copy as Download';
+  },
   savingAction: 'Preparing Copy…',
   savingStatus: 'Preparing project copy for download…',
   unsuccessfulSave: 'The project was not saved. Review the editor and try again.',
