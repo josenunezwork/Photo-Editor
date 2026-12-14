@@ -1,11 +1,36 @@
 import { useRef, useState, type CSSProperties } from 'react';
 
+import type { LucideIcon } from 'lucide-react';
+
 import { Dialog } from './Dialog';
 import { CONFIRMATION_FAILED, ConfirmDialogRefusal } from './confirmDialogCopy';
-import { DIALOG_FOOTER_CLASS } from './dialogLayout';
+import { DIALOG_FOOTER_CLASS, DIALOG_PRIMARY_LIFT_CLASS } from './dialogLayout';
+import { DialogChecklist, type DialogFact, type DialogTone } from './dialogParts';
+
+/** Confirmation actions stay 44 px at every width (they guard destructive work). */
+const CONFIRM_PRESS_CLASS =
+  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] aria-disabled:active:scale-100';
+
+export const CONFIRM_CANCEL_BUTTON_CLASS =
+  `focus-ring min-h-11 rounded px-3 text-[12px] font-medium text-secondary ${CONFIRM_PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary`;
+
+export const CONFIRM_DANGER_BUTTON_CLASS =
+  `focus-ring-danger min-h-11 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
+
+export const CONFIRM_ACTION_BUTTON_CLASS =
+  `focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-action-hover`;
 
 interface ConfirmDialogProps {
+  /** The consequence sentence. With `facts` it is no longer shown, but stays the dialog's description for screen readers. */
   body: string;
+  /** Consequences as glyph rows instead of the paragraph. */
+  facts?: readonly DialogFact[];
+  /** Header tile glyph. */
+  icon?: LucideIcon;
+  /** Intent; `danger` (the default) keeps the destructive primary, any other tone uses the action primary. */
+  tone?: DialogTone;
+  /** One line under the title. */
+  subtitle?: string;
   cancelLabel?: string;
   confirmLabel: string;
   failureMessage?: string;
@@ -35,6 +60,10 @@ export const CONFIRM_DIALOG_BUSY_LABEL = 'Working…';
 
 export function ConfirmDialog({
   body,
+  facts,
+  icon,
+  subtitle,
+  tone = 'danger',
   cancelLabel = 'Cancel',
   confirmLabel,
   failureMessage = CONFIRMATION_FAILED,
@@ -47,6 +76,7 @@ export function ConfirmDialog({
   surfaceStyle,
   title,
 }: ConfirmDialogProps) {
+  const hasFacts = Boolean(facts && facts.length > 0);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
@@ -93,7 +123,11 @@ export function ConfirmDialog({
   return (
     <Dialog
       description={body}
-      descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
+      // With facts the checklist shows the consequences; the sentence still describes the alertdialog.
+      descriptionClassName={hasFacts ? 'sr-only' : 'text-[13px] leading-5 text-secondary'}
+      icon={icon}
+      subtitle={subtitle}
+      tone={tone}
       dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
       escapeDismissable={!confirming}
       initialFocusRef={cancelButtonRef}
@@ -107,10 +141,11 @@ export function ConfirmDialog({
       surfaceStyle={surfaceStyle}
       title={title}
     >
+      {facts && facts.length > 0 ? <DialogChecklist facts={facts} label={title} /> : null}
       <div aria-busy={confirming} className={DIALOG_FOOTER_CLASS + ' mt-4'}>
         {error ? <p className="mr-auto rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
         <button
-          className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className={CONFIRM_CANCEL_BUTTON_CLASS}
           aria-disabled={confirming}
           onClick={() => {
             if (!confirming) onOpenChange(false);
@@ -121,7 +156,7 @@ export function ConfirmDialog({
           {cancelLabel}
         </button>
         <button
-          className="focus-ring-danger min-h-11 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
+          className={tone === 'danger' ? CONFIRM_DANGER_BUTTON_CLASS : CONFIRM_ACTION_BUTTON_CLASS}
           aria-disabled={confirming}
           onClick={() => void confirm()}
           ref={confirmButtonRef}
