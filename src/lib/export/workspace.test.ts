@@ -36,6 +36,23 @@ describe('export workspace dimensions', () => {
     expect(suggestedExportSuffix(2)).toBe('-2x');
   });
 
+  it('keeps distinct scales on distinct suggested suffixes', () => {
+    expect(suggestedExportSuffix(0.2525)).not.toBe(suggestedExportSuffix(0.25));
+    expect(suggestedExportSuffix(0.2525)).toBe('-0.2525x');
+    expect(suggestedExportSuffix(0.25)).toBe('-0.25x');
+    expect(suggestedExportSuffix(0.125)).toBe('-0.125x');
+    expect(suggestedExportSuffix(1.5)).toBe('-1.5x');
+    expect(suggestedExportSuffix(1)).toBe('-1x');
+  });
+
+  it('still recognises a row saved with the old two-decimal suggested suffix', () => {
+    // Shape main stored before: scale 0.3333 with its 2-decimal suggestion.
+    const legacyRow = { scale: 0.3333, suffix: '-0.33x' };
+    expect(withExportSizeScale(legacyRow, 0.5, true)).toEqual({ scale: 0.5, suffix: '-0.5x' });
+    // A custom suffix still survives.
+    expect(withExportSizeScale({ scale: 0.3333, suffix: '-thumb' }, 0.5, true)).toEqual({ scale: 0.5, suffix: '-thumb' });
+  });
+
   it('rejects targets that exceed the safe RGBA allocation contract', () => {
     expect(exportTargetValidationError(1600, 1000, 2)).toBeNull();
     expect(exportTargetValidationError(16_384, 16_384, 8)).toContain('maximum supported size');
@@ -91,6 +108,14 @@ describe('encoded byte measurement policy', () => {
     expect(formatExportBytes(900)).toBe('900 B');
     expect(formatExportBytes(4096)).toBe('4.0 KB');
     expect(formatExportBytes(2.5 * 1024 * 1024)).toBe('2.50 MB');
+  });
+
+  it('picks the byte unit after rounding', () => {
+    expect(formatExportBytes(1_048_200)).toBe('1.00 MB');
+    expect(formatExportBytes(1023.7)).toBe('1.0 KB');
+    expect(formatExportBytes(1023.4)).toBe('1023 B');
+    expect(formatExportBytes(10 * 1024 - 10)).toBe('10 KB');
+    expect(formatExportBytes(10 * 1024 * 1024 - 100)).toBe('10.0 MB');
   });
 });
 
