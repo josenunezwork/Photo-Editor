@@ -1,10 +1,11 @@
-import { useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -182,10 +183,11 @@ function neighbouringCardId(wrap: HTMLElement | null): string | null {
 }
 
 /**
- * Archiving removes the focused card. Focus that fell to the page moves to the neighbouring card,
- * or to New Project when that card is gone too. Focus the person has since put elsewhere stays.
+ * Archiving, deleting, or a recolour the hub's colour filter hides removes the focused card. Focus that
+ * fell to the page moves to the neighbouring card, or to New Project when that card is gone too. Focus
+ * the person has since put elsewhere stays, and nothing moves while the card is still shown.
  */
-function focusAfterArchive(ownerDocument: Document, archivedId: string, neighbourId: string | null): void {
+function focusAfterCardLeaves(ownerDocument: Document, archivedId: string, neighbourId: string | null): void {
   const cards = Array.from(ownerDocument.querySelectorAll<HTMLButtonElement>('button[data-project-card]'));
   if (cards.some((card) => card.dataset.projectCard === archivedId)) return;
   const active = ownerDocument.activeElement;
@@ -347,13 +349,25 @@ export function ProjectCard({
     if (!duplicateBusy) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
   };
 
+  // A colour filter in the hub can hide the recoloured card; focus then moves on like Archive. Undo puts the previous label back.
   const handleColor = (colorTag: ProjectColorTag | null) => {
-    void setProjectColor(project.id, colorTag).then(() => {
-      const label = colorTag ? `${colorTag} color tag` : 'no color tag';
-      actions?.showToast(`Updated “${project.name}” to ${label}.`, 'success');
-    }).catch(() => {
-      actions?.showToast(PROJECT_CARD_COPY.colorSaveFailed(project.name), 'error');
-    });
+    const projectId = project.id;
+    const name = project.name;
+    const previous = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.colorTag ?? null;
+    const ownerDocument = wrap.current?.ownerDocument;
+    const neighbourId = neighbouringCardId(wrap.current);
+    const colorFailed = () => actions?.showToast(PROJECT_CARD_COPY.colorSaveFailed(name), 'error');
+    void setProjectColor(projectId, colorTag).then(() => {
+      if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, projectId, neighbourId));
+      const key = `project-color:${projectId}`;
+      actions?.showToast(PROJECT_CARD_COPY.colorSet(name, colorTag), 'success', previous === colorTag ? undefined : {
+        label: PROJECT_CARD_COPY.colorUndo,
+        run: () => { void useLibraryStore.getState().setProjectColor(projectId, previous).catch(colorFailed); },
+      }, undefined, {
+        subject: { kind: 'application', key }, replaceKey: key,
+        ending: { kind: 'timed', delayMs: UNDOABLE_NOTIFICATION_DELAY_MS },
+      });
+    }).catch(colorFailed);
   };
 
   // The dialog refuses blank and unchanged names and stays open while saving. A failure is shown in the
@@ -392,6 +406,18 @@ export function ProjectCard({
     : null;
   const shownIngestPhase = ingestPhase ?? (addingProgress ? 'adding' : ingestProgress ? 'preparing' : null);
 
+  // Stop stays focusable while stopping (aria-disabled). When the import ends its overlay leaves; if Stop
+  // held focus and focus fell to the page, the card itself takes it.
+  const stopHeldFocus = useRef(false);
+  useEffect(() => {
+    if (shownIngestPhase !== null || !stopHeldFocus.current) return;
+    stopHeldFocus.current = false;
+    const ownerDocument = wrap.current?.ownerDocument;
+    const active = ownerDocument?.activeElement;
+    if (!ownerDocument || (active?.isConnected && active !== ownerDocument.body && active !== ownerDocument.documentElement)) return;
+    wrap.current?.querySelector<HTMLButtonElement>('button[data-project-card]')?.focus();
+  }, [shownIngestPhase]);
+
   // Archive keeps every photo and version; Archived offers Unarchive. No confirmation, as in the project's own menu.
   const ingestRefusal = shownIngestPhase !== null ? PROJECT_CARD_COPY.ingestRefusal : null;
   const handleArchive = () => {
@@ -405,7 +431,7 @@ export function ProjectCard({
     archiving.current = true;
     void library.archiveProject(project.id, true).then(() => {
       // After the grid has dropped the card.
-      if (ownerDocument) requestAnimationFrame(() => focusAfterArchive(ownerDocument, project.id, neighbourId));
+      if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, project.id, neighbourId));
     }, () => {
       actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error');
     }).finally(() => { archiving.current = false; });
@@ -423,7 +449,7 @@ export function ProjectCard({
     const neighbourId = neighbouringCardId(wrap.current);
     await library.deleteProject(project.id);
     // After the grid has dropped the card.
-    if (ownerDocument) requestAnimationFrame(() => focusAfterArchive(ownerDocument, project.id, neighbourId));
+    if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, project.id, neighbourId));
   };
 
   return (
@@ -644,11 +670,13 @@ export function ProjectCard({
           )}
           {onStopIngest ? (
             <button
+              aria-disabled={shownIngestPhase === 'stopping' || undefined}
               aria-label={projectCardStopLabel(project.name, shownIngestPhase)}
-              className={`focus-ring pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-50`}
+              className={`focus-ring pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-50`}
               data-ingest-stop="true"
-              disabled={shownIngestPhase === 'stopping'}
-              onClick={onStopIngest}
+              onBlur={(event) => { if (event.relatedTarget) stopHeldFocus.current = false; }}
+              onClick={() => { if (shownIngestPhase !== 'stopping') onStopIngest(); }}
+              onFocus={() => { stopHeldFocus.current = true; }}
               title={shownIngestPhase === 'preparing' ? PROJECT_CARD_COPY.stopPreparingTooltip : INGEST_STOP_TOOLTIP}
               type="button"
             >

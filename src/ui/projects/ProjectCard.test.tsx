@@ -269,7 +269,7 @@ describe('ProjectCard ingest progress', () => {
 
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2');
     expect(screen.getByRole('status').textContent).toBe(PROJECT_CARD_COPY.importStopping);
-    expect(screen.getByRole('button', { name: 'Stopping import for Summer campaign' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Stopping import for Summer campaign' }).getAttribute('aria-disabled')).toBe('true');
   });
 });
 
