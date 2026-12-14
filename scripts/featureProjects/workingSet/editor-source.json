@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0154baea4375bae5032a2a59a5ecd8bf8895ba63",
-  "editorRevision": "0154baea4375bae5032a2a59a5ecd8bf8895ba63",
+  "qualifiedBase": "1e132b87644b998a5cea765063d7f474594f72fb",
+  "editorRevision": "1e132b87644b998a5cea765063d7f474594f72fb",
   "files": [
     {
       "path": "index.html",
@@ -16511,8 +16511,8 @@
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
-      "sha256": "098e21e6d0d03cdeaa6dc0dffd9ceeda61088ef66f55c5016720b09f74de9d5e",
-      "bytes": 5899
+      "sha256": "b507b845c957c9153aed9d4c475ff6abbdf7178aa5f97abc161219af5f83fc41",
+      "bytes": 6659
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
@@ -16996,8 +16996,8 @@
     },
     {
       "path": "src/ui/panels/maskPropertiesCopy.ts",
-      "sha256": "33bc2695e24adcbe06250ab90a864cf587e90ac5635397e16f05d51047ee4b78",
-      "bytes": 1465
+      "sha256": "d18a7cf9cc850d7753ba17c16f1353fde95cafe906e956438adadb7556fee5bb",
+      "bytes": 1725
     },
     {
       "path": "src/ui/panels/maskReuseCopy.ts",
