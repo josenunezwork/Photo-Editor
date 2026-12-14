@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
+import { SHORTCUTS, shortcutGestureLabel, shortcutGlyphLabel } from './shortcutLabels';
 
 const MAC = 'MacIntel';
 const WINDOWS = 'Win32';
@@ -55,5 +55,21 @@ describe('shortcutGlyphLabel', () => {
       }
       expect(shortcutGlyphLabel(shortcut, MAC)).not.toMatch(/\bCmd\+/);
     }
+  });
+});
+
+describe('shortcutGestureLabel', () => {
+  it('spells modifier gestures with glyphs and a hyphen on a Mac', () => {
+    expect(shortcutGestureLabel('Alt+click mask', MAC)).toBe('⌥-click mask');
+    expect(shortcutGestureLabel('Alt+drag mask', MAC)).toBe('⌥-drag mask');
+    expect(shortcutGestureLabel('Cmd+Shift+click mask', MAC)).toBe('⇧⌘-click mask');
+    expect(shortcutGestureLabel('Cmd+click / Cmd+Shift+Alt+click mask', MAC)).toBe('⌘-click / ⌥⇧⌘-click mask');
+  });
+
+  it('leaves other platforms and non-gestures unchanged', () => {
+    expect(shortcutGestureLabel('Alt+click mask', WINDOWS)).toBe('Alt+click mask');
+    expect(shortcutGestureLabel('Ctrl+Shift+click mask', WINDOWS)).toBe('Ctrl+Shift+click mask');
+    expect(shortcutGestureLabel('Alt+S', MAC)).toBe('Alt+S');
+    expect(shortcutGestureLabel('Shift+Hello+click', MAC)).toBe('Shift+Hello+click');
   });
 });

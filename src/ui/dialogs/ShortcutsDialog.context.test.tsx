@@ -95,3 +95,19 @@ describe('the "?" key', () => {
     field.remove();
   });
 });
+
+describe('mouse gestures on a Mac', () => {
+  it('shows glyph chips, not "Alt+" words, in Canvas and Pointer', async () => {
+    vi.resetModules();
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const { ShortcutsDialog: MacDialog } = await import('./ShortcutsDialog');
+    const { TooltipProvider: Tips } = await import('@/ui/primitives');
+    render(<Tips><MacDialog context="editor" onOpenChange={vi.fn()} open /></Tips>);
+    const text = screen.getByRole('dialog').textContent ?? '';
+    expect(text).not.toMatch(/Alt\+(click|drag)/);
+    expect(text).not.toMatch(/Cmd\+(Shift\+|Alt\+)*click/);
+    expect(text).toContain('⌥-click');
+    expect(text).toContain('⌥-drag mask');
+    vi.restoreAllMocks();
+  });
+});

@@ -9,6 +9,7 @@ import {
   shortcutSearchEmptyState,
   shortcutSectionsForContext,
 } from '@/lib/shell/keymap';
+import { shortcutGestureLabel } from '@/lib/shell/shortcutLabels';
 import { SHORTCUT_CONTEXT_LABELS, detectShortcutContext, type ShortcutContext } from '@/lib/shell/shortcutContexts';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, SearchInput } from '@/ui/primitives';
@@ -17,6 +18,9 @@ import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
 /** A mouse gesture, not a key: shown as plain text rather than a key chip. */
 const isGestureShortcut = (shortcut: string) => /^(Release|Drag|Click|Double-click)\b/.test(shortcut);
+
+/** A chord whose last part is a mouse gesture ("Alt+click mask"): a Mac spells the modifiers as glyphs. */
+const isModifierGesture = (shortcut: string) => /\+(click|drag|double-click)\b/i.test(shortcut);
 
 const sheetSections = (context: ShortcutContext) => shortcutSectionsForContext(context).map(section => section.title === 'Canvas and Pointer'
   ? {
@@ -126,6 +130,8 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
                       <span className="min-w-0 leading-4 text-secondary">{row.action}</span>
                       {isGestureShortcut(row.shortcut) ? (
                         <span className="text-[10px] text-muted">{row.shortcut}</span>
+                      ) : isModifierGesture(row.shortcut) ? (
+                        <kbd className="numeric rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-primary">{shortcutGestureLabel(row.shortcut)}</kbd>
                       ) : (
                         <kbd className="numeric rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-primary">{shortcutGlyphLabel(row.shortcut)}</kbd>
                       )}
