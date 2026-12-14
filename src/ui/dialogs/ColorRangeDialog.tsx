@@ -74,6 +74,7 @@ export function ColorRangeDialog({
   open,
   settings,
   submitError = null,
+  submitting = false,
 }: {
   documentHeight: number | null;
   documentWidth: number | null;
@@ -84,6 +85,8 @@ export function ColorRangeDialog({
   previewBounds: SelectionBounds | null;
   settings: ColorRangeSettings;
   submitError?: string | null;
+  /** A submit is computing; the action refuses presses until it settles. */
+  submitting?: boolean;
 }) {
   const thresholdInputRef = useRef<HTMLInputElement>(null);
   const noDocument = documentWidth === null;
@@ -101,7 +104,7 @@ export function ColorRangeDialog({
         onSubmit={(event) => {
           event.preventDefault();
           // The action stays focusable while unavailable, so refuse here too.
-          if (!noDocument) onSubmit();
+          if (!noDocument && !submitting) onSubmit();
         }}
       >
         <div className={ROW_CLASS}>
@@ -175,14 +178,18 @@ export function ColorRangeDialog({
             {submitError}
           </div>
         ) : null}
-        {noDocument ? (
+        {submitting ? (
+          <p className="text-right text-[11px] text-muted" role="status">
+            {COPY.selecting}
+          </p>
+        ) : noDocument ? (
           // DialogButtons owns the footer, so the reason sits directly above the
           // disabled action, aligned with it, rather than leaving it unexplained.
           <p className="text-right text-[11px] text-muted" data-color-range-disabled-reason="">
             {COPY.noDocumentReason}
           </p>
         ) : null}
-        <DialogButtons actionLabel={COPY.action} disabled={noDocument} disabledReason={COPY.noDocumentReason} onCancel={() => onOpenChange(false)} />
+        <DialogButtons actionLabel={COPY.action} disabled={noDocument || submitting} disabledReason={submitting ? COPY.selecting : COPY.noDocumentReason} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );
