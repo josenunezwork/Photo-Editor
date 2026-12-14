@@ -8,7 +8,11 @@ vi.stubGlobal('__APP_VERSION__', '0');
 vi.stubGlobal('__BUILD_SHA__', '0');
 import { AboutDialog } from './AboutDialog';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.stubGlobal('__APP_VERSION__', '0');
+  vi.stubGlobal('__BUILD_SHA__', '0');
+});
 
 function stubClipboard(writeText: (text: string) => Promise<void>) {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -54,5 +58,57 @@ describe('About dialog version copy', () => {
     render(<AboutDialog open onOpenChange={vi.fn()} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy version' })); });
     expect(screen.getByRole('button', { name: "Couldn't copy" })).toBeTruthy();
+  });
+});
+
+describe('About dialog version display', () => {
+  it('shows and copies Development build when __APP_VERSION__ is 0.0.0', async () => {
+    host.value = { keys: {}, accounts: null };
+    vi.stubGlobal('__APP_VERSION__', '0.0.0');
+    vi.stubGlobal('__BUILD_SHA__', '216237da8');
+    const writeText = vi.fn(() => Promise.resolve());
+    stubClipboard(writeText);
+    render(<AboutDialog open onOpenChange={vi.fn()} />);
+    expect(screen.getByText('Development build · 216237da8')).toBeTruthy();
+    expect(screen.queryByText(/v0\.0\.0/)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy version' })); });
+    expect(writeText).toHaveBeenCalledWith('Development build · 216237da8');
+  });
+
+  it.each(['', '   '])('shows and copies Development build when __APP_VERSION__ is %j', async (emptyVersion) => {
+    host.value = { keys: {}, accounts: null };
+    vi.stubGlobal('__APP_VERSION__', emptyVersion);
+    vi.stubGlobal('__BUILD_SHA__', '216237da8');
+    const writeText = vi.fn(() => Promise.resolve());
+    stubClipboard(writeText);
+    render(<AboutDialog open onOpenChange={vi.fn()} />);
+    expect(screen.getByText('Development build · 216237da8')).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy version' })); });
+    expect(writeText).toHaveBeenCalledWith('Development build · 216237da8');
+  });
+
+  it('omits the separator on a development build with an empty build sha', async () => {
+    host.value = { keys: {}, accounts: null };
+    vi.stubGlobal('__APP_VERSION__', '0.0.0');
+    vi.stubGlobal('__BUILD_SHA__', '');
+    const writeText = vi.fn(() => Promise.resolve());
+    stubClipboard(writeText);
+    render(<AboutDialog open onOpenChange={vi.fn()} />);
+    expect(screen.getByText('Development build')).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy version' })); });
+    expect(writeText).toHaveBeenCalledWith('Development build');
+  });
+
+  it('keeps the v<version> · build <sha> line unchanged for a real version', async () => {
+    host.value = { keys: {}, accounts: null };
+    vi.stubGlobal('__APP_VERSION__', '1.4.2');
+    vi.stubGlobal('__BUILD_SHA__', '216237da8');
+    const writeText = vi.fn(() => Promise.resolve());
+    stubClipboard(writeText);
+    render(<AboutDialog open onOpenChange={vi.fn()} />);
+    expect(screen.getByText('v1.4.2 · build 216237da8')).toBeTruthy();
+    expect(screen.queryByText(/Development build/)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy version' })); });
+    expect(writeText).toHaveBeenCalledWith('v1.4.2 · build 216237da8');
   });
 });

@@ -10,9 +10,18 @@ type CopyState = 'idle' | 'copied' | 'failed';
 
 const COPY_LABEL: Record<CopyState, string> = { idle: 'Copy version', copied: 'Version copied', failed: "Couldn't copy" };
 
+function formatAboutVersionLine(appVersion: string, buildSha: string): string {
+  const version = appVersion.trim();
+  const sha = buildSha.trim();
+  if (!version || version === '0.0.0') {
+    return sha ? `Development build · ${sha}` : 'Development build';
+  }
+  return `v${version} · build ${buildSha}`;
+}
+
 export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const desktop = isDesktopAccountsHost(getPlatformHost());
-  const versionLine = `v${__APP_VERSION__} · build ${__BUILD_SHA__}`;
+  const versionLine = formatAboutVersionLine(__APP_VERSION__, __BUILD_SHA__);
   // TooltipIconButton does not forward refs (React 18), so the same Tooltip +
   // IconButton composition is spelled out here for initialFocusRef to reach the button.
   const copyRef = useRef<HTMLButtonElement>(null);
