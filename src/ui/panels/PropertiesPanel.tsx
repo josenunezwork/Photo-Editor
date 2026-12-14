@@ -3224,6 +3224,108 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
   );
 }
 
+interface LayerStyleColorControlProps {
+  admitEdit: () => boolean;
+  accessibleLabel: string;
+  param: string;
+  styleId: string;
+  value: string;
+  onSet: (value: string, options: LayerStyleParamGestureOptions) => void;
+}
+
+/**
+ * Colour swatch for a layer-style param. The native picker fires `input` on every tick of a
+ * drag, so each pick is one gesture like the sliders above: the first tick opens it with the
+ * pre-pick document, and the picker's closing `change` or a blur ends it. A tick only joins the
+ * open gesture while its entry is still the top of History and the document is the one it last
+ * wrote; any other edit, undo, clear or reload in between starts a new gesture from the current
+ * document, so a stale pre-pick document can never become an undo target.
+ */
+function LayerStyleColorControl({ accessibleLabel, admitEdit, param, styleId, value, onSet }: LayerStyleColorControlProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Ownership witness, like the effect draft's (state/effectDraft.ts): the exact document, History
+  // and replacement epoch this gesture last wrote. Any foreign change to them ends the gesture.
+  const gesture = useRef<{
+    key: string;
+    undoDocument: Document;
+    owned: { document: Document | null; history: object; replacementEpoch: number } | null;
+  } | null>(null);
+  const lastWritten = useRef<string | null>(null);
+  // Owner changes remount this control, so its first pick must not reuse the previous mount's :1 key.
+  const [gestureInstanceId] = useState(() => createId('style-gesture'));
+  const gestureId = useRef(0);
+
+  const endGesture = useCallback(() => {
+    gesture.current = null;
+    lastWritten.current = null;
+  }, []);
+
+  const write = useCallback((next: string) => {
+    if (!admitEdit()) {
+      endGesture();
+      return;
+    }
+    const state = useEditorStore.getState();
+    const document = state.document;
+    const topKey = state.history.undoStack[state.history.undoStack.length - 1]?.coalesceKey ?? null;
+
+    const owned = gesture.current?.owned;
+    if (gesture.current && (!owned || gesture.current.key !== topKey || owned.document !== document
+      || owned.history !== state.history || owned.replacementEpoch !== state.documentReplacementEpoch)) {
+      endGesture();
+    }
+
+    if (!gesture.current) {
+      if (!document) {
+        return;
+      }
+
+      gestureId.current += 1;
+      gesture.current = {
+        key: layerStyleParamCoalesceKey(styleId, param, gestureId.current) + ':' + gestureInstanceId,
+        undoDocument: document,
+        owned: null,
+      };
+    }
+
+    const openGesture = gesture.current;
+    lastWritten.current = next;
+    onSet(next, { coalesceKey: openGesture.key, undoDocument: openGesture.undoDocument });
+    const after = useEditorStore.getState();
+    openGesture.owned = { document: after.document, history: after.history, replacementEpoch: after.documentReplacementEpoch };
+  }, [admitEdit, endGesture, gestureInstanceId, onSet, param, styleId]);
+
+  // React reports the native `change` only when it carries a value the last `input` did not;
+  // that case is finished in onChange below. A `change` repeating the last tick ends the pick here.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return undefined;
+    const onNativeChange = () => {
+      if (input.value === lastWritten.current) endGesture();
+    };
+    input.addEventListener('change', onNativeChange);
+    return () => input.removeEventListener('change', onNativeChange);
+  }, [endGesture]);
+
+  return (
+    <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
+      <input
+        aria-label={accessibleLabel}
+        className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0"
+        onBlur={endGesture}
+        onChange={(event) => {
+          write(event.currentTarget.value);
+          if (event.nativeEvent.type === 'change') endGesture();
+        }}
+        ref={inputRef}
+        type="color"
+        value={value}
+      />
+      <span className="font-mono text-[11px] uppercase text-secondary">{value}</span>
+    </label>
+  );
+}
+
 function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }) {
   const actions = useCanvasActions();
   const { admitEdit, runEdit } = inlineTextDraftAdmission(actions);
@@ -3735,10 +3837,15 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     return (
                       <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
                         <span className="text-[11px] text-muted">{spec.label}</span>
-                        <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
-                          <input aria-label={styleIdentity + ' ' + spec.label} className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => runEdit(() => setLayerStyleParam(style.id, spec.name, event.currentTarget.value))} type="color" value={hex} />
-                          <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
-                        </label>
+                        <LayerStyleColorControl
+                          accessibleLabel={styleIdentity + ' ' + spec.label}
+                          admitEdit={admitEdit}
+                          key={JSON.stringify([documentId, layer.id, style.id, spec.name])}
+                          onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
+                          param={spec.name}
+                          styleId={style.id}
+                          value={hex}
+                        />
                       </div>
                     );
                   }
