@@ -420,7 +420,7 @@ describe('CullMode persistence', () => {
     await act(async () => first.resolve(changed()));
     const band = document.querySelector('[data-cull-complete]');
     expect(band).toBeTruthy();
-    expect(band?.querySelector('h2')?.textContent).toBe('1 photo sorted');
+    expect(band?.querySelector('h2')?.textContent).toBe('End of 1 photo');
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('1 unflagged');
     expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
     const status = document.querySelector('[data-cull-current-status]');
