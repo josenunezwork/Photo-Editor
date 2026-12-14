@@ -741,7 +741,7 @@ export function CommandPalette({
 
           {!hasQuery && !showStarterHome && favoriteQuickActions.length > 0 ? (
             <div
-              aria-label="Command palette favorite commands"
+              aria-label="Favorite commands"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
               role="group"
             >
@@ -750,64 +750,64 @@ export function CommandPalette({
                 Favorites
               </span>
               {favoriteQuickActions.map((command) => (
-                <button
-                  aria-disabled={!command.enabled}
-                  aria-label={commandPaletteFavoriteCommandAriaLabel(command)}
-                  className={clsx(
-                    'focus-ring inline-flex max-w-full items-center gap-1.5 rounded border px-2 py-1 text-[11px] transition-colors duration-150 ease-pro',
-                    command.enabled
-                      ? 'border-border bg-input text-secondary hover:bg-hover hover:text-primary'
-                      : 'cursor-not-allowed border-border bg-input text-muted opacity-50',
-                  )}
-                  data-command-palette-favorite-command={command.id}
-                  key={command.id}
-                  onClick={() => runCommand(command)}
-                  onKeyDown={(event) => event.stopPropagation()}
-                  title={commandPaletteDisabledReasonLabel(command) ?? command.group}
-                  type="button"
-                >
-                  <span className="max-w-[180px] truncate">{command.title}</span>
-                  <span className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[10px] leading-none text-muted">
-                    {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
-                  </span>
-                </button>
+                <Tooltip content={commandPaletteDisabledReasonLabel(command) ?? command.group} key={command.id} side="bottom">
+                  <button
+                    aria-disabled={!command.enabled}
+                    aria-label={commandPaletteFavoriteCommandAriaLabel(command)}
+                    className={clsx(
+                      'focus-ring inline-flex max-w-full items-center gap-1.5 rounded border px-2 py-1 text-[11px] transition-colors duration-150 ease-pro',
+                      command.enabled
+                        ? 'border-border bg-input text-secondary hover:bg-hover hover:text-primary'
+                        : 'cursor-not-allowed border-border bg-input text-muted opacity-50',
+                    )}
+                    data-command-palette-favorite-command={command.id}
+                    onClick={() => runCommand(command)}
+                    onKeyDown={(event) => event.stopPropagation()}
+                    type="button"
+                  >
+                    <span className="max-w-[180px] truncate">{command.title}</span>
+                    <span className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[10px] leading-none text-muted">
+                      {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
+                    </span>
+                  </button>
+                </Tooltip>
               ))}
             </div>
           ) : null}
 
           {!hasQuery && !showStarterHome && recentQuickActions.length > 0 ? (
             <div
-              aria-label="Command palette recent commands"
+              aria-label="Recent commands"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
               role="group"
             >
               <span className="mr-1 text-[10px] uppercase tracking-normal text-muted">Recent</span>
               {recentQuickActions.map((item) => (
-                <button
-                  aria-disabled={!item.command.enabled}
-                  aria-label={item.ariaLabel}
-                  className={clsx(
-                    'focus-ring inline-flex max-w-full items-center gap-1.5 rounded border px-2 py-1 text-[11px] transition-colors duration-150 ease-pro',
-                    item.command.enabled
-                      ? 'border-border bg-input text-secondary hover:bg-hover hover:text-primary'
-                      : 'cursor-not-allowed border-border bg-input text-muted opacity-50',
-                  )}
-                  data-command-palette-recent-command={item.command.id}
-                  key={item.command.id}
-                  onClick={() => runCommand(item.command)}
-                  onKeyDown={(event) => event.stopPropagation()}
-                  title={item.disabledReason ?? item.command.group}
-                  type="button"
-                >
-                  <span className="max-w-[180px] truncate">{item.command.title}</span>
-                  <span className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[10px] leading-none text-muted">
-                    {item.caption}
-                  </span>
-                </button>
+                <Tooltip content={commandPaletteDisabledReasonLabel(item.command) ?? item.command.group} key={item.command.id} side="bottom">
+                  <button
+                    aria-disabled={!item.command.enabled}
+                    aria-label={item.ariaLabel}
+                    className={clsx(
+                      'focus-ring inline-flex max-w-full items-center gap-1.5 rounded border px-2 py-1 text-[11px] transition-colors duration-150 ease-pro',
+                      item.command.enabled
+                        ? 'border-border bg-input text-secondary hover:bg-hover hover:text-primary'
+                        : 'cursor-not-allowed border-border bg-input text-muted opacity-50',
+                    )}
+                    data-command-palette-recent-command={item.command.id}
+                    onClick={() => runCommand(item.command)}
+                    onKeyDown={(event) => event.stopPropagation()}
+                    type="button"
+                  >
+                    <span className="max-w-[180px] truncate">{item.command.title}</span>
+                    <span className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[10px] leading-none text-muted">
+                      {item.caption}
+                    </span>
+                  </button>
+                </Tooltip>
               ))}
               <Tooltip content="Clear recent commands" side="bottom">
                 <button
-                  aria-label="Clear recent command palette actions"
+                  aria-label="Clear recent commands"
                   className="focus-ring ml-auto inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   data-command-palette-clear-recent="true"
                   onClick={clearRecentQuickActions}
@@ -823,7 +823,7 @@ export function CommandPalette({
 
           {!hasQuery && !showStarterHome && suggestedQueries.length > 0 ? (
             <div
-              aria-label="Command palette suggested searches"
+              aria-label="Suggested searches"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
               role="group"
             >
