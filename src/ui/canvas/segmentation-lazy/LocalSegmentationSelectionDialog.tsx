@@ -82,6 +82,7 @@ export function LocalSegmentationSelectionDialog({
   const controllerRef = useRef<AbortController | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const generateButtonRef = useRef<HTMLButtonElement>(null);
+  const stopButtonRef = useRef<HTMLButtonElement>(null);
   const useSelectionButtonRef = useRef<HTMLButtonElement>(null);
   const [kind, setKind] = useState<SelectionKind>(initialKind);
   const [threshold, setThreshold] = useState(0.55);
@@ -106,6 +107,11 @@ export function LocalSegmentationSelectionDialog({
   useEffect(() => {
     if (open) requestAnimationFrame(() => generateButtonRef.current?.focus());
   }, [open]);
+
+  // Generate is about to be replaced by Stop in the tab order: hand focus to Stop once it is mounted.
+  useEffect(() => {
+    if (busy) requestAnimationFrame(() => stopButtonRef.current?.focus());
+  }, [busy]);
 
   useEffect(() => {
     if (candidate) requestAnimationFrame(() => useSelectionButtonRef.current?.focus());
@@ -227,11 +233,11 @@ export function LocalSegmentationSelectionDialog({
         {message ? <p aria-live="polite" className="text-[12px] text-secondary" role="status">{message}</p> : null}
       </div>
       <div className={DIALOG_FOOTER_CLASS}>
-        {busy ? <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={cancelGeneration} type="button">Stop</button> : null}
+        {busy ? <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={cancelGeneration} ref={stopButtonRef} type="button">Stop</button> : null}
         <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => handleOpenChange(false)} type="button">Cancel</button>
-        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={busy} onClick={() => void generate()} ref={generateButtonRef} type="button">{findButtonLabel}</button>
-        <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-45" disabled={!candidate || busy} onClick={() => void accept('selection')} ref={useSelectionButtonRef} type="button">Use Selection</button>
-        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={!candidate || busy || candidate?.selectionDescriptor.candidate !== 'subject'} onClick={() => void accept('remove-background')} type="button">Remove Background…</button>
+        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong aria-disabled:cursor-not-allowed aria-disabled:opacity-45" aria-disabled={busy || undefined} onClick={() => { if (!busy) void generate(); }} ref={generateButtonRef} type="button">{findButtonLabel}</button>
+        <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-45" aria-disabled={!candidate || busy || undefined} onClick={() => { if (candidate && !busy) void accept('selection'); }} ref={useSelectionButtonRef} type="button">Use Selection</button>
+        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong aria-disabled:cursor-not-allowed aria-disabled:opacity-45" aria-disabled={!candidate || busy || candidate?.selectionDescriptor.candidate !== 'subject' || undefined} onClick={() => { if (candidate && !busy && candidate.selectionDescriptor.candidate === 'subject') void accept('remove-background'); }} type="button">Remove Background…</button>
       </div>
     </Dialog>
   );
