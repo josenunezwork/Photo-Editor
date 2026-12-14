@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f09632baac14acdc851936e64a33bf7eb6d5e3b7",
-  "editorRevision": "f09632baac14acdc851936e64a33bf7eb6d5e3b7",
+  "qualifiedBase": "e59db8e44ab29b9356086e1ec5f66387c79575ce",
+  "editorRevision": "e59db8e44ab29b9356086e1ec5f66387c79575ce",
   "files": [
     {
       "path": "index.html",
@@ -10881,8 +10881,8 @@
     },
     {
       "path": "src/lib/shell/shortcutHelp.ts",
-      "sha256": "8ea1abae5adba0f0bf48f000897107e7998708dd1e8ec9402aae937ca7bdbeed",
-      "bytes": 20066
+      "sha256": "0de4785c3ee0ac117af59b0031cb9328d8cd412b8c94d2e571b0f8977e69e842",
+      "bytes": 20159
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
