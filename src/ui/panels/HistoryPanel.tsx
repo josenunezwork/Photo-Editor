@@ -1059,6 +1059,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
               className={clsx(HISTORY_SMALL_ACTION_CLASS, HISTORY_SMALL_ACTION_REFUSED_CLASS, 'w-auto gap-1 px-1.5')}
               aria-disabled={documentId === null || undefined}
               aria-label={HISTORY_RECORD_LABEL + ': ' + recordHint}
+              data-testid="drive-history-record"
               onClick={() => {
                 if (documentId === null) return;
                 const stack = useEditorStore.getState().history.undoStack;
