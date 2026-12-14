@@ -589,6 +589,14 @@ export function createPhotoshopDocument({
     addWarning(warnings, 'selection-not-exported', 'The active document selection is not represented in the PSD export.', 'lossy');
   }
 
+  if (document.annotations?.length) {
+    addWarning(warnings, 'annotations-not-exported', 'Document annotations are not represented in the PSD export.', 'lossy');
+  }
+
+  if (document.layoutFrames?.length) {
+    addWarning(warnings, 'layout-frames-not-exported', 'Layout frames are not represented in the PSD export.', 'lossy');
+  }
+
   if (document.embeddedColorProfile || document.colorSettings.sourceProfile.source === 'embedded') {
     addWarning(warnings, 'icc-profile-not-exported', 'The source ICC profile cannot be written through ag-psd and was omitted.', 'lossy');
   }
@@ -2351,11 +2359,22 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       layerColor: exportLayerColor(layer.colorLabel),
       name: safeLayerName(layer.name, index + 1),
       opacity: clamp01(layer.opacity),
-      protected: layer.locked ? { composite: true, position: true, transparency: false } : undefined,
+      // The editor lock is all-or-nothing, so every Photoshop lock bit is set; a partial set would
+      // reopen as a lossy "partial lock".
+      protected: layer.locked ? { composite: true, position: true, transparency: true } : undefined,
       transparencyProtected: layer.locked,
     };
 
     if (layer.type === 'group') {
+      // Only the raster path below writes `mask`; group masks and group effects never reach the file.
+      if (layer.hasMask) {
+        addWarning(context.warnings, 'group-mask-not-exported', 'Group masks are not written to the PSD; the group exports unmasked.', 'lossy', layer);
+      }
+
+      if (layer.effects.some((effect) => effect.enabled)) {
+        addWarning(context.warnings, 'adjustments-not-exported', 'Non-destructive editor effects are not written as Photoshop adjustments.', 'lossy', layer);
+      }
+
       output.push({
         ...common,
         children: exportSiblings(layer.id, context),
