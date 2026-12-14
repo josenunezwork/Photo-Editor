@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d68845ff49e6ba10a1708b8a8f56e99871da0270",
-  "editorRevision": "d68845ff49e6ba10a1708b8a8f56e99871da0270",
+  "qualifiedBase": "998b294fd21178f14db79ccf24b6552e71f9d090",
+  "editorRevision": "998b294fd21178f14db79ccf24b6552e71f9d090",
   "files": [
     {
       "path": "index.html",
@@ -7946,8 +7946,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "f3c6caa438ed917a96628e69d1e5090ce4a55f05aee170533c96f6eb23d3863c",
-      "bytes": 19706
+      "sha256": "084b3d43971c33ab001192b62d76ca86538755189df3e935e68470e12dcd9896",
+      "bytes": 19818
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
@@ -17411,8 +17411,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx",
-      "sha256": "17e475723db46bd476b0ad78b57119571eee1883149049e7f7c39c22bcd9d717",
-      "bytes": 9213
+      "sha256": "8ccf9482deb8eb325719c59311d4ad568d2315f1d7e11e280613581e18d2be61",
+      "bytes": 11583
     },
     {
       "path": "src/ui/panels/recorded-lazy/recordedContextCapture.ts",
