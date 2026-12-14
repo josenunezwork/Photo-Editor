@@ -93,7 +93,7 @@ describe('ScheduleRunDialog', () => {
     fake.failRead = false;
     await closeAndReopen();
     expect(screen.queryByText(COPY.looksUnavailable)).toBeNull();
-    expect(screen.getByText(COPY.look)).toBeTruthy();
+    expect(screen.getByText('Clean White')).toBeTruthy();
   });
 
   it('drops the past-time message when the dialog is closed and reopened', async () => {
