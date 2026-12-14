@@ -135,9 +135,9 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   // Consent & spend card
   engineCardTitle: 'Image Engine',
   sharingCardTitle: 'Sharing and Spending',
-  engineUnavailable: 'This connected image engine doesn’t have step authoring enabled.',
+  engineUnavailable: 'The image engine is running, but writing steps needs OpenAI, Codex, or Antigravity set as its planner. Restart or update the engine, then choose Check Step Authoring.',
   checkStepAuthoring: 'Check Step Authoring',
-  recipientUnknown: 'Connect the local image engine to see which service will receive your request.',
+  recipientUnknown: 'Start the image engine on this computer to see which service would receive your request.',
   recipientDisclosure: (recipientName: string) =>
     `Sends your description, image sizes, and the labels you set to ${recipientName} from this computer’s image engine.`,
   shareConsentLabel: (recipientName: string) =>
@@ -188,7 +188,7 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   notProvenSamples: (attempts: number, spend: ProjectCapabilityAuthoringSpend) =>
     `After ${countNoun(attempts, 'attempt')}, no step passed all samples, so nothing was saved. Reported spend ${formatTeachStepDollars(spend.actualMicros)}.`,
   refusalCopy: Object.freeze({
-    unavailable: 'The connected image engine couldn’t author this step.',
+    unavailable: 'The image engine couldn’t write this step. Nothing was saved. Check that it’s running, then try again.',
     invalid: 'The step request wasn’t accepted by the image engine. Nothing was sent.',
     'already-started': 'This sharing confirmation was already used. Start again to confirm a new run.',
     'task-mismatch': 'The step task changed mid-run, so the engine stopped.',
