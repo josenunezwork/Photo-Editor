@@ -7,6 +7,7 @@ import {
   EXPORT_ALL_COPY,
   exportAllAvailable,
   exportAllRecordedReady,
+  recordedExportFileName,
   type ExportAllDeps,
   type ExportAllDirectory,
 } from './projectRecordedExportAll';
@@ -449,5 +450,26 @@ describe('staged zip: review round 1 cases', () => {
     setTimeout(() => controller.abort(), 20);
     expect(await raceRun(run)).toBe('returned');
     expect(downloads).toHaveLength(0);
+  });
+});
+
+describe('recordedExportFileName', () => {
+  it('is the name the bulk export gives a photo with no name clash', async () => {
+    expect(recordedExportFileName('Red Shoe 01.png')).toBe('Red Shoe 01-result.png');
+    expect(recordedExportFileName('Shoe.jpg')).toBe('Shoe-result.png');
+    const { files, directory } = folder();
+    await exportAllRecordedReady([ready('c')], deps({ pickDirectory: async () => directory, title: () => 'Red Shoe 01.png' }).deps);
+    expect([...files.keys()]).toEqual([recordedExportFileName('Red Shoe 01.png')]);
+  });
+
+  it('exports role-method rows the same way: held skipped, a changed photo counted', async () => {
+    const roleRow = (photoId: string, output: boolean) => ({ photoId, confidence: { tier: 'auto-pass', reasons: [] },
+      output: output ? { sourceDigest: 's', outputDigest: 'o' } : null });
+    const { files, directory } = folder();
+    const { deps: d } = deps({ pickDirectory: async () => directory });
+    const result = await exportAllRecordedReady([roleRow('a', true), roleRow('h', false), roleRow('x', true)],
+      { ...d, reproduce: async row => row.photoId === 'x' ? null : raster });
+    expect([...files.keys()]).toEqual(['Shoe-result.png']);
+    expect(result).toMatchObject({ kind: 'folder', written: 1, total: 2, skipped: [{ photoId: 'x', reason: 'changed' }] });
   });
 });

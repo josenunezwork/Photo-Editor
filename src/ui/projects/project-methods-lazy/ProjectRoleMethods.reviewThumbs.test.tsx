@@ -23,9 +23,11 @@ vi.mock('@/lib/automation/generalImage/projectRoleBatch', () => {
       return Promise.resolve({ before: raster(10), sample: { photoId, raster: photoId === 'c' ? null : raster(200), confidence: { reasons: [] } } });
     },
     reproduceApprovedRoleOutput: () => Promise.resolve(null),
-    runProjectRoleBatch: async (_m: unknown, ids: readonly string[], _read: unknown, onRow: (row: unknown) => void) => {
+    // As the real runner: every row comes with the source it read, a ready row also with its result.
+    runProjectRoleBatch: async (_m: unknown, ids: readonly string[], _read: unknown,
+      onRow: (row: unknown, raster: unknown, source: unknown) => void) => {
       for (const photoId of ids) onRow({ photoId, confidence: { reasons: photoId === 'c' ? ['person-detected'] : [] },
-        output: photoId === 'c' ? null : { sourceDigest: 's', outputDigest: 'o' } });
+        output: photoId === 'c' ? null : { sourceDigest: 's', outputDigest: 'o' } }, photoId === 'c' ? null : raster(200), raster(10));
     },
   };
 });
@@ -60,7 +62,8 @@ describe('Run Automation review rows', () => {
       const after = within(row).getByRole('img', { name: COPY.rowAfter(name) });
       expect(after.tagName === 'IMG' ? after.getAttribute('src') : after.textContent).toBe(name === 'c.png' ? COPY.noResult : after.getAttribute('src'));
     }
-    expect(previews.count).toBe(3);
+    // Thumbnails come from the run: no photo is rendered again for its review row.
+    expect(previews.count).toBe(0);
   });
 
   it('keeps Save This List inside More', async () => {
