@@ -774,10 +774,11 @@ export function CullMode() {
 
   // The band's tally reads the photos in view as they are now, so the last
   // write is already counted when the band appears.
-  const completeTally = useMemo(
-    () => (isComplete ? cullTallySummary(cullTally(documents.map(documentFlag))) : ''),
+  const completeCounts = useMemo(
+    () => (isComplete ? cullTally(documents.map(documentFlag)) : null),
     [documents, isComplete],
   );
+  const completeTally = completeCounts ? cullTallySummary(completeCounts) : '';
 
   // Done is the next step once every photo is sorted, so it takes focus.
   useLayoutEffect(() => {
@@ -1130,7 +1131,7 @@ export function CullMode() {
       {isComplete ? (
         <section className="flex shrink-0 items-center justify-center gap-3 border-t border-success-border bg-success-surface px-4 py-2" data-cull-complete="true">
           <div className="min-w-0 text-center">
-            <h2 className="text-[12px] font-semibold text-primary">{cullCompleteHeading(count)}</h2>
+            <h2 className="text-[12px] font-semibold text-primary">{completeCounts ? cullCompleteHeading(count, completeCounts) : null}</h2>
             {completeTally ? <p className="text-[11px] text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}
           </div>
           <button className={SECONDARY} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">

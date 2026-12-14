@@ -83,9 +83,15 @@ describe('CullMode end band', () => {
       documentRef('e'),
     ]);
     expect(band).not.toBeNull();
-    expect(band?.querySelector('h2')?.textContent).toBe('All 5 photos sorted');
+    expect(band?.querySelector('h2')?.textContent).toBe('End of 5 photos');
     // The final pick is counted: the tally reads the store after the write.
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('2 picks · 2 rejects · 1 unflagged');
+  });
+
+  it('says all photos are sorted only when every photo is flagged', async () => {
+    const band = await cullToTheEnd([documentRef('a', 'pick'), documentRef('b', 'reject'), documentRef('c', 'pick'), documentRef('d', 'reject'), documentRef('e')]);
+    expect(band?.querySelector('h2')?.textContent).toBe('All 5 photos sorted');
+    expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('3 picks · 2 rejects');
   });
 
   it('moves focus to Done when the band appears, and Done closes cull', async () => {
@@ -104,7 +110,8 @@ describe('cull end band copy', () => {
     expect(cullTallySummary(cullTally(['pick', 'pick', 'pick']))).toBe('3 picks');
     expect(cullTallySummary(cullTally([null, 'reject']))).toBe('1 reject · 1 unflagged');
     expect(cullTallySummary(cullTally([]))).toBe('');
-    expect(cullCompleteHeading(1)).toBe('1 photo sorted');
-    expect(cullCompleteHeading(12)).toBe('All 12 photos sorted');
+    expect(cullCompleteHeading(1, cullTally(['pick']))).toBe('1 photo sorted');
+    expect(cullCompleteHeading(12, cullTally(Array(12).fill('pick')))).toBe('All 12 photos sorted');
+    expect(cullCompleteHeading(12, cullTally(['pick', ...Array(11).fill(null)]))).toBe('End of 12 photos');
   });
 });
