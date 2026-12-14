@@ -49,6 +49,8 @@ import {
 import {
   recordedCompileCacheKeyV1,
   recordedCompilePromptV1,
+  recordedCompilePackedStepDigestsV1,
+  recordedCompileStepDigestV1,
   RECORDED_COMPILE_PREFIX_V1,
   RECORDED_COMPILE_PREFIX_VERSION_V1,
   recordedConstraintsFromTemplateV1,
@@ -240,13 +242,14 @@ export async function compileUndecidedStepsWithModelV1(input: RecordedModelCompi
     || packet.cacheKey !== await recordedCompileCacheKeyV1(packet.body, packet.steer, packet.imageDigest, packet.imageBytesDigest)) {
     return { status: 'refused', turns: 0, reason: 'stale-packet' };
   }
+  // The packet must still describe these exact steps (ids, status, binding, candidates in order) before anything is
+  // reused or sent: a choice index is only meaningful against the candidates it was packed with.
+  if (!await packetMatchesStepsV1(packet, automation.steps)) return { status: 'refused', turns: 0, reason: 'stale-packet' };
   const stored = automation.compiled;
   if (stored?.cacheKey === packet.cacheKey && stored.answer) {
-    const replay = parseStoredAnswerConstraints(stored.answer, packet, automation);
-    return { status: 'cached', turns: 0, cacheKey: packet.cacheKey, answer: stored.answer, constraints: replay };
-  }
-  if (packet.steps.length !== automation.steps.length || packet.steps.some((ref, index) => ref.stepId !== automation.steps[index]!.id)) {
-    return { status: 'refused', turns: 0, reason: 'stale-packet' };
+    // A stored answer is data, not trusted: it passes the same strict parser as a fresh reply, or is not used.
+    const replay = parseRecordedCompileAnswerV1(storedAnswerAsReplyV1(stored.answer, packet), packet, automation);
+    if (replay) return { status: 'cached', turns: 0, cacheKey: packet.cacheKey, answer: replay.answer, constraints: replay.constraints };
   }
   const undecided = packet.steps.filter((ref) => ref.status === 'needs-decision');
   if (undecided.some((ref) => ref.candidates < 2)) return { status: 'refused', turns: 0, reason: 'too-few-candidates' };
@@ -313,14 +316,29 @@ export async function compileUndecidedStepsWithModelV1(input: RecordedModelCompi
   return { status: 'gave-up', turns, reason: 'invalid-response' };
 }
 
-/** A cached answer's constraints, rebuilt through the same checks (they are derived, never trusted from storage). */
-function parseStoredAnswerConstraints(answer: CompileAnswerV1, packet: RecordedCompilePacketV1, automation: RecordedAutomationV1): readonly RecordedConstraintV1[] {
-  const out: RecordedConstraintV1[] = [];
-  for (const entry of answer.constraints ?? []) {
-    const mapped = constraintFromEntry(entry, packet, automation);
-    if (mapped) out.push(...mapped.constraints);
-  }
-  return out;
+/** True when the packet's local step list still matches `steps` one for one (id, status, candidate count, digest). */
+async function packetMatchesStepsV1(packet: RecordedCompilePacketV1, steps: readonly RecordedStepV1[]): Promise<boolean> {
+  if (!Array.isArray(packet.steps) || packet.steps.length !== steps.length) return false;
+  const shapeMatches = packet.steps.every((ref, index) => {
+    const step = steps[index]!;
+    return ref.stepId === step.id && ref.status === step.status
+      && ref.candidates === (step.status === 'needs-decision' ? (step.candidates ?? []).length : 0);
+  });
+  if (!shapeMatches) return false;
+  const packed = recordedCompilePackedStepDigestsV1(packet);
+  if (packed === null || packed.length !== steps.length) return false;
+  const digests = await Promise.all(steps.map(recordedCompileStepDigestV1));
+  return packed.every((digest, index) => digest === digests[index]);
+}
+
+/** A stored answer in the reply's own shape (packet step ids), so the strict reply parser can judge it. */
+function storedAnswerAsReplyV1(answer: CompileAnswerV1, packet: RecordedCompilePacketV1): unknown {
+  if (!isPlainRecord(answer) || !Array.isArray(answer.answers)) return null;
+  const packetIdOf = new Map(packet.steps.map((ref) => [ref.stepId, ref.packetId]));
+  const answers = answer.answers.map((entry) => (isPlainRecord(entry)
+    ? { ...entry, stepId: typeof entry.stepId === 'string' ? packetIdOf.get(entry.stepId) ?? null : null }
+    : entry));
+  return { answers, ...(answer.constraints !== undefined ? { constraints: answer.constraints } : {}) };
 }
 
 // --- Applying an answer -----------------------------------------------------------------------------
@@ -359,6 +377,14 @@ const STEER_RULE_MEANING: Readonly<Record<RecordedSteerTemplateV1, string>> = Ob
   'text-under-product': 'put the added text under the product',
   'white-background': 'make the background white',
 });
+
+/**
+ * The phrases a steering ask carries: at most `RECORDED_AUTOMATION_LIMITS.maxConstraints`, in order. The one place
+ * the cut is made; the card's "Show the exact text" and the ask itself both build their text from this.
+ */
+export function recordedSteerAskPhrasesV1(phrases: readonly string[]): readonly string[] {
+  return phrases.slice(0, RECORDED_AUTOMATION_LIMITS.maxConstraints);
+}
 
 /**
  * The whole request for a steering ask: the not-understood phrases and the rule list, nothing else (no steps, no
@@ -439,7 +465,7 @@ export async function askModelToUnderstandSteerV1(input: Readonly<{
   model?: string;
   signal?: AbortSignal;
 }>): Promise<RecordedSteerAskResultV1> {
-  const phrases = input.phrases.slice(0, RECORDED_AUTOMATION_LIMITS.maxConstraints);
+  const phrases = recordedSteerAskPhrasesV1(input.phrases);
   if (phrases.length === 0) return { status: 'refused', turns: 0, reason: 'nothing-to-ask' };
   const prompt = recordedSteerAskPromptV1(phrases);
   const repairPrompt = prompt + '\n\nYour previous reply was not valid. Reply again with exactly one JSON object in the shape above.';
