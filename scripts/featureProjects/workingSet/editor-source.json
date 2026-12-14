@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2d1d274448099721df6d6dd8eab2ef380cd93c62",
-  "editorRevision": "2d1d274448099721df6d6dd8eab2ef380cd93c62",
+  "qualifiedBase": "a895817ef209bf087166dd2fedfcd5b4871387c7",
+  "editorRevision": "a895817ef209bf087166dd2fedfcd5b4871387c7",
   "files": [
     {
       "path": "index.html",
@@ -17136,8 +17136,8 @@
     },
     {
       "path": "src/ui/panels/properties/VectorSection.tsx",
-      "sha256": "3f07a107e140faf3ff23208c548c787c23fc6d722d46cefbd300ce8e5f1232c6",
-      "bytes": 12004
+      "sha256": "38de8246f04ff4985f719cab4b6bda2671834b94833e3fe8ef7d7d3977006a40",
+      "bytes": 13764
     },
     {
       "path": "src/ui/panels/properties/VectorShapeStyleSection.tsx",
