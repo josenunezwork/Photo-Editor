@@ -418,6 +418,9 @@ export function ProjectMethodNeedCheckGroups({
   const { id: projectId, createdAt: projectCreatedAt } = project;
   const [fixRead, setFixRead] = useState(() => loadFixes({ id: projectId, createdAt: projectCreatedAt }));
   const [keepFailedOrdinal, setKeepFailedOrdinal] = useState<number | null>(null);
+  // A Take back failure names one fix (project, run, ordinal and when it was kept), so it never shows on a later
+  // keep of the same photo or on the same ordinal of another run.
+  const [takeBackFailedKey, setTakeBackFailedKey] = useState<string | null>(null);
   useEffect(() => {
     setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt }));
     return subscribeFixes(() => setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt })));
@@ -425,6 +428,10 @@ export function ProjectMethodNeedCheckGroups({
   const fixesList = useMemo<readonly ProjectMethodFix[]>(() => fixRead.ok ? fixRead.fixes : [], [fixRead]);
   const { rest: unresolvedChecks, fixed: fixedByYou } = useMemo(
     () => splitFixedByYou(unresolved, fixesList, project, jobId), [unresolved, fixesList, project, jobId]);
+  const fixKey = (ordinal: number) => {
+    const fix = fixesList.find(item => item.jobId === jobId && item.ordinal === ordinal);
+    return JSON.stringify([projectId, projectCreatedAt, jobId, ordinal, fix?.decidedAt ?? null]);
+  };
   const keepMyEdit = (row: ProjectMethodResultRow) => {
     const photo = refs.get(row.documentRefId);
     const head = row.recordedHead;
@@ -433,6 +440,7 @@ export function ProjectMethodNeedCheckGroups({
       recordedHead: { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd, versionCount: head.versionCount },
     }, photo));
     setKeepFailedOrdinal(ok ? null : row.ordinal);
+    if (ok) setTakeBackFailedKey(null);
   };
   const groupOptions = useMemo(() => ({ lookDefinition, parameters, photoSizes }), [lookDefinition, parameters, photoSizes]);
   const groups = useMemo(() => groupNeedCheckRows(unresolvedChecks, groupOptions), [unresolvedChecks, groupOptions]);
@@ -489,6 +497,8 @@ export function ProjectMethodNeedCheckGroups({
     const result = confirmation.store.setGroupDecision(snapshot);
     if (result.ok) {
       confirmationSucceeded.current = true;
+      // A fresh decision supersedes an earlier failed Undo, so its alert no longer describes what is on screen.
+      setUndoError(null);
       // The photos left undecided become the whole group again for the next decision.
       setUntickedRows(previous => new Set([...previous].filter(key => !members.has(key))));
     }
@@ -1474,11 +1484,15 @@ export function ProjectMethodNeedCheckGroups({
               {terminal ? <button
                 className={BUTTON}
                 disabled={busy}
-                onClick={() => { clearFix({ id: projectId, createdAt: projectCreatedAt }, jobId, row.ordinal); }}
+                onClick={() => {
+                  const ok = clearFix({ id: projectId, createdAt: projectCreatedAt }, jobId, row.ordinal);
+                  setTakeBackFailedKey(ok ? null : fixKey(row.ordinal));
+                }}
                 type="button"
               >
                 {EDITED_COPY.takeBack}
               </button> : null}
+              {terminal && takeBackFailedKey !== null && takeBackFailedKey === fixKey(row.ordinal) ? <p className="w-full text-[12px] text-primary" role="status">{EDITED_COPY.takeBackFailed}</p> : null}
             </li>;
           })}
         </ul>
