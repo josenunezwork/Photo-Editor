@@ -19,15 +19,24 @@ describe('CloseDocumentDialog', () => {
       storagePressure, feedback: PROJECT_LINKED_COPY.photoRemoved('Catalogue'), resolve, title: 'Photo' }} />);
     expect(screen.getByRole('status').textContent).toBe(PROJECT_LINKED_COPY.photoRemoved('Catalogue'));
     expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveTo('Catalogue') })).toBeNull();
+    expect(screen.queryByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveAndClose })).toBeNull();
+    expect(screen.queryByText('Changes go to Catalogue.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveCopy }));
     expect(resolve).toHaveBeenCalledExactlyOnceWith('save-copy');
   });
 
-  it('makes the Library save the primary action for a linked photo', () => {
+  it.each([false, true])('uses Save and Close for a linked photo and names the project in the body, canSave=%s', canSave => {
     const resolve = vi.fn();
-    render(<CloseDocumentDialog request={{ canSave: true, saveToProject: 'Catalogue', resolve, title: 'Photo' }} />);
-    expect(screen.queryByRole('button', { name: 'Save and Close' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveTo('Catalogue') }));
+    render(<CloseDocumentDialog request={{ canSave, saveToProject: 'Sample products', resolve, title: 'Photo' }} />);
+    expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveTo('Sample products') })).toBeNull();
+    expect(screen.getByText('Changes go to Sample products.')).toBeTruthy();
+    const dialogText = screen.getByRole('alertdialog').textContent ?? '';
+    expect(dialogText).not.toContain(CLOSE_DOCUMENT_DIALOG_COPY.noFile);
+    expect(dialogText).not.toContain(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice);
+    const saveButton = screen.getByRole('button', { name: 'Save and Close' });
+    expect(saveButton.className).toContain('bg-action');
+    expect(saveButton.parentElement?.lastElementChild).toBe(saveButton);
+    fireEvent.click(saveButton);
     expect(resolve).toHaveBeenCalledExactlyOnceWith('save-to-project');
   });
   it('keeps every action available, with the one primary last, when its footer wraps', async () => {
@@ -97,6 +106,7 @@ describe('CloseDocumentDialog', () => {
     expect(description).toContain(CLOSE_DOCUMENT_DIALOG_COPY.description('Untitled'));
     expect(screen.queryByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy })).toBeNull();
     expect(description).not.toContain(CLOSE_DOCUMENT_DIALOG_COPY.noFile);
+    expect(description).not.toContain('Changes go to');
     expect(screen.getByRole('button', { name: 'Save and Close' })).toBeTruthy();
   });
 

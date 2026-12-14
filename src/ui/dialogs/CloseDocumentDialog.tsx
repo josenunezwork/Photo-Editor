@@ -21,6 +21,9 @@ export interface CloseDocumentRequest {
   title: string;
 }
 
+/** Close-specific destination note: PROJECT_LINKED_COPY.saveTo is shared with dialogs that save without closing. */
+const saveToProjectNotice = (projectName: string): string => `Changes go to ${projectName}.`;
+
 /** Memoised on `request`, so CanvasView's other renders skip the closed dialog. */
 export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }: { request: CloseDocumentRequest | null }) {
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
@@ -30,7 +33,8 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
   if (request) lastTitleRef.current = request.title;
   const title = request?.title ?? lastTitleRef.current;
 
-  const lines = request?.saveToProject ? [] : request?.canSave === false && request.canSwitchToSave
+  const lines = request?.saveToProject ? [saveToProjectNotice(request.saveToProject)]
+    : request?.canSave === false && request.canSwitchToSave
     ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave(title)]
     : request?.canSave === false
     ? [CLOSE_DOCUMENT_DIALOG_COPY.noFile, CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
@@ -93,7 +97,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
         </button>
         {request?.saveToProject ? (
           <button className={primaryClass} onClick={() => request.resolve('save-to-project')} type="button">
-            {PROJECT_LINKED_COPY.saveTo(request.saveToProject)}
+            {CLOSE_DOCUMENT_DIALOG_COPY.saveAndClose}
           </button>
         ) : request?.canSave ? (
           <button className={primaryClass} onClick={() => request.resolve('save')} type="button">
