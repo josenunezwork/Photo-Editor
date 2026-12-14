@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { useEffect, useRef, type ChangeEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ChangeEvent } from 'react';
 
 import { normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientRamp } from '@/model/AdjustmentNode';
@@ -33,9 +33,35 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
   const setStop = (id: string, patch: Partial<GradientRamp['stops'][number]>) => {
     onSet({ stops: normalizeGradientStops(stops.map((stop) => stop.id === id ? { ...stop, ...patch } : stop)) });
   };
+  const atLimit = stops.length >= MAX_GRADIENT_STOPS;
+  const container = useRef<HTMLDivElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  // Removing a stop unmounts the row that holds the focused Remove button. Note where focus should
+  // land (the previous stop, else the next) and move it there once the shorter list has rendered.
+  const pendingFocus = useRef<{ removed: string; neighbour: string | undefined } | null>(null);
+  const stopIdsKey = stops.map((stop) => stop.id).join('\n');
+  useLayoutEffect(() => {
+    const pending = pendingFocus.current;
+    pendingFocus.current = null;
+    const root = container.current;
+    if (!pending || !root || stops.some((stop) => stop.id === pending.removed)) return;
+    const active = document.activeElement;
+    // Only recover focus the removal dropped; never pull it from a control the person moved to.
+    if (active && active !== document.body && !root.contains(active)) return;
+    // The enabled Remove carries the attribute; below three stops it is the unavailable stand-in, which does not.
+    const neighbour = pending.neighbour === undefined ? null : Array.from(root.querySelectorAll<HTMLElement>('[data-gradient-stop-id]'))
+      .find((element) => element.dataset.gradientStopId === pending.neighbour) ?? null;
+    (neighbour ?? addButton.current)?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the stop list changes, which the key captures
+  }, [stopIdsKey]);
+  const removeStop = (index: number) => {
+    const removed = stops[index]!;
+    pendingFocus.current = { removed: removed.id, neighbour: (stops[index - 1] ?? stops[index + 1])?.id };
+    onSet({ stops: stops.filter((entry) => entry.id !== removed.id) });
+  };
 
   return (
-    <div className="space-y-2 rounded border border-border bg-inset p-2">
+    <div className="space-y-2 rounded border border-border bg-inset p-2" ref={container}>
       {/* Decorative: a roleless div is role=generic, where ARIA 1.2 prohibits naming,
           and every stop this strip previews is a labelled control in the rows below. */}
       <div
@@ -72,9 +98,10 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
             <span aria-hidden="true" className="text-[11px] text-muted">%</span>
           </span>
           <TooltipIconButton
+            data-gradient-stop-id={stop.id}
             disabled={stops.length <= 2}
             label={gradientStopRemoveLabel(index + 1)}
-            onClick={() => onSet({ stops: stops.filter((entry) => entry.id !== stop.id) })}
+            onClick={() => removeStop(index)}
             side="left"
             size="sm"
             tooltip={stops.length <= 2 ? gradientStopRemoveMinimumReason : gradientStopRemoveLabel(index + 1)}
@@ -83,14 +110,23 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
           </TooltipIconButton>
         </div>
       ))}
-      {stops.length >= MAX_GRADIENT_STOPS ? (
-        <Tooltip content={gradientStopAddLimitReason} side="top">
-          {/* aria-disabled, not disabled: a disabled button takes no focus, so its reason would be unreachable. */}
-          <button aria-disabled="true" className="focus-ring h-7 cursor-not-allowed rounded border border-border bg-input px-2 text-[11px] text-secondary opacity-50" type="button">Add Stop</button>
-        </Tooltip>
-      ) : (
-        <button className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" onClick={() => onSet({ stops: normalizeGradientStops([...stops, { id: crypto.randomUUID(), offset: 0.5, color: '#ffffff', opacity: 1 }]) })} type="button">Add Stop</button>
-      )}
+      {/* One element at and below the limit, so reaching 32 keeps focus on it while its reason becomes the
+          thing to read. aria-disabled, not disabled: a disabled button takes no focus, so its reason would be
+          unreachable. The tooltip stays closed below the limit, where the label says it all. */}
+      <Tooltip content={gradientStopAddLimitReason} open={atLimit ? undefined : false} side="top">
+        <button
+          aria-disabled={atLimit ? 'true' : undefined}
+          className={atLimit
+            ? 'focus-ring h-7 cursor-not-allowed rounded border border-border bg-input px-2 text-[11px] text-secondary opacity-50'
+            : 'focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary'}
+          onClick={() => {
+            if (atLimit) return;
+            onSet({ stops: normalizeGradientStops([...stops, { id: crypto.randomUUID(), offset: 0.5, color: '#ffffff', opacity: 1 }]) });
+          }}
+          ref={addButton}
+          type="button"
+        >Add Stop</button>
+      </Tooltip>
     </div>
   );
 }
