@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "196dd816e0285565e4b9e1c4abcc55da1d23e97a",
-  "editorRevision": "196dd816e0285565e4b9e1c4abcc55da1d23e97a",
+  "qualifiedBase": "2d1d274448099721df6d6dd8eab2ef380cd93c62",
+  "editorRevision": "2d1d274448099721df6d6dd8eab2ef380cd93c62",
   "files": [
     {
       "path": "index.html",
@@ -17781,8 +17781,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "f8bc574fe98a084525abee8000ba094bc7889c728a561f5ce73c30a2de977a4e",
-      "bytes": 231929
+      "sha256": "a78fe269695fb83c525ed8818b9fcd57cef0c49b0fa4392f8f460a0b44c74623",
+      "bytes": 232095
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -18091,13 +18091,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "db4349a3edc4cb3b699dcb60927966581cb2c49fdf4a5576944c34270cc4dc98",
-      "bytes": 33873
+      "sha256": "09ee5f9aedcd057ec26bb1e62ea4b226900452ad44fa1f3017fa5d7938979340",
+      "bytes": 32161
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
-      "sha256": "956cf2afa3b73d827ca5a08e2fd1300c54f1155ae9da12a6d2db97d5c875c91b",
-      "bytes": 4371
+      "sha256": "18f8e61d36c1166546a823129deba35af7ca883dd68c3452fcad79fc030e13d0",
+      "bytes": 4366
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckKeys.ts",
@@ -18131,8 +18131,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalCopy.ts",
-      "sha256": "e4dad43d6f72d0dac82f50dcf9b19a4f768696974a847d7e22e12ea1462ca0bc",
-      "bytes": 6484
+      "sha256": "a7a444a28713654063eff6340a61a8423e13f2423a67c2ccb4a563d5d847b1ac",
+      "bytes": 6363
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalMemory.ts",
@@ -18221,8 +18221,8 @@
     },
     {
       "path": "src/ui/projects/detailModel.ts",
-      "sha256": "c2f0640dd7c4b45139b9f7595956713b0c7fae7c7f7f1e3f9cb56ce849d964c1",
-      "bytes": 15107
+      "sha256": "22b1c84d69d4a6b05213aaa6484517b997b7df7953f7cac07e9b66232850240d",
+      "bytes": 15740
     },
     {
       "path": "src/ui/projects/duplicates-lazy/ProjectDuplicatesDialog.tsx",
@@ -18411,8 +18411,8 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/projectProductListCopy.ts",
-      "sha256": "04e71f81ab3f16854348ff211cdaddb4592ab5730bb6d710216791a83ef90dfe",
-      "bytes": 3930
+      "sha256": "8efef7dfa13f9b472a75bbc761189c033c91472cf7185f90b70438fe32e3e317",
+      "bytes": 3850
     },
     {
       "path": "src/ui/projects/project-methods-lazy/FindLargerOriginalsDialog.tsx",
@@ -18851,8 +18851,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewKeysCopy.ts",
-      "sha256": "e2a05c4a6bee4c9dcf2d49f72ad574121a9e85004dbf3acc0e908736c3791ca1",
-      "bytes": 737
+      "sha256": "9228cbeb4c499a7818db75a5224eb7137197c55db562d002a1a356d52a7e71d4",
+      "bytes": 738
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
@@ -19141,8 +19141,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "854faec272035196cf9980403445e13c85ddedd7323a80c2714d3d4ad218bd02",
-      "bytes": 17123
+      "sha256": "3269c0b87bf4d40343e04fa3bb823d104fcb1c36e669982e93a190e686b41255",
+      "bytes": 17148
     },
     {
       "path": "src/ui/projects/projectDetailEscape.ts",
@@ -19391,8 +19391,8 @@
     },
     {
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts",
-      "sha256": "58b389529bde89b3502d57022908c4670145bad7cf3617e9749a342918d71cb7",
-      "bytes": 6680
+      "sha256": "8c6fb6d2bcd4abeffab6747df2d1a4dab07d90adef13207e4838d53e9a47fdf7",
+      "bytes": 6615
     },
     {
       "path": "src/ui/projects/recorded-lazy/projectRunAutomationModel.ts",
@@ -19591,8 +19591,8 @@
     },
     {
       "path": "src/ui/projects/useProjectProductListWorkflow.tsx",
-      "sha256": "dda91317d7626da3007e42345764368bfd206fb05709e129ab0c275b5719a4ad",
-      "bytes": 2781
+      "sha256": "4200d5fbae36d825f5ff399b3e97eb364cc39f4e5702f9c4e9febe0877857368",
+      "bytes": 2705
     },
     {
       "path": "src/ui/projects/useProjectRenameWorkflow.ts",
