@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cf55d382b813767872059d370eada72b7790ad3a",
-  "editorRevision": "cf55d382b813767872059d370eada72b7790ad3a",
+  "qualifiedBase": "ada280e284359e4f92d681614ef5f805ab51ece3",
+  "editorRevision": "ada280e284359e4f92d681614ef5f805ab51ece3",
   "files": [
     {
       "path": "index.html",
@@ -11751,8 +11751,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
-      "sha256": "45ebec0fd81bacc4b3cfbe2bfc1fd3f7772a50d42191d0ad97c1b4bf336fd99e",
-      "bytes": 18853
+      "sha256": "e123d8173470944b74f6f16e660d9a04174a10b5b66f72e1143dd8eebb900a20",
+      "bytes": 20472
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
@@ -12301,8 +12301,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/AskProjectSave.tsx",
-      "sha256": "a09b7ff489fbff782c475faae77b8fb6154d838cc80ece1a518d904f33a01b3e",
-      "bytes": 9659
+      "sha256": "7c61c92f9130a8889e944c5d4be4c8173dfeb76065f61098703c057018ee2832",
+      "bytes": 10786
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerProviderControls.tsx",
