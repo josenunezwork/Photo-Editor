@@ -993,7 +993,7 @@ export function ProjectsSection() {
   );
   const colorFilterActive = colorFilter.size > 0;
   const statusFilterActive = statusFilter.size > 0;
-  const visibleRollupKinds = HUB_PROJECT_ROLLUP_KINDS.filter((kind) => summary[kind] > 0);
+  const visibleRollupKinds = HUB_PROJECT_ROLLUP_KINDS.filter((kind) => summary[kind] > 0 || statusFilter.has(kind));
   const selectedProject = hubProjectId
     ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;

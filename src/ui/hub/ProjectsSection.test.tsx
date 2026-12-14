@@ -76,7 +76,7 @@ import {
 import { ProjectCard } from '@/ui/projects/ProjectCard';
 
 import { ProjectsSection } from './ProjectsSection';
-import { resetProjectHubBrowseState } from './projectHubBrowseState';
+import { rememberProjectHubBrowseState, resetProjectHubBrowseState } from './projectHubBrowseState';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
 
@@ -566,6 +566,22 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
       useAutomationJobsStore.setState({ jobs: [] });
       read.mockRestore();
     }
+  });
+
+  it('keeps a pressed chip at 0 for a restored status filter so it can be turned off', async () => {
+    const idle = project({ id: 'p-idle', name: 'Idle cat', updatedAt: 5_000, documents: [] });
+    seed([idle]);
+    rememberProjectHubBrowseState({ statusKinds: ['review'] });
+    const { container } = renderSection();
+
+    const chip = await screen.findByRole('button', { name: `${PROJECTS_SECTION_COPY.statusChipLabel('review')} 0` });
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    expect(cardIds(container)).toEqual([]);
+
+    const user = userEvent.setup();
+    await user.click(chip);
+    expect(cardIds(container)).toEqual(['p-idle']);
+    expect(container.querySelector('[data-project-status-chip="review"]')).toBeNull();
   });
 
   it('leads the empty state with folder import when directory picking exists, and falls back when absent', () => {
