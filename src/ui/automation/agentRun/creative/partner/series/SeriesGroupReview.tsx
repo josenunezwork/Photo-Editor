@@ -146,7 +146,7 @@ export function SeriesGroupReview(props: SeriesGroupReviewProps) {
       <legend className="break-words px-1 font-medium">{target.name}</legend>
       {target.changeSummary ? <p className="text-secondary">{target.changeSummary}</p> : null}
       <div className="grid gap-1">{COPY.move}
-        <Select label={seriesTargetLabel(COPY.move, target.name)} value={target.groupId ?? NO_GROUP}
+        <Select className="[@media(pointer:coarse)]:min-h-11" label={seriesTargetLabel(COPY.move, target.name)} value={target.groupId ?? NO_GROUP}
           onChange={value => { if (value !== NO_GROUP) props.onMove(target.documentRefId, value); }}
           options={[...(!target.groupId ? [{ value: NO_GROUP, label: COPY.group, disabled: true }] : []),
             ...props.groups.map(group => ({ value: group.id, label: props.groupNames[group.id] ?? group.id }))]} />
