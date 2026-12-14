@@ -24,8 +24,24 @@ it('marks the selected scope with the selected-surface fill, not the control fil
   expect(selected.className).toBe(LIFECYCLE_SEGMENT_CLASS);
   expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:bg-accent-surface');
   expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:font-semibold');
+  expect(LIFECYCLE_SEGMENT_CLASS).toContain('hover:text-primary');
+  expect(LIFECYCLE_SEGMENT_CLASS).not.toMatch(/hover:bg-/);
   expect(LIFECYCLE_SEGMENT_CLASS).not.toContain('--control-fill');
   for (const name of [COPY.active, COPY.deleted]) expect(screen.getByRole('button', { name }).getAttribute('aria-current')).toBeNull();
+});
+
+it('explains that deleted projects stay until deleted permanently, without implying a 30-day auto-purge', () => {
+  const deletedProject = { id: 'del-1', name: 'Old campaign', documents: [], createdAt: 1, updatedAt: 1, deletedAt: 2 } as LibraryProject;
+  useLibraryStore.setState({ projects: [deletedProject] });
+  const populated = render(<ProjectLifecycleList view="deleted" />);
+  expect(populated.container.textContent).toContain('Deleted projects stay here until you delete them permanently.');
+  expect(populated.container.textContent).not.toContain('30 days');
+  populated.unmount();
+
+  useLibraryStore.setState({ projects: [] });
+  const empty = render(<ProjectLifecycleList view="deleted" />);
+  expect(empty.container.textContent).toContain('Deleted projects stay here until you delete them permanently.');
+  expect(empty.container.textContent).not.toContain('30 days');
 });
 
 it('shows the newest stored thumbnail on an archived row, and no box when no photo has one', () => {
