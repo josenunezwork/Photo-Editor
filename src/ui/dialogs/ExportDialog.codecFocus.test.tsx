@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -284,12 +285,14 @@ afterEach(() => {
 
 const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
-it('moves focus to the format select after Use white PNG', async () => {
+it('moves focus to the chosen format card after Use white PNG', async () => {
   const user = userEvent.setup({ delay: null });
   renderExportDialog({ initialFormat: 'jpeg', initialBackground: 'white' });
   await user.click(await screen.findByRole('button', { name: EXPORT_CODEC_COPY.useWhitePng }));
   await nextFrame();
-  expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Export format' }));
+  const png = within(screen.getByRole('radiogroup', { name: EXPORT_IMAGE_COPY.formatLabel })).getByRole('radio', { name: /^PNG/u });
+  expect(png.getAttribute('aria-checked')).toBe('true');
+  expect(document.activeElement).toBe(png);
 });
 
 it('moves focus to the quality slider after Use lossless WebP', async () => {

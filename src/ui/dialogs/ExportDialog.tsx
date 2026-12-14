@@ -37,8 +37,9 @@ import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SI
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogIconTile, type DialogChoice } from '@/ui/primitives/dialogParts';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
 import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
@@ -98,6 +99,13 @@ import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/expo
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 // ── 1. Scope and Preset Helpers ─────────────────────────────────────────────
+
+/** The format cards, in the order they show: the web formats first, then print and archive. */
+const EXPORT_FORMAT_CARD_ORDER = ['png', 'jpeg', 'webp', 'avif', 'tiff', 'bmp', 'pdf'] as const satisfies readonly ExportFormat[];
+
+/** dialog-language.md: filled fields, no border, 13 px text. */
+const EXPORT_FIELD_CLASS =
+  'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 
 function quickPresetWorkspaceScale(preset: QuickExportPreset, width: number, height: number): number {
   const scale = quickExportScale(preset, width, height);
@@ -1499,10 +1507,14 @@ export function ExportDialog({
     ? actualPixelsAsset?.blob === actualPixelsBlob ? actualPixelsAsset.url : null
     : displayedPreview.dataUrl;
   const canScrollPreview = previewAt100 && previewUrl !== null;
+  const formatChoices: DialogChoice<ExportFormat>[] = EXPORT_FORMAT_CARD_ORDER
+    .filter((format) => format !== 'avif' || avifSupported === true || avifSupportPending)
+    .map((format) => ({ value: format, label: EXPORT_IMAGE_COPY.formatNames[format], hint: EXPORT_IMAGE_COPY.formatTraits[format] }));
+
   const previewImage = (
     // A viewport no taller than 760 px (1280 × 720) gives the frame 22vh so the whole preview card, its
     // encoded size included, stays above the footer under the preset row; taller viewports keep 28vh.
-    <div className={clsx('relative h-[min(300px,28vh)] min-h-[180px] max-h-[min(300px,28vh)] shrink-0 p-5 [@media(max-height:760px)]:h-[22vh] [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]',
+    <div className={clsx('relative h-[min(340px,34vh)] min-h-[180px] max-h-[min(340px,34vh)] shrink-0 overflow-hidden rounded-floating p-5 shadow-[inset_0_0_0_1px_var(--hairline)] [@media(max-height:760px)]:h-[22vh] [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]',
       previewAt100 ? 'overflow-auto' : 'overflow-hidden')} data-export-preview-frame="true" style={backdropStyle}
       aria-label={canScrollPreview ? EXPORT_FLOW_COPY.actualPixels : undefined}
       role={canScrollPreview ? 'region' : undefined} tabIndex={canScrollPreview ? 0 : undefined}>
@@ -1585,7 +1597,11 @@ export function ExportDialog({
           }}
         >
           <div className={DIALOG_HEADER_CLASS}>
-            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
+            <div className="flex min-w-0 items-center gap-3">
+              <DialogIconTile icon={Download} tone="tool" />
+              {/* The source line under the header names the document, so the header carries the title alone (UX12). */}
+              <DialogPrimitive.Title className="truncate text-[15px] font-semibold leading-5 text-primary">{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
+            </div>
             <Tooltip content={EXPORT_IMAGE_COPY.close} {...closeTooltip.tooltip} side="bottom">
               <DialogPrimitive.Close asChild>
                 <IconButton disabled={exporting} label={EXPORT_IMAGE_COPY.close} size="lg">
@@ -1604,15 +1620,15 @@ export function ExportDialog({
               void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
-            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
-              <div className="min-w-0 flex-1 text-[11px] leading-4">
-                <h3 className="font-semibold text-primary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
+            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-1 pt-0">
+              <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-[12px] leading-4">
+                <h3 className="font-medium text-secondary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
                 {source ? <p className="break-words text-secondary">{exportReviewedSourceLabel(source, exportScope)}</p> : null}
                 <p className="text-secondary" role="status">{sourceReason}</p>
               </div>
               {sourceCurrent ? null : <button
                 aria-disabled={exporting}
-                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-wait aria-disabled:opacity-40`}
+                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-wait aria-disabled:opacity-40`}
                 onClick={() => {
                   if (!mountedRef.current || !visit.active || exportAbortRef.current) return;
                   sourceReview.refresh();
@@ -1627,9 +1643,9 @@ export function ExportDialog({
                 className="focus-ring min-h-8 shrink-0 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
             </div> : null}
-            {!successfulCompletion ? <section className="shrink-0 space-y-2 border-b border-border px-4 py-3 [@media(max-height:760px)]:py-2">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-secondary">
-                <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
+            {!successfulCompletion ? <section className="shrink-0 space-y-2 px-5 py-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-secondary">
+                <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'shrink-0')}>{EXPORT_FLOW_COPY.presets}</span>
                 <Select
                   className="min-w-[10rem] flex-1"
                   disabled={exporting || !sourceCurrent}
@@ -1648,34 +1664,34 @@ export function ExportDialog({
                   ]}
                   value={quickPresetIsModified ? 'modified' : shownQuickPreset?.id ?? quickPresetId}
                 />
-                {shownQuickPreset && shownQuickPreset.id !== 'last-used' ? <button type="button" className="focus-ring min-h-9 shrink-0 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
+                {shownQuickPreset && shownQuickPreset.id !== 'last-used' ? <button type="button" className="focus-ring min-h-9 shrink-0 rounded px-2 text-[12px] font-medium text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={exporting || !sourceCurrent || activeDimensions.width === null || activeDimensions.height === null}
                   onClick={saveQuickPreset}>{EXPORT_FLOW_COPY.savePreset}</button> : null}
               </div>
               {presetSaveNotice ? <p className="text-[11px] text-secondary" role="status">{presetSaveNotice}</p> : null}
             </section> : null}
             <div id="export-completion-details" style={successfulCompletion && !completionDetailsOpen ? { display: 'none' } : undefined}
-              className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
+              className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-5 pb-5 pt-3 md:grid-cols-[minmax(0,1fr)_360px]">
               <section
                 aria-label="Live export preview"
-                className={clsx('flex min-w-0 flex-col', 'overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
+                className={clsx('flex min-w-0 flex-col gap-2', '[@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
                 data-export-preview={displayedPreview.status}
               >
-                <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
+                <header className="flex shrink-0 items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="truncate text-[12px] font-semibold text-primary">{documentName ?? 'Document'} preview</div>
+                    <div className="truncate text-[13px] font-medium text-primary">{documentName ?? 'Document'} preview</div>
                     {exportScope === 'active-layer' && activeLayerName ? (
-                      <div className="flex min-w-0 text-[10px] text-secondary" title={activeLayerName}>
+                      <div className="flex min-w-0 text-[11px] text-muted" title={activeLayerName}>
                         <LayerName name={activeLayerName} />
                         <span className="min-w-0 truncate whitespace-pre">{' · ' + summary.encodingText}</span>
                       </div>
                     ) : (
-                      <div className="truncate text-[10px] text-secondary">
+                      <div className="truncate text-[11px] text-muted">
                         {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Active layer' : 'Whole image'} · {summary.encodingText}
                       </div>
                     )}
                   </div>
-                  <span className="numeric shrink-0 rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary">
+                  <span className="numeric shrink-0 rounded-full bg-control-fill px-2.5 py-0.5 text-[11px] font-medium text-secondary">
                     {outputDimensionsText}
                   </span>
                 </header>
@@ -1688,14 +1704,14 @@ export function ExportDialog({
                   restoreSettings={restoreComparisonSettings} visit={visit}
                 >{previewImage}</ExportEncodingComparisonOwner>}
 
-                <div className="space-y-2 border-t border-border bg-panel px-3 py-2">
+                <div className="space-y-2">
                   <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
                     items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels }]}
                     value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
-                  <div className="text-[10px] text-secondary" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
+                  <div className="text-[11px] text-muted" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   {displayedPreview.error ? <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Preview backdrop</span>
+                    <span className={DIALOG_SECTION_LABEL_CLASS}>Preview backdrop</span>
                     <ToggleGroup
                       coarse="floor"
                       items={[
@@ -1711,21 +1727,21 @@ export function ExportDialog({
                   </div>}
                   {/* UX12 — the Source capture card beside it restated the size chip above and the matte choice. */}
                   <div
-                    className="rounded border border-border bg-input px-3 py-2"
+                    className="rounded-floating bg-control-fill px-3 py-2.5"
                     data-export-encoded-bytes={displayedPreview.byteSize ?? 'unavailable'}
                     data-export-estimated-bytes={displayedPreview.byteSize === null ? displayedRegionEstimate ?? undefined : undefined}
                   >
-                    <div className="text-[10px] text-muted">{EXPORT_PREVIEW_FILE_SIZE_LABEL}</div>
-                    <div className="numeric mt-1 text-[15px] font-semibold text-primary">
+                    <div className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_PREVIEW_FILE_SIZE_LABEL}</div>
+                    <div className="numeric mt-1 text-[20px] font-semibold leading-6 text-primary">
                       {displayedPreview.byteSize === null ? displayedRegionEstimate === null ? '—' : '≈ ' + formatExportBytes(displayedRegionEstimate) : formatExportBytes(displayedPreview.byteSize)}
                     </div>
-                    <div className="mt-1 text-[10px] leading-4 text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : displayedPreview.byteSize === null && displayedRegionEstimate !== null ? EXPORT_FLOW_COPY.regionEstimate : scopedDimensionsReason ?? displayedPreview.measurementNote}</div>
+                    <div className="mt-1 text-[11px] leading-4 text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : displayedPreview.byteSize === null && displayedRegionEstimate !== null ? EXPORT_FLOW_COPY.regionEstimate : scopedDimensionsReason ?? displayedPreview.measurementNote}</div>
                   </div>
                   <span aria-live="polite" className="sr-only">{previewStatusText}</span>
                 </div>
               </section>
 
-              <div className="min-w-0 space-y-3">
+              <div className="min-w-0 space-y-5">
                 {successfulCompletion ? <div className="space-y-2 text-[11px] text-secondary">
                   <p>{EXPORT_COMPLETION_COPY.browserLimit}</p>
                   <button className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-primary hover:bg-hover`}
@@ -1735,7 +1751,7 @@ export function ExportDialog({
                   <button
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
                     aria-expanded={!simple}
-                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
                     onClick={() => {
                       saveExportMoreOptions(simple);
                       setMoreOptions(simple);
@@ -1745,7 +1761,7 @@ export function ExportDialog({
                     <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5', simple && '-rotate-90')} />
                     {EXPORT_MORE_OPTIONS_LABEL}
                   </button>
-                  {hiddenSettings ? <span className="min-w-0 text-[10px] leading-4 text-primary" id="export-hidden-settings">{hiddenSettings}</span> : null}
+                  {hiddenSettings ? <span className="min-w-0 text-[11px] leading-4 text-muted" id="export-hidden-settings">{hiddenSettings}</span> : null}
                 </div> : null}
                 {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
                   recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
@@ -1767,44 +1783,30 @@ export function ExportDialog({
                     }} />
                   <span className="mt-1 block text-[10px]">{EXPORT_FLOW_COPY.squareHint}</span>
                 </label> : null}
-                <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Output</div>
+                <section aria-label={EXPORT_IMAGE_COPY.outputLabel} className="space-y-3" data-export-output="true">
                   <label className="block">
-                    <span className="mb-1 block text-[10px] text-muted">File name</span>
+                    <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>{EXPORT_IMAGE_COPY.fileNameLabel}</span>
                     {/* The download name it resolves to is said once, in the footer beside Export. */}
                     <input
                       ref={fileNameInputRef}
-                      className="focus-ring h-8 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
+                      className={EXPORT_FIELD_CLASS}
                       onChange={(event) => onFileNameChange(event.currentTarget.value)}
                       value={exportFileName}
                     />
                   </label>
-                  {/* Format and matte stack: the three matte choices do not fit half of the 330 px column (P1-8). */}
-                  <div className="grid gap-2">
-                    <div className="min-w-0">
-                      <span className="mb-1 block truncate text-[10px] text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Format'}</span>
-                      <Select
-                        label="Export format"
-                        onChange={(value) => chooseFormat(
-                          value === 'jpeg' || value === 'webp' || value === 'tiff' || value === 'bmp' || value === 'pdf' || (value === 'avif' && (avifSupported === true || avifSupportPending))
-                            ? value
-                            : 'png',
-                        )}
-                        options={[
-                          { value: 'png', label: 'PNG' },
-                          { value: 'jpeg', label: 'JPEG' },
-                          { value: 'webp', label: 'WebP' },
-                          ...(avifSupported === true || avifSupportPending ? [{ value: 'avif', label: 'AVIF' }] : []),
-                          { value: 'tiff', label: 'TIFF' },
-                          { value: 'bmp', label: 'BMP' },
-                          { value: 'pdf', label: 'PDF' },
-                        ]}
-                        tooltip={avifSupportPending ? EXPORT_AVIF_PENDING_COPY.formatNote : EXPORT_FORMAT_TOOLTIP}
+                  {/* Format cards, then the matte on its own full-width row (P1-8: three matte choices need the width). */}
+                  <div className="grid gap-3">
+                    <div className="min-w-0" data-export-format-cards={exportFormat} title={avifSupportPending ? EXPORT_AVIF_PENDING_COPY.formatNote : EXPORT_FORMAT_TOOLTIP}>
+                      <DialogChoiceCards
+                        choices={formatChoices}
+                        label={EXPORT_IMAGE_COPY.formatLabel}
+                        onChange={(value) => chooseFormat(value)}
                         value={exportFormat}
                       />
+                      {avifSupportPending ? <p className="mt-1.5 text-[11px] leading-4 text-muted" role="status">{EXPORT_AVIF_PENDING_COPY.formatNote}</p> : null}
                     </div>
                     {simple || matteHidden ? null : <div className="min-w-0">
-                      <span className="mb-1 block text-[10px] text-muted">{EXPORT_FLOW_COPY.background}</span>
+                      <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>{EXPORT_FLOW_COPY.background}</span>
                       <ToggleGroup
                         coarse="floor"
                         items={[
@@ -1819,8 +1821,8 @@ export function ExportDialog({
                     </div>}
                   </div>
                   {exportFormat === 'tiff' && !simple ? (
-                    <div className="pt-1">
-                      <span className="mb-1 block text-[10px] text-muted">Bit depth</span>
+                    <div>
+                      <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>Bit depth</span>
                       <ToggleGroup
                         coarse="floor"
                         items={[
@@ -1841,8 +1843,13 @@ export function ExportDialog({
                     </div>
                   ) : null}
                   {deliveryQualitySupported ? (
-                    <div className="grid grid-cols-[54px_1fr_auto] items-center gap-2 pt-1">
-                      <span className="text-[10px] text-muted">Quality</span>
+                    <div className="grid gap-1.5" data-export-quality="true">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_IMAGE_COPY.qualityLabel}</span>
+                        <span className="numeric text-[13px] font-medium text-primary">
+                          {losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : `${Math.round(exportQuality * 100)}%`}
+                        </span>
+                      </div>
                       <Slider
                         label="Export quality"
                         max={100}
@@ -1851,13 +1858,10 @@ export function ExportDialog({
                         value={Math.round(exportQuality * 100)}
                         valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : undefined}
                       />
-                      <span className="numeric min-w-9 text-right text-[10px] text-secondary">
-                        {losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : `${Math.round(exportQuality * 100)}%`}
-                      </span>
                     </div>
                   ) : null}
-                  {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
-                  {offerExactWhite ? <div className="text-[11px] leading-4 text-secondary">
+                  {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
+                  {offerExactWhite ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
                     <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
                     <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
                       onClick={(event) => {
@@ -1866,31 +1870,34 @@ export function ExportDialog({
                         onFormatChange('png');
                         onBackgroundChange('white');
                         // The button unmounts with this click; hand focus to the control that shows the result.
-                        requestAnimationFrame(() => section?.querySelector<HTMLElement>('[aria-label="Export format"]')?.focus());
+                        requestAnimationFrame(() => section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]')?.focus());
                       }}>{EXPORT_CODEC_COPY.useWhitePng}</button>
                   </div> : null}
-                  {offerLosslessWebp ? <div className="text-[11px] leading-4 text-secondary">
+                  {offerLosslessWebp ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
                     <p>{EXPORT_CODEC_COPY.lossyTones}</p>
                     <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
                       onClick={(event) => {
                         const section = event.currentTarget.closest('section');
                         onQualityChange(1);
-                        // The button unmounts with this click; hand focus to the quality slider, else the format select.
+                        // The button unmounts with this click; hand focus to the quality slider, else the chosen format card.
                         requestAnimationFrame(() => (section?.querySelector<HTMLElement>('[role="slider"][aria-label="Export quality"]')
-                          ?? section?.querySelector<HTMLElement>('[aria-label="Export format"]'))?.focus());
+                          ?? section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]'))?.focus());
                       }}>{EXPORT_CODEC_COPY.useLosslessWebp}</button>
                   </div> : null}
                 </section>
 
-                <ExportQueuePanel {...queuePanel} simple />
+                {/* The size group sits on the surface like its neighbours; the panel's own card chrome is for the queue in Batch. */}
+                <div className="[&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0">
+                  <ExportQueuePanel {...queuePanel} simple />
+                </div>
                 {/* One Metadata section: what is kept, the privacy line, then (full form) the authorship fields. */}
                 <section
-                  className="space-y-2 rounded border border-border bg-input p-3 text-[10px] leading-4 text-secondary"
+                  className="space-y-2 text-[11px] leading-4 text-muted"
                   data-export-metadata="true"
                   data-export-metadata-supported={deliveryMetadataSupported ? 'true' : 'false'}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.metadata}</span>
+                    <span className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_FLOW_COPY.metadata}</span>
                     <Select
                       label={EXPORT_FLOW_COPY.metadata}
                       onChange={(value) => setMetadataPolicy(value as ExportMetadataPolicy)}
@@ -1904,16 +1911,16 @@ export function ExportDialog({
                     />
                   </div>
                   <p>{simple ? EXPORT_WORKSPACE_COPY.privacySimple : EXPORT_FLOW_COPY.privacy}</p>
-                  {simple ? null : <div className="overflow-hidden rounded border border-border bg-panel">
+                  {simple ? null : <div className="overflow-hidden rounded-floating bg-control-fill">
                   <button
                     aria-controls="export-metadata-fields"
                     aria-expanded={metadataOpen}
-                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
                     onClick={() => setMetadataOpen((current) => !current)}
                     type="button"
                   >
                     <span className="min-w-0">
-                      <span className="block text-[11px] font-medium text-primary">{EXPORT_FLOW_COPY.authorship}</span>
+                      <span className="block text-[12px] font-medium text-primary">{EXPORT_FLOW_COPY.authorship}</span>
                       <span
                         aria-live="polite"
                         className={clsx('mt-0.5 block text-[10px]', deliveryMetadataSupported ? 'text-secondary' : 'text-muted')}
@@ -1928,7 +1935,7 @@ export function ExportDialog({
                     />
                   </button>
                   <div
-                    className="space-y-2 border-t border-border px-3 py-3"
+                    className="space-y-2 border-t border-hairline px-3 py-3"
                     hidden={!metadataOpen}
                     id="export-metadata-fields"
                   >
@@ -1940,7 +1947,7 @@ export function ExportDialog({
                         <button
                           aria-description={hasMetadata ? undefined : 'No metadata to clear'}
                           aria-disabled={!hasMetadata}
-                          className="focus-ring min-h-7 shrink-0 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-panel aria-disabled:hover:text-secondary"
+                          className="focus-ring min-h-7 shrink-0 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary"
                           onClick={clearExportMetadata}
                           type="button"
                         >
@@ -1954,7 +1961,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[10px] text-muted">Author</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
                             onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
                             placeholder="Photographer or creator name"
@@ -1965,7 +1972,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[10px] text-muted">Copyright</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
                             onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
                             placeholder="© 2026 Jane Smith"
@@ -1976,7 +1983,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[10px] text-muted">Description</span>
                           <textarea
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring min-h-20 w-full resize-y rounded border border-muted bg-panel px-2 py-1.5 text-[12px] leading-4 text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            className="focus-ring min-h-20 w-full resize-y rounded border-0 bg-elevated px-2.5 py-1.5 text-[13px] leading-4 shadow-[inset_0_0_0_1px_var(--hairline)] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
                             onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
                             placeholder="Describe the exported image"
@@ -1989,8 +1996,8 @@ export function ExportDialog({
                 </section>
                 {simple ? null : <>
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.sourceOptions}>
-                  {matteHidden ? <section className="space-y-2 rounded border border-border bg-input p-3">
-                    <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.fill}</div>
+                  {matteHidden ? <section className="space-y-2">
+                    <div className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_FLOW_COPY.fill}</div>
                     <ToggleGroup
                       coarse="floor"
                       items={[
@@ -2001,10 +2008,10 @@ export function ExportDialog({
                       onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
                       value={backgroundForFormat}
                     />
-                    <p className="text-[10px] leading-4 text-secondary">{exportFillNote(exportFormat)}</p>
+                    <p className="text-[11px] leading-4 text-muted">{exportFillNote(exportFormat)}</p>
                   </section> : null}
-                  <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
+                  <section className="space-y-2">
+                  <div className={DIALOG_SECTION_LABEL_CLASS}>Export scope</div>
                   <ToggleGroup
                     coarse="floor"
                     items={[
@@ -2031,7 +2038,7 @@ export function ExportDialog({
                     value={exportScope}
                   />
                   {selectionUnavailableReason || layerUnavailableReason ? (
-                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l border-border pl-2 text-[10px] leading-4 text-secondary">
+                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l-2 border-hairline pl-2 text-[11px] leading-4 text-secondary">
                       {selectionUnavailableReason ? (
                         <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.selectionLabel}:</span> {selectionUnavailableReason}</li>
                       ) : null}
@@ -2040,7 +2047,7 @@ export function ExportDialog({
                       ) : null}
                     </ul>
                   ) : null}
-                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
+                  <div className="rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-muted">
                     {exportScope === 'selection'
                       ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
                       : exportScope === 'active-layer'
@@ -2048,7 +2055,7 @@ export function ExportDialog({
                         : 'Output uses the full visible document composite.'}
                   </div>
                 </section>
-                  <p className="text-[10px] leading-4 text-secondary" id="export-color-boundary">{EXPORT_WORKSPACE_COPY.colorBoundary}</p>
+                  <p className="text-[11px] leading-4 text-muted" id="export-color-boundary">{EXPORT_WORKSPACE_COPY.colorBoundary}</p>
                 </ExportOptionsDisclosure>
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.batchOptions}>
                 <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}

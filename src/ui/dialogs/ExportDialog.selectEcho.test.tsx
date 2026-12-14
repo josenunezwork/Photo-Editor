@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -132,16 +133,13 @@ describe('ExportDialog with the real Select: code-set values survive the hidden-
     render(<Harness initialFormat="png" />);
     await waitFor(() => expect(encodeMocks.isAvifExportSupported).toHaveBeenCalled());
     await pickPreset(user, /^Web \(JPEG/u);
-    const formatTrigger = screen.getByRole('combobox', { name: 'Export format' });
-    expect(formatTrigger.textContent).toBe('JPEG');
-    if (openFirst) {
-      formatTrigger.focus();
-      await user.keyboard('{ArrowDown}');
-      await screen.findByRole('option', { name: 'PNG' });
-      await user.keyboard('{Escape}');
-    }
+    // Format is a set of choice cards now; "opened first" means the chosen card took focus before the preset changed.
+    const chosenCard = () => screen.getByRole('radiogroup', { name: EXPORT_IMAGE_COPY.formatLabel })
+      .querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+    expect(chosenCard()?.textContent).toMatch(/^JPEG/u);
+    if (openFirst) chosenCard()?.focus();
     await pickPreset(user, new RegExp(`^${EXPORT_FLOW_COPY.lastUsed}`, 'u'));
-    expect(formatTrigger.textContent).toBe('PNG');
+    expect(chosenCard()?.textContent).toMatch(/^PNG/u);
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.unavailableDeliveryPreset)).toBeNull();
   });
 });

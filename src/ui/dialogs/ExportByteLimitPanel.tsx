@@ -16,8 +16,8 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, pr
   disabled: boolean;
 }) {
   const guidance = exportByteLimitPreviewGuidance(maxBytes, previewBytes);
-  return <section aria-labelledby="export-byte-limit-title" className="space-y-2 rounded border border-border bg-input p-3">
-    <h3 className="text-[11px] font-semibold text-primary" id="export-byte-limit-title">{COPY.title}</h3>
+  return <section aria-labelledby="export-byte-limit-title" className="space-y-2">
+    <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted" id="export-byte-limit-title">{COPY.title}</h3>
     <span title={COPY.presets}>
       <Checkbox checked={draft.enabled} disabled={disabled} aria-description={COPY.presets} label={COPY.enable}
         onChange={(event) => {
@@ -27,13 +27,13 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, pr
     </span>
     {draft.enabled ? <>
       <div className="grid grid-cols-2 gap-2">
-        <label className="min-w-0 text-[10px] text-secondary">
+        <label className="min-w-0 text-[11px] text-secondary">
           <span className="mb-1 block">{COPY.value}</span>
           <input type="text" inputMode="numeric" maxLength={EXPORT_BYTE_LIMIT_DRAFT_LENGTH}
             value={draft.value} disabled={disabled} title={COPY.hint} aria-invalid={error !== null && !draft.composing}
             aria-describedby="export-byte-limit-error export-byte-limit-summary export-byte-limit-hint"
             {...{ [DRAFT_ACTIVE_ATTRIBUTE]: draft.editing || draft.composing ? 'true' : undefined }}
-            className="focus-ring numeric h-8 w-full rounded border border-control bg-panel px-2 text-[12px] text-primary disabled:opacity-40"
+            className="focus-ring numeric h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-40"
             onChange={(event) => {
               const value = event.currentTarget.value.slice(0, EXPORT_BYTE_LIMIT_DRAFT_LENGTH);
               onDraftChange((current) => ({ ...current, value, editing: true }));
@@ -56,7 +56,7 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, pr
               }
             }} />
         </label>
-        <div className="min-w-0 text-[10px] text-secondary">
+        <div className="min-w-0 text-[11px] text-secondary">
           <span className="mb-1 block">{COPY.unit}</span>
           <Select className="w-full" disabled={disabled} label={COPY.unit} value={draft.unit}
             options={[
@@ -69,11 +69,11 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, pr
             }} />
         </div>
       </div>
-      <p id="export-byte-limit-error" className="text-[10px] leading-4 text-primary">{draft.composing ? null : error}</p>
-      <p id="export-byte-limit-summary" className="break-words text-[10px] leading-4 text-secondary">{error === null ? exportByteLimitSummary(maxBytes) : null}</p>
-      {guidance ? <p className="text-[10px] leading-4 text-secondary">{guidance}</p> : null}
+      <p id="export-byte-limit-error" className="text-[11px] leading-4 text-primary">{draft.composing ? null : error}</p>
+      <p id="export-byte-limit-summary" className="break-words text-[11px] leading-4 text-muted">{error === null ? exportByteLimitSummary(maxBytes) : null}</p>
+      {guidance ? <p className="text-[11px] leading-4 text-muted">{guidance}</p> : null}
       {/* Longer than one sentence, so it is the field's description and tooltip, not a paragraph. */}
       <p id="export-byte-limit-hint" className="sr-only">{COPY.hint} {COPY.presets} {COPY.memory}</p>
-    </> : <p className="text-[10px] leading-4 text-secondary">{COPY.unlimited}</p>}
+    </> : <p className="text-[11px] leading-4 text-muted">{COPY.unlimited}</p>}
   </section>;
 }
