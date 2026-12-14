@@ -94,4 +94,45 @@ describe('SearchInput', () => {
     });
     expect(document.activeElement).toBe(input);
   });
+
+  it('keeps focus on the field when its clear button empties it', () => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    const inputRef = createRef<HTMLInputElement>();
+    const callbackRef = vi.fn();
+    let value = 'a';
+    const renderInput = (ref: typeof inputRef | typeof callbackRef) => root?.render(
+      <SearchInput
+        inputRef={ref}
+        label="Search history"
+        onChange={() => undefined}
+        onClear={() => { value = ''; renderInput(ref); }}
+        placeholder="Search"
+        value={value}
+      />,
+    );
+
+    act(() => { renderInput(inputRef); });
+    const clear = container.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]');
+    if (!clear) throw new Error('SearchInput did not render its clear button.');
+    act(() => { clear.focus(); });
+    expect(document.activeElement).toBe(clear);
+
+    act(() => { clear.click(); });
+
+    // The button unmounts with the text; focus lands on the field, never on <body>.
+    expect(container.querySelector('button[aria-label="Clear search"]')).toBeNull();
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]');
+    expect(document.activeElement).toBe(input);
+    // The caller's object ref still points at the field.
+    expect(inputRef.current).toBe(input);
+
+    // A callback ref is still handed the field.
+    act(() => root?.unmount());
+    root = createRoot(container);
+    value = 'a';
+    act(() => { renderInput(callbackRef); });
+    expect(callbackRef).toHaveBeenLastCalledWith(container.querySelector('input[type="search"]'));
+  });
 });
