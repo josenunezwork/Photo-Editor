@@ -136,25 +136,43 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const attachSequence = useRef(0);
   const attachDocument = useRef(attachDocumentId);
   attachDocument.current = attachDocumentId;
+  // The read in flight, if any: a send pressed meanwhile waits for it instead of going out without the image.
+  const reading = useRef<{ sequence: number; at: number } | null>(null);
+  const [readPending, setReadPending] = useState(false);
+  const heldSend = useRef<{ text: string; at: number; afterRead: boolean } | null>(null);
+  const stopReading = () => { reading.current = null; setReadPending(false); };
   const previousAttachDocument = useRef(attachDocumentId);
   useEffect(() => {
     const previous = previousAttachDocument.current;
     previousAttachDocument.current = attachDocumentId;
-    if (previous !== null && previous !== attachDocumentId) { attachSequence.current += 1; clearAskReference(previous); setUnreadable(null); }
+    if (previous !== null && previous !== attachDocumentId) {
+      attachSequence.current += 1;
+      if (heldSend.current?.afterRead) heldSend.current = null;
+      stopReading();
+      clearAskReference(previous);
+      setUnreadable(null);
+    }
   }, [attachDocumentId]);
   const attachImage = (file: File | null) => {
     const target = attachDocumentId;
     if (!file || target === null || composing.current || compositionActive || !file.type.startsWith('image/')) return;
     const sequence = ++attachSequence.current;
+    reading.current = { sequence, at: Date.now() };
+    setReadPending(true);
     setUnreadable(null);
-    void readAskReferenceImageDimensions(file).then(size => {
+    const settle = (size: { width: number; height: number } | null) => {
+      // A newer read, a removal or another photo superseded this one and owns the reading state now.
       if (attachSequence.current !== sequence || attachDocument.current !== target) return;
+      if (reading.current?.sequence === sequence) stopReading();
       if (!size) { setUnreadable(file.name || 'image'); return; }
       stageAskReference(target, { file, name: file.name || 'image', width: size.width, height: size.height });
-    });
+    };
+    void readAskReferenceImageDimensions(file).then(settle, () => settle(null));
   };
   const removeAttachment = () => {
     attachSequence.current += 1;
+    if (heldSend.current?.afterRead) heldSend.current = null;
+    stopReading();
     setUnreadable(null);
     if (attachDocumentId !== null) clearAskReference(attachDocumentId);
     fieldRef.current?.focus({ preventScroll: true });
@@ -271,18 +289,26 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   }, [text]);
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
-  const heldSend = useRef<{ text: string; at: number } | null>(null);
-  const submit = () => {
+  const submit = (fromHeldRead = false) => {
     if (composing.current || compositionActive) return;
+    // An image still being read goes with the send: hold it (one hold; more Enters only refresh it) until the read
+    // settles. A read that outlives the hold no longer blocks sending.
+    const read = reading.current;
+    if (read && Date.now() - read.at <= ASK_HELD_SEND_MS && text.trim().length > 0) {
+      heldSend.current = { text, at: Date.now(), afterRead: true };
+      return;
+    }
     if (!sendable) {
-      heldSend.current = holdSendWhileReloading && text.trim().length > 0 ? { text, at: Date.now() } : null;
+      heldSend.current = holdSendWhileReloading && text.trim().length > 0 ? { text, at: Date.now(), afterRead: false } : null;
       return;
     }
     heldSend.current = null;
     recalled.current = null;
     setSent(true);
     attachSequence.current += 1;
-    setUnreadable(null);
+    if (read) stopReading();
+    // A held send after an unreadable image keeps the line that says the image did not go.
+    if (!fromHeldRead) setUnreadable(null);
     // The pill stays until the engine takes the image; a send answered on the device leaves it attached.
     handoffAskReferenceOnSubmit(attachDocumentId, text);
     onSubmit();
@@ -294,8 +320,11 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     const held = heldSend.current;
     if (!held) return;
     if (held.text !== text || Date.now() - held.at > ASK_HELD_SEND_MS) { heldSend.current = null; return; }
-    if (sendable && !compositionActive) submitRef.current();
-  }, [sendable, text, compositionActive]);
+    if (readPending || compositionActive) return;
+    // Settled while sending is unavailable: only the reload hold may keep waiting, as for any other send.
+    if (!sendable) { if (held.afterRead) heldSend.current = holdSendWhileReloading ? { ...held, afterRead: false } : null; return; }
+    submitRef.current(held.afterRead);
+  }, [sendable, text, compositionActive, readPending]);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
   const sendClass = `focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
@@ -338,7 +367,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
       placeholder={areaQuestion ?? askComposerLabel(continuation)}
       onChange={(event) => { recalled.current = null; onChange(event.currentTarget.value); }}
-      onCompositionStart={() => { composing.current = true; onCompositionChange(true); }}
+      onCompositionStart={() => { composing.current = true; if (heldSend.current?.afterRead) heldSend.current = null; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || composing.current || compositionActive || event.nativeEvent.keyCode === 229) {
