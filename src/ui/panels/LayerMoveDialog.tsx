@@ -23,9 +23,23 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
   const visible = destinations.filter((target) => target.path.toLocaleLowerCase().includes(normalizedQuery));
   const selected = destinations.find((target) => target.id === targetId);
   const selectedVisible = visible.some((target) => target.id === targetId);
-  const refusal = !selected || !selectedVisible ? LAYER_MOVE_COPY.chooseDestination
+  const hasGroup = destinations.some((target) => target.group && !target.moving);
+  const noGroupId = radioName + '-no-group';
+  const refusal = !selected ? LAYER_MOVE_COPY.chooseDestination
+    : !selectedVisible ? LAYER_MOVE_COPY.hiddenBySearch
     : selected.moving ? LAYER_MOVE_COPY.movingDestination
       : position === 'inside' && !selected.group ? LAYER_MOVE_COPY.groupRequired : null;
+
+  /** Inside Group needs a group target: pick the first one (visible first) or refuse when the stack has none. */
+  function choosePosition(value: LayerDropPosition) {
+    if (value !== 'inside') { setPosition(value); return; }
+    if (!hasGroup) return;
+    setPosition(value);
+    if (selected?.group && !selected.moving) return;
+    const group = visible.find((target) => target.group && !target.moving)
+      ?? destinations.find((target) => target.group && !target.moving);
+    if (group) setTargetId(group.id);
+  }
 
   return (
     <Dialog
@@ -56,10 +70,11 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
           <div className="flex flex-wrap gap-2">
             {(['above', 'below', 'inside'] as const).map((value) => (
               <label className="focus-ring-within flex min-h-8 cursor-pointer items-center gap-2 rounded border border-control bg-input px-2 text-[12px] hover:bg-hover [@media(pointer:coarse)]:min-h-11" key={value}>
-                <input checked={position === value} name={radioName + '-position'} onChange={() => setPosition(value)} type="radio" value={value} />
+                <input aria-describedby={value === 'inside' && !hasGroup ? noGroupId : undefined} checked={position === value} name={radioName + '-position'} onChange={() => choosePosition(value)} type="radio" value={value} />
                 {value === 'above' ? LAYER_MOVE_COPY.above : value === 'below' ? LAYER_MOVE_COPY.below : LAYER_MOVE_COPY.inside}
               </label>
             ))}
+            {hasGroup ? null : <p className="self-center text-[11px] text-secondary" id={noGroupId}>{LAYER_MOVE_COPY.noGroup}</p>}
           </div>
         </fieldset>
         <fieldset className="min-w-0">

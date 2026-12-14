@@ -21,6 +21,8 @@ export const LAYER_MOVE_COPY = {
   movingDestination: 'A moving layer or its descendant cannot be the destination',
   groupRequired: 'Choose a group for Inside Group',
   chooseDestination: 'Choose a destination before moving.',
+  noGroup: 'This stack has no group to move into.',
+  hiddenBySearch: 'Your destination is hidden by the search. Clear it to move.',
   retired: 'The layer context changed. Review the current stack before choosing a new destination.',
   noChange: 'The layers are already in this position. No move was applied.',
   applied: 'The move was applied. You can reverse it with Undo.',
