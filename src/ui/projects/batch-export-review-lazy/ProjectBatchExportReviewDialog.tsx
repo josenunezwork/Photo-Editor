@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 
 import {
@@ -162,9 +162,11 @@ function startingSettings(resume: BatchExportResume | undefined, initial: BatchE
 }
 
 /** Named export set-ups, kept on this device. Choosing one fills the settings; where and how to handle clashes stay as they are. */
-function ExportPresetRow({ draft, onApply }: {
+function ExportPresetRow({ draft, onApply, onPresetsChange }: {
   readonly draft: BatchExportSettings;
   readonly onApply: (preset: BatchExportPreset) => void;
+  /** Every save, update and delete, after storage is written, so the dialog's ticked presets follow the list. */
+  readonly onPresetsChange: (next: readonly BatchExportPreset[]) => void;
 }) {
   const id = useId();
   const [presets, setPresets] = useState<BatchExportPreset[]>(() => readBatchExportPresets());
@@ -190,7 +192,7 @@ function ExportPresetRow({ draft, onApply }: {
   const changed = chosen ? presetDiffersFromDraft(chosen, draft) : false;
   if (!canSave && presets.length === 0) return null;
 
-  const commit = (next: BatchExportPreset[]) => { setPresets(next); writeBatchExportPresets(next); };
+  const commit = (next: BatchExportPreset[]) => { setPresets(next); writeBatchExportPresets(next); onPresetsChange(next); };
   const trySave = () => {
     const checked = checkPresetName(name, presets);
     if (!checked.ok) { setProblem(COPY.presets.problems[checked.problem]); return; }
@@ -457,6 +459,14 @@ export function ProjectBatchExportReviewDialog({
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
   const resumedSeveral = useMemo(() => resumedSeveralPresets(resume), [resume]);
   const [severalIds, setSeveralIds] = useState<string[]>(() => resumedSeveral?.ids ?? []);
+  // The saved presets the several-preset plan reads: refreshed on opening and by every save, update and delete in the
+  // preset row, which also drops ticks for presets no longer saved.
+  const [savedPresets, setSavedPresets] = useState<readonly BatchExportPreset[]>(() => readBatchExportPresets());
+  const presetsChanged = useCallback((next: readonly BatchExportPreset[]) => {
+    const saved = new Set(next.map(preset => preset.id));
+    setSeveralIds(current => current.every(presetId => saved.has(presetId)) ? current : current.filter(presetId => saved.has(presetId)));
+    setSavedPresets(next);
+  }, []);
   const selectedScope = scopeId === 'kept' ? keptScope : scopeOptions?.find(option => option.id === scopeId);
   const activeScope = folderPick?.scope ?? selectedScope ?? scopeOptions?.find(option => option.id === defaultScopeId);
   const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
@@ -572,6 +582,7 @@ export function ProjectBatchExportReviewDialog({
   useEffect(() => {
     if (open) {
       setDraft(startingSettings(resume, initialSettings));
+      setSavedPresets(readBatchExportPresets());
       if (resumedSeveral) setSeveralIds(resumedSeveral.ids);
     }
   }, [initialSettings, open, resume, resumedSeveral]);
@@ -622,7 +633,7 @@ export function ProjectBatchExportReviewDialog({
   const severalPlan = useMemo(() => {
     if (!severalActive) return null;
     const ticked = new Set(severalIds);
-    const presets = readBatchExportPresets().filter(preset => ticked.has(preset.id));
+    const presets = savedPresets.filter(preset => ticked.has(preset.id));
     // A resumed preset writes into the folder it wrote before; a newly ticked one never takes a recorded folder.
     const recorded = resume?.presets ?? [];
     const folders = presetFolderNames(
@@ -660,7 +671,8 @@ export function ProjectBatchExportReviewDialog({
       });
     }
     return runs.length >= MIN_PRESET_BATCH ? { runs, problem: null } : null;
-  }, [activeDocuments, canChooseSource, draft, lookName, namingUniverse, projectName, resume, severalActive, severalIds]);
+    // presetsRevision is not read: it stands for the presets in storage, which an Update changes under the same ids.
+  }, [activeDocuments, canChooseSource, draft, lookName, namingUniverse, projectName, resume, savedPresets, severalActive, severalIds]);
   const exportProblem = templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid : null)
     ?? severalPlan?.problem ?? null;
   const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
@@ -922,6 +934,7 @@ export function ProjectBatchExportReviewDialog({
           <ExportPresetRow
             draft={draft}
             onApply={(preset) => setDraft(current => applyPresetToDraft(current, preset))}
+            onPresetsChange={presetsChanged}
           />
         )}
         {resumedSeveral?.gone.length ? (
