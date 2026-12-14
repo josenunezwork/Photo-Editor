@@ -44,6 +44,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
   latestRef.current = { tabs, activeTabId, busy, onActivate };
   const visible = useMemo(() => documentNavigatorResults(tabs, query, unsavedOnly), [tabs, query, unsavedOnly]);
   const documentCount = tabs.filter((tab) => tab.kind === 'document').length;
+  const reviewUnavailable = busy || pending || composing || documentCount === 0;
   const inspected = visible.find(({ tab }) => tab.id === selection.id);
   const selectedId = inspected?.tab.id ?? null;
   const selectionLost = selection.lost || (selection.id !== null && inspected === undefined);
@@ -198,13 +199,17 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
             </div>
             <p className="min-h-4 text-[11px] text-secondary">{pending ? copy.switching : selectionLost ? copy.selectionLost : notice}</p>
             <p aria-atomic="true" aria-live="polite" className="sr-only" role="status">{announcement}</p>
-            {onReviewTabsToClose ? <button disabled={busy || pending || composing || documentCount === 0}
-              className="focus-ring min-h-9 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            {/* aria-disabled, not disabled: a natively disabled button under the caret drops focus. */}
+            {onReviewTabsToClose ? <button aria-describedby={reviewUnavailable ? listId + '-review-reason' : undefined}
+              aria-disabled={reviewUnavailable ? 'true' : undefined}
+              className="focus-ring min-h-9 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent [@media(pointer:coarse)]:min-h-11"
               onClick={(event) => {
-                if (composingRef.current || requestRef.current || latestRef.current.busy) return;
+                if (composingRef.current || requestRef.current || latestRef.current.busy || documentCount === 0) return;
                 changeOpen(false);
                 onReviewTabsToClose(event.currentTarget);
               }} type="button">{copy.reviewTabsToClose}</button> : null}
+            {onReviewTabsToClose && reviewUnavailable ? <span className="sr-only" id={listId + '-review-reason'}>
+              {documentCount === 0 ? copy.reviewTabsNoDocuments : busy || pending ? copy.reviewTabsWaiting : copy.reviewTabsComposing}</span> : null}
             {onReviewRecovery ? <button className="focus-ring min-h-9 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover" onClick={() => {
               if (composingRef.current) return;
               changeOpen(false);

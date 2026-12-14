@@ -29,6 +29,33 @@ afterEach(cleanup);
 const tab: DocumentTabSummary = { id: 'a', kind: 'document', title: 'Layered sample project', dirty: true, memoryBytes: 1024 };
 
 describe('Open Documents key help', () => {
+  it('keeps focus on Review Tabs to Close while a switch is busy and says why it waits', async () => {
+    const onReview = vi.fn();
+    const props = { activeTabId: 'a', onActivate: vi.fn(async () => true), onReviewTabsToClose: onReview, open: true, showTrigger: false, tabs: [tab] };
+    const { rerender } = render(<TooltipProvider><DocumentNavigator busy={false} {...props} /></TooltipProvider>);
+    const review = await screen.findByRole('button', { name: copy.reviewTabsToClose });
+    expect(review.getAttribute('aria-disabled')).toBeNull();
+    act(() => review.focus());
+    rerender(<TooltipProvider><DocumentNavigator busy {...props} /></TooltipProvider>);
+    expect(document.activeElement).toBe(review);
+    expect(review.getAttribute('aria-disabled')).toBe('true');
+    expect((review as HTMLButtonElement).disabled).toBe(false);
+    const reason = document.getElementById(review.getAttribute('aria-describedby') ?? '');
+    expect(reason?.textContent).toBe(copy.reviewTabsWaiting);
+    act(() => review.click());
+    expect(onReview).not.toHaveBeenCalled();
+  });
+
+  it('says Review Tabs to Close needs an open document', async () => {
+    const onReview = vi.fn();
+    render(<TooltipProvider><DocumentNavigator activeTabId={null} busy={false} onActivate={vi.fn(async () => true)} onReviewTabsToClose={onReview} open showTrigger={false} tabs={[]} /></TooltipProvider>);
+    const review = await screen.findByRole('button', { name: copy.reviewTabsToClose });
+    expect(review.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(review.getAttribute('aria-describedby') ?? '')?.textContent).toBe(copy.reviewTabsNoDocuments);
+    act(() => review.click());
+    expect(onReview).not.toHaveBeenCalled();
+  });
+
   it('retires a pending activation on close and starts the next visit with fresh filters', async () => {
     const user = userEvent.setup();
     let current = () => false;
