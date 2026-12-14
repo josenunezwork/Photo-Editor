@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9c24784085728f0b2c7c316fbbce0029639e455d",
-  "editorRevision": "9c24784085728f0b2c7c316fbbce0029639e455d",
+  "qualifiedBase": "89ab4b2a01cf6cbc27c496211ec5279beb5d244d",
+  "editorRevision": "89ab4b2a01cf6cbc27c496211ec5279beb5d244d",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "c84ca169a9911a6a50ab55a969baf8ea77225a26bf14aae81a94185db63385f7",
-      "bytes": 208106
+      "sha256": "dc1d97ab622d7d9924758107288cf999151f20df87f6be85b16213efbd3b61b8",
+      "bytes": 208270
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -2441,8 +2441,8 @@
     },
     {
       "path": "scripts/sw-build.ts",
-      "sha256": "86237467cb3435f97d1943a26a04c62610c18ec0bcb815e85c23ee4899600cbe",
-      "bytes": 40550
+      "sha256": "c16f5f1dc2dd4067321d5dd8dac05de614b7df654e227c0e104acc7430e33954",
+      "bytes": 40709
     },
     {
       "path": "scripts/validate-automation.ts",
@@ -15706,8 +15706,8 @@
     },
     {
       "path": "src/ui/dialogs/menuBarDialogs.ts",
-      "sha256": "033e1336def5a36903b1917f3b2f0c1ffc8f392789710b8393af7e195e3a7320",
-      "bytes": 2108
+      "sha256": "11feff355e4d9bc7c5877306b84b117ed577713ae8f6aca4d5776fdffd445202",
+      "bytes": 2232
     },
     {
       "path": "src/ui/dialogs/newGroupDialogCopy.ts",
@@ -16191,8 +16191,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "4731d0a786b30a4de86c3d3ae379d99d43d1957c26c88b6e048f8c850507e241",
-      "bytes": 252832
+      "sha256": "0adb718a1a7e1ae8df42ddbd0336820868ee15cd3df1a330b461047c264c9ac5",
+      "bytes": 253697
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -19696,8 +19696,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "4f1e7cfe849a8dd0593e2dff4527762b2fdad40e1e0aa01515d6e881588c63a6",
-      "bytes": 175623
+      "sha256": "6c53bea3a58519c35f70433d5a63ce9320fbcd02323c3948712c02e9b8d5b21e",
+      "bytes": 176196
     }
   ]
 }
