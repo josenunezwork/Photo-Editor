@@ -56,7 +56,7 @@ function fontRowDetail(
     return 'Stored with this document';
   }
 
-  return 'CSS fallback stack';
+  return 'Built in';
 }
 
 export function FontBrowser({ disabled = false, onChange, value }: FontBrowserProps) {
@@ -238,7 +238,9 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
             )}
             <p aria-live="polite" className="min-w-0 flex-1 text-[10px] leading-4 text-muted">
               {discovery.status === 'loaded'
-                ? localFamilyCount.toString() + ' local ' + (localFamilyCount === 1 ? 'family' : 'families') + ' ready · permission stays in this browser'
+                ? localFamilyCount > 0
+                  ? countNoun(localFamilyCount, 'installed font family', 'installed font families') + ' ready'
+                  : 'No installed fonts were shared. Built-in fonts are still available.'
                 : discovery.message}
             </p>
             {canRequestLocalFonts || discovery.status === 'loading' ? (
