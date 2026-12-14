@@ -11,7 +11,7 @@ import {
   type StoredSession,
 } from '@/lib/platform/sessionRecovery';
 import { forgetRecoveryDeparture, readRecoveryDeparture } from '@/lib/platform/recoveryDeparture';
-import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave } from '@/ui/canvas/recoverySessionNewer';
+import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave, watchRecoveryCopiesNewerThanSave } from '@/ui/canvas/recoverySessionNewer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { RECOVERY_REVIEW_COPY as copy, RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_RESTORE_BATCH_COPY, RECOVERY_STARTUP_NOTICE_COPY as noticeCopy, recoveryRestoreBatchSummary } from '@/ui/canvas/recoverySessionCopy';
@@ -159,6 +159,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     deletion: null as SelectedRecoveryDeletionReview | null,
     inventory: 'unread' as RecoveryReviewInventory,
     startupNotice: null as StartupNotice | null,
+    // Follows the Library for the newer-than-saved line while this visit's startup notice shows.
+    newerWatch: null as { visit: object; stop: () => void } | null,
     noticeRestore: () => {},
     restoreSessions,
     announce,
@@ -166,6 +168,11 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   controllerRef.current.restoreSessions = restoreSessions;
   controllerRef.current.announce = announce;
   const setStartupNotice = useCallback((notice: StartupNotice | null) => {
+    const watch = controllerRef.current.newerWatch;
+    if (watch && notice?.visit !== watch.visit) {
+      watch.stop();
+      controllerRef.current.newerWatch = null;
+    }
     controllerRef.current.startupNotice = notice;
     setStartupNoticeState(notice);
   }, []);
@@ -190,6 +197,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       controller.deletion = null;
       controller.inventory = 'unread';
       controller.startupNotice = null;
+      controller.newerWatch?.stop();
+      controller.newerWatch = null;
       controller.offered = [];
       controller.selected.clear();
       controller.handled.clear();
@@ -233,8 +242,11 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       let result: RecoveryInventoryReadResult;
       try {
         result = await readRecoveryInventory();
-        // The newer-than-saved line follows each project photo as the Library holds it now.
-        if (result.status === 'read') await resolveRecoveryCopiesNewerThanSave(result.sessions);
+        // The newer-than-saved line follows each project photo as the Library holds it now. Only a
+        // live request reads (and may hydrate) the Library.
+        const isCurrent = () => controllerRef.current.lifetime === lifetime && controllerRef.current.request === request;
+        if (!isCurrent()) return;
+        if (result.status === 'read') await resolveRecoveryCopiesNewerThanSave(result.sessions, undefined, isCurrent);
       } catch {
         result = { status: 'unconfirmed' };
       }
@@ -282,13 +294,22 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         // Offers are held for a direct restore; the review itself stays closed until asked for.
         setState({ open: false, phase: 'ready', inventory: 'read', notice: copy.inventoryRead, rows, visit: request });
         const single = eligible.length === 1 ? { name: eligible[0]!.name } : null;
-        const message = [
+        const message = () => [
           single ? noticeCopy.single(single.name, rows[0]!.age, recoveryCopyNewerThanSave(eligible[0]!)) : eligible.length > 0 ? noticeCopy.waiting(eligible.length) : '',
           !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
           rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies) : '',
           missing.length > 0 ? noticeCopy.missing(missing.length) : '',
         ].filter(Boolean).join(' ');
-        presentStartup({ kind: 'read', visit: request, single: missing.length > 0 ? null : single, message, missing });
+        presentStartup({ kind: 'read', visit: request, single: missing.length > 0 ? null : single, message: message(), missing });
+        // The Hub keeps the notice up while the person edits the Library: deleting or re-saving the
+        // project photo updates the line without a reload.
+        if (controllerRef.current.startupNotice?.visit === request) {
+          controllerRef.current.newerWatch = { visit: request, stop: watchRecoveryCopiesNewerThanSave(eligible, () => {
+            const notice = controllerRef.current.startupNotice;
+            if (controllerRef.current.lifetime !== lifetime || notice?.kind !== 'read' || notice.visit !== request) return;
+            setStartupNotice({ ...notice, message: message() });
+          }) };
+        }
         return;
       }
       setState({

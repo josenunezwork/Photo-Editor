@@ -18,15 +18,21 @@ import { RECOVERY_STARTUP_NOTICE_COPY as copy } from './recoverySessionCopy';
 import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave } from './recoverySessionNewer';
 
 // "It has edits newer than the saved photo." follows the document as it is now: a project photo
-// that still exists (whether or not it was saved in the session that wrote the copy), never one
-// whose project was deleted. Unlinked copies keep the recorded save time.
+// that still exists and is still the version the copy was based on (whether or not it was saved in
+// the session that wrote the copy), never one whose project was deleted or whose saved photo moved
+// ahead. Unlinked copies keep the recorded save time.
 const CREATED = 1_700_000_000_000;
-const LINK: RecoveryProjectLink = { projectId: 'project-a', refId: 'ref-photo', projectCreatedAt: CREATED };
+const HEAD = { tileDocumentId: 'tile-v1', revisionAtAdd: 3 };
+const LINK: RecoveryProjectLink = { projectId: 'project-a', refId: 'ref-photo', projectCreatedAt: CREATED, head: HEAD };
 const NEWER = ' It has edits newer than the saved photo.';
+
+function photo(tileDocumentId = HEAD.tileDocumentId, revisionAtAdd = HEAD.revisionAtAdd) {
+  return { id: 'ref-photo', source: { kind: 'snapshot', tileDocumentId }, revisionAtAdd };
+}
 
 function project(overrides: Partial<LibraryProject> = {}): LibraryProject {
   return { id: 'project-a', name: 'Spring', createdAt: CREATED, updatedAt: CREATED,
-    documents: [{ id: 'ref-photo', source: { kind: 'snapshot' } }], ...overrides } as unknown as LibraryProject;
+    documents: [photo()], ...overrides } as unknown as LibraryProject;
 }
 
 const layer = createRasterLayer({ name: 'Pixels', width: 1, height: 1 });
@@ -75,6 +81,23 @@ describe('recovery notice: newer than the saved photo', () => {
     await resolveRecoveryCopiesNewerThanSave([unread], async () => { throw new Error('blocked'); });
     expect(recoveryCopyNewerThanSave(trashed)).toBe(false);
     expect(recoveryCopyNewerThanSave(unread)).toBe(false);
+  });
+
+  it('drops it when the saved photo moved ahead of the copy (saved again later, or replaced)', async () => {
+    const resaved = await checkpoint('tab-resaved', { ...base, revision: base.revision + 1 }, LINK);
+    const replaced = await checkpoint('tab-replaced', { ...base, revision: base.revision + 1 }, LINK);
+    useLibraryStore.setState({ projects: [project({ documents: [photo('tile-v2', 9)] } as Partial<LibraryProject>)] });
+    await resolveRecoveryCopiesNewerThanSave([resaved]);
+    await resolveRecoveryCopiesNewerThanSave([replaced], async () => project({ documents: [photo('tile-v3', 3)] } as Partial<LibraryProject>));
+    expect(line(resaved).endsWith(NEWER)).toBe(false);
+    expect(recoveryCopyNewerThanSave(replaced)).toBe(false);
+  });
+
+  it('claims nothing for a linked copy that recorded no base version', async () => {
+    const { head: _head, ...headless } = LINK;
+    const session = await checkpoint('tab-headless', { ...base, revision: base.revision + 1 }, headless);
+    await resolveRecoveryCopiesNewerThanSave([session]);
+    expect(recoveryCopyNewerThanSave(session)).toBe(false);
   });
 
   it('keeps the recorded save time for a photo not in a project', async () => {
