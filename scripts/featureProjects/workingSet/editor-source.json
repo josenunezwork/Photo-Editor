@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3560aa253093beadc2e8b815f38a1c904b684a4f",
-  "editorRevision": "3560aa253093beadc2e8b815f38a1c904b684a4f",
+  "qualifiedBase": "0ea2944d8467a1e7d1331e904d21e180b70a7fdb",
+  "editorRevision": "0ea2944d8467a1e7d1331e904d21e180b70a7fdb",
   "files": [
     {
       "path": "index.html",
@@ -11736,8 +11736,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
-      "sha256": "ab64867f3bd5bec3aa244c58c76437a366c969e6e67ebb1e36e639a78064d868",
-      "bytes": 30292
+      "sha256": "d0887b4a3ee32f04662743e22a8e5543f0f61577a7847983650d29824fd1a624",
+      "bytes": 31399
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx",
@@ -11811,8 +11811,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
-      "sha256": "30bfd17a720edd5788b5f4e1a95dc3b1b9e59a6e2502541947e6888544015b22",
-      "bytes": 47578
+      "sha256": "2eac6d3ec6077fd6eddde3896233b081f7191e807c978327cfb5a4cf3d8f1141",
+      "bytes": 49043
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx",
@@ -12188,6 +12188,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/askSubmitLabel.ts",
       "sha256": "0a803584011bb60e1aa3a8712de5c1512b9306647166036116fa14fc3706fb38",
       "bytes": 856
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/askWorkingCopy.ts",
+      "sha256": "58c4da6026f70cbd448af1fe56ebbf48aae160fe62ca2f1b4a292df2194d955d",
+      "bytes": 468
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx",
@@ -16046,8 +16051,8 @@
     },
     {
       "path": "src/ui/hub/pickFolderAsProject.ts",
-      "sha256": "6bb6b0d6a22245c138592cd2e6c6ccba1a610aa4001467f3babcfb65afbe3104",
-      "bytes": 8579
+      "sha256": "72781c9b3b288cb43544963e9d87d96dec072fc1d30826cefdb5e050dd76970c",
+      "bytes": 9756
     },
     {
       "path": "src/ui/hub/projectExportActivityCopy.ts",
@@ -17836,8 +17841,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "e735b29d3300ac1a007ef10148bae62c4043410dc4f1ecff72600991c0988707",
-      "bytes": 237476
+      "sha256": "7342bcd3e03cbd437394b363dd9279092eb3d0c21bfa9e6a5e9d70382f2e97ec",
+      "bytes": 235150
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
