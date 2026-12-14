@@ -1459,13 +1459,17 @@ export function LayersPanel() {
   const opacityControlTooltip = selectionCount > 1
     ? 'Set opacity for ' + selectionCount.toString() + ' selected layers'
     : opacityControlMeta.tooltip;
-  const lockControlLabel = selectionCount > 1 && activeLayer
-    ? (activeLayer.locked ? 'Unlock ' : 'Lock ') + selectionCount.toString() + ' selected layers'
-    : lockActionMeta.ariaLabel;
-  const lockControlTooltip = selectionCount > 1
-    ? (selectedLockMixed ? 'Set one lock state for ' : activeLayer?.locked ? 'Unlock ' : 'Lock ')
-      + selectionCount.toString() + ' selected layers'
-    : lockActionMeta.tooltip;
+  const lockControlMixedText = selectionCount > 1 && activeLayer && selectedLockMixed
+    ? (activeLayer.locked ? 'Unlock ' : 'Lock ') + 'all ' + selectionCount.toString() + ' selected layers (some are locked)'
+    : null;
+  const lockControlLabel = lockControlMixedText
+    ?? (selectionCount > 1 && activeLayer
+      ? (activeLayer.locked ? 'Unlock ' : 'Lock ') + selectionCount.toString() + ' selected layers'
+      : lockActionMeta.ariaLabel);
+  const lockControlTooltip = lockControlMixedText
+    ?? (selectionCount > 1
+      ? (activeLayer?.locked ? 'Unlock ' : 'Lock ') + selectionCount.toString() + ' selected layers'
+      : lockActionMeta.tooltip);
   const layerSearchMeta = layerPanelSearchMeta(Boolean(document));
   const clearFiltersMeta = document && layerFilterActive
     ? { ariaLabel: LAYER_WORKFLOW_FILTER_COPY.clear, tooltip: LAYER_WORKFLOW_FILTER_COPY.clear }
