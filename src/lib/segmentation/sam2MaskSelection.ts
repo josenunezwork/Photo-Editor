@@ -726,30 +726,42 @@ export interface PromptPixelCheck {
 }
 
 /**
- * True when the 8-connected part of `mask` holding `clickIndex` meets the pixels cleared from `original` along most
- * of its outline, and either mostly without an edge (at least {@link PROMPT_SEAM_SHARE} of that boundary seamless)
- * or it is a speck coloured near the ring (under {@link PROMPT_CLICK_SPECK_SHARE} of the mark, mean colour within
- * twice the ring's range).
+ * True when the 8-connected part of `mask` holding `clickIndex` is background: at least {@link PROMPT_SEAM_SHARE}
+ * of its outline (against the cleared background and the background outside the mark alike) crosses no edge (a third
+ * when the patch is on average the ring's own colour), or it
+ * is a speck (under {@link PROMPT_CLICK_SPECK_SHARE} of the mark, no longer than {@link PROMPT_CLICK_SPECK_EXTENT}
+ * per 1000 of the long edge, mean colour within twice the ring's range). The step across the outline is read from
+ * the patch's own pixels (at most 2 px back, never through to its far side), so a 2 px cord's edge is its own. A
+ * cord or strap is long, never a speck.
  */
-function clickPatchIsBackground(mask: Uint8Array, original: Uint8Array, originalArea: number, clickIndex: number, width: number, height: number,
-  stepAcross: (i: number, dx: number, dy: number) => number, seamLimit: number, fromRing: (i: number) => number, colourLimit: number): boolean {
+function clickPatchIsBackground(mask: Uint8Array, originalArea: number, clickIndex: number, width: number, height: number,
+  dist: (i: number, j: number) => number, seamLimit: number, fromRing: (i: number) => number, colourLimit: number): boolean {
   const seen = new Uint8Array(mask.length), stack = new Int32Array(mask.length);
-  let top = 0, outline = 0, toCleared = 0, seamless = 0, size = 0, colour = 0;
+  let top = 0, outline = 0, seamless = 0, size = 0, colour = 0;
+  let minX = width, maxX = -1, minY = height, maxY = -1;
   stack[top++] = clickIndex; seen[clickIndex] = 1;
   while (top) {
     const i = stack[--top]!;
     size++; colour += fromRing(i);
     const x = i % width, y = (i - x) / width;
-    let edge = false, cleared: [number, number] | null = null;
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
-      const nx = x + dx, ny = y + dy;
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    let dir: readonly [number, number] | null = null;
+    for (const d of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      const nx = x + d[0], ny = y + d[1];
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-      const j = ny * width + nx;
-      if (!mask[j]) { edge = true; if (original[j]) cleared ??= [dx, dy]; }
+      if (!mask[ny * width + nx]) { dir = d; break; }
     }
-    if (edge) {
+    if (dir) {
       outline++;
-      if (cleared) { toCleared++; if (stepAcross(i, cleared[0], cleared[1]) <= seamLimit) seamless++; }
+      // Inside: the farthest patch pixel up to 2 px back. Outside: 3 px on, clamped to the frame.
+      let back = i;
+      for (let k = 1; k <= 2; k++) {
+        const bx = x - k * dir[0], by = y - k * dir[1];
+        if (bx < 0 || by < 0 || bx >= width || by >= height || !mask[by * width + bx]) break;
+        back = by * width + bx;
+      }
+      const ox = Math.min(width - 1, Math.max(0, x + 3 * dir[0])), oy = Math.min(height - 1, Math.max(0, y + 3 * dir[1]));
+      if (dist(back, oy * width + ox) <= seamLimit) seamless++;
     }
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const nx = x + dx, ny = y + dy;
@@ -758,14 +770,21 @@ function clickPatchIsBackground(mask: Uint8Array, original: Uint8Array, original
       if (mask[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
     }
   }
-  if (!toCleared || toCleared < PROMPT_SEAM_SHARE * outline) return false;
-  if (seamless >= PROMPT_SEAM_SHARE * toCleared) return true;
-  // A speck of off-colour cloth under the cursor (a fold's shading) is too small to have an outline of its own.
-  return size < PROMPT_CLICK_SPECK_SHARE * originalArea && colour / size <= 2 * colourLimit;
+  if (outline && seamless >= PROMPT_SEAM_SHARE * outline) return true;
+  // A patch that is on average the ring's own colour needs only a third of its outline seamless: a crease or shadow
+  // line through the cloth gives it an edge on one side (a blob of linen split by a fold).
+  if (outline && colour / size <= colourLimit && seamless >= PROMPT_SEAM_SHARE_RING_COLOURED * outline) return true;
+  const extent = Math.max(maxX - minX, maxY - minY) + 1;
+  const speckExtent = Math.max(8, (PROMPT_CLICK_SPECK_EXTENT * Math.max(width, height)) / 1000);
+  return size < PROMPT_CLICK_SPECK_SHARE * originalArea && extent <= speckExtent && colour / size <= 2 * colourLimit;
 }
 
-/** A patch left under the click smaller than this share of the mark, coloured near the ring, is background. */
+/** Seamless outline share that marks a ring-coloured patch under the click as background. */
+export const PROMPT_SEAM_SHARE_RING_COLOURED = 1 / 3;
+/** A patch left under the click smaller than this share of the mark... */
 export const PROMPT_CLICK_SPECK_SHARE = 0.05;
+/** ...and no longer than this, per 1000 pixels of the long edge, coloured near the ring, is a speck of background. */
+export const PROMPT_CLICK_SPECK_EXTENT = 30;
 
 /**
  * Checks a Point mark against the photo it was made on. The model's whole-object candidate is often the object plus
@@ -899,7 +918,9 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
   // cleared background mostly without an edge (a fold or shadow of the same cloth), means the click was on the
   // background: the mark is restored and called background. An object (a band, a strap, a slate edge) meets it
   // across a real edge however thin it is or however near its edge the click landed.
-  if (!mask[clickIndex] || clickPatchIsBackground(mask, original, area, clickIndex, width, height, stepAcross, seamLimit, fromMean, colourLimit)) {
+  // Clearing nearly all of the mark means it was never the object, whatever fold is left under the click.
+  if (!mask[clickIndex] || dropped >= (1 - PROMPT_MASK_HOLE_FRACTION) * area
+    || clickPatchIsBackground(mask, area, clickIndex, width, height, dist, seamLimit, fromMean, colourLimit)) {
     mask.set(original);
     return { verdict: 'background', dropped: 0 };
   }

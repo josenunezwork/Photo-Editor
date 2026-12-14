@@ -900,10 +900,11 @@ export function AskAreaCanvasOverlay({
         } else if (refused) {
           refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
         } else if (warning === 'unclear') {
-          // Nothing is marked, and Point stays on for another click.
-          const live = useEditorStore.getState().document;
-          const liveArea = resolveActiveAskArea(live);
-          setAskAreaPickWarning('unclear', askAreaWarningMark(liveArea, live?.selection), binding.documentId);
+          // Nothing is marked, and Point stays on for another click. Said only on the photo and revision clicked:
+          // a pick that lands after a new selection or another photo says nothing.
+          if (liveDoc && liveDoc.id === binding.documentId && liveDoc.revision === binding.revision) {
+            setAskAreaPickWarning('unclear', askAreaWarningMark(resolveActiveAskArea(liveDoc), liveDoc.selection), binding.documentId);
+          }
         } else {
           setAskAreaToolMode('idle');
         }

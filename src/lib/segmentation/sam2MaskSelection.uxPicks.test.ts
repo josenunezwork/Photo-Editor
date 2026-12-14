@@ -230,3 +230,70 @@ describe('review round 2 (thin and medium-contrast objects)', () => {
     expect(mask[cy * w + cx]).toBe(0);
   });
 });
+
+describe('review round 2b (cords, slate, split blobs)', () => {
+
+  for (const width of [2, 3, 4]) for (const cord of [[14, 14, 16], [40, 30, 25]] as const) it(`review r2 opus: a ${width} px cord (colour ${cord[0]}) on wood is an object`, () => {
+    const w = 1024, h = 768, x0 = 300;
+    const px = photo(w, h, (x, y) => {
+      if (x >= x0 && x < x0 + width && y > 100 && y < 660) return [cord[0], cord[1], cord[2]];
+      const grain = 20 * Math.sin((y * Math.PI) / 4);
+      return [120 + grain, 90 + grain, 65 + grain];
+    });
+    const mask = new Uint8Array(w * h);
+    for (let y = 60; y < 700; y++) for (let x = x0 - 60; x < x0 + 60; x++) mask[y * w + x] = 255;
+    const check = checkMarkAgainstPhoto(mask, px, w, h, { x: x0, y: 384 });
+    expect({ v: check.verdict, kept: mask[384 * w + x0], gone: mask[384 * w + x0 - 40] }).toEqual({ v: 'object', kept: 255, gone: 0 });
+  });
+  it('review r2b F1A: a 10 px slate band on wood is an object', () => {
+    const w = 1024, h = 768, cx = 512, cy = 384;
+    const wood = photo(w, h, (x, y) => {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d >= 157 && d <= 167) return [72, 70, 65];
+      const grain = 20 * Math.sin((y * Math.PI) / 4);
+      return [120 + grain, 90 + grain, 65 + grain];
+    });
+    const mask = diskMask(w, h, cx, cy, 270);
+    const check = checkMarkAgainstPhoto(mask, wood, w, h, { x: cx, y: cy - 162 });
+    expect(check.verdict).toBe('object');
+    expect(mask[cy * w + cx]).toBe(0);
+  });
+  it('review r2b F1B: a 50 px slate square inside carried-in wood is an object', () => {
+    const w = 1024, h = 768, cx = 512, cy = 384;
+    const wood = photo(w, h, (x, y) => {
+      if (Math.abs(x - cx) <= 25 && Math.abs(y - cy) <= 25) return [72, 70, 65];
+      const grain = 20 * Math.sin((y * Math.PI) / 4);
+      return [120 + grain, 90 + grain, 65 + grain];
+    });
+    const mask = diskMask(w, h, cx, cy, 200);
+    const check = checkMarkAgainstPhoto(mask, wood, w, h, { x: cx, y: cy });
+    expect(check.verdict).toBe('object');
+    expect(mask[cy * w + cx + 100]).toBe(0);
+  });
+  it('review r2b F2A: a background blob split by a crease is background from either half', () => {
+    const w = 300, h = 240, cx = 150, cy = 120;
+    const rnd = noise(13);
+    const linen = photo(w, h, (x, y) => {
+      const t = 14 * rnd() + 6 * Math.sin(x / 3) * Math.cos(y / 4);
+      if (x >= cx - 8 && x <= cx - 5) return [12 + t * 0.3, 28 + t * 0.3, 34 + t * 0.3];
+      return [30 + t, 62 + t, 72 + t];
+    });
+    const mask = diskMask(w, h, cx, cy, 70);
+    const check = checkMarkAgainstPhoto(mask, linen, w, h, { x: cx - 35, y: cy });
+    expect(check.verdict).toBe('background');
+  });
+  it('review r2b F2B (declined): a small dark patch with its own edges under the click stays, a button or a spot', () => {
+    const w = 300, h = 240, cx = 150, cy = 120;
+    const rnd = noise(19);
+    const linen = photo(w, h, (x, y) => {
+      const t = 14 * rnd() + 6 * Math.sin(x / 3) * Math.cos(y / 4);
+      if (x >= cx + 64 && x <= cx + 72 && y >= cy - 4 && y <= cy + 4) return [15 + t * 0.5, 42 + t * 0.5, 50 + t * 0.5];
+      return [30 + t, 62 + t, 72 + t];
+    });
+    const mask = diskMask(w, h, cx, cy, 70);
+    const check = checkMarkAgainstPhoto(mask, linen, w, h, { x: cx + 67, y: cy });
+    expect(check.verdict).toBe('object');
+    expect(mask[cy * w + cx]).toBe(0);
+    expect(mask[cy * w + cx + 67]).toBe(255);
+  });
+});

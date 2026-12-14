@@ -311,3 +311,94 @@ describe('review round 2 (warning scope, empty marks)', () => {
     expect({ isNull: out.mask === null, remaining }).toEqual({ isNull: true, remaining: -1 });
   });
 });
+
+describe('review round 2b (late picks, selection feather)', () => {
+  it('review r2b: a warning over an editor selection never feathers it', () => {
+    const W = 2000, H = 1500;
+    const mask = new Float32Array(W * H);
+    for (let y = 600; y < 1100; y++) for (let x = 750; x < 1500; x++) mask[y * W + x] = 1;
+    const sel = createSelectionFromMask(W, H, mask);
+    const doc = { ...createBlankDocument(W, H, 'Product'), selection: sel };
+    act(() => useEditorStore.getState().setDocument(doc));
+    act(() => setAskAreaPickWarning('unclear', sel, doc.id));
+    render(<AskAreaComposerBar />);
+    expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).not.toBeNull();
+    expect(feather.calls.filter(c => c.width === W && c.height === H).length).toBe(0);
+  });
+  it('review r2b F3A: an unclear pick that lands after a new selection says nothing', async () => {
+    const W = 120, H = 90;
+    const doc = createBlankDocument(W, H, 'Photo');
+    act(() => useEditorStore.getState().setDocument(doc));
+
+    const rnd = noise(11);
+    const linenPixels = { width: W, height: H, data: photo(W, H, () => { const t = 14 * rnd(); return [30 + t, 62 + t, 72 + t]; }) };
+    const blob = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x - 60) ** 2 + (y - 45) ** 2 <= 20 ** 2) blob[y * W + x] = 1;
+
+    let resolveSelect!: (v: { ok: true; mask: Float32Array }) => void;
+    selectAskObject.mockImplementationOnce(() => new Promise((r) => { resolveSelect = r; }));
+    runPointObjectWorker.mockResolvedValueOnce({ mask: blob, fellBack: false });
+
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    try {
+      render(<><AskAreaComposerBar /><AskAreaCanvasOverlay active sampleMergedPixels={() => linenPixels} /></>);
+      act(() => setAskAreaToolMode('point'));
+      await waitFor(() => expect(prepare).toHaveBeenCalled());
+      const surface = document.querySelector('[data-ask-area-surface]')!;
+      fireEvent(surface, new MouseEvent('pointerdown', { button: 0, clientX: 60, clientY: 45, bubbles: true }));
+      await waitFor(() => expect(selectAskObject).toHaveBeenCalledOnce());
+
+      const selMask = new Float32Array(W * H).fill(1, 0, 500);
+      const docWithSel = { ...doc, revision: doc.revision + 1, selection: createSelectionFromMask(W, H, selMask) };
+      act(() => useEditorStore.getState().setDocument(docWithSel));
+
+      await act(async () => { resolveSelect({ ok: true, mask: blob }); });
+      await waitFor(() => expect(getAskAreaRawState().finding).toBe(false));
+
+      expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).toBeNull();
+    } finally {
+      workspace.remove();
+    }
+  });
+  it('review r2b F3B: an unclear pick that lands after a photo switch never resurfaces', async () => {
+    const W = 120, H = 90;
+    const docA = createBlankDocument(W, H, 'PhotoA');
+    const docB = createBlankDocument(W, H, 'PhotoB');
+    act(() => useEditorStore.getState().setDocument(docA));
+    const markA = new Float32Array(W * H).fill(1, 0, 300);
+    act(() => setAskMarkedArea({ documentId: docA.id, revision: docA.revision, width: W, height: H }, markA));
+
+    const rnd = noise(11);
+    const linenPixels = { width: W, height: H, data: photo(W, H, () => { const t = 14 * rnd(); return [30 + t, 62 + t, 72 + t]; }) };
+    const blob = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x - 60) ** 2 + (y - 45) ** 2 <= 20 ** 2) blob[y * W + x] = 1;
+
+    let resolveSelect!: (v: { ok: true; mask: Float32Array }) => void;
+    selectAskObject.mockImplementationOnce(() => new Promise((r) => { resolveSelect = r; }));
+    runPointObjectWorker.mockResolvedValueOnce({ mask: blob, fellBack: false });
+
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    try {
+      render(<><AskAreaComposerBar /><AskAreaCanvasOverlay active sampleMergedPixels={() => linenPixels} /></>);
+      act(() => setAskAreaToolMode('point'));
+      await waitFor(() => expect(prepare).toHaveBeenCalled());
+      const surface = document.querySelector('[data-ask-area-surface]')!;
+      fireEvent(surface, new MouseEvent('pointerdown', { button: 0, clientX: 60, clientY: 45, bubbles: true }));
+      await waitFor(() => expect(selectAskObject).toHaveBeenCalledOnce());
+
+      act(() => useEditorStore.getState().setDocument(docB));
+      await act(async () => { resolveSelect({ ok: true, mask: blob }); });
+      await waitFor(() => expect(getAskAreaRawState().finding).toBe(false));
+
+      act(() => useEditorStore.getState().setDocument(docA));
+      act(() => clearAskMarkedArea(docA));
+      expect(screen.queryByText(ASK_AREA_COPY.pickUnclear)).toBeNull();
+    } finally {
+      workspace.remove();
+    }
+  });
+});
