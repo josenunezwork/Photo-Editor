@@ -15,7 +15,7 @@ import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { RECOVERY_STARTUP_NOTICE_COPY as copy } from './recoverySessionCopy';
-import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave } from './recoverySessionNewer';
+import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave, watchRecoveryCopiesNewerThanSave } from './recoverySessionNewer';
 
 // "It has edits newer than the saved photo." follows the document as it is now: a project photo
 // that still exists and is still the version the copy was based on (whether or not it was saved in
@@ -109,5 +109,44 @@ describe('recovery notice: newer than the saved photo', () => {
     expect(recoveryCopyNewerThanSave(saved)).toBe(true);
     expect(recoveryCopyNewerThanSave(neverSaved)).toBe(false);
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('a request that is no longer current never overwrites the line a live request resolved', async () => {
+    const session = await checkpoint('tab-stale', { ...base, revision: base.revision + 1 }, LINK);
+    await resolveRecoveryCopiesNewerThanSave([session], undefined, () => true);
+    expect(recoveryCopyNewerThanSave(session)).toBe(true);
+    await resolveRecoveryCopiesNewerThanSave([session], undefined, () => false);
+    let finishLoad!: (value: LibraryProject | null) => void;
+    let current = true;
+    const pending = resolveRecoveryCopiesNewerThanSave([session], () => new Promise((resolve) => { finishLoad = resolve; }), () => current);
+    current = false;
+    await Promise.resolve();
+    finishLoad(null);
+    await pending;
+    expect(recoveryCopyNewerThanSave(session)).toBe(true);
+  });
+
+  it('the watcher catches a Library change that lands before it attaches, and stays quiet once stale', async () => {
+    const session = await checkpoint('tab-early', { ...base, revision: base.revision + 1 }, LINK);
+    await resolveRecoveryCopiesNewerThanSave([session]);
+    expect(recoveryCopyNewerThanSave(session)).toBe(true);
+    const onChange = vi.fn();
+    const stop = watchRecoveryCopiesNewerThanSave([session], onChange, () => true);
+    useLibraryStore.setState({ projects: [] });
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(recoveryCopyNewerThanSave(session)).toBe(false);
+    stop();
+
+    const other = await checkpoint('tab-quiet', { ...base, revision: base.revision + 1 }, LINK);
+    useLibraryStore.setState({ projects: [project()] });
+    await resolveRecoveryCopiesNewerThanSave([other]);
+    const quiet = vi.fn();
+    const stopQuiet = watchRecoveryCopiesNewerThanSave([other], quiet, () => false);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    useLibraryStore.setState({ projects: [] });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(quiet).not.toHaveBeenCalled();
+    expect(recoveryCopyNewerThanSave(other)).toBe(true);
+    stopQuiet();
   });
 });

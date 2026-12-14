@@ -20,6 +20,7 @@ const { useRecoveryReview } = await import('./useRecoveryReview');
 const { useEditorStore } = await import('@/state/editorStore');
 const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
 const { useLibraryStore } = await import('@/state/libraryStore');
+const { recoveryCopyNewerThanSave } = await import('@/ui/canvas/recoverySessionNewer');
 
 // The newer-than-saved line reads the Library: only for a live review request, and it follows the
 // Library while the startup notice is on screen.
@@ -102,5 +103,31 @@ describe('recovery review: newer-than-saved line and the Library', () => {
     act(() => { useLibraryStore.setState({ projects: [] }); });
     await waitFor(() => expect(result.current.startupNotice?.message).not.toContain(NEWER));
     expect(result.current.startupNotice?.message).toContain('Honey jar');
+  });
+
+  it('stops following the Library after close() and after a direct restore from the notice', async () => {
+    const closed = await linkedCopy('tab-close-watch');
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [closed] });
+    useLibraryStore.setState({ hydrated: true, projects: [project()], hydrateLibrary: vi.fn(async () => true) });
+    const first = renderHook(() => useRecoveryReview(vi.fn()));
+    await waitFor(() => expect(first.result.current.startupNotice?.message).toContain(NEWER));
+    act(() => { first.result.current.close(); });
+    act(() => { useLibraryStore.setState({ projects: [] }); });
+    await settle();
+    expect(recoveryCopyNewerThanSave(closed)).toBe(true);
+    first.unmount();
+
+    const restored = await linkedCopy('tab-restore-watch');
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [restored] });
+    useLibraryStore.setState({ projects: [project()] });
+    const restoreSessions = vi.fn(async () => ({ retained: [], unattempted: [], notice: null }));
+    const second = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(second.result.current.startupNotice?.message).toContain(NEWER));
+    act(() => { second.result.current.startupNotice?.onRestore(); });
+    await settle();
+    expect(restoreSessions).toHaveBeenCalledTimes(1);
+    act(() => { useLibraryStore.setState({ projects: [] }); });
+    await settle();
+    expect(recoveryCopyNewerThanSave(restored)).toBe(true);
   });
 });

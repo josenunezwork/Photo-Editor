@@ -35,11 +35,12 @@ function storeLoader(useLibraryStore: typeof import('@/state/libraryStore').useL
   };
 }
 
-async function libraryProjectLoader(isCurrent?: () => boolean): Promise<ProjectLoader> {
+/** The hydrated Library's loader, or null when the request went stale before it could read. */
+async function libraryProjectLoader(isCurrent: () => boolean): Promise<ProjectLoader | null> {
   // The Library store loads lazily to stay out of the canvas chunk, as on restore.
   const { useLibraryStore } = await import('@/state/libraryStore');
   // A request that is no longer current never hydrates; hydration itself re-checks before publishing.
-  if (isCurrent && !isCurrent()) return async () => null;
+  if (!isCurrent()) return null;
   if (!useLibraryStore.getState().hydrated) await useLibraryStore.getState().hydrateLibrary(isCurrent);
   return storeLoader(useLibraryStore);
 }
@@ -61,50 +62,67 @@ async function resolveLinked(linked: readonly StoredSession[], loader: ProjectLo
   return new Map(values);
 }
 
+/** Writes resolved lines, but only for a request that is still current. Returns whether any line changed. */
+function publish(values: Map<StoredSession, boolean>, isCurrent: () => boolean): boolean {
+  if (!isCurrent()) return false;
+  let changed = false;
+  for (const [session, newer] of values) {
+    if ((linkedPhotoStillSaved.get(session) ?? false) !== newer) changed = true;
+    linkedPhotoStillSaved.set(session, newer);
+  }
+  return changed;
+}
+
 /**
  * Checks each linked copy's project photo against the Library. Never throws; an unreadable Library
- * claims nothing. `isCurrent` fences the Library hydration to a live request.
+ * claims nothing. `isCurrent` fences both the Library hydration and every write to a live request:
+ * a stale request reads nothing and writes nothing.
  */
 export async function resolveRecoveryCopiesNewerThanSave(
   sessions: readonly StoredSession[],
   loadProject?: ProjectLoader,
-  isCurrent?: () => boolean,
+  isCurrent: () => boolean = () => true,
 ): Promise<void> {
   const linked = sessions.filter((session) => projectLinkOf(session) !== undefined);
   if (linked.length === 0) return;
-  let load = loadProject;
+  let load: ProjectLoader | null | undefined = loadProject;
   if (!load) {
     try { load = await libraryProjectLoader(isCurrent); } catch { load = async () => null; }
   }
-  for (const [session, newer] of await resolveLinked(linked, load)) linkedPhotoStillSaved.set(session, newer);
+  if (!load) return;
+  publish(await resolveLinked(linked, load), isCurrent);
 }
 
 /**
- * Follows the Library while a notice shows these copies: when its projects change, re-checks each
- * linked copy and calls `onChange` if any line changed. Never hydrates. Returns the stop function.
+ * Follows the Library while a notice shows these copies: re-checks each linked copy once when the
+ * watch attaches (the Library may have changed while it loaded) and again whenever its projects
+ * change, calling `onChange` if any line changed. Every write and `onChange` happen only while
+ * `isCurrent()` holds and the watch is not stopped. Never hydrates. Returns the stop function.
  */
-export function watchRecoveryCopiesNewerThanSave(sessions: readonly StoredSession[], onChange: () => void): () => void {
+export function watchRecoveryCopiesNewerThanSave(
+  sessions: readonly StoredSession[],
+  onChange: () => void,
+  isCurrent: () => boolean,
+): () => void {
   const linked = sessions.filter((session) => projectLinkOf(session) !== undefined);
   if (linked.length === 0) return () => {};
   let stopped = false;
   let generation = 0;
   let unsubscribe = () => {};
+  const live = () => !stopped && isCurrent();
   void import('@/state/libraryStore').then(({ useLibraryStore }) => {
-    if (stopped) return;
+    if (!live()) return;
     const loader = storeLoader(useLibraryStore);
-    unsubscribe = useLibraryStore.subscribe((state, previous) => {
-      if (state.projects === previous.projects && state.hydrated === previous.hydrated) return;
+    const recheck = () => {
       const mine = ++generation;
       void resolveLinked(linked, loader).then((values) => {
-        if (stopped || mine !== generation) return;
-        let changed = false;
-        for (const [session, newer] of values) {
-          if ((linkedPhotoStillSaved.get(session) ?? false) !== newer) changed = true;
-          linkedPhotoStillSaved.set(session, newer);
-        }
-        if (changed) onChange();
+        if (mine === generation && publish(values, live)) onChange();
       });
+    };
+    unsubscribe = useLibraryStore.subscribe((state, previous) => {
+      if (state.projects !== previous.projects || state.hydrated !== previous.hydrated) recheck();
     });
+    recheck();
   }, () => {});
   return () => { stopped = true; unsubscribe(); };
 }

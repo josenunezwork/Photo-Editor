@@ -167,15 +167,16 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   });
   controllerRef.current.restoreSessions = restoreSessions;
   controllerRef.current.announce = announce;
+  // The one way the Library watch ends: replaced, notice cleared or changed visit, close(), any restore, unmount.
+  const stopNewerWatch = useCallback(() => {
+    controllerRef.current.newerWatch?.stop();
+    controllerRef.current.newerWatch = null;
+  }, []);
   const setStartupNotice = useCallback((notice: StartupNotice | null) => {
-    const watch = controllerRef.current.newerWatch;
-    if (watch && notice?.visit !== watch.visit) {
-      watch.stop();
-      controllerRef.current.newerWatch = null;
-    }
+    if (notice?.visit !== controllerRef.current.newerWatch?.visit) stopNewerWatch();
     controllerRef.current.startupNotice = notice;
     setStartupNoticeState(notice);
-  }, []);
+  }, [stopNewerWatch]);
   // Startup never opens the review: it tells. With the editor on screen (no Hub), the existing
   // toast carries the same line and action into the notification history.
   const presentStartup = useCallback((notice: StartupNotice) => {
@@ -197,13 +198,12 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       controller.deletion = null;
       controller.inventory = 'unread';
       controller.startupNotice = null;
-      controller.newerWatch?.stop();
-      controller.newerWatch = null;
+      stopNewerWatch();
       controller.offered = [];
       controller.selected.clear();
       controller.handled.clear();
     };
-  }, []);
+  }, [stopNewerWatch]);
 
   const observeHandled = useCallback((session: StoredSession) => {
     if (!controllerRef.current.lifetime) return;
@@ -304,11 +304,17 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         // The Hub keeps the notice up while the person edits the Library: deleting or re-saving the
         // project photo updates the line without a reload.
         if (controllerRef.current.startupNotice?.visit === request) {
-          controllerRef.current.newerWatch = { visit: request, stop: watchRecoveryCopiesNewerThanSave(eligible, () => {
+          stopNewerWatch();
+          const watch = { visit: request, stop: () => {} };
+          // Every write and notice update checks this watch, request and notice are all still current.
+          const noticeIsCurrent = () => controllerRef.current.lifetime === lifetime && controllerRef.current.request === request
+            && controllerRef.current.startupNotice?.visit === request && controllerRef.current.newerWatch === watch;
+          controllerRef.current.newerWatch = watch;
+          watch.stop = watchRecoveryCopiesNewerThanSave(eligible, () => {
             const notice = controllerRef.current.startupNotice;
-            if (controllerRef.current.lifetime !== lifetime || notice?.kind !== 'read' || notice.visit !== request) return;
+            if (!noticeIsCurrent() || notice?.kind !== 'read') return;
             setStartupNotice({ ...notice, message: message() });
-          }) };
+          }, noticeIsCurrent);
         }
         return;
       }
@@ -337,7 +343,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     } finally {
       if (controllerRef.current.operation === request) controllerRef.current.operation = null;
     }
-  }, [presentStartup, setStartupNotice]);
+  }, [presentStartup, setStartupNotice, stopNewerWatch]);
 
   // With or without a document open, the startup read only ever tells; it never opens the review.
   useEffect(() => {
@@ -345,6 +351,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   }, [review]);
 
   const close = useCallback(() => {
+    stopNewerWatch();
     // Inventory reads may settle after Close; native mutations keep their operation fence.
     if (controllerRef.current.operation === controllerRef.current.request) controllerRef.current.operation = null;
     controllerRef.current.request = null;
@@ -353,7 +360,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     controllerRef.current.deletion = null;
     controllerRef.current.inventory = 'unread';
     setState(CLOSED_REVIEW);
-  }, []);
+  }, [stopNewerWatch]);
 
   const select = useCallback((keys: readonly string[], visit: object | null) => {
     if (controllerRef.current.operation || controllerRef.current.deletion || controllerRef.current.inventory !== 'read' || !controllerRef.current.lifetime || !visit || controllerRef.current.request !== visit) return;
@@ -442,6 +449,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     const request = controllerRef.current.request;
     const operation = {};
     controllerRef.current.operation = operation;
+    // A restore consumes the offered copies (the notice's direct restore included): the line stops following the Library.
+    stopNewerWatch();
     const reviewOrder = controllerRef.current.offered.map(checkpointKey);
     const sessions = controllerRef.current.offered.filter((session) => eligible(session)
       && (kind !== 'restore-selected' || controllerRef.current.selected.has(checkpointKey(session))));
@@ -527,7 +536,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       if (controllerRef.current.operation === operation) controllerRef.current.operation = null;
       if (controllerRef.current.restoreBatch === batch) controllerRef.current.restoreBatch = null;
     }
-  }, [eligible]);
+  }, [eligible, stopNewerWatch]);
 
   // Restore from the notice: exactly one offered checkpoint restores directly through the review's
   // own restore (same confirmations, toast and cleanup); otherwise the review opens.
