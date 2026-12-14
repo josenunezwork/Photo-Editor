@@ -2,6 +2,7 @@ import { useRef, useState, type Ref } from 'react';
 import { Link2, Unlink2 } from 'lucide-react';
 
 import { DialogButtons, Dialog, DraftNumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
 const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
@@ -132,27 +133,12 @@ export function SizeOnlyDialog({
   );
 }
 
+// Re-exported so the dialogs that import the sentence from here keep working.
+export { ClampNotice, clampNoticeText };
+
 /** Pixel bounds of the W and H fields. */
 const SIZE_MIN_PX = 1;
 const SIZE_MAX_PX = 16384;
-
-/**
- * Why a typed number became a different one: "Width set to the 16,384 px
- * maximum." `unit` is appended to the bound when given.
- */
-export function clampNoticeText(field: string, typed: number, committed: number, unit = ''): string {
-  const bound = committed.toLocaleString('en-US') + (unit ? ' ' + unit : '');
-  return field + ' set to the ' + bound + (typed > committed ? ' maximum.' : ' minimum.');
-}
-
-/** The one-line reason under a field that clamped a typed value. */
-export function ClampNotice({ text }: { text: string | null }) {
-  return text ? (
-    <p aria-atomic="true" className="numeric text-[11px] leading-4 text-secondary" role="status">
-      {text}
-    </p>
-  ) : null;
-}
 
 export function SizeFields({
   aspectLink,
