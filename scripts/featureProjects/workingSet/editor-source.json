@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "87d28632cb7ebe743e12f85763d5cee6817a5da8",
-  "editorRevision": "87d28632cb7ebe743e12f85763d5cee6817a5da8",
+  "qualifiedBase": "91169b4cf27f23fed82040e5f4ab0d94e8c1ad6f",
+  "editorRevision": "91169b4cf27f23fed82040e5f4ab0d94e8c1ad6f",
   "files": [
     {
       "path": "index.html",
@@ -16236,8 +16236,8 @@
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "261ea2781806f0467e1a1304d48730f50ad54322a31a3324c4ad1ab8a9d6754f",
-      "bytes": 34009
+      "sha256": "41a0ea413ad5ecfdb75f1310b00d4e179dd59877ec4607e8d56370cb35441a8f",
+      "bytes": 34671
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
@@ -16386,8 +16386,8 @@
     },
     {
       "path": "src/ui/layout/toolbarCopy.ts",
-      "sha256": "6630f16c7396ecde1f70ae8c0890725c8ce04cf6b36c83e0e64c146bf93046d0",
-      "bytes": 1617
+      "sha256": "f3a4850a700cc92166040885576ed46b3bd77a24751a69c8ed963ccf1aadb571",
+      "bytes": 1874
     },
     {
       "path": "src/ui/layout/useAskStageFit.ts",
