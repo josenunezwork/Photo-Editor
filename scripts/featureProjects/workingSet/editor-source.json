@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f1ec5173d5b49f0981791fd2c1fbae867feadcdf",
-  "editorRevision": "f1ec5173d5b49f0981791fd2c1fbae867feadcdf",
+  "qualifiedBase": "0d82f76e9c4301d2d02dedb74061eb5b8fe4bdfe",
+  "editorRevision": "0d82f76e9c4301d2d02dedb74061eb5b8fe4bdfe",
   "files": [
     {
       "path": "index.html",
@@ -16116,8 +16116,8 @@
     },
     {
       "path": "src/ui/layout/CropSessionOptions.tsx",
-      "sha256": "d218c4120ebcea0762e34d9a989079c5fe6b5287b48b45b323e1af53adf5572f",
-      "bytes": 5166
+      "sha256": "c0402a12db1c1d014988aaa6dd88f662a41d01fa4fdf22c981581ad2ffa8e458",
+      "bytes": 5216
     },
     {
       "path": "src/ui/layout/DockPanelBoundary.tsx",
