@@ -1,13 +1,9 @@
 // @vitest-environment jsdom
-import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EXPORT_DELIVERY_COPY, ExportRefusal } from '@/lib/export/exportDeliveryOutcome';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 type SelectStubProps = {
   disabled?: boolean;
@@ -62,50 +58,22 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
   };
 });
 
-import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
-import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
-import { exportEstimateEligibility, exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
-import { QUICK_EXPORT_PRESETS, loadLastExportPreset, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { loadLastExportPreset, saveLastExportPreset } from '@/lib/export/quickPresets';
 import { ExportDialog } from './ExportDialog';
-import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
-import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitSummary } from './exportByteLimitCopy';
-import { EXPORT_FORMAT_SET_COPY, exportCompanionFormatLabel as exportFormatSetCompanion } from './exportFormatSetCopy';
-import { EXPORT_PRESET_INVENTORY_COPY } from './exportPresetInventoryCopy';
-import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
-import { EXPORT_SOURCE_REVIEW_COPY } from './exportSourceReviewCopy';
-import { EXPORT_WIDTH_SET_OWNER_COPY } from './exportWidthSetOwnerCopy';
-import { EXPORT_WIDTH_SET_COPY, exportWidthSetApplied, exportWidthSetUpscale } from './export-size-set-lazy/exportWidthSetCopy';
-import { EXPORT_REMAINING_REVISION_COPY, exportRemainingRevisionSummary } from './exportRemainingRevisionCopy';
-import { exportSettingSummary } from './exportWorkspaceCopy';
-import { EXPORT_COMPLETION_COPY, exportCompletedFileLine } from './exportCompletionCopy';
-import { EXPORT_MORE_OPTIONS_LABEL } from './exportMoreOptions';
 import type { ExportSubmission } from './exportWorkspaceModel';
-import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { createBlankDocument } from '@/model/Document';
 import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
-import {
-  EXPORT_PREVIEW_LOADING_LABEL,
-  EXPORT_PREVIEW_SOURCE_ERROR_LABEL,
-  EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL,
-  EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
-} from './exportPreviewCopy';
-import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
-import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
+import { type ExportBatchControls } from './exportBatchCopy';
 import type { ExportBackground } from '@/lib/export/summary';
-import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
 import {
   CanvasActionsProvider,
   type CanvasActions,
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
