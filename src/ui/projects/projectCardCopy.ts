@@ -66,6 +66,11 @@ export const PROJECT_CARD_COPY = {
   dismissPhotosToTry: 'Dismiss photos to try reminder',
   colorSaveFailed: (_name: string) => 'Could not confirm the color update. Check the project color before trying again.',
   colorLabel: 'Color Label',
+  /** After a card's colour label changes; the menu's own words, and Undo offers the previous label back. */
+  colorSet: (name: string, tag: ProjectColorTag | null) => tag
+    ? `Color label for “${name}” set to ${projectColorOptionLabel(tag)}.`
+    : `Color label removed from “${name}”.`,
+  colorUndo: 'Undo',
   noColorLabel: 'No Color Label',
   importPreparing: 'Preparing dropped files…',
   importStopping: 'Stopping import…',
