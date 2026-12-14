@@ -178,13 +178,13 @@ describe('finding 5: a packet must still describe the steps before any reuse or 
     const packed = await packRecordedCompileRequestV1(base.steps, new Map());
     if (!packed.ok) throw new Error('pack failed');
     const step0 = base.steps[0]!;
-    const edits: Array<Partial<RecordedStepV1>> = [
+    const edits: Array<Record<string, unknown>> = [
       { say: step0.say + ' (edited)' },
-      { literal: { ...(step0.literal as object), extra: 1 } as unknown as RecordedStepV1['literal'] },
+      { literal: { ...(step0.literal as object), extra: 1 } },
       { from: { ...step0.from, historyIndex: step0.from.historyIndex + 7 } },
     ];
     for (const edit of edits) {
-      const edited = { ...base, steps: base.steps.map((step, index) => (index === 0 ? { ...step, ...edit } as RecordedStepV1 : step)) };
+      const edited = { ...base, steps: base.steps.map((step, index) => (index === 0 ? { ...step, ...edit } as unknown as RecordedStepV1 : step)) };
       const { ai, sent } = recordingAi();
       const result = await compileUndecidedStepsWithModelV1({ automation: edited, packet: packed.packet, grant: grant(), source, ai, runId: 'r1', documentId: 'd1', includeImage: false });
       expect(result).toEqual({ status: 'refused', turns: 0, reason: 'stale-packet' });
