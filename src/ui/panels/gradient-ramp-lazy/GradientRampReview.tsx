@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 
@@ -91,9 +91,25 @@ export function GradientRampReview({ owner, original, available, message, onClos
   const [addPosition, setAddPosition] = useState('0.5');
   const formRef = useRef<HTMLFormElement | null>(null);
   const presentedRef = useRef(false);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const wasEnabledRef = useRef(false);
+  const limitsId = useId();
   const closeMeta = dialogCloseMeta(COPY.title);
   const selected = candidate.stops.find((stop) => stop.id === selectedId)!;
   const enabled = available && !finished;
+  const atMost = candidate.stops.length >= 32;
+  const atLeast = candidate.stops.length <= 2;
+  // Apply, or the ramp changing elsewhere, disables every control at once; give the keyboard Cancel instead of body.
+  useLayoutEffect(() => {
+    const was = wasEnabledRef.current;
+    wasEnabledRef.current = enabled;
+    if (enabled || !was || !presentedRef.current) return;
+    const active = globalThis.document.activeElement;
+    const stranded = active === null || active === globalThis.document.body
+      || (active instanceof HTMLElement && contentRef.current?.contains(active) === true && active.matches(':disabled'));
+    if (stranded && cancelRef.current?.isConnected) cancelRef.current.focus({ preventScroll: true });
+  }, [enabled]);
   const publishDraft = (next: GradientRamp) => { candidateRef.current = next; setCandidate(next); setLocalMessage(''); };
   const settleFields = (): GradientRamp | null => {
     const form = formRef.current;
@@ -117,7 +133,7 @@ export function GradientRampReview({ owner, original, available, message, onClos
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(560px,calc(100vw-24px))]' }) + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
-        data-gimpshop-focus-layer="true" onOpenAutoFocus={(event) => {
+        data-gimpshop-focus-layer="true" ref={contentRef} onOpenAutoFocus={(event) => {
           // Loading grants no focus: the live visit must still own its opener at first presentation.
           if (!onPresent(owner)) { event.preventDefault(); return; }
           presentedRef.current = true;
@@ -148,7 +164,7 @@ export function GradientRampReview({ owner, original, available, message, onClos
               <p className="text-[12px] text-secondary">{label}</p>
               <div aria-hidden="true" className="h-9 rounded border border-border" style={{ backgroundImage: rampPreview(ramp), backgroundSize: 'auto, 12px 12px' }} />
             </div>)}
-            <p className="text-[12px] text-secondary">{COPY.stopCount(candidate.stops.length)} · {COPY.limits}</p>
+            <p className="text-[12px] text-secondary" id={limitsId}>{COPY.stopCount(candidate.stops.length)} · {COPY.limits}</p>
             <div aria-label={COPY.stopChooser} className="flex flex-wrap gap-1" role="group">
               {candidate.stops.map((stop, index) => <button aria-pressed={stop.id === selectedId} className={BUTTON} disabled={!enabled}
                 key={stop.id} onClick={() => { if (settleFields()) setSelectedId(stop.id); }} type="button">{COPY.stopLabel(index)}</button>)}
@@ -170,7 +186,10 @@ export function GradientRampReview({ owner, original, available, message, onClos
               <RampField disabled={!enabled} label={COPY.addPosition} name="addPosition" onCommit={setAddPosition} valid={(text) => rampNumber(text) !== null} value={addPosition} />
               <p className="text-[12px] text-secondary">{COPY.addHelp}</p>
               <div className="flex gap-2">
-                <button className={BUTTON} disabled={!enabled || candidate.stops.length >= 32} onClick={() => {
+                {/* At a limit Add and Remove are aria-disabled, not disabled: a disabled button drops the caret to body. */}
+                <button aria-describedby={atMost ? limitsId : undefined} aria-disabled={atMost || undefined} className={BUTTON + (atMost ? ' cursor-not-allowed opacity-50' : '')}
+                  disabled={!enabled} onClick={() => {
+                  if (atMost) { setLocalMessage(COPY.limits); return; }
                   const next = settleFields();
                   if (!next || !formRef.current) return;
                   const position = rampNumber(String(new FormData(formRef.current).get('addPosition') ?? ''));
@@ -180,7 +199,9 @@ export function GradientRampReview({ owner, original, available, message, onClos
                   publishDraft({ stops: [...next.stops, added].sort((left, right) => left.offset - right.offset) });
                   setSelectedId(added.id);
                 }} type="button">{COPY.add}</button>
-                <button className={BUTTON} disabled={!enabled || candidate.stops.length <= 2} onClick={() => {
+                <button aria-describedby={atLeast ? limitsId : undefined} aria-disabled={atLeast || undefined} className={BUTTON + (atLeast ? ' cursor-not-allowed opacity-50' : '')}
+                  disabled={!enabled} onClick={() => {
+                  if (atLeast) { setLocalMessage(COPY.limits); return; }
                   const next = settleFields();
                   if (!next) return;
                   const index = next.stops.findIndex((entry) => entry.id === selectedId);
@@ -191,7 +212,7 @@ export function GradientRampReview({ owner, original, available, message, onClos
             </form>
             {message || localMessage || !enabled ? <p className="text-[12px] text-primary" role="status">{message || localMessage || COPY.unavailable}</p> : null}
             <div className="flex justify-end gap-2">
-              <button className={BUTTON} onClick={onClose} type="button">{COPY.cancel}</button>
+              <button className={BUTTON} onClick={onClose} ref={cancelRef} type="button">{COPY.cancel}</button>
               <button className="focus-ring rounded border border-action-border bg-action px-3 py-1.5 text-[12px] text-white hover:bg-action-hover disabled:opacity-50" disabled={!enabled} onClick={() => {
                 const next = settleFields();
                 if (!next) return;
