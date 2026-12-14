@@ -1,11 +1,11 @@
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { SelectionRefinementPreview } from './SelectionRefinementPreview';
 import { EdgeRefinementArea } from './EdgeRefinementArea';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
-import { SELECTION_REFINEMENT_COPY as COPY, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
+import { SELECTION_REFINEMENT_COPY as COPY, refinementApplyBlockedReason, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
 
 export interface SelectionRefinementPanelProps {
   workflow: SelectionRefinementWorkflow;
@@ -15,6 +15,8 @@ const button = 'focus-ring min-h-8 rounded border border-border bg-input px-3 te
 
 export function SelectionRefinementPanel({ workflow, view }: SelectionRefinementPanelProps) {
   const radiusInputRef = useRef<HTMLInputElement>(null);
+  const reasonId = useId();
+  const blocked = view.applied ? null : refinementApplyBlockedReason(view.kind, view.radii[view.kind]);
   return (
     <div>
       <SelectionRefinementPreview workflow={workflow} view={view} />
@@ -24,7 +26,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
       <div className="my-3 flex flex-wrap gap-1" role="group" aria-label={COPY.operation}>
         {(Object.keys(COPY.operations) as RefinementKind[]).map((kind) => (
           <button key={kind} type="button" aria-pressed={kind === view.kind}
-            className={`${button} ${kind === view.kind ? 'border-accent bg-accent-surface' : ''}`}
+            className={`${button} aria-pressed:border-accent aria-pressed:bg-accent-surface aria-pressed:font-semibold`}
             onClick={() => workflow.change(view.token, kind)}>{COPY.operations[kind]}</button>
         ))}
       </div>
@@ -39,7 +41,8 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
       </label>
       <p className="mt-2 text-secondary">{view.previewBusy ? COPY.previewBusy : view.preview ? (view.applied ? COPY.appliedPreview : COPY.preview) : COPY.previewFailed}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        {view.ready ? <button type="button" className={button} disabled={!view.applied && (view.previewBusy || !view.preview)} onClick={() => {
+        {view.ready ? <button type="button" className={button} disabled={!view.applied && (view.previewBusy || !view.preview || blocked !== null)}
+          aria-describedby={blocked ? reasonId : undefined} onClick={() => {
           radiusInputRef.current?.blur();
           if (view.applied) workflow.change(view.token, view.kind);
           else workflow.apply(view.token, view.decision);
@@ -48,6 +51,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
         <button type="button" className={button} disabled={!view.ready || !view.bounds}
           onClick={() => workflow.save(view.token, view.decision)}>{COPY.save}</button>
       </div>
+      {view.ready && blocked && <p id={reasonId} className="mt-2 text-secondary">{blocked}</p>}
       <p role="status" aria-live="polite" aria-atomic="true" className="mt-3 text-secondary">{view.message}</p>
       <p className="mt-2 text-[11px] text-secondary">{COPY.viewHint}</p>
       <p className="mt-3 text-[11px] leading-5 text-secondary">{COPY.retained}</p>
