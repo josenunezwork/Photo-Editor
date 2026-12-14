@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9544d2e22f55f41866e56331dd2d53924574d620",
-  "editorRevision": "9544d2e22f55f41866e56331dd2d53924574d620",
+  "qualifiedBase": "02de5eafd5c21e848e0a76e9e97dcf511123be61",
+  "editorRevision": "02de5eafd5c21e848e0a76e9e97dcf511123be61",
   "files": [
     {
       "path": "index.html",
@@ -5656,8 +5656,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
-      "sha256": "092d29ddb9c89f36e5ec29860ee4a8f7a044e0387281f12b4f3266f615c776b5",
-      "bytes": 32790
+      "sha256": "aa04e73766eab8f89b5fd994e53fa2ec1e5c6f74f08b72051fee84b7228ed497",
+      "bytes": 37683
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramAutomation.ts",
@@ -15131,8 +15131,8 @@
     },
     {
       "path": "src/ui/dialogs/AboutDialog.tsx",
-      "sha256": "171fb121adc4f907d81ea5858cd7f5e08ea3fe25230faa5cdbe6f819e85286a9",
-      "bytes": 2615
+      "sha256": "e6f097a50454fb005f3ff67ff7564c11ce797b315d7a2774c3be7bc717251731",
+      "bytes": 2933
     },
     {
       "path": "src/ui/dialogs/ClearHistoryDialog.tsx",
@@ -15376,8 +15376,8 @@
     },
     {
       "path": "src/ui/dialogs/accounts/accountsCopy.ts",
-      "sha256": "10ab2b6ba363f0286a6bad553e985b94af3fc9a56219ad46ea3c2517cda7d9bd",
-      "bytes": 10020
+      "sha256": "5fae40eec89767ac132ae8d98d8b4327e432f3d8c145c0bd2d35bd2885ce1e95",
+      "bytes": 10030
     },
     {
       "path": "src/ui/dialogs/accounts/desktopAccountsActions.ts",
@@ -16031,8 +16031,8 @@
     },
     {
       "path": "src/ui/layout/DocumentNavigatorBody.tsx",
-      "sha256": "f2d5cf3951868680d308ad796ff33079ceb74a7359d8fdfd2b48bd4bf25835e7",
-      "bytes": 12303
+      "sha256": "4a91d16c12c4910c23a13bf66853e871f8f5864a8bcf945bf82bc8ad491f70c1",
+      "bytes": 12374
     },
     {
       "path": "src/ui/layout/DocumentNavigatorHost.tsx",
@@ -18176,8 +18176,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
-      "sha256": "4bbb51019786d43f2e24877151694ed93dfbb65c9a7e5178b81f0f8e04c21ed9",
-      "bytes": 59306
+      "sha256": "d47873cffa0d7b467cdf65ccebb6694fcac27222d20e26ef98a50a5b4139af8d",
+      "bytes": 59439
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilies.ts",
@@ -18186,8 +18186,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilyCopy.ts",
-      "sha256": "cbbdf69e0de46f863868fb661ff02fd01d3beace881add5d2d2ae341cdff4341",
-      "bytes": 2109
+      "sha256": "0fca1c1bdcde1190d4400026dad9ecc6774fc4d0352191663c5072a0a12cd33b",
+      "bytes": 2190
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilyShapes.ts",

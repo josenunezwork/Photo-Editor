@@ -1,14 +1,14 @@
 {
-  "base": "8dead7e832627ef5c3980e4cf8858b7cd8d86b336ac657a49ffaa3f305b8ffee",
-  "accepted": "4cf80bd5968765817cdb24157763c1904fc5ae510860bd98463a711577d2b539",
+  "base": "4cf80bd5968765817cdb24157763c1904fc5ae510860bd98463a711577d2b539",
+  "accepted": "cf737ffc1102035a3f376d3575a84dc18e573ed3fa3a19cb6c66cefafed1d4bf",
   "declarations": [
     {
-      "lane": "rec-pairs",
+      "lane": "rec-perfadjust",
       "files": [
-        "src/lib/automation/generalImage/roleProgram.ts"
+        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only countSubjectProducts in roleProgram.ts changed (dropping top/bottom caption banners, joining slender agreeing-width edge-cut legs, and marking freestanding mirrored pairs ambiguous): it is read solely by RECORDED_HOLD_ONE_TEMPLATE_ID and recordedCompile.ts hold-if checks. No saved Look or catalogue method carries that template id or a hold-if constraint, and recordedHoldifMainEquiv.test.ts proves outputs/holds without hold-if are byte-identical."
+      "reason": "Replace per-pixel evaluation for channel-independent adjustment ops (brightness-contrast, non-studio exposure, color-temperature, curves, levels, invert-perceptual, invert-linear, posterize, color-fill, non-preserveLuminosity photo-filter) with 256-entry linear and opaque byte LUTs built once per node; bit-identical output across 0-255, edge parameters, opacities, feathered mattes, and ROIs proven by layerProgramAdjustments.lut.test.ts."
     }
   ],
   "legacyIdentity": []

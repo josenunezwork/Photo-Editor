@@ -1,8 +1,0 @@
-{
-  "lane": "rec-perfadjust",
-  "files": [
-    "src/lib/automation/generalImage/layerProgramAdjustments.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Replace per-pixel evaluation for channel-independent adjustment ops (brightness-contrast, non-studio exposure, color-temperature, curves, levels, invert-perceptual, invert-linear, posterize, color-fill, non-preserveLuminosity photo-filter) with 256-entry linear and opaque byte LUTs built once per node; bit-identical output across 0-255, edge parameters, opacities, feathered mattes, and ROIs proven by layerProgramAdjustments.lut.test.ts."
-}
