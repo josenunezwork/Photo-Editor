@@ -183,6 +183,7 @@ import { TextMetricField, textMetricHintId } from '@/ui/panels/properties/TextMe
 import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePresetCopy';
@@ -3162,6 +3163,8 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
   // Owner changes remount this control, so its first drag must not reuse the previous mount's :1 key.
   const [gestureInstanceId] = useState(() => createId('style-gesture'));
   const gestureId = useRef(0);
+  // Why a typed figure became the field's min or max, until the next typed commit.
+  const [clampNotice, setClampNotice] = useState(null as string | null);
 
   const write = useCallback((next: number) => {
     if (!admitEdit()) {
@@ -3225,7 +3228,9 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
           label={accessibleLabel}
           max={max}
           min={min}
+          onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, spec.suffix?.trim()))}
           onCommit={(next) => {
+            setClampNotice(null);
             // A settled numeric edit gets its own history entry after any pointer gesture.
             endGesture();
             if (admitEdit()) onSet(next);
@@ -3234,6 +3239,7 @@ function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, va
           value={value}
         />
       </div>
+      <ClampNotice text={clampNotice} />
     </div>
   );
 }

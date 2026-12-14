@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { scrubValue, isScrubGesture } from '@/lib/shell/scrub';
 import type { ParamSpec } from '@/engine/ops/registry';
 import { DraftNumberInput, ScrubValue, Slider } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import type { EffectGesture, EffectGestureFactory } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
@@ -137,12 +138,14 @@ export function EffectParameterLabel({ createGesture, defaultValue, label, value
 }
 
 /** Text entry stays local; crossing the horizontal drag threshold opens one native gesture. */
-export function EffectNumberInput({ createGesture, exact = false, label, max, min, onSet, step, value }: {
+export function EffectNumberInput({ createGesture, exact = false, label, max, min, onClamp, onSet, step, value }: {
   createGesture: EffectGestureFactory<number>;
   exact?: boolean;
   label: string;
   max: number;
   min: number;
+  /** Told when a typed entry was moved into min/max (see DraftNumberInput). */
+  onClamp?: (typed: number, committed: number) => void;
   onSet: (value: number) => void;
   step: number;
   value: number;
@@ -175,7 +178,7 @@ export function EffectNumberInput({ createGesture, exact = false, label, max, mi
   }}>
     <DraftNumberInput aria-label={label} label="" max={max} min={min} step={step}
       className={scrubbing ? 'cursor-ew-resize select-none' : undefined}
-      value={exact ? value : Number(value.toFixed(3))} onCommit={onSet}
+      value={exact ? value : Number(value.toFixed(3))} onClamp={onClamp} onCommit={onSet}
       onPointerDown={event => {
         if (event.button !== 0 || drag.current || event.currentTarget.dataset.draftActive) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -202,6 +205,8 @@ export function EffectNumberInput({ createGesture, exact = false, label, max, mi
 }
 
 export function ScalarSliderControl({ createGesture, spec, value, onSet }: ScalarSliderControlProps) {
+  // Why a typed figure became the parameter's min or max, until the next typed commit.
+  const [clampNotice, setClampNotice] = useState(null as string | null);
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[11px] text-muted">
@@ -222,8 +227,11 @@ export function ScalarSliderControl({ createGesture, spec, value, onSet }: Scala
       </div>
       <div className="grid grid-cols-[1fr_68px] items-center gap-2">
         <EffectDraftSlider createGesture={createGesture} label={spec.label} max={spec.max} min={spec.min} step={spec.step} value={value} />
-        <EffectNumberInput createGesture={createGesture} label={spec.label + ' value'} max={spec.max} min={spec.min} onSet={onSet} step={spec.step} value={value} />
+        <EffectNumberInput createGesture={createGesture} label={spec.label + ' value'} max={spec.max} min={spec.min}
+          onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, spec.suffix?.trim()))}
+          onSet={(next) => { setClampNotice(null); onSet(next); }} step={spec.step} value={value} />
       </div>
+      <ClampNotice text={clampNotice} />
     </div>
   );
 }
