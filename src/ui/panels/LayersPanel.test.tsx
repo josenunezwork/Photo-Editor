@@ -907,7 +907,7 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
     expect(row('Group Child').getAttribute('aria-selected')).toBe('true');
     expect(row('Background Plate').getAttribute('aria-selected')).toBe('false');
-    expect(screen.getByRole('button', { name: /^(Lock|Unlock) 3 selected layers$/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^(Lock|Unlock) (all )?3 selected layers/ })).toBeTruthy();
   });
 
   it('excludes hidden descendants when Shift-selecting across a collapsed group', () => {
@@ -1038,7 +1038,7 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(layerById(base.id).visible).toBe(true);
     expect(within(row('Hero Glow')).getByRole('button', { name: 'Hide 2 selected layers' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Unlock 2 selected layers' }));
+    await user.click(screen.getByRole('button', { name: 'Unlock all 2 selected layers (some are locked)' }));
     expect(layerById(hero.id).locked).toBe(false);
     expect(layerById(base.id).locked).toBe(false);
     expect(screen.getByRole('button', { name: 'Lock 2 selected layers' })).toBeTruthy();
