@@ -3,6 +3,7 @@
 // never answers, a double click sends once, a packing failure says so, the sent line is announced, and focus stays in
 // the card when Stop waiting goes away. Every model here is a fake; nothing is sent anywhere.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
@@ -14,6 +15,7 @@ type Mode = 'hang' | 'hang-until-abort' | 'throw' | 'real';
 const state = {
   mode: 'hang' as Mode,
   packRejects: false,
+  packHold: null as Promise<void> | null,
   calls: [] as Array<{ kind: 'compile' | 'steer'; resolve: (value: unknown) => void }>,
   ai: null as RecordedAskAiV1 | null,
 };
@@ -28,6 +30,7 @@ vi.mock('@/lib/automation/recorded/recordedContextPacket', async (original) => {
     ...real,
     packRecordedCompileRequestV1: async (...args: Parameters<typeof real.packRecordedCompileRequestV1>) => {
       if (state.packRejects) throw new Error('No hashing on this page.');
+      if (state.packHold) await state.packHold;
       return real.packRecordedCompileRequestV1(...args);
     },
   };
@@ -63,6 +66,7 @@ afterEach(() => {
   cleanup();
   state.mode = 'hang';
   state.packRejects = false;
+  state.packHold = null;
   state.calls.length = 0;
   state.ai = null;
 });
@@ -199,4 +203,105 @@ it('finding 2: the cards\' adapter gives up on a run the model never answers aft
   } finally {
     vi.useRealTimers();
   }
+});
+
+// Fix round 1 (review of rec-askstuck).
+function eventAi() {
+  const events: string[] = [];
+  const ai: RecordedAskAiV1 = {
+    run: (request) => { events.push('run:' + request.runId); return new Promise(() => undefined); },
+    cancel: async (request) => { events.push('cancel:' + request.runId); return { ok: true, value: null }; },
+  };
+  return { ai, events };
+}
+
+it('review 1: the cards\' adapter starts the real run before a same-tick cancel reaches it', async () => {
+  const { settlingAskAiV1 } = await import('@/ui/panels/recorded-lazy/RecordedSteerAskCard');
+  const fake = eventAi();
+  const ai = settlingAskAiV1(fake.ai);
+  const runId = '4'.repeat(32);
+  const pending = ai.run({ runId, id: 'claude', prompt: 'p', timeoutMs: 60_000 });
+  await ai.cancel({ runId });
+  expect(await pending).toEqual({ ok: false, code: 'cancelled' });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(fake.events).toEqual(['run:' + runId, 'cancel:' + runId]);
+});
+
+it('review 1: closing the steering card in the same tick as Send cancels the run it started', async () => {
+  state.mode = 'real';
+  const fake = eventAi();
+  state.ai = fake.ai;
+  const view = render(<RecordedSteerAskCard automation={automation()} documentId="d1" onKeep={() => undefined} phrases={['Make it pop']} />);
+  const send = await readySend();
+  act(() => { fireEvent.click(send); view.unmount(); });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const runs = fake.events.filter((event) => event.startsWith('run:'));
+  for (const run of runs) {
+    const runId = run.slice(4);
+    expect(fake.events.indexOf('cancel:' + runId)).toBeGreaterThan(fake.events.indexOf(run));
+  }
+});
+
+it('review 3: the cards\' adapter refuses a second run with the same id and keeps the first cancellable', async () => {
+  const { settlingAskAiV1 } = await import('@/ui/panels/recorded-lazy/RecordedSteerAskCard');
+  const active = new Set<string>();
+  const ai = settlingAskAiV1({
+    run: (request) => {
+      if (active.has(request.runId)) return Promise.resolve({ ok: false as const, code: 'exists' as const });
+      active.add(request.runId);
+      return new Promise(() => undefined);
+    },
+    cancel: async () => ({ ok: true, value: null }),
+  });
+  const runId = '6'.repeat(32);
+  const first = ai.run({ runId, id: 'claude', prompt: 'first', timeoutMs: 60_000 });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(await ai.run({ runId, id: 'claude', prompt: 'second', timeoutMs: 60_000 })).toEqual({ ok: false, code: 'exists' });
+  await ai.cancel({ runId });
+  const outcome = await Promise.race([first, new Promise((resolve) => setTimeout(() => resolve('stuck'), 100))]);
+  expect(outcome).toEqual({ ok: false, code: 'cancelled' });
+});
+
+it('review 5: the cards\' adapter never ends a healthy turn at once for a timeout that is not a usable number', async () => {
+  const { settlingAskAiV1 } = await import('@/ui/panels/recorded-lazy/RecordedSteerAskCard');
+  const ai = settlingAskAiV1({
+    run: async () => { await new Promise((resolve) => setTimeout(resolve, 15)); return { ok: true as const, value: { text: '{}' } }; },
+    cancel: async () => ({ ok: true as const, value: null }),
+  });
+  for (const [index, timeoutMs] of [Number.NaN, Number.POSITIVE_INFINITY, 1e12].entries()) {
+    expect(await ai.run({ runId: String(index).repeat(32), id: 'claude', prompt: 'p', timeoutMs })).toEqual({ ok: true, value: { text: '{}' } });
+  }
+});
+
+it('review 4: an answer that re-packs the steps while Stop waiting has focus never leaves focus on a disabled Send', async () => {
+  state.mode = 'real';
+  let answer: ((text: string) => void) | null = null;
+  state.ai = {
+    run: () => new Promise((resolve) => { answer = (text) => resolve({ ok: true, value: { text } }); }),
+    cancel: async () => ({ ok: true, value: null }),
+  };
+  const parsed = parseStoredRecordedAutomationV1(sampleRecordedAutomationJson());
+  if (!parsed.ok) throw new Error('fixture invalid');
+  const first = parsed.automation.steps[0]!;
+  const two = {
+    ...parsed.automation,
+    steps: [{ ...first, status: 'needs-decision' as const }, { ...first, id: 'brighten-2', say: 'Brighten again', status: 'needs-decision' as const }],
+  };
+  function Harness() {
+    const [current, setCurrent] = useState(two);
+    return <RecordedAskModelCard automation={current} contexts={new Map()} documentId="d1" onDecided={(update) => setCurrent((value) => ({ ...value, steps: update(value.steps) }))} />;
+  }
+  render(<Harness />);
+  fireEvent.click(await readySend());
+  const stop = await screen.findByRole('button', { name: RECORDED_ASK_SEND_COPY.cancel });
+  await waitFor(() => expect(answer).not.toBeNull());
+  stop.focus();
+  let releasePack: () => void = () => undefined;
+  state.packHold = new Promise<void>((resolve) => { releasePack = resolve; });
+  await act(async () => { answer!('{"answers":[{"stepId":"s1","choice":0}]}'); });
+  await waitFor(() => expect(screen.queryByRole('button', { name: RECORDED_ASK_SEND_COPY.cancel })).toBeNull());
+  const active = document.activeElement;
+  releasePack();
+  expect(active).not.toBe(document.body);
+  expect(active instanceof HTMLButtonElement && active.disabled).toBe(false);
 });

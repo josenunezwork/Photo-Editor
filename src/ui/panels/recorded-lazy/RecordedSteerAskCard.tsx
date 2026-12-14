@@ -80,6 +80,15 @@ export function AskSentNoteV1({ phase, attempt, lastSent, matches, attemptMatche
 /** How long past a run's own deadline the card still waits for the adapter to report it. */
 export const ASK_CLIENT_DEADLINE_GRACE_MS_V1 = 5_000;
 type AskRunReplyV1 = Awaited<ReturnType<RecordedAskAiV1['run']>>;
+/** The default and the longest run deadline (the desktop shell's 120 s default and 600 s cap, restated). */
+const ASK_DEFAULT_TIMEOUT_MS_V1 = 120_000;
+const ASK_MAX_TIMEOUT_MS_V1 = 600_000;
+
+/** A run's deadline as a timer delay: the default for a value that is not a usable number, never above the cap. */
+function askDeadlineMsV1(timeoutMs: number): number {
+  if (!Number.isFinite(timeoutMs)) return ASK_DEFAULT_TIMEOUT_MS_V1;
+  return Math.min(ASK_MAX_TIMEOUT_MS_V1, Math.max(1, timeoutMs));
+}
 
 /**
  * The Ask cards' adapter, passed to the compile and the steering ask in place of the source's own. It adds no send
@@ -92,19 +101,27 @@ type AskRunReplyV1 = Awaited<ReturnType<RecordedAskAiV1['run']>>;
 export function settlingAskAiV1(adapter: RecordedAskAiV1): RecordedAskAiV1 {
   const waiting = new Map<string, () => void>();
   const run: RecordedAskAiV1['run'] = (request) => {
+    // One run per id: a second would replace the first's cancel and leave it hanging.
+    if (waiting.has(request.runId)) return Promise.resolve({ ok: false, code: 'exists' });
     let release: (reply: AskRunReplyV1) => void = () => undefined;
     const boundary = new Promise<AskRunReplyV1>((resolve) => { release = resolve; });
-    waiting.set(request.runId, () => release({ ok: false, code: 'cancelled' }));
+    const stop = () => release({ ok: false, code: 'cancelled' });
+    waiting.set(request.runId, stop);
     const deadline = setTimeout(() => {
       release({ ok: false, code: 'timeout' });
       void Promise.resolve().then(() => adapter.cancel({ runId: request.runId })).catch(() => undefined);
-    }, Math.max(1, request.timeoutMs) + ASK_CLIENT_DEADLINE_GRACE_MS_V1);
-    const reply = Promise.resolve()
-      .then(() => adapter.run(request))
-      .catch((): AskRunReplyV1 => ({ ok: false, code: 'failed' }));
+    }, askDeadlineMsV1(request.timeoutMs) + ASK_CLIENT_DEADLINE_GRACE_MS_V1);
+    // Started now, not in a later microtask, so the real adapter knows the run before any cancel can reach it.
+    let reply: Promise<AskRunReplyV1>;
+    try {
+      reply = Promise.resolve(adapter.run(request));
+    } catch {
+      reply = Promise.resolve({ ok: false, code: 'failed' });
+    }
+    reply = reply.catch((): AskRunReplyV1 => ({ ok: false, code: 'failed' }));
     return Promise.race([reply, boundary]).finally(() => {
       clearTimeout(deadline);
-      waiting.delete(request.runId);
+      if (waiting.get(request.runId) === stop) waiting.delete(request.runId);
     });
   };
   const cancel: RecordedAskAiV1['cancel'] = (request) => {

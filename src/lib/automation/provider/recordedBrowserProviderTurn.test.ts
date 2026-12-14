@@ -208,3 +208,86 @@ it('a creative desktop turn ends promptly on abort even if ai.run never settles,
   expect(fake.runs).toHaveLength(1);
   expect(fake.cancels).toEqual(fake.runs);
 });
+
+// Fix round 1 (review of rec-askstuck).
+function eventAi() {
+  const events: string[] = [];
+  const ai: Pick<PlatformAiSection, 'run' | 'cancel'> = {
+    run: (request) => { events.push('run:' + request.runId); return new Promise(() => undefined); },
+    cancel: async (request) => { events.push('cancel:' + request.runId); return { ok: true, value: null }; },
+  };
+  return { ai, events };
+}
+
+it('review 1: a cancel right after run reaches the real run after it started, never before it', async () => {
+  const fake = eventAi();
+  const ai = settlingDesktopCliAiV1(fake.ai);
+  const runId = '4'.repeat(32);
+  const pending = ai.run({ runId, id: 'claude', prompt: 'p', timeoutMs: 60_000 });
+  await ai.cancel({ runId });
+  expect(await pending).toEqual({ ok: false, code: 'cancelled' });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(fake.events).toEqual(['run:' + runId, 'cancel:' + runId]);
+});
+
+it('review 1: Stop in the same tick as Send never lets a web request go out uncancelled', async () => {
+  const dispatched: boolean[] = [];
+  const fetcher = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    dispatched.push(Boolean(init?.signal?.aborted));
+    return new Promise<Response>(() => undefined);
+  }) as typeof fetch;
+  const ai = settlingDesktopCliAiV1(recordedWebAiV1({ fetcher }));
+  const runId = '5'.repeat(32);
+  const pending = ai.run({ runId, id: RECORDED_WEB_SOURCE_PREFIX_V1 + 'openai', prompt: 'p', timeoutMs: 60_000 });
+  await ai.cancel({ runId });
+  expect(await pending).toEqual({ ok: false, code: 'cancelled' });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(dispatched.filter((aborted) => !aborted)).toEqual([]);
+});
+
+it('review 3: a second run with the same id is refused and the first stays cancellable (settling adapter)', async () => {
+  const active = new Set<string>();
+  const shellLike: Pick<PlatformAiSection, 'run' | 'cancel'> = {
+    run: (request) => {
+      if (active.has(request.runId)) return Promise.resolve({ ok: false as const, code: 'exists' as const });
+      active.add(request.runId);
+      return new Promise(() => undefined);
+    },
+    cancel: async () => ({ ok: true, value: null }),
+  };
+  const ai = settlingDesktopCliAiV1(shellLike);
+  const runId = '6'.repeat(32);
+  const first = ai.run({ runId, id: 'claude', prompt: 'first', timeoutMs: 60_000 });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(await ai.run({ runId, id: 'claude', prompt: 'second', timeoutMs: 60_000 })).toEqual({ ok: false, code: 'exists' });
+  await ai.cancel({ runId });
+  expect(await within(first, 100)).toEqual({ settled: true, value: { ok: false, code: 'cancelled' } });
+});
+
+it('review 3: a second web run with the same id is refused and the first stays cancellable', async () => {
+  const ai = recordedWebAiV1({ fetcher: (async () => stalledBody()) as typeof fetch });
+  const runId = '7'.repeat(32);
+  const first = ai.run({ runId, id: RECORDED_WEB_SOURCE_PREFIX_V1 + 'openai', prompt: 'first', timeoutMs: 60_000 });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(await ai.run({ runId, id: RECORDED_WEB_SOURCE_PREFIX_V1 + 'openai', prompt: 'second', timeoutMs: 60_000 })).toEqual({ ok: false, code: 'exists' });
+  await ai.cancel({ runId });
+  expect(await within(first, 100)).toEqual({ settled: true, value: { ok: false, code: 'cancelled' } });
+});
+
+it('review 5: a timeout that is not a usable number never ends a healthy turn at once', async () => {
+  const slowOk = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    return okResponse('{}');
+  };
+  const web = recordedWebAiV1({ fetcher: slowOk as unknown as typeof fetch });
+  const settling = settlingDesktopCliAiV1({
+    run: async () => { await new Promise((resolve) => setTimeout(resolve, 15)); return { ok: true as const, value: { text: '{}' } }; },
+    cancel: async () => ({ ok: true as const, value: null }),
+  });
+  for (const [index, timeoutMs] of [Number.NaN, Number.POSITIVE_INFINITY, 1e12].entries()) {
+    expect(await web.run({ runId: String(index).repeat(32), id: RECORDED_WEB_SOURCE_PREFIX_V1 + 'openai', prompt: 'p', timeoutMs }))
+      .toEqual({ ok: true, value: { text: '{}' } });
+    expect(await settling.run({ runId: String(index + 5).repeat(32), id: 'claude', prompt: 'p', timeoutMs }))
+      .toEqual({ ok: true, value: { text: '{}' } });
+  }
+});

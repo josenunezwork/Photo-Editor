@@ -91,7 +91,9 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
     [mode, draft],
   );
   const [sourceId, setSourceId] = useState<string | null>(null);
-  const [packet, setPacket] = useState<RecordedCompilePacketV1 | null | 'refused'>(null);
+  // The packet with the inputs it was packed from: it counts only while those are still what the card shows, so in
+  // the render where the steps change (an answer just landed) Send is already off, not on for one stale render.
+  const [packed, setPacked] = useState<Readonly<{ inputs: readonly unknown[]; packet: RecordedCompilePacketV1 | 'refused' }> | null>(null);
   const [busy, setBusy] = useState(false);
   const focus = useStopWaitingFocusV1(busy);
   const [waited, setWaited] = useState(0);
@@ -145,9 +147,14 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
   }, [picture]);
 
   const sentPicture = withPicture && picture && picture !== 'none' ? picture : null;
+  const packInputs = [automation.steps, steerText, contexts, sentPicture] as const;
+  const packet = packed && packed.inputs.length === packInputs.length && packed.inputs.every((value, index) => value === packInputs[index])
+    ? packed.packet
+    : null;
   useEffect(() => {
     let live = true;
-    setPacket(null);
+    const inputs = [automation.steps, steerText, contexts, sentPicture] as const;
+    const setPacket = (value: RecordedCompilePacketV1 | 'refused') => setPacked({ inputs, packet: value });
     const image = sentPicture ? { digest: sentPicture.pixelDigest, bytesDigest: sentPicture.bytesDigest, legend: sentPicture.legendText } : null;
     // A packing failure (e.g. no hashing on this page) says so, rather than leaving Send off with no reason.
     void packRecordedCompileRequestV1(automation.steps, contexts, { steer: steerText, image }).then(
