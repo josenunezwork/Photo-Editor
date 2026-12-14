@@ -206,8 +206,7 @@ const UNNAMED_BACKGROUND_MAX_AREA = 0.99;
  * the product on every photo, so it is asked, never decided silently: "the background" (it binds where a backdrop is
  * found and holds elsewhere) or the same spot.
  */
-export function ruleUnnamedBackgroundV1(result: RecordedRuleResultV1, selection: RecordedSelectionSummaryV1,
-  context: RecordedStepContextV1): RecordedRuleResultV1 {
+export function ruleUnnamedBackgroundV1(result: RecordedRuleResultV1, selection: RecordedSelectionSummaryV1): RecordedRuleResultV1 {
   if (result.status !== 'decided' || !spansCanvas(selection.bbox)
     || !(selection.area <= UNNAMED_BACKGROUND_MAX_AREA)) return result;
   const { binding } = result;
@@ -228,7 +227,7 @@ export function generalizeSelectionV1(selection: RecordedSelectionSummaryV1 | nu
     ?? ruleSelectionMatchesInverseV1(selection)
     ?? ruleSelectionOneOfSeveralV1(selection, context)
     ?? ruleSelectionInsideSubjectV1(selection, context)
-    ?? ruleSelectionCanvasBoxV1(selection), selection, context), selection, context);
+    ?? ruleSelectionCanvasBoxV1(selection), selection), selection, context);
 }
 
 // ── Anchored placement (text) ───────────────────────────────────────────

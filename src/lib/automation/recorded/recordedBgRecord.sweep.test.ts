@@ -1,7 +1,7 @@
 // rec-bgrecord fix round 1 (review finding 1), adapted from the reviewer's repro. Synthetic pixels only.
 // rec-bgrecord review repro: a backdrop IS found on a light-grey sweep, but its mask disagrees with the person's
 // Select Background (IoU 0.817 < 0.9), so the step is decided silently as the whole canvas, offering only
-// "same spot" and "the whole photo" (the original ux-findings item 1). ruleUnnamedBackgroundV1 skips it because
+// "same spot" and "the whole photo" (the original ux-findings item 1). ruleUnnamedBackgroundV1 skipped it (before fix round 1) because
 // context.backdrop is 'separable', not 'none'.
 import { expect, it } from 'vitest';
 import { recordedRoleAtlasV1 } from './recordedBackdrop';
