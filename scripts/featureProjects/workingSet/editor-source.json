@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5c93cf7a1dbf40896cbdf14a2cf877eaa2e30028",
-  "editorRevision": "5c93cf7a1dbf40896cbdf14a2cf877eaa2e30028",
+  "qualifiedBase": "c650e251226643c3e65f435dc54a17ed23a38b4a",
+  "editorRevision": "c650e251226643c3e65f435dc54a17ed23a38b4a",
   "files": [
     {
       "path": "index.html",
@@ -18186,8 +18186,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
-      "sha256": "d47873cffa0d7b467cdf65ccebb6694fcac27222d20e26ef98a50a5b4139af8d",
-      "bytes": 59439
+      "sha256": "0e5e9b29093101ebf52905fec3288371d126829b52513ca7a2f74fe5902ff50d",
+      "bytes": 59497
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilies.ts",
