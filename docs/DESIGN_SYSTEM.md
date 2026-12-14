@@ -112,6 +112,15 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-scale:          0.96;
 --statusbar-h:           26px;
 --checker-tint:          rgba(255, 255, 255, 0.045);
+--bg-elevated:           #262628;                    /* dialog surface */
+--bg-dialog-footer:      #202022;
+--hairline:              rgba(255, 255, 255, 0.09);  /* dividers, card edges */
+--field-fill:            rgba(255, 255, 255, 0.06);  /* Tailwind `control-fill`; --control-fill is the older opaque fill */
+--control-fill-hover:    rgba(255, 255, 255, 0.09);
+--control-track:         rgba(255, 255, 255, 0.14);  /* slider / switch track, checkbox ring */
+--shadow-dialog:         0 0 0 1px rgba(0, 0, 0, 0.6), 0 24px 64px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+--thumb-shadow:          0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.25);
+--radius-dialog:         14px;
 ```
 
 `--bg-inset` holds nested editor controls and their labels, including tone, range, gradient and style editors.
@@ -188,6 +197,14 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
   --checker-tint: rgba(0, 0, 0, 0.06);
+  --bg-elevated: #ffffff;
+  --bg-dialog-footer: #f7f7f8;
+  --hairline: rgba(0, 0, 0, 0.08);
+  --field-fill: rgba(0, 0, 0, 0.045);
+  --control-fill-hover: rgba(0, 0, 0, 0.07);
+  --control-track: rgba(0, 0, 0, 0.12);
+  --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(16, 24, 40, 0.22);
+  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
 }
 ```
 
