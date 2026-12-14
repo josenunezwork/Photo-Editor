@@ -34,6 +34,8 @@ export const COPY = {
   bytes: (bytes: number) => formatBytes(bytes),
   selected: (count: number, bytes: number) => `${countNoun(count, 'PNG')} · ${formatBytes(bytes)}`,
   dimensions: dimensionText,
+  needFiles: 'Choose PNG or JPEG files first.',
+  needSrgb: 'Turn on Standard colour (sRGB) to confirm these files have no colour profile.',
   countLimit: 'Choose at most 24 files. This selection was not started.',
   unexpected: 'Processing could not finish. Prepare the sizes again.',
   deliveryError: (_reason: string) => 'Delivery stopped. Check the per-file results below before trying again. Existing files were not removed.',
