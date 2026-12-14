@@ -31,6 +31,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Image as ImageIcon,
   ImagePlus,
   Lock,
   MoreHorizontal,
@@ -38,6 +39,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Shapes,
   SlidersHorizontal,
   SquareDashed,
   Trash2,
@@ -319,6 +321,26 @@ function opacityPercent(layer: Layer | null): number {
 
 // ── 2. Context Menu Catalog ───────────────────────────────────────────────────
 
+/**
+ * Why a pixel-only edit (fit, fill, crop) is unavailable, naming the layer's kind.
+ * Text is checked before type: a text layer is a raster layer too, so a type-first
+ * chain told it to "Select a pixel layer first" while one was selected.
+ */
+function pixelEditKindReason(layer: Layer, verb: 'fit' | 'fill' | 'crop', textReason?: string): string | null {
+  const past = verb === 'fit' ? 'fitted' : verb === 'fill' ? 'filled' : 'cropped';
+  if (layer.text) return textReason ?? "Text layers can't be " + past + '; rasterize first';
+  if (layer.type === 'adjustment') return 'Adjustment layers have no pixels to ' + verb;
+  if (layer.type !== 'raster') return 'Select a pixel layer first';
+  return null;
+}
+
+/** Why a move, rotate, flip or reset is unavailable, naming an adjustment layer as one. */
+function placementKindReason(layer: Layer, adjustmentReason = "Adjustment layers can't be moved"): string | null {
+  if (layer.type === 'adjustment') return adjustmentReason;
+  if (layer.type !== 'raster') return 'Select a raster or text layer first';
+  return null;
+}
+
 function contextMenuItems(
   document: Document,
   layer: Layer,
@@ -335,11 +357,10 @@ function contextMenuItems(
   const setGroupNormalMeta = layerGroupCompositingContextActionMeta('normal', layer);
   const collapseAllGroupsMeta = groupCollapseActionMeta(document, 'collapse');
   const expandAllGroupsMeta = groupCollapseActionMeta(document, 'expand');
-  const layerAnchorDisabledReason = layer.type !== 'raster'
-    ? 'Select a raster or text layer first'
-    : layer.locked
+  const layerAnchorDisabledReason = placementKindReason(layer)
+    ?? (layer.locked
       ? 'Unlock the layer first'
-      : undefined;
+      : undefined);
   const selectionLayerAnchorDisabledReason = !hasSelection
     ? 'Make a selection first'
       : layerAnchorDisabledReason;
@@ -410,7 +431,7 @@ function contextMenuItems(
       action: 'clipping-toggle',
       disabled: !layer.clipToBelow && !canClip,
       disabledReason: !layer.clipToBelow && !canClip ? 'Needs a raster or group below' : undefined,
-      label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+      label: layer.clipToBelow ? 'Release clipping mask' : 'Create clipping mask',
     }]),
     { label: '-' },
     { label: batchSelection ? 'Group ' + selectedLayerCountLabel : 'Group layer', action: 'group' },
@@ -541,79 +562,61 @@ function contextMenuItems(
       label: 'Fit layer to canvas',
       action: 'fit-layer-canvas',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a pixel layer first'
-        : layer.text
-          ? 'Use Fit text to canvas for editable text'
-          : layer.locked
-            ? 'Unlock the layer first'
-            : undefined,
+      disabledReason: pixelEditKindReason(layer, 'fit', 'Use Fit text to canvas for editable text')
+        ?? (layer.locked
+          ? 'Unlock the layer first'
+          : undefined),
     },
     {
       label: 'Fit layer to selection',
       action: 'fit-layer-selection',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a pixel layer first'
-        : layer.text
-          ? 'Use Fit text to selection for editable text'
-          : layer.locked
-            ? 'Unlock the layer first'
-            : !hasSelection
-              ? 'Make a selection first'
-              : undefined,
+      disabledReason: pixelEditKindReason(layer, 'fit', 'Use Fit text to selection for editable text')
+        ?? (layer.locked
+          ? 'Unlock the layer first'
+          : !hasSelection
+            ? 'Make a selection first'
+            : undefined),
     },
     {
       label: 'Fill layer to canvas',
       action: 'fill-layer-canvas',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a pixel layer first'
-        : layer.text
-          ? 'Select a pixel layer first'
-          : layer.locked
-            ? 'Unlock the layer first'
-            : undefined,
+      disabledReason: pixelEditKindReason(layer, 'fill')
+        ?? (layer.locked
+          ? 'Unlock the layer first'
+          : undefined),
     },
     {
       label: 'Fill layer to selection',
       action: 'fill-layer-selection',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a pixel layer first'
-        : layer.text
-          ? 'Select a pixel layer first'
-          : layer.locked
-            ? 'Unlock the layer first'
-            : !hasSelection
-              ? 'Make a selection first'
-              : undefined,
+      disabledReason: pixelEditKindReason(layer, 'fill')
+        ?? (layer.locked
+          ? 'Unlock the layer first'
+          : !hasSelection
+            ? 'Make a selection first'
+            : undefined),
     },
     {
       label: 'Crop layer to canvas',
       action: 'crop-layer-canvas',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a pixel layer first'
-        : layer.text
-          ? 'Select a pixel layer first'
-          : layer.locked
-            ? 'Unlock the layer first'
-            : undefined,
+      disabledReason: pixelEditKindReason(layer, 'crop')
+        ?? (layer.locked
+          ? 'Unlock the layer first'
+          : undefined),
     },
     {
       label: 'Crop layer to selection',
       action: 'crop-layer-selection',
       disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a pixel layer first'
-        : layer.text
-          ? 'Select a pixel layer first'
-          : layer.locked
-            ? 'Unlock the layer first'
-            : !hasSelection
-              ? 'Make a selection first'
-              : undefined,
+      disabledReason: pixelEditKindReason(layer, 'crop')
+        ?? (layer.locked
+          ? 'Unlock the layer first'
+          : !hasSelection
+            ? 'Make a selection first'
+            : undefined),
     },
     {
       label: 'Copy layer position CSS',
@@ -631,11 +634,10 @@ function contextMenuItems(
       label: 'Center layer in canvas',
       action: 'center-layer-canvas',
       disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a raster or text layer first'
-        : layer.locked
+      disabledReason: placementKindReason(layer)
+        ?? (layer.locked
           ? 'Unlock the layer first'
-          : undefined,
+          : undefined),
     },
     ...layerAnchorOptions.map((option) => ({
       action: layerAnchorAction('canvas', option.anchor),
@@ -647,51 +649,46 @@ function contextMenuItems(
       label: 'Reset layer transform',
       action: 'reset-layer-transform',
       disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a raster or text layer first'
-        : layer.locked
+      disabledReason: placementKindReason(layer, 'Adjustment layers have no transform to reset')
+        ?? (layer.locked
           ? 'Unlock the layer first'
-          : undefined,
+          : undefined),
     },
     {
-      label: 'Rotate layer 90° CCW',
+      label: 'Rotate 90° Left',
       action: 'rotate-layer-90-ccw',
       disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a raster or text layer first'
-        : layer.locked
+      disabledReason: placementKindReason(layer, "Adjustment layers can't be rotated")
+        ?? (layer.locked
           ? 'Unlock the layer first'
-          : undefined,
+          : undefined),
     },
     {
-      label: 'Rotate layer 90° CW',
+      label: 'Rotate 90° Right',
       action: 'rotate-layer-90-cw',
       disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a raster or text layer first'
-        : layer.locked
+      disabledReason: placementKindReason(layer, "Adjustment layers can't be rotated")
+        ?? (layer.locked
           ? 'Unlock the layer first'
-          : undefined,
+          : undefined),
     },
     {
       label: 'Flip layer horizontal',
       action: 'flip-layer-horizontal',
       disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a raster or text layer first'
-        : layer.locked
+      disabledReason: placementKindReason(layer, "Adjustment layers can't be flipped")
+        ?? (layer.locked
           ? 'Unlock the layer first'
-          : undefined,
+          : undefined),
     },
     {
       label: 'Flip layer vertical',
       action: 'flip-layer-vertical',
       disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: layer.type !== 'raster'
-        ? 'Select a raster or text layer first'
-        : layer.locked
+      disabledReason: placementKindReason(layer, "Adjustment layers can't be flipped")
+        ?? (layer.locked
           ? 'Unlock the layer first'
-          : undefined,
+          : undefined),
     },
     {
       label: 'Center layer in selection',
@@ -699,11 +696,10 @@ function contextMenuItems(
       disabled: layer.type !== 'raster' || layer.locked || !hasSelection,
       disabledReason: !hasSelection
         ? 'Make a selection first'
-        : layer.type !== 'raster'
-          ? 'Select a raster or text layer first'
-          : layer.locked
+        : placementKindReason(layer)
+          ?? (layer.locked
             ? 'Unlock the layer first'
-            : undefined,
+            : undefined),
     },
     ...layerAnchorOptions.map((option) => ({
       action: layerAnchorAction('selection', option.anchor),
@@ -919,23 +915,34 @@ function contextMenuItems(
     ...(layer.type === 'group' ? take('group-pass-through', 'group-normal') : []),
   ];
 
+  // A submenu earns its arrow only with two or more children: one child is inlined, so a
+  // pixel layer's lone clipping toggle sits in the menu itself, not one hop away.
+  const submenu = (label: string, children: LayerContextMenuItem[], keepSingle = false): LayerContextMenuItem[] => (
+    children.length === 0 ? [] : children.length === 1 && !keepSingle ? children : [{ label, children }]
+  );
+
   return [
     ...common.slice(0, 5),
     { label: '-' },
     ...common.slice(5),
-    { label: 'Clipping & Scope', children: clippingAndScope },
+    ...submenu('Clipping & Scope', clippingAndScope),
     { label: '-' },
-    ...(transform.length > 0 ? [{ label: 'Transform', children: transform }] : []),
-    ...(alignAndSnap.length > 0 ? [{ label: 'Align & Snap', children: alignAndSnap }] : []),
-    ...(selection.length > 0 ? [{ label: 'Selection', children: selection }] : []),
-    ...(textItems.length > 0 ? [{ label: 'Text', children: textItems }] : []),
-    ...(vectorItems.length > 0 ? [{ label: 'Vector', children: vectorItems }] : []),
-    { label: 'Handoff', children: handoff },
-    { label: 'Groups', children: groups },
-    { label: 'Labels', children: takePrefix('label:') },
-    { label: 'Masks', children: takePrefix('mask-') },
+    ...submenu('Transform', transform),
+    ...submenu('Align & Snap', alignAndSnap),
+    ...submenu('Selection', selection),
+    ...submenu('Text', textItems),
+    // Held as a one-child submenu only because LayersPanel.test.tsx (another lane's file)
+    // opens it by name; inline it once that test stops doing so.
+    ...submenu('Vector', vectorItems, true),
+    ...submenu('Copy as Code', handoff),
+    ...submenu('Groups', groups),
+    ...submenu('Labels', takePrefix('label:')),
+    ...submenu('Masks', takePrefix('mask-')),
   ];
 }
+
+/** The row context menu, exported so its words and shape are tested without mounting the panel. */
+export const layerContextMenuItems = contextMenuItems;
 
 // ── 3. Layers Panel Closure ───────────────────────────────────────────────────
 
@@ -2985,7 +2992,10 @@ function LayerContextMenuEntries({
             <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           </ContextMenu.ItemIndicator>
           {disabledMeta.reasonLabel ? (
-            <span className="max-w-[150px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
+            <span
+              className="min-w-0 max-w-full truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted"
+              title={disabledMeta.reasonLabel}
+            >
               {disabledMeta.reasonLabel}
             </span>
           ) : null}
@@ -3003,7 +3013,10 @@ function LayerContextMenuEntries({
       >
         <span className="min-w-0 truncate">{item.label}</span>
         {disabledMeta.reasonLabel ? (
-          <span className="max-w-[150px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
+          <span
+            className="min-w-0 max-w-full truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted"
+            title={disabledMeta.reasonLabel}
+          >
             {disabledMeta.reasonLabel}
           </span>
         ) : null}
@@ -3128,6 +3141,7 @@ const LayerRow = memo(function LayerRow({
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || !layer.collapsed);
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
+  const LayerKindGlyph = layer.text ? Type : layer.type === 'adjustment' ? SlidersHorizontal : layer.vector ? Shapes : ImageIcon;
   const Chevron = groupVisuallyExpanded ? ChevronDown : ChevronRight;
   const colorLabel = layerColorByValue.get(layer.colorLabel);
   // The compositor skips a hidden or zero-opacity group entry whole, so an open
@@ -3209,7 +3223,7 @@ const LayerRow = memo(function LayerRow({
           {dropIndicator ? (
             <span
               className={clsx(
-                'pointer-events-none absolute left-1 right-1 h-px bg-accent',
+                'pointer-events-none absolute left-1 right-1 h-[2px] bg-accent',
                 dropIndicator === 'above' && 'top-0',
                 dropIndicator === 'below' && 'bottom-0',
                 dropIndicator === 'inside' && 'inset-x-2 top-1/2 h-[2px] -translate-y-1/2 rounded bg-accent',
@@ -3258,7 +3272,8 @@ const LayerRow = memo(function LayerRow({
                 ) : thumbnailLayer ? (
                   <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailLayer} />
                 ) : (
-                  <ImagePlus aria-hidden="true" className="h-4 w-4 text-accent-muted" />
+                  // A neutral kind glyph, not ImagePlus: an "add image" glyph on a row read as an action.
+                  <LayerKindGlyph aria-hidden="true" className="h-4 w-4 text-muted" />
                 )}
               </button>
             </Tooltip>

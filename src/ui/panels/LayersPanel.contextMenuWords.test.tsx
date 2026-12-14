@@ -1,0 +1,107 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+
+import { createDocument } from '@/model/Document';
+import { createAdjustmentLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+
+import { layerContextMenuItems } from './LayersPanel';
+
+type MenuItem = ReturnType<typeof layerContextMenuItems>[number];
+
+function walk(items: MenuItem[], visit: (item: MenuItem, depth: number) => void, depth = 0): void {
+  for (const item of items) {
+    visit(item, depth);
+    if (item.children) walk(item.children, visit, depth + 1);
+  }
+}
+
+function flatten(items: MenuItem[]): MenuItem[] {
+  const out: MenuItem[] = [];
+  walk(items, (item) => out.push(item));
+  return out;
+}
+
+const plate = createRasterLayer({ id: 'words-plate', name: 'Plate', width: 100, height: 80 });
+const pixels = createRasterLayer({ id: 'words-pixels', name: 'Pixels', width: 100, height: 80 });
+const text: Layer = {
+  ...createRasterLayer({ id: 'words-text', name: 'Caption', width: 100, height: 40 }),
+  text: createTextContent(100, 40),
+};
+const lockedText = { ...text, id: 'words-text-locked', name: 'Locked Caption', locked: true } satisfies Layer;
+const adjustment = createAdjustmentLayer({ name: 'Tone', width: 100, height: 80, effects: [] });
+
+function menuFor(layer: Layer, hasSelection = false): MenuItem[] {
+  const document = createDocument({
+    activeLayerId: layer.id,
+    id: 'words-document-' + layer.id,
+    layers: [plate, layer],
+    name: 'Words',
+    width: 100,
+    height: 80,
+  });
+  return layerContextMenuItems(document, layer, hasSelection, true, 1, false);
+}
+
+const cases: Array<[string, Layer]> = [
+  ['pixel layer', pixels],
+  ['text layer', text],
+  ['locked text layer', lockedText],
+  ['adjustment layer', adjustment],
+];
+
+describe('Layers row context menu words', () => {
+  it.each(cases)('has no submenu with exactly one child for a %s', (_name, layer) => {
+    for (const hasSelection of [false, true]) {
+      const single: string[] = [];
+      walk(menuFor(layer, hasSelection), (item) => {
+        if (item.children && item.children.length === 1) single.push(item.label);
+      });
+      expect(single).toEqual([]);
+    }
+  });
+
+  it.each(cases)('uses plain direction words and no jargon for a %s', (_name, layer) => {
+    const labels = flatten(menuFor(layer)).map((item) => item.label);
+    expect(labels.length).toBeGreaterThan(20);
+    expect(labels.filter((label) => /Handoff|\bCCW\b|\bCW\b/u.test(label))).toEqual([]);
+    expect(labels).toContain('Copy as Code');
+  });
+
+  it('names rotation by direction and the clipping toggle in sentence case', () => {
+    const labels = flatten(menuFor(pixels)).map((item) => item.label);
+    expect(labels).toEqual(expect.arrayContaining(['Rotate 90° Left', 'Rotate 90° Right', 'Create clipping mask']));
+    expect(labels).not.toContain('Create Clipping Mask');
+  });
+
+  it.each([
+    ['text layer', text],
+    ['locked text layer', lockedText],
+    ['adjustment layer', adjustment],
+  ] as Array<[string, Layer]>)('never tells a %s to select a pixel layer', (_name, layer) => {
+    for (const hasSelection of [false, true]) {
+      const items = flatten(menuFor(layer, hasSelection));
+      const disabled = items.filter((item) => item.disabled);
+      expect(disabled.length).toBeGreaterThan(0);
+      for (const item of disabled) {
+        expect(item.disabledReason, item.label).toBeTruthy();
+        expect(item.disabledReason, item.label).not.toMatch(/pixel layer/iu);
+        if (layer.type === 'adjustment') expect(item.disabledReason, item.label).not.toMatch(/raster or text/iu);
+      }
+    }
+  });
+
+  it('names the layer kind in fill and crop reasons', () => {
+    const textItems = flatten(menuFor(text, true));
+    const reason = (items: MenuItem[], action: string) => items.find((item) => item.action === action)?.disabledReason;
+    expect(reason(textItems, 'fill-layer-canvas')).toBe("Text layers can't be filled; rasterize first");
+    expect(reason(textItems, 'crop-layer-selection')).toBe("Text layers can't be cropped; rasterize first");
+    const adjustmentItems = flatten(menuFor(adjustment, true));
+    expect(reason(adjustmentItems, 'fill-layer-canvas')).toMatch(/^Adjustment layers/u);
+    expect(reason(adjustmentItems, 'rotate-layer-90-cw')).toMatch(/^Adjustment layers/u);
+    // A pixel layer stays enabled: only the words changed, not what is allowed.
+    const pixelItems = flatten(menuFor(pixels, true));
+    for (const action of ['fill-layer-canvas', 'crop-layer-selection', 'rotate-layer-90-cw', 'fit-layer-canvas']) {
+      expect(pixelItems.find((item) => item.action === action)?.disabled, action).toBe(false);
+    }
+  });
+});
