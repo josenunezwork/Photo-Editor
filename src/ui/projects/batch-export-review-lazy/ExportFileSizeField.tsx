@@ -27,7 +27,7 @@ export function parseExportFileSizeInput(text: string): ExportFileSizeInput {
  * Reports invalid text through `onInvalidChange` so the dialog can refuse to export.
  */
 export function ExportFileSizeField({
-  id, format, maxFileKb, onChange, onInvalidChange, labelClassName, fieldClassName, metaClassName,
+  id, format, maxFileKb, onChange, onInvalidChange, labelClassName, fieldClassName, metaClassName, helpOutside = false,
 }: {
   readonly id: string;
   readonly format: BatchExportFormat;
@@ -37,6 +37,11 @@ export function ExportFileSizeField({
   readonly labelClassName: string;
   readonly fieldClassName: string;
   readonly metaClassName: string;
+  /**
+   * The caller shows `COPY.help` itself with the id `${id}-help` (inside its Details), so the field drops its own
+   * line; the input still names that paragraph in `aria-describedby`. A refusal always shows here.
+   */
+  readonly helpOutside?: boolean;
 }) {
   const [text, setText] = useState(() => maxFileKb?.toString() ?? '');
   const parsed = parseExportFileSizeInput(text);
@@ -76,7 +81,7 @@ export function ExportFileSizeField({
       />
       {invalid
         ? <p className="text-[11px] leading-4 text-primary" id={`${id}-help`} role="alert">{COPY.invalid}</p>
-        : <p className={metaClassName} id={`${id}-help`}>{COPY.help}</p>}
+        : helpOutside ? null : <p className={metaClassName} id={`${id}-help`}>{COPY.help}</p>}
     </div>
   );
 }

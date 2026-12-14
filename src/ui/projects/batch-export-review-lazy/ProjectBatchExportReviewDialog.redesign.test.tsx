@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+import * as TooltipPrimitive from '@radix-ui/react-tooltip';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { LibraryDocumentRef } from '@/lib/library/types';
+
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import { EXPORT_LAYOUT_COPY, ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
+
+const photos: LibraryDocumentRef[] = Array.from({ length: 30 }, (_, index) => ({
+  id: `photo-${index}`, title: `photo-${index}.png`, width: 100, height: 100, layerCount: 1, thumbnail: null, addedAt: 1,
+  source: { kind: 'snapshot', tileDocumentId: `snap-${index}`, fidelity: 'editable' },
+}));
+
+function show() {
+  return render(
+    <ProjectBatchExportReviewDialog
+      documents={photos} scope="All photos" lookStates={new Map()} lookStatus="ready" hasLookReview={false}
+      onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue" scopeOptions={[{ id: 'all', documents: photos }]}
+    />,
+    { wrapper: TooltipPrimitive.Provider },
+  );
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('Export Photos dialog language', () => {
+  it('keeps the intro as the description, shows the photos in scope and offers formats as cards', () => {
+    show();
+    const dialog = screen.getByRole('dialog', { name: COPY.projectTitle, description: COPY.description });
+    expect(document.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    const strip = within(dialog).getByRole('list', { name: EXPORT_LAYOUT_COPY.previewLabel });
+    const items = within(strip).getAllByRole('listitem');
+    expect(items).toHaveLength(7);
+    expect(items[6]!.textContent).toContain('+24');
+    const formats = within(within(dialog).getByRole('radiogroup', { name: COPY.formatLabel })).getAllByRole('radio');
+    expect(formats.map(card => card.textContent)).toEqual((['jpeg', 'png', 'webp'] as const)
+      .map(format => COPY.formats[format] + EXPORT_LAYOUT_COPY.formatHints[format]));
+    expect(formats.filter(card => card.getAttribute('aria-checked') === 'true')).toHaveLength(1);
+  });
+
+  it('moves the size helpers under Details and keeps the file-size help tied to its field', () => {
+    show();
+    const limit = screen.getByLabelText(COPY.fileSize.label);
+    const help = document.getElementById(limit.getAttribute('aria-describedby')!)!;
+    expect(help.textContent).toBe(COPY.fileSize.help);
+    expect(help.closest('details')).not.toBeNull();
+    const details = document.querySelector('[data-batch-export-size-details]')!;
+    expect(details.textContent).toContain(COPY.jpegBackgroundHelp);
+  });
+
+  it('collapses naming to one field with the filename preview beside it; suffix and subfolder sit under More options', () => {
+    show();
+    const preview = document.querySelector('[data-batch-export-preview]')!;
+    const names = screen.getByRole('group', { name: COPY.groups.names });
+    expect(names.contains(preview)).toBe(true);
+    const more = document.querySelector('[data-batch-export-also-write]')!;
+    expect(more.contains(screen.getByLabelText(COPY.suffixLabel))).toBe(true);
+    expect(names.contains(screen.getByLabelText(COPY.suffixLabel))).toBe(false);
+  });
+
+  it('saves a preset from the footer link, which opens the name field in the preset row', async () => {
+    show();
+    const link = document.querySelector<HTMLButtonElement>('[data-batch-export-save-preset]')!;
+    expect(link.textContent).toBe(COPY.presets.save);
+    expect(link.className).not.toContain('bg-action');
+    await userEvent.setup().click(link);
+    expect(screen.getByRole('textbox', { name: COPY.presets.nameLabel })).toBe(document.activeElement);
+  });
+});

@@ -29,7 +29,7 @@ function renderDialog(onConfirm = vi.fn()) {
 }
 
 const presetSelect = () => screen.getByRole('combobox', { name: COPY.presets.label }) as HTMLSelectElement;
-const formatSelect = () => screen.getByRole('combobox', { name: COPY.formatLabel });
+const formatSelect = () => screen.getByRole('radiogroup', { name: COPY.formatLabel }).querySelector('[aria-checked="true"]')!;
 
 async function saveAs(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(screen.getByRole('button', { name: COPY.presets.save }));
