@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "88262125a021b40a414caaf0eae46d839b416787",
-  "editorRevision": "88262125a021b40a414caaf0eae46d839b416787",
+  "qualifiedBase": "8e6e40b9e3bf338eef4ebaa2a2b3f8f90df3ea0a",
+  "editorRevision": "8e6e40b9e3bf338eef4ebaa2a2b3f8f90df3ea0a",
   "files": [
     {
       "path": "index.html",
@@ -16736,8 +16736,8 @@
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/GradientRampReview.tsx",
-      "sha256": "117513f02b4a670967e8906bc2ee0af7a28e94f1283d316dec57ef03b1ce15fe",
-      "bytes": 13976
+      "sha256": "893843906d7a247dc428018b5e4d559a77d0f5457da8c907f4d37d7c7ac7e5a5",
+      "bytes": 15477
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/gradientRampReviewCopy.ts",
