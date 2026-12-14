@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1bfebbfeb9cb4ed39d498813f55d3ce4cd84f188",
-  "editorRevision": "1bfebbfeb9cb4ed39d498813f55d3ce4cd84f188",
+  "qualifiedBase": "b2902834d1f3ed6e915d57e395ac5ba26149b746",
+  "editorRevision": "b2902834d1f3ed6e915d57e395ac5ba26149b746",
   "files": [
     {
       "path": "index.html",
@@ -7816,8 +7816,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAnnotatedImage.ts",
-      "sha256": "04cd2f468700c297814bf271f9197a3f6dffc840c3e19af8db4507707c7a46d9",
-      "bytes": 19278
+      "sha256": "780a0ddac17440bec8e5f1547cb9b3fe141f8cb70f00615d6eebcd8f7a16c4a3",
+      "bytes": 19298
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
@@ -7891,8 +7891,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedProjectRun.ts",
-      "sha256": "812941cddf63a2771d3ae31d046fe50084df7b076327246e5a69600dd2fe9f4f",
-      "bytes": 6657
+      "sha256": "e340e0064126c42a8619461ff4a460e90008941918e1c16270f7e02806276ffc",
+      "bytes": 6912
     },
     {
       "path": "src/lib/automation/recorded/recordedReplay.ts",
@@ -7906,8 +7906,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedRoleAtlas.ts",
-      "sha256": "e1e645966d13d9e683d47b961d1bbbb7e496aa602b4439fde349c60a51668797",
-      "bytes": 17162
+      "sha256": "3e7a2bdbcf03b86e125dd835c1f934edd06ee5aac864dbe7482b01ebc9e6b32e",
+      "bytes": 18592
     },
     {
       "path": "src/lib/automation/recorded/recordedSteer.ts",
@@ -7921,8 +7921,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "f2c2372cf6785bbd7d68d844c8f391de4fe807216f653aef82c9152f0f5131be",
-      "bytes": 16937
+      "sha256": "ec2b75e497463e889e655a6436e0d8dcbf028036e3e21eb72735835a1997df9e",
+      "bytes": 19567
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
