@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2cd98225ba16003264e0bce6d014bd52e7029740",
-  "editorRevision": "2cd98225ba16003264e0bce6d014bd52e7029740",
+  "qualifiedBase": "10df0962637aa1f72430cc494a24296f01b20af8",
+  "editorRevision": "10df0962637aa1f72430cc494a24296f01b20af8",
   "files": [
     {
       "path": "index.html",
@@ -17566,13 +17566,13 @@
     },
     {
       "path": "src/ui/primitives/ConfirmDialog.tsx",
-      "sha256": "39ae23ecbe0567f84c8929fed31a83cff2513428c4ca664f387f25f4cd8c6d3a",
-      "bytes": 4996
+      "sha256": "6c41231e188615c5259139f7857948a6ab8166e92e9c43140281a78b38da83e8",
+      "bytes": 6638
     },
     {
       "path": "src/ui/primitives/Dialog.tsx",
-      "sha256": "db9b97f37ef45cc829c0d4559125ba9bb83df1fe58723fd31fc973aa31818856",
-      "bytes": 9469
+      "sha256": "80b39bfd48910590f52fd714c891a1661e13ded4b34be494f7009a09fa425dbf",
+      "bytes": 11254
     },
     {
       "path": "src/ui/primitives/DraftNumberInput.tsx",
@@ -17656,8 +17656,13 @@
     },
     {
       "path": "src/ui/primitives/dialogLayout.tsx",
-      "sha256": "82064010972bcab248e81ef8211e705b1d63c5a9b0c82edffb0b57a2cefcb4bd",
-      "bytes": 6265
+      "sha256": "c7ccd7d3c122ea6302279ca9cb0fa76f729bf1f0c410e7d2d71a98735c791fa5",
+      "bytes": 9096
+    },
+    {
+      "path": "src/ui/primitives/dialogParts.tsx",
+      "sha256": "5daf807559b3b08013ba3b392f8478fab20a0b663f33f4ed5f2e615db84fdfe6",
+      "bytes": 12714
     },
     {
       "path": "src/ui/primitives/draftInput.ts",
