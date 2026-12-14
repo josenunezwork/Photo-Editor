@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a5cb5dbf67faa1b3d4537046a2cf3512a1ac2778",
-  "editorRevision": "a5cb5dbf67faa1b3d4537046a2cf3512a1ac2778",
+  "qualifiedBase": "47944ac61d2d41f5bc677540e3bb0c019e37f6d7",
+  "editorRevision": "47944ac61d2d41f5bc677540e3bb0c019e37f6d7",
   "files": [
     {
       "path": "index.html",
@@ -8611,8 +8611,8 @@
     },
     {
       "path": "src/lib/effect/effectMeta.ts",
-      "sha256": "6bc9d7e4f233789dabd49fa1ec77feda208c2a65f55488772c6acefb3b9c6f83",
-      "bytes": 5754
+      "sha256": "89aa934d85322e5d2dc3b725a42582f209256874592b1262c1dec2135ebfee00",
+      "bytes": 5739
     },
     {
       "path": "src/lib/effect/effectParamLabels.ts",
