@@ -1,5 +1,5 @@
 import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, ListX, Lock, MapPin, Pencil, Save, ScanSearch, Signpost, Sparkles, Trash2, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
-import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import {
   RECORDED_STEP_STATUS_COPY,
@@ -9,6 +9,7 @@ import { saveRecordedAutomation } from '@/lib/automation/recorded/recordedAutoma
 import { RECORDED_AUTOMATION_LIMITS, type RecordedConstraintV1, type RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { recordedAutomationFileTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
+import { OPEN_SETTINGS_EVENT } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -60,6 +61,7 @@ import {
   recordedSentUnmappedPhrasesV1,
   recordedUnmappedChipV1,
   recordedCheckViewV1,
+  recordedSteerSavedTextV1,
 } from './recordedSheetModel';
 import { RECORDED_STEER_ASK_COPY } from './recordedSheetModel';
 
@@ -269,7 +271,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   // The guide as last rendered, so a model's answer is read against what the person sees.
   const guideRef = useRef<{ text: string; constraints: readonly RecordedConstraintV1[] }>({ text: '', constraints: [] });
   const [suggestions, setSuggestions] = useState<readonly RecordedCheckSuggestionV1[]>([]);
-  const onModelDecided = useCallback((update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]) => {
+  const onModelDecided = useCallback((update: (current: readonly RecordedStepV1[]) => RecordedStepV1[]): number => {
     const before = stepsRef.current;
     // A place that goes against the guide is never applied: that step stays to decide, the place comes back marked.
     const { steps: after, withheld } = recordedDecidedWithinGuideV1(before, update(before), guideRef.current.text, guideRef.current.constraints);
@@ -277,10 +279,11 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     setSteps(after);
     const decided = modelDecidedStepIdsV1(before, after);
     if (decided.length > 0) setModelDecided((current) => new Set([...current, ...decided]));
-    if (withheld.length > 0) {
-      const ids = new Set(withheld.map((entry) => entry.stepId));
-      setSuggestions((current) => [...current.filter((entry) => !ids.has(entry.stepId)), ...withheld]);
-    }
+    // A step now decided drops any mark left from an earlier answer; a withheld place replaces the old one.
+    const ids = new Set([...decided, ...withheld.map((entry) => entry.stepId)]);
+    if (ids.size > 0) setSuggestions((current) => [...current.filter((entry) => !ids.has(entry.stepId)), ...withheld]);
+    // The card says how many steps the model decided: only those actually applied.
+    return decided.length;
   }, []);
   const [steerText, setSteerText] = useState('');
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
@@ -295,11 +298,30 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [askOpen, setAskOpen] = useState(false);
   // Remounts the ask cards so they list the models again (after "Set up a model…" and a trip to Accounts).
   const [probe, setProbe] = useState(0);
-  const setUpPending = useRef(false);
-  const onSetUp = useCallback(() => { setUpPending.current = true; }, []);
+  // idle → armed (Set up a model…, Settings… or Cmd+,) → away (focus went outside the sheet, e.g. into Accounts) →
+  // focus back in the sheet lists the models again. Focus moving inside the sheet while armed changes nothing.
+  const setUp = useRef<'idle' | 'armed' | 'away'>('idle');
+  const sheetRoot = useRef<HTMLDivElement | null>(null);
+  const onSetUp = useCallback(() => { setUp.current = 'armed'; }, []);
+  useEffect(() => {
+    const arm = () => { if (setUp.current === 'idle') setUp.current = 'armed'; };
+    const key = (event: KeyboardEvent) => { if (event.key === ',' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) arm(); };
+    const focusIn = (event: FocusEvent) => {
+      const root = sheetRoot.current;
+      if (setUp.current === 'armed' && root && event.target instanceof Node && !root.contains(event.target)) setUp.current = 'away';
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, arm);
+    window.addEventListener('keydown', key);
+    document.addEventListener('focusin', focusIn);
+    return () => {
+      window.removeEventListener(OPEN_SETTINGS_EVENT, arm);
+      window.removeEventListener('keydown', key);
+      document.removeEventListener('focusin', focusIn);
+    };
+  }, []);
   const reprobeAfterSetUp = () => {
-    if (!setUpPending.current) return;
-    setUpPending.current = false;
+    if (setUp.current !== 'away') return;
+    setUp.current = 'idle';
     setProbe((value) => value + 1);
   };
   const dropSuggestion = (stepId: string) => setSuggestions((current) => current.filter((entry) => entry.stepId !== stepId));
@@ -318,8 +340,10 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   }, []);
   const onSendingChange = useCallback((on: boolean) => setSendingCount((count) => Math.max(0, count + (on ? 1 : -1))), []);
   const steer = useMemo(() => withKeptModelRulesV1(recordedSteerViewV1(steerText, steps, removed), keptRules), [steerText, steps, removed, keptRules]);
-  guideRef.current = { text: steerText, constraints: steer.constraints };
-  const sentPhrases = useMemo(() => recordedSentUnmappedPhrasesV1(sendLog), [sendLog]);
+  // The guide as it would be saved: a phrase whose every rule chip was removed no longer counts.
+  const guideText = useMemo(() => recordedSteerSavedTextV1(steerText, steps, removed), [steerText, steps, removed]);
+  guideRef.current = { text: guideText, constraints: steer.constraints };
+  const sentPhrases = useMemo(() => recordedSentUnmappedPhrasesV1(sendLog, steer.unmapped), [sendLog, steer.unmapped]);
   const undecided = needsDecisionCountV1(steps);
   const latestCompile = latestSendOfKindV1(sendLog, 'compile');
   const latestSteer = latestSendOfKindV1(sendLog, 'steer');
@@ -411,6 +435,14 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     saved: savedDraft === draft,
   });
   const sectionIds = { record: useId(), guide: useId(), check: useId(), try: useId(), save: useId() } as const;
+  // The cards remounted under the button that had focus: put focus back on the ask section, never on the page.
+  useEffect(() => {
+    if (probe === 0) return;
+    const root = sheetRoot.current;
+    const active = document.activeElement;
+    if (root && active && root.contains(active)) return;
+    document.getElementById(sectionIds.check)?.querySelector<HTMLElement>('select, button:not([disabled]), h3')?.focus({ preventScroll: true });
+  }, [probe, sectionIds.check]);
   const goTo = (key: RecordedRailKeyV1) => {
     const section = document.getElementById(sectionIds[key]);
     if (!section) return;
@@ -432,7 +464,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     >
       <RecordedAskSetUpContextV1.Provider value={onSetUp}>
       {/* Focus coming back into the sheet after "Set up a model…" means Accounts closed: list the models again. */}
-      <div className="space-y-4" onFocusCapture={reprobeAfterSetUp}>
+      <div className="space-y-4" onFocusCapture={reprobeAfterSetUp} ref={sheetRoot}>
         <div className="space-y-3">
           <label className="flex items-center gap-1.5 rounded border border-transparent px-1 hover:border-border focus-within:border-border" id={sectionIds.save}>
             <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
@@ -463,6 +495,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                     onBinding={(index) => {
                       const choice = stepBindingChoicesV1(step)[index];
                       touch(step.id);
+                      dropSuggestion(step.id);
                       if (choice) setSteps((current) => withStepBindingV1(current, step.id, choice));
                     }}
                     onDelete={() => { touch(step.id); dropSuggestion(step.id); setSteps((current) => withoutStepV1(current, step.id)); }}
@@ -471,14 +504,17 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
                       const chosen = suggestions.find((entry) => entry.stepId === step.id);
                       touch(step.id);
                       dropSuggestion(step.id);
-                      if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
+                      // A withheld decide answer goes in as the model made it (a found object's noun included).
+                      const made = chosen?.step;
+                      if (made) setSteps((current) => current.map((entry) => (entry.id === step.id ? made : entry)));
+                      else if (chosen) setSteps((current) => withStepBindingV1(current, step.id, chosen.binding));
                     }}
                     locked={sending}
                     step={step}
                     suggestion={suggestions.find((entry) => entry.stepId === step.id) ?? null}
                     conflict={(() => {
                       const offered = suggestions.find((entry) => entry.stepId === step.id);
-                      return offered ? recordedGuideConflictV1(step, offered.binding, steerText, steer.constraints, steps) : null;
+                      return offered ? recordedGuideConflictV1(step, offered.binding, guideText, steer.constraints, steps) : null;
                     })()}
                   />
                 );

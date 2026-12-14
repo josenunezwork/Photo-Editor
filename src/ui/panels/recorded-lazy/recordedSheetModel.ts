@@ -16,7 +16,7 @@ import {
   type RecordedStepV1,
 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { normalizeRecordedSteerTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
-import { sayRoleLayerV1 } from '@/lib/automation/recorded/recordedGeneralize';
+import { RECORDED_GENERALIZE_THRESHOLDS, sayRoleLayerV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { parseRecordedSteerV1, splitRecordedSteerPhrasesV1 } from '@/lib/automation/recorded/recordedSteer';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Command } from '@/state/history';
@@ -584,10 +584,10 @@ export function askWaitingCopyV1(seconds: number): string {
   return 'Waiting for the model… ' + Math.max(0, Math.floor(seconds)) + ' s';
 }
 
-/** "Ask a model to understand these": the not understood phrases only, never a picture or the steps. */
 /** The sheet's one way into the model asks: it opens both the guide card and the places card. */
 export const RECORDED_ASK_ONE_OPEN_V1 = 'Ask a model to understand your guide and check where each step goes';
 
+/** "Ask a model to understand these": the not understood phrases only, never a picture or the steps. */
 export const RECORDED_STEER_ASK_COPY = Object.freeze({
   open: RECORDED_ASK_ONE_OPEN_V1,
   title: 'What do these mean?',
@@ -702,6 +702,11 @@ export interface RecordedCheckSuggestionV1 {
   readonly binding: RecordedBindingV1;
   /** The model's own one line for this step at that place, when it gave one. */
   readonly say?: string;
+  /**
+   * A decide answer held back because it goes against the guide: the step exactly as the model made it (a found
+   * object's noun included), which Use this puts in place as is.
+   */
+  readonly step?: RecordedStepV1;
 }
 
 /** The line for a check with no suggestion: says how many of the asked steps the model answered, never more. */
@@ -734,18 +739,30 @@ export function recordedCheckSuggestionsV1(
 // --- Guide conflicts -------------------------------------------------------------------------------
 
 type GuidePartV1 = 'product' | 'background';
-const PRODUCT_WORD = /\b(products?|items?|subjects?|objects?)\b/iu;
 const BACKGROUND_WORD = /\b(backgrounds?|backdrops?)\b/iu;
-const NEGATION = /\b(never|not|don['’]?t|do not|avoid|without|except|leave)\b/iu;
-const ONLY_THEN_PART = /\bonly\s+(?:[\p{L}'’-]+\s+){0,3}?(?:the\s+)?(products?|items?|subjects?|objects?|backgrounds?|backdrops?)\b/iu;
+const NEGATION = /\b(never|not|don['’]?t|do not|avoid|without|except)\b/giu;
+const PART_WORD = /\b(products?|items?|subjects?|objects?|backgrounds?|backdrops?)\b/iu;
+const LEAVE_ALONE = /\bleave\s+(?:the\s+)?(products?|items?|subjects?|objects?|backgrounds?|backdrops?)\s+(?:alone|as it is|as is|untouched|unchanged)\b/iu;
+/** "Only" then at most two words (a verb, "the") and a part; a count or "photos" in between makes it a photo rule. */
+const ONLY_THEN_PART = /\bonly\s+(?:(?!(?:one|a|an|single|photos?|images?|pictures?|shots?|with|if|when)\b)[\p{L}'’-]+\s+){0,2}(products?|items?|subjects?|objects?|backgrounds?|backdrops?)\b/iu;
+const PHOTO_RULE = /\b(photos?|images?|pictures?|shots?|margin|padding|one|single|two|more than|\d+)\b/iu;
 const PRODUCT_ROLES: ReadonlySet<string> = new Set(['subject', 'interior-holes', 'full-frame']);
 const BACKGROUND_ROLES: ReadonlySet<string> = new Set(['backdrop', 'wall', 'floor', 'full-frame']);
+/** Roles that are the whole of a part, so "everything except" one of them leaves none of that part. */
+const WHOLE_PART_ROLES: Readonly<Record<GuidePartV1, ReadonlySet<string>>> = {
+  product: new Set(['subject', 'full-frame']),
+  background: new Set(['backdrop', 'full-frame']),
+};
 
 function partOfWord(word: string): GuidePartV1 {
   return BACKGROUND_WORD.test(word) ? 'background' : 'product';
 }
 
-/** What one guide phrase rules out, read clause by clause: "only the backdrop" and "never the product" both rule out the product. */
+/**
+ * What one guide phrase rules out, read clause by clause: "only the backdrop" and "never the product" both rule out the
+ * product. A negation rules out only the first part word after it ("the product and not the background" rules out the
+ * background). A clause about photos, counts or margins ("Only photos with one product") is not a place rule.
+ */
 function guideForbidsV1(phrase: string): ReadonlySet<GuidePartV1> {
   const forbids = new Set<GuidePartV1>();
   for (const clause of phrase.split(/[,;:]|\bbut\b/iu)) {
@@ -754,9 +771,13 @@ function guideForbidsV1(phrase: string): ReadonlySet<GuidePartV1> {
       forbids.add(partOfWord(only[1]!) === 'product' ? 'background' : 'product');
       continue;
     }
-    if (!NEGATION.test(clause)) continue;
-    if (PRODUCT_WORD.test(clause)) forbids.add('product');
-    if (BACKGROUND_WORD.test(clause)) forbids.add('background');
+    const alone = LEAVE_ALONE.exec(clause);
+    if (alone) forbids.add(partOfWord(alone[1]!));
+    if (PHOTO_RULE.test(clause)) continue;
+    for (const negation of clause.matchAll(NEGATION)) {
+      const after = PART_WORD.exec(clause.slice((negation.index ?? 0) + negation[0].length));
+      if (after) forbids.add(partOfWord(after[1]!));
+    }
   }
   return forbids;
 }
@@ -770,8 +791,10 @@ function whereCoversV1(where: unknown, part: GuidePartV1): boolean | null {
     return (part === 'product' ? BACKGROUND_ROLES : PRODUCT_ROLES).has(record.role) ? false : null;
   }
   if ('not' in record) {
-    const inner = whereCoversV1(record.not, part);
-    return inner === null ? null : !inner;
+    // Everything except X takes in the part unless X is the whole part (or the whole photo).
+    const inner = record.not as Record<string, unknown> | null;
+    if (!inner || typeof inner !== 'object' || typeof inner.role !== 'string') return null;
+    return !(WHOLE_PART_ROLES[part].has(inner.role));
   }
   if (Array.isArray(record.union)) {
     const each = record.union.map((entry) => whereCoversV1(entry, part));
@@ -785,7 +808,12 @@ function whereCoversV1(where: unknown, part: GuidePartV1): boolean | null {
 export function recordedBindingCoversV1(binding: RecordedBindingV1, part: GuidePartV1): boolean | null {
   if (binding.kind === 'role') return 'kind' in binding.where ? (part === 'product' ? null : false) : whereCoversV1(binding.where, part);
   if (binding.kind === 'relative-box' && binding.of === 'canvas') {
-    return binding.x0 <= 0 && binding.y0 <= 0 && binding.x1 >= 1 && binding.y1 >= 1 ? true : null;
+    const eps = RECORDED_GENERALIZE_THRESHOLDS.insideEpsilon;
+    return binding.x0 <= eps && binding.y0 <= eps && binding.x1 >= 1 - eps && binding.y1 >= 1 - eps ? true : null;
+  }
+  // A box measured on a part lies on that part.
+  if (binding.kind === 'relative-box' && typeof binding.of === 'object') {
+    return whereCoversV1({ role: binding.of.role }, part) === true ? true : null;
   }
   return null;
 }
@@ -810,6 +838,8 @@ export function recordedGuideConflictV1(
   }
   if (step.kind !== 'role-layer') return null;
   for (const phrase of splitRecordedSteerPhrasesV1(steerText)) {
+    // A phrase this device understood is a rule chip; its own rule (a pin above) is what it says about places.
+    if (parseRecordedSteerV1(phrase, steps).constraints.some((constraint) => constraint.kind !== 'unmapped')) continue;
     for (const part of guideForbidsV1(phrase)) {
       if (recordedBindingCoversV1(binding, part) === true) return phrase.replace(/[.!?;\s]+$/u, '');
     }
@@ -834,7 +864,7 @@ export function recordedDecidedWithinGuideV1(
     const was = previous.get(step.id);
     if (!decided.has(step.id) || !was) return step;
     if (recordedGuideConflictV1(step, step.binding, steerText, constraints, after) === null) return step;
-    withheld.push({ stepId: step.id, binding: structuredClone(step.binding), ...(step.say !== was.say ? { say: step.say } : {}) });
+    withheld.push({ stepId: step.id, binding: structuredClone(step.binding), step, ...(step.say !== was.say ? { say: step.say } : {}) });
     return was;
   });
   return { steps: withheld.length > 0 ? steps : after, withheld };
@@ -844,11 +874,15 @@ export function recordedDecidedWithinGuideV1(
  * The Not understood phrases a steering send carried, or may have (pressed and not known to have stayed here). A
  * phrase in this set is shown as sent; every other one as not sent.
  */
-export function recordedSentUnmappedPhrasesV1(log: readonly RecordedSendLogEntryV1[]): ReadonlySet<string> {
+export function recordedSentUnmappedPhrasesV1(log: readonly RecordedSendLogEntryV1[], shown: readonly string[] = []): ReadonlySet<string> {
   const sent = new Set<string>();
   for (const entry of log) {
-    if (entry.kind !== 'steer' || entry.status === 'not-sent') continue;
+    if (entry.status === 'not-sent') continue;
     for (const phrase of entry.phrases ?? []) sent.add(phrase);
+    // Whatever card sent it: a phrase whose words are in the text that left counts as sent.
+    for (const phrase of shown) {
+      if (entry.text.includes(phrase) || entry.text.includes(JSON.stringify(phrase).slice(1, -1))) sent.add(phrase);
+    }
   }
   return sent;
 }

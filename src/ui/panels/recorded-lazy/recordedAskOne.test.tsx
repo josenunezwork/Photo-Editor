@@ -108,7 +108,7 @@ it('a decide answer against the guide is withheld: the step stays to decide and 
   const after = [{ ...brighten('decided'), binding: structuredClone(WHOLE) } as RecordedStepV1];
   const kept = recordedDecidedWithinGuideV1(before, after, GUIDE, []);
   expect(kept.steps[0]!.status).toBe('needs-decision');
-  expect(kept.withheld).toEqual([{ stepId: 'b1', binding: WHOLE }]);
+  expect(kept.withheld).toMatchObject([{ stepId: 'b1', binding: WHOLE }]);
   expect(recordedDecidedWithinGuideV1(before, after, '', []).steps).toBe(after);
 });
 
@@ -190,7 +190,11 @@ it('finding 4: no model offers "Set up a model…" on the desktop, opens Account
     state.sources = [{ id: 'claude', kind: 'cli', label: 'CLI-A', billing: 'own-account', availability: 'offered' }];
     fireEvent.click(setUp);
     expect(opened).toHaveBeenCalledTimes(1);
-    // Accounts closes and focus comes back into the sheet.
+    // Focus goes to Accounts (outside the sheet), then Accounts closes and focus comes back into the sheet.
+    const outside = document.createElement('input');
+    document.body.appendChild(outside);
+    fireEvent.focusIn(outside);
+    outside.remove();
     fireEvent.focus(screen.getByPlaceholderText(RECORDED_SHEET_COPY.guidePlaceholder));
     await waitFor(() => expect(state.listed).toBeGreaterThan(listedAtOpen));
     console.info('[rec-askone] model lists: at open ' + String(listedAtOpen) + ', after set up ' + String(state.listed));
