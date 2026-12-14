@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "da5cb96ce18884a22cf663f2aea492a31727a28e",
-  "editorRevision": "da5cb96ce18884a22cf663f2aea492a31727a28e",
+  "qualifiedBase": "8135175ad6297678ecca465c19131005c362601a",
+  "editorRevision": "8135175ad6297678ecca465c19131005c362601a",
   "files": [
     {
       "path": "index.html",
@@ -17866,8 +17866,8 @@
     },
     {
       "path": "src/ui/projects/ProjectEditDialogs.tsx",
-      "sha256": "dac3336f142e3f9db2418a561f67faa0e32c1ccae487c6799febe3ad155bec02",
-      "bytes": 5411
+      "sha256": "005512b672c491048829b5fea5ef57724b83480cb0894840456609e9e3b3eef0",
+      "bytes": 5502
     },
     {
       "path": "src/ui/projects/ProjectEngineStatusLazy.tsx",
@@ -17936,8 +17936,8 @@
     },
     {
       "path": "src/ui/projects/ProjectPhotoRename.tsx",
-      "sha256": "a3d764b3a3fdeed660f6c2a6fa7f15e9d80e3d1b35eb46bd3e35b58330642bad",
-      "bytes": 5194
+      "sha256": "c6d3a6dac817c76eca2982aef1b3df290b77ef01999c431ca6d652fd51ef5392",
+      "bytes": 5506
     },
     {
       "path": "src/ui/projects/ProjectQuickLook.tsx",
@@ -18316,8 +18316,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
-      "sha256": "0e5e9b29093101ebf52905fec3288371d126829b52513ca7a2f74fe5902ff50d",
-      "bytes": 59497
+      "sha256": "abde783f7592e5280c929ae612a77e410c297da7395f70bd2bccb920386c72b8",
+      "bytes": 59744
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilies.ts",
@@ -18376,8 +18376,8 @@
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog.tsx",
-      "sha256": "3ab9e0a02873b465218e6b917e20d91459996f2caa7349c1e4eb2222d57795c0",
-      "bytes": 30302
+      "sha256": "598ca074333de3b958c657f98ead221d8812cc9e165c725e14d6fc4b4619507b",
+      "bytes": 30563
     },
     {
       "path": "src/ui/projects/marketplace-batch-lazy/marketplaceBatchCopy.ts",
@@ -18451,8 +18451,8 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectProductListDialog.tsx",
-      "sha256": "e8f02735b8f172fcc9a41e121177312bd6cd24aa556f8477ed189226659ca2dd",
-      "bytes": 31082
+      "sha256": "9dc316053c7dc06c3321e79959f06ca3566db28012e6bd3730ea08e5de15edd9",
+      "bytes": 31598
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectSubsetDialog.tsx",
