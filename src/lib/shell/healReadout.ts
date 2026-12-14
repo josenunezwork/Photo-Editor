@@ -22,10 +22,10 @@ export function healEffectiveDiameter(brushSize: number, automatic = false): num
   return Math.min(healMaxDiameter(automatic), Math.max(1, brushSize));
 }
 
-/** The softest edge automatic healing uses; mirrors the clamp at `useCanvasInteraction.ts:3556`. */
+/** The softest edge automatic healing uses; mirrors the `hard` clamp in `useCanvasInteraction.ts`. */
 export const HEAL_HARDNESS_MIN_AUTOMATIC = 80;
 
-/** The crispest edge a healing dab uses, whatever the Hardness slider says (`useCanvasInteraction.ts:3556`). */
+/** The crispest edge a healing dab uses, whatever the Hardness slider says (the `hard` clamp in `useCanvasInteraction.ts`). */
 export const HEAL_HARDNESS_MAX = 95;
 
 /** The hardness (0-100) a healing dab actually paints with for the shared brush hardness. */
