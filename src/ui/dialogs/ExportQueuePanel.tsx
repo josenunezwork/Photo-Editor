@@ -132,10 +132,10 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           <span className="numeric text-[10px] text-secondary">{deepColor ? 1 : queue.items.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
           <Tooltip content={addRefusal ?? COPY.addSizeHint} side="left">
             <button
+              aria-disabled={addRefusal ? 'true' : undefined}
               aria-label={addRefusal ? COPY.addSize + '. ' + addRefusal : undefined}
-              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
-              disabled={Boolean(addRefusal)}
-              onClick={() => onEdit({ type: 'add', scale: nextFreeExportScale(queue.items) })}
+              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+              onClick={() => { if (!addRefusal) onEdit({ type: 'add', scale: nextFreeExportScale(queue.items) }); }}
               type="button"
             ><Plus aria-hidden="true" className="h-3 w-3" />{COPY.addSize}</button>
           </Tooltip>
@@ -215,11 +215,12 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
       {simple ? null : <><p className="text-[10px] leading-4 text-muted">{deepColor ? COPY.deepQueue : COPY.linkedDimensions}</p>
       <div className="flex flex-wrap gap-1">
         {[0.5, 1, 2, 3].map((scale) => {
-          // A disabled button opens no tooltip, so its reason rides the title and the description.
+          // The reason rides the title and the description. aria-disabled, not disabled: the press
+          // that adds this scale refuses the button while it has focus, and focus must stay on it.
           const refusal = addRefusal ?? (queue.items.some((item) => Math.abs(item.scale - scale) < 0.0001) ? COPY.duplicateScale : undefined);
-          return <button aria-description={refusal} className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
-            disabled={Boolean(refusal)} key={scale} title={refusal}
-            onClick={() => onEdit({ type: 'add', scale })} type="button">
+          return <button aria-description={refusal} aria-disabled={refusal ? 'true' : undefined} className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+            key={scale} title={refusal}
+            onClick={() => { if (!refusal) onEdit({ type: 'add', scale }); }} type="button">
             <Plus aria-hidden="true" className="h-3 w-3" />{exportScaleLabel(scale)}
           </button>;
         })}
