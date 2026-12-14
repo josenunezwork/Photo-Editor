@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "53090941935349f2bdb591b99bdf74de7422a524",
-  "editorRevision": "53090941935349f2bdb591b99bdf74de7422a524",
+  "qualifiedBase": "e9f20511e17c95a49750c3cca606e21e48b6e3ff",
+  "editorRevision": "e9f20511e17c95a49750c3cca606e21e48b6e3ff",
   "files": [
     {
       "path": "index.html",
@@ -16541,8 +16541,8 @@
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
-      "sha256": "efc08c6951ff08b107343d044a4654d64258d662bc278e3e44c8c3c36b154e7b",
-      "bytes": 36804
+      "sha256": "0142271f152fb9adca514b51d7045fda4739d0c0a302e257fefc3c303a15e4b3",
+      "bytes": 37454
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
@@ -17596,8 +17596,8 @@
     },
     {
       "path": "src/ui/primitives/DraftNumberInput.tsx",
-      "sha256": "0a683497bcd422a4680755197e58664849060c4f4f8c93b254912b0251e3a9d3",
-      "bytes": 7006
+      "sha256": "9c281ed08d9f8c9dd58f8a4547e054b73f578b676c7c199963828c737c491b96",
+      "bytes": 7024
     },
     {
       "path": "src/ui/primitives/Dropdown.tsx",
@@ -17616,8 +17616,8 @@
     },
     {
       "path": "src/ui/primitives/NumberInput.tsx",
-      "sha256": "1a87e402fd326ec75fccbe6c8a0b1c8af4b78421e7793aff382e3cc9448236f9",
-      "bytes": 5787
+      "sha256": "0aebe32676584d60a5a3482e92be4c7998b7c5cf951235b35997e1297e451793",
+      "bytes": 6666
     },
     {
       "path": "src/ui/primitives/Panel.tsx",
@@ -17836,8 +17836,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "a850ed9d2dcb8a07b3a48d8ad4dc22679d6f7fbbafebc9a08a71509cc31fe5d8",
-      "bytes": 234417
+      "sha256": "ddcb8c359856f53f14b6bd721363b4497bb825c0c59b417ed3669386161571e7",
+      "bytes": 236743
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
