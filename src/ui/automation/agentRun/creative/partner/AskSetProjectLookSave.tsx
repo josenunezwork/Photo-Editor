@@ -157,7 +157,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
   return <Dialog open title={COPY.title} description={COPY.review(offer.settings.size, samples.length)} dismissable={!saving}
     showCloseButton={!saving} surfaceWidthClass="w-[min(920px,calc(100vw-32px))]" onOpenChange={open => { if (!open) close(); }}
     footer={<>
-      <button type="button" className={ASK_CONTROL_CLASS} disabled={saving} onClick={close}>{COPY.cancel}</button>
+      <button type="button" className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={saving || undefined} onClick={close}>{COPY.cancel}</button>
       <button ref={saveButtonRef} type="button" className={`${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} aria-disabled={saveOff}
         aria-describedby={nameBlank && !saving ? nameRequiredId : undefined} onClick={() => void save()}>
         {saving ? COPY.saving : COPY.acceptAndSave}
