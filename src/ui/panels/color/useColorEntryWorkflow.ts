@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { hsvToRgb, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { hexToRgba, hsvToRgb, lumaSrgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
 import { MAX_RECENT_COLORS } from '@/lib/recent/recentColors';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import { COLOR_ENTRY_COPY as COPY } from './colorEntryCopy';
 import { COLOR_ENTRY_TEXT_LIMIT, colorEntryCandidate, colorEntryValue, effectiveColorEntryHsv, parseColorEntry,
   type ColorEntryChannel, type ColorEntryHints, type ColorEntryTarget } from './colorEntryModel';
@@ -21,6 +22,8 @@ interface EntrySnapshot { draft: { target: ColorEntryTarget; channel: ColorEntry
 interface Dispatch {
   before: WeakRef<Editor>; after: WeakRef<Editor> | null; key: 'foregroundColor' | 'backgroundColor' | 'recentColors';
   hex: string; recent: readonly string[] | null; failed: boolean;
+  /** Set while a mask is the edit target: the setter only flips this black/white flag. */
+  maskWhite: boolean | null;
 }
 interface Runtime {
   mounted: boolean; numeric: NumericOwner | null; spectrum: ColorSpectrumEntry | null;
@@ -29,6 +32,17 @@ interface Runtime {
 
 function colorKey(target: ColorEntryTarget): 'foregroundColor' | 'backgroundColor' {
   return target === 'foreground' ? 'foregroundColor' : 'backgroundColor';
+}
+/** The colour painting uses for a target: the black/white pair while a mask is the edit target. */
+export function colorEntryColor(state: Editor, target: ColorEntryTarget): string {
+  return target === 'foreground' ? paintForegroundColor(state) : paintBackgroundColor(state);
+}
+/** The mask flag a mask-target setter call publishes for this hex (mirrors the slice's luma split). */
+function expectedMaskWhite(target: ColorEntryTarget, hex: string): boolean | null {
+  const normalized = normalizeHexColor(hex);
+  if (!normalized) return null;
+  const light = lumaSrgb(hexToRgba(normalized)) >= 0.5;
+  return target === 'foreground' ? light : !light;
 }
 function colorSetter(state: Editor, target: ColorEntryTarget): Editor['setForegroundColor'] {
   return target === 'foreground' ? state.setForegroundColor : state.setBackgroundColor;
@@ -77,15 +91,21 @@ export function useColorEntryWorkflow(intent: MutableRefObject<number>, selected
       if (live.drawer?.takeRecords().length) { retire(); return false; }
       const state = useEditorStore.getState();
       return live.mounted && colorPanelPresented(state) && entryInputPresented(owner.input.deref())
-        && state[colorKey(owner.target)] === owner.expectedHex
+        && colorEntryColor(state, owner.target) === owner.expectedHex
         && colorSetter(state, owner.target) === owner.setter && state.publishRecentColor === owner.recent;
     };
     const hsvFor = (target: ColorEntryTarget, hex: string) => effectiveColorEntryHsv(hex, live.hints[target]);
     const dispatch = (target: ColorEntryTarget, hex: string, mode: 'preview' | 'recent' | 'replace'): boolean => {
       if (!live.mounted || live.dispatch || !colorPanelPresented(useEditorStore.getState())) return false;
       const before = useEditorStore.getState();
+      const mask = maskPaintActive(before);
+      // The normal palette and Recent are untouched while a mask is the edit target.
+      if (mask && mode === 'recent') return true;
+      const maskWhite = mask ? expectedMaskWhite(target, hex) : null;
+      if (mask && maskWhite === null) return false;
       const call: Dispatch = { before: new WeakRef(before), after: null, key: mode === 'recent' ? 'recentColors' : colorKey(target), hex,
-        recent: mode !== 'preview' ? [hex, ...before.recentColors.filter(color => color !== hex)].slice(0, MAX_RECENT_COLORS) : null, failed: false };
+        recent: mode !== 'preview' && !mask ? [hex, ...before.recentColors.filter(color => color !== hex)].slice(0, MAX_RECENT_COLORS) : null, failed: false,
+        maskWhite };
       live.dispatch = call;
       try {
         if (mode === 'recent') before.publishRecentColor(hex);
@@ -100,6 +120,12 @@ export function useColorEntryWorkflow(intent: MutableRefObject<number>, selected
         updateHints({ ...live.hints, [owner.target]: null });
         if (live.mounted) setSnapshot({ draft: null, message: COPY.unconfirmed });
         return false;
+      }
+      const state = useEditorStore.getState();
+      if (maskPaintActive(state)) {
+        owner.expectedHex = colorEntryColor(state, owner.target);
+        updateHints({ ...live.hints, [owner.target]: null });
+        return true;
       }
       owner.expectedHex = hex;
       updateHints({ ...live.hints, [owner.target]: hsv ? { ...hsv, expectedHex: hex } : null });
@@ -123,7 +149,7 @@ export function useColorEntryWorkflow(intent: MutableRefObject<number>, selected
       clearNumeric();
       const state = useEditorStore.getState();
       if (!live.mounted || !colorPanelPresented(state) || !entryInputPresented(input)) return null;
-      const target = selectedTarget.current, hex = state[colorKey(target)], hsv = hsvFor(target, hex);
+      const target = selectedTarget.current, hex = colorEntryColor(state, target), hsv = hsvFor(target, hex);
       const owner: NumericOwner = { target, channel, text: String(colorEntryValue(hex, hsv, channel)), composing: false,
         startHex: hex, startHsv: hsv, expectedHex: hex, previewed: false, input: new WeakRef(input),
         setter: colorSetter(state, target), recent: state.publishRecentColor };
@@ -197,9 +223,11 @@ export function useColorEntryWorkflow(intent: MutableRefObject<number>, selected
         if (call) {
           const recentMatches = call.recent === null || (next.recentColors.length === call.recent.length
             && next.recentColors.every((color, index) => color === call.recent?.[index]));
-          if (!call.failed && !call.after && previous === call.before.deref() && next === useEditorStore.getState()
-            && equalExcept(previous, next, call.key, call.recent ? 'recentColors' : undefined) && recentMatches
-            && (call.key === 'recentColors' || next[call.key] === call.hex)) {
+          const published = call.maskWhite !== null
+            ? equalExcept(previous, next, 'maskForegroundWhite') && next.maskForegroundWhite === call.maskWhite
+            : equalExcept(previous, next, call.key, call.recent ? 'recentColors' : undefined) && recentMatches
+              && (call.key === 'recentColors' || next[call.key] === call.hex);
+          if (!call.failed && !call.after && previous === call.before.deref() && next === useEditorStore.getState() && published) {
             call.after = new WeakRef(next);
             return;
           }
@@ -242,7 +270,7 @@ export function useColorEntryWorkflow(intent: MutableRefObject<number>, selected
         retire(null); clearNumeric(); intent.current++;
         const state = useEditorStore.getState();
         if (!live.mounted || !colorPanelPresented(state) || !entryInputPresented(input)) return null;
-        const hex = state[colorKey(target)];
+        const hex = colorEntryColor(state, target);
         const entry = { target, startHex: hex, startHsv: hsvFor(target, hex), expectedHex: hex, previewed: false,
           input: new WeakRef(input),
           setter: colorSetter(state, target), recent: state.publishRecentColor };
