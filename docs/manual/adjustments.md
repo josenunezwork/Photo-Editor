@@ -379,8 +379,8 @@ trying again.
 
 | Operation | Description | Parameters |
 | --- | --- | --- |
-| Gaussian Blur | Soften detail with a smooth Gaussian radius on X and Y axes. | Size X, Size Y (0..300, default 1.5) |
-| Box Blur | Apply a fast rectangular blur with independent horizontal and vertical radius. | Radius X, Radius Y (0..50, default 4) |
+| Gaussian Blur | Soften detail with a smooth Gaussian radius on X and Y axes. | Horizontal radius, Vertical radius (0..300, default 1.5) |
+| Box Blur | Apply a fast rectangular blur with independent horizontal and vertical radius. | Horizontal radius, Vertical radius (0..50, default 4) |
 | Motion Blur | Smear detail along an angle to suggest camera movement or speed. | Distance (0..100 px, default 20); Angle (−180..180°, default 0) |
 | Radial Blur | Blur around a center point with spin or zoom for rotation or dolly motion. | Mode (Spin / Zoom, default Spin); Amount (0..100, default 20); Center X, Center Y (0..1, default 0.5) |
 | Tilt-Shift | Blur outside a focus band for miniature and depth-of-field looks. | Blur (0..40, default 14); Focus center (0..1, default 0.5); Focus width (0.02..1, default 0.22); Orientation (Horizontal / Vertical) |
@@ -597,7 +597,7 @@ touching its parameters.
 Dragging the slider stages preview values without pushing history; releasing commits a single
 `Change effect opacity` command. Parameter drags behave the same way and commit one
 History command naming both the effect and the control that changed (for example,
-`Gaussian Blur: Size X`). If the editing context changes before settlement, the Inspector's
+`Gaussian Blur: Horizontal radius`). If the editing context changes before settlement, the Inspector's
 recovery card preserves the current image and asks for a decision instead of merging unrelated edits
 into that gesture's Undo.
 

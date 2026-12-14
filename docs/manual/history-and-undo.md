@@ -111,7 +111,7 @@ The scrolling list at the bottom of the panel is the timeline. Each row shows, l
    fallback. A command can declare its own icon; otherwise the kind is inferred from the command
    label.
 4. **The command label**, truncated if long. Effect-parameter edits name both the effect and the
-   control that changed (for example, *Gaussian Blur: Size X*), including slider drags.
+   control that changed (for example, *Gaussian Blur: Horizontal radius*), including slider drags.
 5. **A phase badge**: **Current** (with a check icon) for the state on canvas, **Undo** for states
    behind it, **Redo** for states ahead of it. Redo rows are dimmed.
 

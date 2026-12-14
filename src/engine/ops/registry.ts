@@ -287,8 +287,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Gaussian Blur',
     category: 'Blur',
     params: [
-      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
-      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
+      { name: 'stdDevX', label: 'Horizontal radius', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
+      { name: 'stdDevY', label: 'Vertical radius', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
     ],
   },
   'unsharp-mask': {
@@ -410,8 +410,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Box Blur',
     category: 'Blur',
     params: [
-      { name: 'radiusX', label: 'Radius X', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
-      { name: 'radiusY', label: 'Radius Y', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
+      { name: 'radiusX', label: 'Horizontal radius', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
+      { name: 'radiusY', label: 'Vertical radius', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
     ],
   },
   'motion-blur': {

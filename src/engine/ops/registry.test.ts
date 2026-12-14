@@ -84,6 +84,19 @@ describe('OP_DEFINITIONS integrity', () => {
   });
 });
 
+describe('blur radius wording', () => {
+  // The on-photo strength pill steps both axes together and calls them "Radius"; the Inspector and
+  // History show each axis, so they say which one. Param names are persisted and must not change.
+  it.each([
+    ['gaussian-blur', 'stdDevX', 'stdDevY'],
+    ['box-blur', 'radiusX', 'radiusY'],
+  ] as const)('%s labels its axes as horizontal and vertical radius', (type, x, y) => {
+    const params = getOpDefinition(type).params;
+    expect(params.find((p) => p.name === x)?.label).toBe('Horizontal radius');
+    expect(params.find((p) => p.name === y)?.label).toBe('Vertical radius');
+  });
+});
+
 describe('opDefinitionsByCategory', () => {
   it('includes EVERY op (no op dropped by the hardcoded category order)', () => {
     // Regression guard: adding a new OpCategory without listing it in opDefinitionsByCategory()

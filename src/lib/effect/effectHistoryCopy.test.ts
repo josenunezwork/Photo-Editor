@@ -7,13 +7,16 @@ import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from './effect
 
 describe('effect parameter history labels', () => {
   it('names the selected effect and its actual parameter rather than another effect or parameter', () => {
-    expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevX'])).toBe('Gaussian Blur: Size X');
-    expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevY'])).toBe('Gaussian Blur: Size Y');
+    expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevX'])).toBe('Gaussian Blur: Horizontal radius');
+    expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevY'])).toBe('Gaussian Blur: Vertical radius');
     expect(effectParameterHistoryLabel(createAdjustmentNode('vibrance'), ['vibrance'])).toBe('Vibrance: Vibrance');
   });
 
   it('retains every changed parameter and tolerates absent or unregistered parameter names', () => {
-    expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevX', 'stdDevY'])).toBe('Gaussian Blur: Size X, Size Y');
+    expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['stdDevX', 'stdDevY'])).toBe('Gaussian Blur: Radius');
+    expect(effectParameterHistoryLabel(createAdjustmentNode('box-blur'), ['radiusY', 'radiusX'])).toBe('Box Blur: Radius');
+    expect(effectParameterHistoryLabel(createAdjustmentNode('pixelize'), ['sizeX', 'sizeY'])).toBe('Pixelize: Size X, Size Y');
+    expect(effectParameterHistoryLabel(createAdjustmentNode('vignette'), ['radiusX', 'amount'])).toBe('Vignette: Horizontal radius, Amount');
     expect(effectParameterHistoryLabel(createAdjustmentNode('gaussian-blur'), ['other'])).toBe('Gaussian Blur: other');
     expect(effectParameterHistoryLabel(null, [])).toBe('Change effect parameter');
   });
