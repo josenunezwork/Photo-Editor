@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as projectDocuments from './projectDocuments';
 import { clearProjectThumbnailCacheForTests } from './projectThumbnailCache';
-import { gridThumbnailEdge, projectPhotoPreviewFile, renderSharpGridThumbnail, queueGridThumbnail, MAX_ACTIVE_GRID_THUMBNAILS } from './projectGridThumbnails';
+import { gridThumbnailEdge, projectPhotoPreviewFile, renderSharpGridThumbnail, queueGridThumbnail, MAX_ACTIVE_GRID_THUMBNAILS, pendingGridThumbnailCount } from './projectGridThumbnails';
 import type { LibraryDocumentRef } from './types';
 const photo: LibraryDocumentRef = { id: 'a', title: 'Portrait', addedAt: 1, width: 4000, height: 6000, layerCount: 1, thumbnail: null,
   source: { kind: 'placeholder', reason: 'remote-pending' } };
@@ -24,6 +24,19 @@ describe('display-aware local project thumbnails', () => {
     expect(await projectPhotoPreviewFile(linked)).toBeNull();
     expect(await projectPhotoPreviewFile(photo)).toBeNull();
     expect(getFile).not.toHaveBeenCalled(); expect(requestPermission).not.toHaveBeenCalled();
+  });
+  it('counts rendering and queued thumbnails for test tooling, down to 0 when all settle', async () => {
+    const releases: Array<() => void> = [];
+    expect(pendingGridThumbnailCount()).toBe(0);
+    const jobs = Array.from({ length: 3 }, () => queueGridThumbnail(() => new Promise<void>(resolve => releases.push(resolve))));
+    expect(pendingGridThumbnailCount()).toBe(3);
+    await vi.waitFor(() => expect(releases).toHaveLength(MAX_ACTIVE_GRID_THUMBNAILS));
+    releases.shift()!();
+    await vi.waitFor(() => expect(pendingGridThumbnailCount()).toBe(2));
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    for (const release of releases.splice(0)) release();
+    await Promise.all(jobs);
+    expect(pendingGridThumbnailCount()).toBe(0);
   });
   it('yields before rendering, caps active decodes, and releases slots after rejection', async () => {
     const releases: Array<() => void> = [];

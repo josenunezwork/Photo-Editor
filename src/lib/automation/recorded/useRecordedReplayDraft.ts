@@ -15,7 +15,7 @@ import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { planRecordedReplayV1, recordedHoldsOfV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
 import { recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1, type RecordedRasterV1, type RecordedTextPainterV1 } from './recordedDocumentRender';
 import { recordedRoleAtlasV1 } from './recordedBackdrop';
-import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedBytesOfV1, recordedWholePhotoAtlasV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 
@@ -84,6 +84,18 @@ export interface RecordedReplayDraftPhotoV1 {
   readonly steps: readonly RecordedReplayDraftStepV1[];
 }
 
+/** `a - b`, floored at 0, into a new mask (`a` may be an atlas mask, never written). */
+function subtractMatte(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length);
+  for (let i = 0; i < out.length; i += 1) out[i] = Math.max(0, a[i]! - b[i]!);
+  return out;
+}
+
+/** True when the expression is one part the atlas does not have: it covers nothing, so subtracting it changes nothing. */
+function isAbsentPart(expr: MatteExpr, atlas: PartAtlas): boolean {
+  return 'part' in expr && !atlas.listParts().includes(expr.part);
+}
+
 type RectAlpha = typeof import('@/lib/automation/generalImage/matteExpr').rectMatteAlpha;
 
 function matte(expr: MatteExpr, atlas: PartAtlas, n: number, rectAlpha: RectAlpha): Uint8Array | null {
@@ -102,11 +114,14 @@ function matte(expr: MatteExpr, atlas: PartAtlas, n: number, rectAlpha: RectAlph
   }
   if ('minus' in expr) {
     const [a, b] = [matte(expr.minus[0], atlas, n, rectAlpha), matte(expr.minus[1], atlas, n, rectAlpha)];
-    return a && b ? a.map((value, i) => Math.max(0, value - b[i]!)) : null;
+    return a && b ? subtractMatte(a, b) : null;
   }
   if ('not' in expr) {
     const a = matte(expr.not, atlas, n, rectAlpha);
-    return a ? a.map((value) => 255 - value) : null;
+    if (!a) return null;
+    const out = new Uint8Array(a.length);
+    for (let i = 0; i < out.length; i += 1) out[i] = 255 - a[i]!;
+    return out;
   }
   // Rings and holes need the full matte resolver; not previewed here.
   return null;
@@ -120,22 +135,47 @@ async function previewLayerProgram(program: LayerProgram, atlas: PartAtlas, pixe
   const { width, height } = pixels;
   const n = width * height;
   if (program.reframe !== null) return null;
-  let raster: { width: number; height: number; data: Uint8Array } = { width, height, data: Uint8Array.from(pixels.data) };
+  // Read, never written: each layer returns a new raster, so the photo's own bytes are shared until a layer has drawn.
+  const source = recordedBytesOfV1(pixels.data);
+  let raster: { width: number; height: number; data: Uint8Array } = { width, height, data: source };
   for (const layer of [...program.pre, ...program.post]) {
     if (layer.kind !== 'adjust') return null;
     let alpha = matte(layer.where, atlas, n, rectMatteAlpha);
     if (!alpha) return null;
-    if (layer.protect) {
+    if (layer.protect && !isAbsentPart(layer.protect, atlas)) {
       const keep = matte(layer.protect, atlas, n, rectMatteAlpha);
       if (!keep) return null;
-      alpha = alpha.map((value, i) => Math.max(0, value - keep[i]!));
+      alpha = subtractMatte(alpha, keep);
     }
     raster = applyAdjustmentNodeToRaster(raster, { x: 0, y: 0, width, height }, alpha, layer.node);
   }
-  return raster;
+  return raster.data === source ? { width, height, data: source.slice() } : raster;
+}
+
+/** Roles that bind with no photo analysis: the whole frame, the people check and a supplied mask. */
+const ROLE_FREE = new Set(['full-frame', 'person', 'capability-mask']);
+const needsRolesCache = new WeakMap<RecordedCompiledPlanV1, boolean>();
+
+/**
+ * True when a step, a hold or a constraint of the compiled automation reads a part found in the photo (product,
+ * backdrop, shadow, …), a frame or a query; false when everything is placed on the canvas or the whole photo, so the
+ * role search (the slow part of a photo's analysis) can be skipped.
+ */
+export function recordedPlanNeedsRolesV1(compiled: RecordedCompiledPlanV1): boolean {
+  const known = needsRolesCache.get(compiled);
+  if (known !== undefined) return known;
+  const text = JSON.stringify({ program: compiled.roleProgram, boxes: compiled.boxLayers, documents: compiled.documentSteps, holds: compiled.holds });
+  let needs = /"reframe":\{|"queries":|"part":/.test(text);
+  for (const match of text.matchAll(/"role":"([^"]*)"/g)) if (!ROLE_FREE.has(match[1]!)) needs = true;
+  needsRolesCache.set(compiled, needs);
+  return needs;
 }
 
 export interface RecordedReplayDraftOptionsV1 {
+  /** The automation compiled once by the caller (the project run); omitted: compiled here. */
+  readonly compiled?: RecordedCompiledPlanV1;
+  /** sha256 of `pixels` (`recordedPixelDigestV1`) when the caller already has it; omitted: hashed here. */
+  readonly sourceSha256?: string;
   /** Draws text steps; omitted: the page painter (text.ts). */
   readonly textPainter?: RecordedTextPainterV1 | null;
   readonly signal?: AbortSignal;
@@ -179,13 +219,15 @@ export interface RecordedTryOnRenderV1 {
  */
 export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pixels: RecordedRoleSampleV1,
   options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedTryOnRenderV1> {
-  const compiled = compileRecordedForReplayV1(automation);
+  const compiled = options.compiled ?? compileRecordedForReplayV1(automation);
   // One judge (rec-onejudge): the parts are found, counted and bound on the judged frame (Try on's analysis frame, the
   // runner's photo), as the role method reads the photo; a thumbnail blurs thin parts away. Only the after picture
   // reads the thumbnail's own masks.
   const judgeOn = options.judgeOn ?? pixels;
+  // No step, hold or constraint reads a found part: skip the role search, the whole frame is all there is to bind.
+  const searchRoles = recordedPlanNeedsRolesV1(compiled);
   // The background by the editor's own plain-backdrop detector (rec-bgplace), so Try on and the run find the same one.
-  const found = await recordedRoleAtlasV1(judgeOn);
+  const found = searchRoles ? await recordedRoleAtlasV1(judgeOn) : recordedWholePhotoAtlasV1(judgeOn.width, judgeOn.height);
   // Bound at the photo's own size, so a thumbnail gets the same places, font sizes and holds as the full photo.
   const photoSize = options.photoSize ?? null;
   const size = photoSize ? { width: photoSize.width, height: photoSize.height } : { width: pixels.width, height: pixels.height };
@@ -193,7 +235,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
     width: size.width, height: size.height,
     layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: size.width, height: size.height } }],
   };
-  const sourceSha256 = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
+  const sourceSha256 = options.sourceSha256 ?? await recordedPixelDigestV1(pixels.width, pixels.height, pixels.data);
   options.signal?.throwIfAborted();
   // The role method's own subject admission; a product it would not trust is not there.
   const admitted = found.listParts().includes('subject') ? await recordedAdmitSubjectV1(judgeOn, sourceSha256) : true;
@@ -203,7 +245,8 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   const several = compiled.holds.some((hold) => hold.role === 'subject') && found.listParts().includes('subject')
     && subjectProductsV1(found).count > 1;
   const atlas = recordedAdmittedAtlasV1(found, admitted || several);
-  const previewAtlas = judgeOn === pixels ? atlas : recordedAdmittedAtlasV1(await recordedRoleAtlasV1(pixels), admitted || several);
+  const previewAtlas = judgeOn === pixels ? atlas
+    : recordedAdmittedAtlasV1(searchRoles ? await recordedRoleAtlasV1(pixels) : recordedWholePhotoAtlasV1(pixels.width, pixels.height), admitted || several);
   let context = buildRecordedStepContextV1(document, null, atlas);
   const checksPeople = recordedPeopleCheckNeededV1(compiled);
   // Only an automation with the person rule reads the check, so every other automation binds exactly as before.
@@ -221,7 +264,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   }
   if (!recipe) return { replay, after, roleTier, documentHolds: null };
   if (roleTier === 'unrendered') return { replay, after: null, roleTier, documentHolds: null };
-  const base = after ?? { width: pixels.width, height: pixels.height, data: Uint8Array.from(pixels.data) };
+  const base = after ?? { width: pixels.width, height: pixels.height, data: recordedBytesOfV1(pixels.data) };
   const rendered = await renderRecordedDocumentStepsV1(base, recipe, compiled.documentSteps.map((entry) => entry.stepId),
     { ...(options.textPainter !== undefined ? { painter: options.textPainter } : {}), ...(options.signal ? { signal: options.signal } : {}),
       ...(photoSize ? { photoSize } : {}) });

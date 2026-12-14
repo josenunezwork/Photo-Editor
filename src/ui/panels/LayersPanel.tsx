@@ -2281,7 +2281,7 @@ export function LayersPanel() {
   } : null), [document, hasSelection, rowHandlers, selectionCount, selectedLayerIdSet]);
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
+    <div className="relative flex h-full min-h-0 flex-col gap-1 p-2" data-testid="drive-layers-panel" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       {/* `shrink-0`: a short panel body scrolls to this strip; the column must not crush it to a rule. */}
       <div className="relative shrink-0" data-selected-layer-strip="true">
         <div className={clsx('grid items-center gap-2', headerActions ? 'grid-cols-[minmax(0,1fr)_104px]' : 'grid-cols-[minmax(0,1fr)_104px_auto]')}>
@@ -2828,7 +2828,7 @@ export function LayersPanel() {
       */}
       <div className={clsx('sticky bottom-0 z-10 mt-auto flex items-center justify-between border-t border-border pt-1', headerActions ? 'bg-panel' : 'bg-app')}>
         <div className="flex items-center gap-1">
-          <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} tooltip={tooltipWithShortcut(addLayerMeta.tooltip, SHORTCUTS.newLayer, Boolean(document))} />
+          <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" tooltip={tooltipWithShortcut(addLayerMeta.tooltip, SHORTCUTS.newLayer, Boolean(document))} />
           <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
             {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip}>
               <DropdownMenu.Trigger asChild>
@@ -3539,12 +3539,14 @@ interface PanelButtonProps {
   icon: typeof Plus;
   label: string;
   onClick: () => void;
+  /** A stable hook for the page driver; an attribute only. */
+  testId?: string;
   tooltip?: string;
 }
 
-function PanelButton({ disabled = false, icon: Icon, label, onClick, tooltip }: PanelButtonProps) {
+function PanelButton({ disabled = false, icon: Icon, label, onClick, testId, tooltip }: PanelButtonProps) {
   return (
-    <TooltipIconButton disabled={disabled} label={label} onClick={onClick} side="bottom" size="sm" tooltip={tooltip ?? label}>
+    <TooltipIconButton data-testid={testId} disabled={disabled} label={label} onClick={onClick} side="bottom" size="sm" tooltip={tooltip ?? label}>
       <Icon aria-hidden="true" className="h-4 w-4" />
     </TooltipIconButton>
   );

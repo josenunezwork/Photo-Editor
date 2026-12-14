@@ -57,7 +57,8 @@ export interface DriverError {
 
 /** A model the app may use locally. Named by the idle part; core keeps it open. */
 export type ModelId = string;
-export type ModelState = 'absent' | 'downloading' | 'ready' | 'failed';
+/** `unknown`: the app keeps no page-side state that says this without a cache read or a load, so the driver does not guess. */
+export type ModelState = 'absent' | 'downloading' | 'ready' | 'failed' | 'unknown';
 
 export interface PendingSnapshot {
   readonly jobs: number;

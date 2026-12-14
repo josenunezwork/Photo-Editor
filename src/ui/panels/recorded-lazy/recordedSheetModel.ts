@@ -44,7 +44,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   description: 'These steps will be repeated on other photos. Check where each one goes.',
   deleteStep: 'Delete step',
   guideLabel: 'Guide it',
-  guidePlaceholder: "Tell it what to keep or skip, e.g. 'skip photos with people'",
+  guidePlaceholder: 'e.g. skip photos with people',
   removeRule: 'Remove',
   notUnderstood: 'Not understood — ignored',
   nothingToApply: 'nothing to apply this to',
@@ -76,6 +76,20 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
   lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
   sameSpot: 'Same spot on every photo',
+  heldRow: 'Can’t repeat yet. The reason is beside Save.',
+} as const);
+
+/** Short visible labels; the full sentence each stands for stays as the control's accessible name or sr-only text. */
+export const RECORDED_SHEET_SHORT_COPY = Object.freeze({
+  steps: 'Steps',
+  checkWithModel: 'Check with a model',
+  askModel: 'Ask a model',
+  whatThisDoes: 'What this does',
+  sends: 'Sends:',
+  locked: 'Locked while sending',
+  truncated: 'First ' + countNoun(RECORDED_AUTOMATION_LIMITS.maxSteps, 'step') + ' kept',
+  noRecipient: 'No model set up',
+  goTo: 'Go to',
 } as const);
 
 export function recordingStepsLabelV1(count: number): string {
@@ -121,8 +135,15 @@ export function recordedSaveBlockedReasonV1(held: readonly RecordedStepV1[]): st
   return '“' + step.say + '” can’t repeat yet: ' + cause + '. ' + fix;
 }
 
+/** The same refusal in a few words for the footer; the full cause stays beside it for screen readers and as its tooltip. */
+export function recordedSaveBlockedShortV1(held: readonly RecordedStepV1[]): string | null {
+  const step = held[0];
+  if (!step) return null;
+  return '“' + step.say + '” can’t repeat yet. ' + (heldPlaceClears.get(step) === true ? 'Pick another place or delete it.' : 'Delete it to save.');
+}
+
 export function askModelCardTitleV1(count: number): string {
-  return 'Ask a model to decide ' + count.toString() + (count === 1 ? ' step' : ' steps');
+  return 'Decide ' + count.toString() + (count === 1 ? ' step' : ' steps');
 }
 
 export const RECORDED_ASK_MODEL_COPY = Object.freeze({
@@ -322,6 +343,35 @@ export function placeChoiceLabelV1(binding: RecordedBindingV1): string {
   return binding.kind === 'relative-box' && binding.of === 'canvas' ? RECORDED_SHEET_COPY.sameSpot : describeRecordedBindingV1(binding);
 }
 
+/**
+ * The place menu's own words, shortened: the step title already says what the step does, so the menu says only
+ * where ("On every photo: the product" reads "Every photo · product"). Anything it does not recognise stays whole.
+ */
+export function placeChoiceShortV1(binding: RecordedBindingV1): string {
+  const full = placeChoiceLabelV1(binding);
+  const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  const bare = (text: string) => text.replace(/^the /u, '');
+  let match: RegExpMatchArray | null;
+  if (full === RECORDED_SHEET_COPY.sameSpot) return 'Same spot';
+  if (full === 'Exactly as recorded') return 'As recorded';
+  if (full === 'The same size frame around the product') return 'Same frame · product';
+  if ((match = /^On every photo: (.+)$/u.exec(full))) return 'Every photo · ' + bare(match[1]!);
+  if ((match = /^Same spot every time: (.+) of the photo$/u.exec(full))) return 'Same spot · ' + match[1]!;
+  if ((match = /^Same spot on (.+)$/u.exec(full))) return 'Same spot · ' + bare(match[1]!);
+  if ((match = /^Kept at the (.+) of (.+)$/u.exec(full))) return cap(match[1]!) + ' · ' + bare(match[2]!);
+  return full;
+}
+
+/** "What is sent", as a few words each, for the compact line beside Send; the full sentence stays for screen readers and the tooltip. */
+export function askSentPartsV1(kind: 'compile' | 'compile-picture' | 'compile-picture-waiting' | 'steer'): readonly string[] {
+  switch (kind) {
+    case 'steer': return ['phrases not understood', 'rule list', 'no photo or steps'];
+    case 'compile-picture': return ['step names', 'choices', 'guide text', 'marked-up picture'];
+    case 'compile-picture-waiting': return ['step names', 'choices', 'guide text', 'marked-up picture (drawing…)'];
+    default: return ['step names', 'choices', 'guide text', 'no photo'];
+  }
+}
+
 export function needsDecisionCountV1(steps: readonly RecordedStepV1[]): number {
   return steps.filter((step) => step.status === 'needs-decision').length;
 }
@@ -503,7 +553,7 @@ export const RECORDED_ASK_SEND_COPY = Object.freeze({
   whatIsSentWithPicture: 'What is sent: the step names, their choices in plain words, your guide text and the marked-up picture shown below.',
   /** Ticked, still drawing: Send is off until the picture is shown. */
   whatIsSentPictureWaiting: 'What is sent: the step names, their choices in plain words, your guide text and the marked-up picture, once it is shown below.',
-  showText: 'Show the exact text',
+  showText: 'Exact text',
   send: 'Send',
   sending: 'Waiting for the model…',
   cancel: 'Stop waiting',
@@ -530,7 +580,7 @@ export function askWaitingCopyV1(seconds: number): string {
 /** "Ask a model to understand these": the not understood phrases only, never a picture or the steps. */
 export const RECORDED_STEER_ASK_COPY = Object.freeze({
   open: 'Ask a model to understand these',
-  title: 'Ask a model what these mean',
+  title: 'What do these mean?',
   whatIsSent: 'What is sent: only the phrases marked Not understood and the list of rules this app knows. No photo and no steps are sent.',
   keep: 'Keep',
   discard: 'Remove',
@@ -609,7 +659,7 @@ export function askModelResultCopyV1(result: Readonly<{ status: string; turns: n
 
 export const RECORDED_CHECK_COPY = Object.freeze({
   open: 'Ask a model to check these steps',
-  title: 'Ask a model to check these steps',
+  title: 'Check places',
   body: 'The model looks at where each step goes and may suggest another place. Nothing changes unless you click Use this.',
   nothingToCheck: 'Each step has only one place it can go, so there is nothing for a model to check.',
   suggests: 'The model suggests:',
@@ -661,4 +711,76 @@ export function recordedCheckSuggestionsV1(
     const binding = stepBindingChoicesV1(step)[entry.choice];
     return binding ? [{ stepId: step.id, binding }] : [];
   });
+}
+
+/** The five stages the sheet walks through, in order; the rail at the top of the sheet draws one dot each. */
+export type RecordedRailKeyV1 = 'record' | 'guide' | 'check' | 'try' | 'save';
+
+/** done: finished; needs: waiting on the person (optional, but worth a look); ready: the next thing to do; optional: may be skipped; blocked: cannot happen yet. */
+export type RecordedRailStateV1 = 'done' | 'needs' | 'ready' | 'optional' | 'blocked';
+
+export interface RecordedRailStepV1 {
+  readonly key: RecordedRailKeyV1;
+  readonly label: string;
+  readonly state: RecordedRailStateV1;
+  /** A few words with the numbers behind the state, for the tooltip and screen readers. */
+  readonly detail: string;
+}
+
+export const RECORDED_RAIL_COPY = Object.freeze({
+  label: 'Progress',
+  record: 'Record',
+  guide: 'Guide',
+  check: 'Check',
+  try: 'Try on',
+  save: 'Save',
+  optional: 'Optional',
+  ready: 'Ready to save',
+  saved: 'Saved',
+  sent: 'Checked by a model',
+  noSteps: 'No steps',
+  held: 'A step can’t repeat yet',
+} as const);
+
+/**
+ * The rail's state for each stage, read only from what the sheet already knows: the steps, how many still need a
+ * place, how many are held, the rules kept from Guide it, the phrases not understood, whether a decide/check send
+ * actually left, and whether the draft shown is the one saved.
+ */
+export function recordedSheetRailV1(input: Readonly<{
+  steps: number;
+  undecided: number;
+  held: number;
+  rules: number;
+  notUnderstood: number;
+  checkSent: boolean;
+  saved: boolean;
+}>): readonly RecordedRailStepV1[] {
+  const none = input.steps === 0;
+  const guide: RecordedRailStepV1 = input.notUnderstood > 0
+    ? { key: 'guide', label: RECORDED_RAIL_COPY.guide, state: 'needs', detail: countNoun(input.notUnderstood, 'phrase') + ' not understood' }
+    : input.rules > 0
+      ? { key: 'guide', label: RECORDED_RAIL_COPY.guide, state: 'done', detail: countNoun(input.rules, 'rule') }
+      : { key: 'guide', label: RECORDED_RAIL_COPY.guide, state: none ? 'blocked' : 'optional', detail: RECORDED_RAIL_COPY.optional };
+  const check: RecordedRailStepV1 = none
+    ? { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'blocked', detail: RECORDED_RAIL_COPY.noSteps }
+    : input.undecided > 0
+      ? { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'needs', detail: countNoun(input.undecided, 'step') + ' to decide' }
+      : input.checkSent
+        ? { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'done', detail: RECORDED_RAIL_COPY.sent }
+        : { key: 'check', label: RECORDED_RAIL_COPY.check, state: 'optional', detail: RECORDED_RAIL_COPY.optional };
+  const save: RecordedRailStepV1 = input.saved && !none
+    ? { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'done', detail: RECORDED_RAIL_COPY.saved }
+    : none
+      ? { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'blocked', detail: RECORDED_RAIL_COPY.noSteps }
+      : input.held > 0
+        ? { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'blocked', detail: RECORDED_RAIL_COPY.held }
+        : { key: 'save', label: RECORDED_RAIL_COPY.save, state: 'ready', detail: RECORDED_RAIL_COPY.ready };
+  return [
+    { key: 'record', label: RECORDED_RAIL_COPY.record, state: none ? 'blocked' : 'done', detail: none ? RECORDED_RAIL_COPY.noSteps : countNoun(input.steps, 'step') },
+    guide,
+    check,
+    { key: 'try', label: RECORDED_RAIL_COPY.try, state: none ? 'blocked' : 'optional', detail: none ? RECORDED_RAIL_COPY.noSteps : RECORDED_RAIL_COPY.optional },
+    save,
+  ];
 }
