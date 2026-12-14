@@ -349,7 +349,10 @@ describe('TextLayerDialog', () => {
     expect(size.value).toBe('400');
   });
 
-  it('clamps a typed Size below the range to 6, and Enter in the field commits before Add runs', async () => {
+  // Deliberate change (u-textclampnotice): the first Enter on an out-of-range
+  // Size used to submit 6 without ever showing it. It now shows 6 and the
+  // reason; the second Enter adds the layer.
+  it('clamps a typed Size below the range to 6, shows why on the first Enter, and adds on the second', async () => {
     const user = userEvent.setup();
     const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
     render(<StatefulDialog submitted={submitted} />);
@@ -359,7 +362,36 @@ describe('TextLayerDialog', () => {
     await user.clear(size);
     await user.type(size, '2{Enter}');
 
+    expect(submitted).toEqual([]);
+    expect(size.value).toBe('6');
+    expect(screen.getByRole('status').textContent).toBe('Size set to the 6 px minimum.');
+
+    await user.type(size, '{Enter}');
     expect(submitted).toEqual([{ fontSize: 6, letterSpacing: 0, lineHeight: 1.25 }]);
+  });
+
+  it('says why Line height and Spacing moved into their ranges, and clears the reason on an in-range entry', async () => {
+    const user = userEvent.setup();
+    const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
+    render(<StatefulDialog submitted={submitted} />);
+
+    const lineHeight = spin(TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel);
+    await user.click(lineHeight);
+    await user.clear(lineHeight);
+    await user.type(lineHeight, '9{Enter}');
+    expect(screen.getByRole('status').textContent).toBe('Line height set to the 3 maximum.');
+
+    const spacing = spin(TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel);
+    await user.click(spacing);
+    await user.clear(spacing);
+    await user.type(spacing, '-500{Enter}');
+    expect(screen.getByRole('status').textContent).toBe('Spacing set to the -20 px minimum.');
+
+    await user.clear(spacing);
+    await user.type(spacing, '4');
+    fireEvent.blur(spacing);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(submitted).toEqual([]);
   });
 
   it('clamps Line height and Spacing into their ranges', async () => {
