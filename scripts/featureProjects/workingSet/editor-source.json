@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "523f502c7e1d793e7bd5f0ff85afac862277ca43",
-  "editorRevision": "523f502c7e1d793e7bd5f0ff85afac862277ca43",
+  "qualifiedBase": "87d28632cb7ebe743e12f85763d5cee6817a5da8",
+  "editorRevision": "87d28632cb7ebe743e12f85763d5cee6817a5da8",
   "files": [
     {
       "path": "index.html",
@@ -12981,8 +12981,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/collection/collectionCopy.ts",
-      "sha256": "67af5386bb95981e7e461014ca293691110eed0f0d7765f5f9b92018ae4a91e8",
-      "bytes": 11762
+      "sha256": "efd58985d624c0bf14f4a7ce2c97d6a4d609c28104c831bb119f35addf8c86c6",
+      "bytes": 11817
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/collection/collectionCurrentness.ts",
