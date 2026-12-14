@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0d82f76e9c4301d2d02dedb74061eb5b8fe4bdfe",
-  "editorRevision": "0d82f76e9c4301d2d02dedb74061eb5b8fe4bdfe",
+  "qualifiedBase": "3afa0ce6f96f4a8f9b61eb0626757c5acd1d8d2d",
+  "editorRevision": "3afa0ce6f96f4a8f9b61eb0626757c5acd1d8d2d",
   "files": [
     {
       "path": "index.html",
@@ -8571,8 +8571,8 @@
     },
     {
       "path": "src/lib/document/documentStats.ts",
-      "sha256": "50af579e57dd89a0e29a412f02c7724e74e6d96c075c335ee800c461f05b4c05",
-      "bytes": 9498
+      "sha256": "9393d5915a30bd01c9d3f11f045c847c7209fea3a2a1c87670af509f80245ac4",
+      "bytes": 9860
     },
     {
       "path": "src/lib/document/documentTabLabels.ts",
@@ -10271,8 +10271,8 @@
     },
     {
       "path": "src/lib/project/photoshop.ts",
-      "sha256": "f609f325da6e15fec24a9e0582d03c368d6c04294ea2ae460fa3df0e3444fbb4",
-      "bytes": 115225
+      "sha256": "e59f18dd4446493035d68c83d51ced3b0639a7c1f3714a2d0f5d58ec5ca1716c",
+      "bytes": 115308
     },
     {
       "path": "src/lib/project/photoshopAdjustmentImport.ts",
@@ -16216,8 +16216,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "331687aa3fae4b2231e231467d5837e65a9a08f762ab78f03956f3988be32dc3",
-      "bytes": 24622
+      "sha256": "78e4ec89c315c70ff0daf08f90547e2fdeef3c2cab548504a0c3ee31411af04a",
+      "bytes": 24633
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
