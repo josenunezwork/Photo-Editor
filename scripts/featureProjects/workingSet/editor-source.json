@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d543bf28f67542cd7a5a6b2c0a30aafbd71c5bac",
-  "editorRevision": "d543bf28f67542cd7a5a6b2c0a30aafbd71c5bac",
+  "qualifiedBase": "3d9420cfa0559f54cbc897766fa20542c7e72a8a",
+  "editorRevision": "3d9420cfa0559f54cbc897766fa20542c7e72a8a",
   "files": [
     {
       "path": "index.html",
@@ -15251,8 +15251,8 @@
     },
     {
       "path": "src/ui/dialogs/DocumentSizeDialog.tsx",
-      "sha256": "d921fbf94bdc2a4d98e255e2f5b5fba9fde6f3fc69a4e0f6e28edb32e5847aeb",
-      "bytes": 3772
+      "sha256": "fe3540009493550d630f0004fa1c40f609f919b2a0bf3c65a4a172993803e761",
+      "bytes": 4656
     },
     {
       "path": "src/ui/dialogs/DuplicateLayerDialog.tsx",
@@ -15446,8 +15446,8 @@
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
-      "sha256": "7aafc82722eb1b979c9a7caf4db6c365c381ea7c9a375dfb80fd84aaa853fb5c",
-      "bytes": 7517
+      "sha256": "6316a2d43c2241c3a62b069e6b25c5b4500fde6b35ef8ddf3a87d1430bcef114",
+      "bytes": 9662
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
@@ -17566,8 +17566,8 @@
     },
     {
       "path": "src/ui/primitives/DraftNumberInput.tsx",
-      "sha256": "5c8bad214c2c1b4dd126533525f65d8c0a7deb1aedfe4029e1aec93744daaf6f",
-      "bytes": 4888
+      "sha256": "8965af1413ca18f3e50ba3fca98479f5384cbf39c023f8707e87af45e4e867ea",
+      "bytes": 5829
     },
     {
       "path": "src/ui/primitives/Dropdown.tsx",
