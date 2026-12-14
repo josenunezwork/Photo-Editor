@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a13c785907a8cefc96ad49a9db2f9e123bd7ded7",
-  "editorRevision": "a13c785907a8cefc96ad49a9db2f9e123bd7ded7",
+  "qualifiedBase": "fa0db5f058f1defb0f23a39750754840770f92e3",
+  "editorRevision": "fa0db5f058f1defb0f23a39750754840770f92e3",
   "files": [
     {
       "path": "index.html",
@@ -17570,9 +17570,14 @@
       "bytes": 4457
     },
     {
+      "path": "src/ui/primitives/ColorPickerPopover.tsx",
+      "sha256": "ce0c8a6fbfa8f7d7edbb3c8825029da944e57a2352d6ecbd5b4caad058710066",
+      "bytes": 14326
+    },
+    {
       "path": "src/ui/primitives/ColorSwatch.tsx",
-      "sha256": "fc970197e5becafaa2d03d0946feb494f657927eb09d15d5e2d0cd2c878fb7d0",
-      "bytes": 2549
+      "sha256": "791ff447099250bc062e0029726ab9322299d47cf4bd231e377c8e9b246cdd32",
+      "bytes": 5985
     },
     {
       "path": "src/ui/primitives/ConfirmDialog.tsx",
