@@ -732,7 +732,7 @@ describe('encodePixelsToBlob square export and codec truth', () => {
       return new Blob([TEST_PNG], { type: 'image/png' });
     });
     await expect(encodePixelsToBlob(opaqueFourByTwo(), { format: 'avif' }))
-      .rejects.toThrow('This browser cannot save AVIF files. Choose PNG or JPEG.');
+      .rejects.toThrow('This browser cannot save as AVIF. Choose PNG or JPEG.');
     expect(convertCalls).toEqual([{ quality: 0.92, type: 'image/avif' }]);
   });
 });

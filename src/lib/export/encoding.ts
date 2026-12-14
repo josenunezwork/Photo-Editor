@@ -292,7 +292,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
     // A canvas that cannot write the format silently hands back PNG; never ship those bytes under this name.
     if (!(await blobMatchesExportFormat(encoded, options.format))) {
-      throw new Error(`This browser cannot save ${options.format.toUpperCase()} files. Choose PNG or JPEG.`);
+      throw new Error(`This browser cannot save as ${options.format.toUpperCase()}. Choose ${options.format === 'jpeg' ? 'PNG' : 'PNG or JPEG'}.`);
     }
   }
   return finalizeRasterExport(encoded, options.format, metadata, options.resolution, options.omitColorProfile);
