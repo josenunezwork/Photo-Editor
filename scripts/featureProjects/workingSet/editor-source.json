@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e786559a63ec514963a849470590944d418c70e4",
-  "editorRevision": "e786559a63ec514963a849470590944d418c70e4",
+  "qualifiedBase": "a2dee43f29a9a734eb81fa7db6b7b44aa2635f00",
+  "editorRevision": "a2dee43f29a9a734eb81fa7db6b7b44aa2635f00",
   "files": [
     {
       "path": "index.html",
@@ -7781,8 +7781,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
-      "sha256": "05cd1592d0fe9976e68fd0498db8a13c0b8c5ee707717e0b2a1d76265294485e",
-      "bytes": 12422
+      "sha256": "657fbd723a05f20610e7b6c39635aa5db9d93d147772119dd442b75789f3f6c3",
+      "bytes": 12576
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationFixtures.ts",
@@ -7811,8 +7811,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedCompile.ts",
-      "sha256": "a9cc2aaf533a49e0e54402029951479aa669e959d8597a16c2f74b08f1868ba0",
-      "bytes": 43328
+      "sha256": "8cb45dcb8f6b5bbf074c0e8cc149d59b791ff3f924c9b11db7e9d1b38a16e46c",
+      "bytes": 44055
     },
     {
       "path": "src/lib/automation/recorded/recordedCompileTestRecording.ts",
@@ -7841,8 +7841,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedGeneralize.ts",
-      "sha256": "da551aa81d2134793a9aa96189c278b0397575cb70ad9cc5c33d9d27e404f2c6",
-      "bytes": 25345
+      "sha256": "ee8e8969125f7222c34dca2738f84c37581a83fdfa54471ad46cde0b2548ae1c",
+      "bytes": 25635
     },
     {
       "path": "src/lib/automation/recorded/recordedModelCompile.ts",
@@ -16431,8 +16431,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "0cda7469aec425712e6b786061d4848de1b891f9107430c6dbd052e232eff64e",
-      "bytes": 175799
+      "sha256": "a200163b3c4b0683939e3d6fa62cf64fe2f48c01605ae62742e45c63737fee38",
+      "bytes": 179313
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
