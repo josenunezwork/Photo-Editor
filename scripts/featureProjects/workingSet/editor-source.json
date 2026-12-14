@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fda12d64369d7cf992040153b570ea3276cfa84b",
-  "editorRevision": "fda12d64369d7cf992040153b570ea3276cfa84b",
+  "qualifiedBase": "ca3275a9688caedd451c347935da0404be85a89d",
+  "editorRevision": "ca3275a9688caedd451c347935da0404be85a89d",
   "files": [
     {
       "path": "index.html",
@@ -14636,8 +14636,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/RecoveryReviewDialog.tsx",
-      "sha256": "0d4f791868a54da5aef481b43b5e326fed20eba04926afce8f0e72489a157dc1",
-      "bytes": 12822
+      "sha256": "1d958eb7fdaad019f8c1b775c68720fb0936afe8bb4fc4fe84feceac495d37ca",
+      "bytes": 13686
     },
     {
       "path": "src/ui/canvas/overlay/ResultSplitCompare.tsx",
@@ -14941,8 +14941,8 @@
     },
     {
       "path": "src/ui/canvas/recoverySessionCopy.ts",
-      "sha256": "8438ad20e6fe52b664dd6a8cc9d9afc5d1eb66702c9fd0f081d7dae0fe3aee0a",
-      "bytes": 12185
+      "sha256": "9e5ffff63ee87482176320d493f37ffd934b136b767dd1821020badbc3f31a14",
+      "bytes": 12277
     },
     {
       "path": "src/ui/canvas/recoverySessionDiscard.ts",
@@ -16826,13 +16826,13 @@
     },
     {
       "path": "src/ui/panels/layer-alignment-lazy/LayerAlignmentWorkspace.tsx",
-      "sha256": "76020d61a9cee67aba4b7007b2bdc8b3c84c293a021218dd97ee9435a66b0fc0",
-      "bytes": 9231
+      "sha256": "ac1ddef504178a984cead54dfd162e6ed4a07611fcc48df2dd74d5a394ab12f5",
+      "bytes": 12183
     },
     {
       "path": "src/ui/panels/layer-alignment-lazy/layerAlignmentReviewCopy.ts",
-      "sha256": "8dcf447a62ce2d131e3003897273b72889aebd62c7868eaa65a4bceb6c1be2be",
-      "bytes": 3437
+      "sha256": "3a2952491ba5504c80a2dd41b5dc2bfee271db6aa83d5206eb543d00de28450a",
+      "bytes": 3852
     },
     {
       "path": "src/ui/panels/layer-alignment-lazy/layerAlignmentReviewModel.ts",
