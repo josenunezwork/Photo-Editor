@@ -8,13 +8,19 @@ import { attachCombinedSelectionBlockSummary } from '@/model/selectionBlockSumma
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
-import { COLOR_RANGE_SAMPLE_ERROR } from './colorRangeDialogCopy';
+import {
+  COLOR_RANGE_COMPUTE_ERROR,
+  COLOR_RANGE_DOCUMENT_CHANGED_ERROR,
+  COLOR_RANGE_SAMPLE_ERROR,
+} from './colorRangeDialogCopy';
 import {
   useColorRangeDialogStore,
 } from '@/ui/dialogs/colorRangeDialogStore';
 
 /** Live-preview debounce; a full-document by-colour scan is CPU work. */
 const COLOR_RANGE_PREVIEW_DEBOUNCE_MS = 150;
+
+type EditorDocument = NonNullable<ReturnType<typeof useEditorStore.getState>['document']>;
 
 function colorRangeMaskKey(settings: ColorRangeSettings): string {
   return `${settings.color}:${settings.criterion}:${settings.threshold}:${settings.feather}:${settings.antialias ? 1 : 0}`;
@@ -31,6 +37,8 @@ export function ColorRangeDialogHost() {
   const previewSelectionOverlay = actions?.previewSelectionOverlay;
   const documentHeight = useEditorStore((state) => state.document?.height ?? null);
   const documentWidth = useEditorStore((state) => state.document?.width ?? null);
+  // Re-run the live preview when the photo changes under the open dialog (an Ask Keep, say).
+  const liveDocument = useEditorStore((state) => state.document);
   const open = useColorRangeDialogStore((state) => state.open);
   const previewBounds = useColorRangeDialogStore((state) => state.previewBounds);
   const session = useColorRangeDialogStore((state) => state.session);
@@ -40,12 +48,13 @@ export function ColorRangeDialogHost() {
   const setPreviewBounds = useColorRangeDialogStore((state) => state.setPreviewBounds);
   const updateSettings = useColorRangeDialogStore((state) => state.updateSettings);
   const [submitError, setSubmitError] = useState<{ message: string; session: number } | null>(null);
-  // One composite readback per dialog session when running on the sync fallback.
-  const pixelsRef = useRef<PixelBuffer | null>(null);
+  // One composite readback per document while running on the sync fallback;
+  // a different document object means the pixels are stale and get resampled.
+  const pixelsRef = useRef<{ document: EditorDocument; pixels: PixelBuffer } | null>(null);
   const previewTimerRef = useRef<number | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
   const latestPreviewRef = useRef<{
-    document: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>;
+    document: EditorDocument;
     maskKey: string;
     selection: Selection;
     session: number;
@@ -63,17 +72,19 @@ export function ColorRangeDialogHost() {
   }, []);
 
   const computeSelection = useCallback((nextSettings: ColorRangeSettings): Selection | null => {
-    if (!useEditorStore.getState().document) {
+    const document = useEditorStore.getState().document;
+    if (!document) {
       return null;
     }
 
-    const pixels = pixelsRef.current ?? sampleMergedPixels?.() ?? null;
+    const cached = pixelsRef.current?.document === document ? pixelsRef.current.pixels : null;
+    const pixels = cached ?? sampleMergedPixels?.() ?? null;
 
     if (!pixels) {
       return null;
     }
 
-    pixelsRef.current = pixels;
+    pixelsRef.current = { document, pixels };
     return colorRangeSelectionFromPixels(pixels, nextSettings);
   }, [sampleMergedPixels]);
 
@@ -154,6 +165,8 @@ export function ColorRangeDialogHost() {
         }
         previewSelectionOverlay?.(selection);
         setPreviewBounds(selection?.bounds ?? null);
+      }).catch(() => {
+        // A failed preview leaves the last overlay; OK recomputes and reports.
       });
     }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
     previewTimerRef.current = timer;
@@ -168,7 +181,7 @@ export function ColorRangeDialogHost() {
       }
       controller.abort();
     };
-  }, [computeAsync, previewSelectionOverlay, cancelPendingPreview, computeSelection, open, session, setPreviewBounds, settings]);
+  }, [computeAsync, previewSelectionOverlay, cancelPendingPreview, computeSelection, liveDocument, open, session, setPreviewBounds, settings]);
 
   useEffect(() => {
     // Development StrictMode probes effects with setup → cleanup → setup.
@@ -194,7 +207,7 @@ export function ColorRangeDialogHost() {
   }, [cancelPendingPreview]);
 
   const commitResolvedSelection = useCallback((
-    expectedDocument: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>,
+    expectedDocument: EditorDocument,
     selection: Selection,
   ) => {
     const combined = combineSelectionsOwned(
@@ -250,21 +263,33 @@ export function ColorRangeDialogHost() {
     const controller = new AbortController();
     submitAbortRef.current = controller;
 
+    const fail = (message: string) => {
+      setSubmitError({ message, session });
+      actions.showToast(message, 'error');
+    };
+
     void computeAsync(settings, controller.signal).then((selection) => {
       if (controller.signal.aborted || submitAbortRef.current !== controller) {
         return;
       }
       submitAbortRef.current = null;
-      const store = useEditorStore.getState();
-      if (!selection || store.document !== expectedDocument) {
-        if (!selection) {
-          setSubmitError({ message: COLOR_RANGE_SAMPLE_ERROR, session });
-          actions.showToast(COLOR_RANGE_SAMPLE_ERROR, 'error');
-        }
+      if (!selection) {
+        fail(COLOR_RANGE_SAMPLE_ERROR);
+        return;
+      }
+      if (useEditorStore.getState().document !== expectedDocument) {
+        // The mask was computed from the old photo; say so instead of doing nothing.
+        fail(COLOR_RANGE_DOCUMENT_CHANGED_ERROR);
         return;
       }
 
       commitResolvedSelection(expectedDocument, selection);
+    }, () => {
+      if (controller.signal.aborted || submitAbortRef.current !== controller) {
+        return;
+      }
+      submitAbortRef.current = null;
+      fail(COLOR_RANGE_COMPUTE_ERROR);
     });
   }, [actions, computeAsync, cancelPendingPreview, closeDialog, commitResolvedSelection, computeSelection, session, settings]);
 
