@@ -15,6 +15,7 @@ import {
 } from '@/lib/library/brandKitStore';
 import { saveTextFile } from '@/lib/export/encode';
 import { ConfirmDialog, Dialog } from '@/ui/primitives';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import { PRIMARY, SECONDARY as BUTTON } from '@/ui/projects/projectButtonStyles';
@@ -104,6 +105,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const fileInput = useRef<HTMLInputElement>(null);
   const looksRequest = useRef<AbortController | null>(null);
   const live = useRef(true);
+  // Bumped whenever the form opens or closes: a save that lands after that belongs to a form no longer shown.
+  const formToken = useRef(0);
   const nameInput = useRef<HTMLInputElement>(null);
   const newKitButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
@@ -162,6 +165,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   });
 
   const closeForm = () => {
+    formToken.current += 1;
     focusReturn.current = form?.editing ? { kitId: form.editing.id } : 'new';
     setForm(null);
     setError(null);
@@ -185,6 +189,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     if (!writable) return;
     setError(null);
     setMessage(null);
+    formToken.current += 1;
     setForm({ editing, name: editing?.name ?? '', lookKey: editing ? KEEP_CURRENT : '', swatches: editing?.swatches.join(', ') ?? '' });
     loadLooks();
   };
@@ -204,6 +209,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       const look = looks?.find(entry => lookKeyOf(entry) === form.lookKey);
       if (!look) { setError(COPY.errors.look); return; }
       setBusy(true);
+      const token = formToken.current;
       try {
         const { serializeProjectLookFile } = await loadLookShare();
         lookText = await serializeProjectLookFile({ name: look.name }, { version: look.version, proof: look.proof });
@@ -219,6 +225,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       }
       if (!live.current) return;
       setBusy(false);
+      if (token !== formToken.current) return;
       lookName = look.name;
     }
     const input: BrandKitInput = { ...(form.editing ? { id: form.editing.id } : {}), name, swatches, lookName, lookText };
@@ -261,7 +268,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const confirmDelete = () => {
     if (!deleting) return;
     const result = deleteBrandKit(deleting.id, store);
-    if (result.status !== 'deleted' && result.status !== 'missing') throw new Error(writeError(result));
+    if (result.status !== 'deleted' && result.status !== 'missing') throw new ConfirmDialogRefusal(writeError(result));
     const index = kits.findIndex(kit => kit.id === deleting.id);
     const left = kits.filter(kit => kit.id !== deleting.id);
     const next = left[Math.min(Math.max(index, 0), left.length - 1)];
@@ -302,7 +309,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       <span className="text-[11px]">{COPY.swatchesHint}</span>
     </label>
     <div className="flex flex-wrap justify-end gap-2">
-      <button className={BUTTON} onClick={closeForm} type="button">{COPY.cancel}</button>
+      {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
+      <button aria-disabled={busy || undefined} className={BUTTON} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
       <button aria-disabled={busy || undefined} className={PRIMARY} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
     </div>
   </form> : null;
