@@ -62,7 +62,7 @@ describe('ConfirmDialog accessibility contract', () => {
 });
 
 describe('ConfirmDialog tone, icon and facts', () => {
-  const base = { confirmLabel: 'Clear history', onConfirm: vi.fn(), onOpenChange: vi.fn(), open: true, title: 'Clear history' };
+  const base = { confirmLabel: 'Clear History', onConfirm: vi.fn(), onOpenChange: vi.fn(), open: true, title: 'Clear History' };
 
   it('keeps the paragraph and the destructive primary by default', () => {
     render(createElement(ConfirmDialog, { ...base, body: 'You will not be able to undo earlier edits.' }));
@@ -70,7 +70,7 @@ describe('ConfirmDialog tone, icon and facts', () => {
     const sentence = screen.getByText('You will not be able to undo earlier edits.');
     expect(sentence.className).not.toContain('sr-only');
     expect(dialog.getAttribute('aria-describedby')).toBe(sentence.id);
-    expect(screen.getByRole('button', { name: 'Clear history' }).className).toBe(CONFIRM_DANGER_BUTTON_CLASS);
+    expect(screen.getByRole('button', { name: 'Clear History' }).className).toBe(CONFIRM_DANGER_BUTTON_CLASS);
     expect(screen.queryByRole('list')).toBeNull();
   });
 

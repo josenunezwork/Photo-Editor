@@ -80,7 +80,7 @@ describe('Dialog header', () => {
   it('adds the tone tile, a 15 px title and a subtitle that describes the dialog', () => {
     render(
       <TooltipProvider>
-        <Dialog icon={Trash2} onOpenChange={() => {}} open subtitle="scene · can't be undone" title="Clear history" tone="danger">
+        <Dialog icon={Trash2} onOpenChange={() => {}} open subtitle="scene · can't be undone" title="Clear History" tone="danger">
           <p>Body text</p>
         </Dialog>
       </TooltipProvider>,
@@ -90,7 +90,7 @@ describe('Dialog header', () => {
     expect(tile?.getAttribute('data-dialog-icon-tile')).toBe('danger');
     expect(tile?.getAttribute('aria-hidden')).toBe('true');
     expect(tile?.className).toContain('bg-danger-surface');
-    expect(screen.getByRole('heading', { name: 'Clear history' }).className).toBe(DIALOG_RICH_TITLE_CLASS);
+    expect(screen.getByRole('heading', { name: 'Clear History' }).className).toBe(DIALOG_RICH_TITLE_CLASS);
     expect(screen.getByRole('dialog').getAttribute('aria-describedby')).toBe(
       screen.getByText("scene · can't be undone").id,
     );
