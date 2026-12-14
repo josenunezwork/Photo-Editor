@@ -256,8 +256,15 @@ describe('Inspector vector gradient and stroke properties', () => {
     renderInspectorWithShapeLayer();
     fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
 
-    fireEvent.change(screen.getByLabelText('Gradient start'), { target: { value: '#00ff00' } });
-    fireEvent.change(screen.getByLabelText('Gradient end'), { target: { value: '#0000ff' } });
+    // Each end opens the in-app picker; the hex field stands in for the colour.
+    for (const [name, value] of [['Gradient start', '#00ff00'], ['Gradient end', '#0000ff']] as const) {
+      const swatch = screen.getByRole('button', { name });
+      fireEvent.click(swatch);
+      const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+      fireEvent.change(hex, { target: { value } });
+      fireEvent.keyDown(hex, { key: 'Enter' });
+      fireEvent.click(swatch);
+    }
 
     expect(primaryShape()?.fill.gradient?.stops.map((stop) => stop.color)).toEqual(['#00ff00', '#0000ff']);
     expect(validateVectorContent({ shapes: [primaryShape()] })).not.toBeNull();
