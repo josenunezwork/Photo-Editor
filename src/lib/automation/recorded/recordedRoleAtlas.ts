@@ -230,6 +230,20 @@ function notBackdropMask(sample: RecordedRoleSampleV1): Uint8Array | null {
   return covered > 0 && covered < mask.length ? mask : null;
 }
 
+/**
+ * The not-backdrop mask the recorded judge reads (rec-bgrecord): the light flood's when it finds a backdrop (so a
+ * near-white photo is judged as before), else the editor's plain-backdrop detector's (`recordedPlainBackdropSubjectV1`,
+ * the mask `recordedRoleAtlasV1` builds its product and background from), so a clean grey or beige shot is judged on
+ * the product Try on found. Null when neither finds a backdrop.
+ */
+async function judgedNotBackdropMask(sample: RecordedRoleSampleV1): Promise<Uint8Array | null> {
+  const light = notBackdropMask(sample);
+  if (light) return light;
+  // Loaded on use: recordedBackdrop imports this module, so the edge back is dynamic only (no evaluation cycle).
+  const { recordedPlainBackdropSubjectV1 } = await import('./recordedBackdrop');
+  return recordedPlainBackdropSubjectV1(sample);
+}
+
 /** Whole frame always; product and background when the photo has a light, even backdrop around the product. */
 export function recordedRoleAtlasFromPixelsV1(sample: RecordedRoleSampleV1): PartAtlas {
   const { width, height } = sample;
@@ -289,11 +303,12 @@ export function recordedJudgeFrameV1(photo: RecordedRoleSampleV1): RecordedRoleS
 /**
  * Products on a photo's judge frame, counted as Try on and the per-photo runner count them (`countSubjectProducts` on
  * this file's product mask of `recordedJudgeFrameV1(photo)`). The role method reads it for recorded automations with
- * "Only photos with one product", so all three count on one frame. No light backdrop: no product, count 0.
+ * "Only photos with one product", so all three count on one frame. The product is found as Try on finds it (a light
+ * backdrop, else a plain one); no backdrop: no product, count 0.
  */
-export function recordedJudgedProductsV1(photo: RecordedRoleSampleV1): SubjectProductsV1 {
+export async function recordedJudgedProductsV1(photo: RecordedRoleSampleV1): Promise<SubjectProductsV1> {
   const frame = recordedJudgeFrameV1(photo);
-  const notBackdrop = notBackdropMask(frame);
+  const notBackdrop = await judgedNotBackdropMask(frame);
   return notBackdrop ? countSubjectProducts(recordedDominantSubjectV1(notBackdrop, frame.width, frame.height), frame.width, frame.height)
     : { count: 0, ambiguous: false };
 }
@@ -302,12 +317,13 @@ export function recordedJudgedProductsV1(photo: RecordedRoleSampleV1): SubjectPr
  * The role method's subject admission on one photo (read-only from `buildCataloguePartAtlas`, strict as a project
  * run): the Tier-0 product must be reliable and our product mask must overlap it by the supplied-matte floor. Asked
  * only when the photo's atlas has a product. Every product mask is judged, one product or several, as the role
- * method judges every photo. False when the judged frame shows no light backdrop (the run on that frame would find
- * no product) and when the test cannot run (fail closed: the photo holds, never guesses). `sample` is the frame the
- * judgement is made on (Try on's working-size copy, the runner's photo).
+ * method judges every photo. The product mask is the one Try on found (a light backdrop, else a plain grey or beige
+ * one). False when the judged frame shows neither (the run on that frame would find no product) and when the test
+ * cannot run (fail closed: the photo holds, never guesses). `sample` is the frame the judgement is made on (Try on's
+ * working-size copy, the runner's photo).
  */
 export async function recordedAdmitSubjectV1(sample: RecordedRoleSampleV1, sourceSha256: string): Promise<boolean> {
-  const notBackdrop = notBackdropMask(sample);
+  const notBackdrop = await judgedNotBackdropMask(sample);
   if (!notBackdrop) return false;
   const subject = recordedDominantSubjectV1(notBackdrop, sample.width, sample.height);
   try {

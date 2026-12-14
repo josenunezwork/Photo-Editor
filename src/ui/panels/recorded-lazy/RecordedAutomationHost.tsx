@@ -72,9 +72,14 @@ export default function RecordedAutomationHost({ session, onEnd }: RecordedAutom
       .then((shot) => (shot ? pixelsOfDataUrl(shot.dataUrl) : null))
       .then(async (pixels) => {
         if (!pixels || controller.signal.aborted) return;
-        const { recordedRoleAtlasFromPixelsV1 } = await import('@/lib/automation/recorded/recordedRoleAtlas');
+        // The detector Try on and the run use (rec-bgrecord): a light-grey or beige backdrop is the background to a
+        // recorded step too, so Select Background there records "the background", not the whole canvas.
+        const { recordedRoleAtlasV1 } = await import('@/lib/automation/recorded/recordedBackdrop');
         if (controller.signal.aborted) return;
-        setRecordedStepAtlasV1(capture, document.id, revision, recordedRoleAtlasFromPixelsV1(pixels));
+        const atlas = await recordedRoleAtlasV1(pixels);
+        // The plain detector is async and heavier: a recording that moved on meanwhile keeps no stale atlas.
+        if (controller.signal.aborted) return;
+        setRecordedStepAtlasV1(capture, document.id, revision, atlas);
         if (!firstRaster.current) firstRaster.current = pixels;
       })
       .catch(() => undefined);

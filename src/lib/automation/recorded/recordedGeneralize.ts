@@ -196,14 +196,38 @@ function withAlternatives(result: RecordedRuleResultV1, selection: RecordedSelec
   return candidates.length > 1 ? { ...result, candidates: JSON.parse(JSON.stringify(candidates)) as RecordedBindingV1[] } : result;
 }
 
+/** At most this share of the frame, a selection reaching every edge has a hole in it (not Select All). */
+const UNNAMED_BACKGROUND_MAX_AREA = 0.99;
+
+/**
+ * A background no detector named (rec-bgrecord): a selection reaching every edge of the frame with a hole in it (Select
+ * Background around a product) on a photo where no backdrop was found. Bound to the whole canvas or the whole photo,
+ * it would cover the product on every photo, so it is asked, never decided silently: "the background" (it binds where
+ * a backdrop is found and holds elsewhere) or the same spot.
+ */
+export function ruleUnnamedBackgroundV1(result: RecordedRuleResultV1, selection: RecordedSelectionSummaryV1,
+  context: RecordedStepContextV1): RecordedRuleResultV1 {
+  if (result.status !== 'decided' || context.backdrop !== 'none' || !spansCanvas(selection.bbox)
+    || !(selection.area <= UNNAMED_BACKGROUND_MAX_AREA)) return result;
+  const { binding } = result;
+  const wholeFrame = (binding.kind === 'relative-box' && binding.of === 'canvas' && spansCanvas(binding))
+    || (binding.kind === 'role' && JSON.stringify(binding.where) === JSON.stringify({ role: 'full-frame' }));
+  if (!wholeFrame) return result;
+  return {
+    binding: canvasBox(selection.bbox),
+    candidates: [{ kind: 'role', where: roleRef('backdrop') }, canvasBox(selection.bbox)],
+    status: 'needs-decision',
+  };
+}
+
 /** Where a role-tier step applies. No selection means the whole photo. */
 export function generalizeSelectionV1(selection: RecordedSelectionSummaryV1 | null, context: RecordedStepContextV1): RecordedRuleResultV1 {
   if (!selection) return decided({ kind: 'role', where: { role: 'full-frame' } });
-  return withAlternatives(ruleSelectionMatchesRoleV1(selection)
+  return withAlternatives(ruleUnnamedBackgroundV1(ruleSelectionMatchesRoleV1(selection)
     ?? ruleSelectionMatchesInverseV1(selection)
     ?? ruleSelectionOneOfSeveralV1(selection, context)
     ?? ruleSelectionInsideSubjectV1(selection, context)
-    ?? ruleSelectionCanvasBoxV1(selection), selection, context);
+    ?? ruleSelectionCanvasBoxV1(selection), selection, context), selection, context);
 }
 
 // ── Anchored placement (text) ───────────────────────────────────────────
