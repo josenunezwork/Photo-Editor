@@ -618,7 +618,9 @@ export function ProjectHub(props: ProjectHubProps) {
       if (event.defaultPrevented || isAutomationWorkspaceTarget(event.target) || document.querySelector('[data-ask-set-review]')) {
         return;
       }
-      if (useLibraryStore.getState().hubProjectId !== null) {
+      // The project page shows only on Projects; elsewhere the kept selection is hidden, so Escape closes the Hub.
+      const library = useLibraryStore.getState();
+      if (library.hubSection === 'projects' && library.hubProjectId !== null) {
         if (peelProjectDetailEscape()) {
           event.preventDefault();
           return;
