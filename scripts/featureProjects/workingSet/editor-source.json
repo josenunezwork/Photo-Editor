@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4c210625b8fb8b3ee169dd2e21e84e1db6511ad0",
-  "editorRevision": "4c210625b8fb8b3ee169dd2e21e84e1db6511ad0",
+  "qualifiedBase": "b067a4ca6f606b1813fbc0f122f81bbd4df94d1e",
+  "editorRevision": "b067a4ca6f606b1813fbc0f122f81bbd4df94d1e",
   "files": [
     {
       "path": "index.html",
@@ -1951,13 +1951,13 @@
     },
     {
       "path": "scripts/inspect-client-privacy-dist.ts",
-      "sha256": "9516dceae42d7674b0433fde076149bac9b58b2150b39312cc8966957b95f4f4",
-      "bytes": 9894
+      "sha256": "6cd2d94cdbc051fd4916018e7f800d9904dd6daf8f2be577752ef97e3308ef16",
+      "bytes": 10687
     },
     {
       "path": "scripts/inspect-hosted-dist.ts",
-      "sha256": "f7d1c361db19663626cec60d1023ff1a2384ad891cc5784e352211a3ad153701",
-      "bytes": 3384
+      "sha256": "f86bd72b124b13ae5091d91867e1f223b842e0757dbc233da1e902e16a79e73b",
+      "bytes": 4303
     },
     {
       "path": "scripts/list-source-pins.ts",
@@ -2978,6 +2978,21 @@
       "path": "src/automationRuntime/useAutomationRuntime.ts",
       "sha256": "5ca3d8400e8e9ca588dd32f2ba1b42706a494ae7856bdc6965753ba0ee4f4fe1",
       "bytes": 15526
+    },
+    {
+      "path": "src/driver/driverApi.ts",
+      "sha256": "6cf58d22363864e6d0f7fe2960d9efad23fa506caf72102b4bb01427e2ea8146",
+      "bytes": 6556
+    },
+    {
+      "path": "src/driver/installDriver.ts",
+      "sha256": "e07965f1810ef955f27e1d6cb8dfe04563c698d289e71da6d59ee7589b9030d4",
+      "bytes": 7959
+    },
+    {
+      "path": "src/driver/parts/README.md",
+      "sha256": "10b6745b8d3fece235a1d7fac6a0b46cc85511ab361fadae19779a45b48ee71f",
+      "bytes": 1522
     },
     {
       "path": "src/engine/Compositor.lazyBackupTiles.ts",
@@ -11086,8 +11101,8 @@
     },
     {
       "path": "src/main.tsx",
-      "sha256": "0a0e6a7d61ab0ff5ba39415b8798ee1ab47e4db67fb97535f80933263f15dda0",
-      "bytes": 4522
+      "sha256": "2efb9e5c15b6c497e5a956b437aafb8db2450d8e1e059fdbf5e02d2c874f84ad",
+      "bytes": 4982
     },
     {
       "path": "src/model/AdjustmentNode.ts",
@@ -19611,8 +19626,8 @@
     },
     {
       "path": "src/vite-env.d.ts",
-      "sha256": "b065a1a90b25eab6cd7434efba8d78616ed595c233fb393a37b5498ae76873ed",
-      "bytes": 1072
+      "sha256": "3487ed8b6c5ffb75007ad4f6eb2f92e0ddcaaad2fd18071c1afa47ebfa2a1b9a",
+      "bytes": 1309
     },
     {
       "path": "tailwind.config.js",
