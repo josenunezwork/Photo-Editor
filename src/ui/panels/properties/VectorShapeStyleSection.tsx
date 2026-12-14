@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
@@ -9,7 +9,8 @@ import {
   vectorStrokeCapOptions, vectorStrokeDashFor, vectorStrokeDashLength, vectorStrokeJoinOptions,
 } from '@/lib/vector/vectorLayer';
 import { anchorAt, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
-import { findLayerById, type Layer } from '@/model/Layer';
+import type { Document } from '@/model/Document';
+import { createId, findLayerById, type Layer } from '@/model/Layer';
 import {
   createVectorGradient, VECTOR_STROKE_DEFAULT_ALIGN, VECTOR_STROKE_DEFAULT_CAP,
   VECTOR_STROKE_DEFAULT_JOIN, type VectorGradient, type VectorStrokeAlign,
@@ -18,7 +19,7 @@ import {
 import { useEditorStore } from '@/state/editorStore';
 import { DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
 
-import { useVectorStyleTarget } from './useVectorStyleTarget';
+import { useVectorStyleTarget, type VectorStyleGesture } from './useVectorStyleTarget';
 import { VECTOR_STYLE_COPY as COPY, vectorAppearancePosition, vectorStyleToggleLabel, vectorStyleToggleTooltip, vectorStyleColorLabel } from './vectorSectionCopy';
 
 export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; selection: VectorAnchorRef | null }) {
@@ -124,18 +125,20 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
               label={COPY.fillColor}
               // The store validates all-or-nothing and silently no-ops on a color it
               // cannot parse, so every value is normalized to #rrggbb on the way in.
-              onChange={(color) => apply(
+              onChange={(color, gesture) => apply(
                 (target) => { target.fill.color = normalizeVectorHexColor(color, target.fill.color); },
                 COPY.editFillColor,
+                gesture,
               )}
             />
             <VectorColorField
               color={shape?.stroke.color ?? '#ececf0'}
               disabled={editDisabled}
               label={COPY.strokeColor}
-              onChange={(color) => apply(
+              onChange={(color, gesture) => apply(
                 (target) => { target.stroke.color = normalizeVectorHexColor(color, target.stroke.color); },
                 COPY.editStrokeColor,
+                gesture,
               )}
             />
           </div>
@@ -190,7 +193,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   color={gradientStart}
                   disabled={editDisabled}
                   label={COPY.gradientStart}
-                  onChange={(color) => apply(
+                  onChange={(color, gesture) => apply(
                     (target) => {
                       const stop = target.fill.gradient?.stops[0];
 
@@ -199,13 +202,14 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                       }
                     },
                     COPY.editGradientStart,
+                    gesture,
                   )}
                 />
                 <VectorColorField
                   color={gradientEnd}
                   disabled={editDisabled}
                   label={COPY.gradientEnd}
-                  onChange={(color) => apply(
+                  onChange={(color, gesture) => apply(
                     (target) => {
                       const stops = target.fill.gradient?.stops;
                       const stop = stops?.[stops.length - 1];
@@ -215,6 +219,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                       }
                     },
                     COPY.editGradientEnd,
+                    gesture,
                   )}
                 />
               </div>
@@ -377,6 +382,14 @@ function VectorStyleToggle({
   );
 }
 
+/**
+ * The native picker fires `input` on every tick of a drag, so each pick is one gesture: the
+ * first tick opens it with the pre-pick document, and the picker's closing `change` or a blur
+ * ends it. A tick joins the open gesture only while its row is still the top of History and
+ * the document is the one it last wrote; any other edit, undo, clear or reload in between
+ * starts a new gesture from the current document, so a stale pre-pick document can never
+ * become an undo target.
+ */
 function VectorColorField({
   color,
   disabled,
@@ -386,8 +399,48 @@ function VectorColorField({
   color: string;
   disabled: boolean;
   label: string;
-  onChange: (color: string) => void;
+  onChange: (color: string, gesture: VectorStyleGesture) => void;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const gesture = useRef<(VectorStyleGesture & { lastDocument: Document | null }) | null>(null);
+  const lastWritten = useRef<string | null>(null);
+  // A remount must not reuse the previous mount's first key.
+  const [instanceId] = useState(() => createId('vector-color-gesture'));
+  const gestureCount = useRef(0);
+
+  const endGesture = useCallback(() => {
+    gesture.current = null;
+    lastWritten.current = null;
+  }, []);
+
+  const write = (next: string) => {
+    const state = useEditorStore.getState();
+    const document = state.document;
+    const topKey = state.history.undoStack[state.history.undoStack.length - 1]?.coalesceKey ?? null;
+    if (gesture.current && (gesture.current.key !== topKey || gesture.current.lastDocument !== document)) endGesture();
+    if (!gesture.current) {
+      if (!document) return;
+      gestureCount.current += 1;
+      gesture.current = { key: instanceId + ':' + gestureCount.current.toString(), undoDocument: document, lastDocument: null };
+    }
+    const open = gesture.current;
+    lastWritten.current = next;
+    onChange(next, { key: open.key, undoDocument: open.undoDocument });
+    open.lastDocument = useEditorStore.getState().document;
+  };
+
+  // React reports the native `change` only when it carries a value the last `input` did not;
+  // that case ends in onChange below. A `change` repeating the last tick ends the pick here.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return undefined;
+    const onNativeChange = () => {
+      if (input.value === lastWritten.current) endGesture();
+    };
+    input.addEventListener('change', onNativeChange);
+    return () => input.removeEventListener('change', onNativeChange);
+  }, [endGesture]);
+
   return (
     <Tooltip content={vectorStyleColorLabel(label, color)} side="bottom">
       <label
@@ -403,7 +456,12 @@ function VectorColorField({
           aria-label={label}
           className="h-full w-0 min-w-0 flex-1 cursor-pointer opacity-0"
           disabled={disabled}
-          onChange={(event) => onChange(event.currentTarget.value)}
+          onBlur={endGesture}
+          onChange={(event) => {
+            write(event.currentTarget.value);
+            if (event.nativeEvent.type === 'change') endGesture();
+          }}
+          ref={inputRef}
           type="color"
           value={color}
         />
