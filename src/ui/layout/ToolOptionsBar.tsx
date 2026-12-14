@@ -746,6 +746,7 @@ export function ToolOptionsBar() {
             max={200}
             min={1}
             onValue={(brushSpacing) => updateToolOptions({ brushSpacing })}
+            unit="%"
             value={options.brushSpacing}
           />) : null}
           {activeTool !== 'heal' ? group('paint-smoothing', <SliderField
@@ -1927,6 +1928,16 @@ function BrushTipPicker({
     }
   };
 
+  /*
+   * The trash button that opened the confirmation lives in the row it deletes,
+   * so the dialog's opener is gone after Delete Tip and focus fell to the
+   * canvas. Return to the "Round (default)" choice while the popover is still
+   * open, else to the popover's trigger, which is always mounted.
+   */
+  const tipTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const roundTipRef = useRef<HTMLButtonElement | null>(null);
+  const tipDeleteFocusFallback = () => (roundTipRef.current?.isConnected ? roundTipRef.current : tipTriggerRef.current);
+
   const confirmDelete = () => {
     if (!pendingDeleteId) return;
     tipSelectionIntentRef.current += 1;
@@ -1945,7 +1956,7 @@ function BrushTipPicker({
     <>
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} className="focus-ring flex h-7 w-[124px] items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" type="button">
+          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="focus-ring flex h-7 w-[124px] items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" type="button">
             <Image aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{activeName}</span>
           </button>
@@ -1957,7 +1968,7 @@ function BrushTipPicker({
               <span className="text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto">
-              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? 'bg-active text-primary' : 'text-secondary')} onClick={() => void selectTip(null)} type="button">
+              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? 'bg-active text-primary' : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
                 <span className="h-8 w-8 rounded-full border border-border bg-white" /> Round (default)
               </button>
               {starters.map((tip) => (
@@ -1994,7 +2005,7 @@ function BrushTipPicker({
       {pendingDeleteId !== null ? (
         <ConfirmDialog body={pendingDelete ? 'Delete the custom brush tip “' + pendingDelete.name + '”? This removes its locally stored image.' : 'Delete this custom brush tip?'}
           confirmLabel="Delete Tip" failureMessage={toolOptionsBarCopy.brushTipDeleteFailed} onConfirm={confirmDelete}
-          onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }} open title="Delete Custom Brush Tip" />
+          onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }} open returnFocusFallback={tipDeleteFocusFallback} title="Delete Custom Brush Tip" />
       ) : null}
     </>
   );
@@ -2332,6 +2343,16 @@ function SliderField({
   );
 }
 
+/**
+ * Why a typed number became a different one: "Spacing set to the 200 % maximum."
+ * Same wording as the size dialogs' `clampNoticeText`; kept local so the bar
+ * does not import the lazily loaded dialog chunk for one sentence.
+ */
+function compactClampNotice(field: string, typed: number, committed: number, unit?: string): string {
+  const bound = committed.toLocaleString('en-US') + (unit ? ' ' + unit : '');
+  return field + ' set to the ' + bound + (typed > committed ? ' maximum.' : ' minimum.');
+}
+
 function CompactNumber({
   ariaLabel,
   label,
@@ -2342,6 +2363,7 @@ function CompactNumber({
   onValue,
   step = 1,
   defaultValue,
+  unit,
 }: {
   ariaLabel: string;
   label: string;
@@ -2352,13 +2374,23 @@ function CompactNumber({
   onValue: (value: number) => void;
   step?: number;
   defaultValue?: number;
+  /** Unit named in the clamp notice, e.g. "%" for spacing. */
+  unit?: string;
 }) {
   const displayValue = step < 1 ? Math.round(value * 100) / 100 : Math.round(value);
   const clampToRange = (next: number) => Math.min(max, Math.max(min, next));
   const format = (next: number) => (step < 1 ? (Math.round(next * 100) / 100).toString() : Math.round(next).toString());
+  /*
+   * A typed figure outside min/max is clamped on commit; this says so. The
+   * notice remembers the value it explains and shows only while the field still
+   * holds it, so a later scrub, shortcut or preset retires it without an effect
+   * racing the commit that set it. The next keystroke clears it too.
+   */
+  const [clampNotice, setClampNotice] = useState(null as { committed: number; text: string } | null);
+  const shownNotice = clampNotice !== null && clampNotice.committed === value ? clampNotice.text : null;
 
   return (
-    <div className="flex min-w-[96px] items-center gap-2">
+    <div className="relative flex min-w-[96px] items-center gap-2" onInput={() => { if (clampNotice !== null) setClampNotice(null); }}>
       {/*
         Scrubby grip fronting the click-to-type input; begin/commit are no-ops (not
         undo-tracked). The grip shows the label while the input owns the figure,
@@ -2391,6 +2423,7 @@ function CompactNumber({
           label=""
           max={max}
           min={min}
+          onClamp={(typed, committed) => setClampNotice({ committed, text: compactClampNotice(label, typed, committed, unit) })}
           onCommit={onValue}
           scrub={false}
           step={step}
@@ -2398,6 +2431,11 @@ function CompactNumber({
           value={displayValue}
         />
       </div>
+      {shownNotice ? (
+        <p aria-atomic="true" className="numeric pointer-events-none absolute right-0 top-full z-50 mt-1 whitespace-nowrap rounded border border-border bg-panel px-2 py-0.5 text-[11px] leading-4 text-secondary shadow-md" role="status">
+          {shownNotice}
+        </p>
+      ) : null}
     </div>
   );
 }
