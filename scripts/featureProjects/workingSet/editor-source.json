@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "daf91d6ffc3ed22ebd762e93f0f01fcfef88aff0",
-  "editorRevision": "daf91d6ffc3ed22ebd762e93f0f01fcfef88aff0",
+  "qualifiedBase": "099ac1a47b49b2bf6fe028032942b5a89161c731",
+  "editorRevision": "099ac1a47b49b2bf6fe028032942b5a89161c731",
   "files": [
     {
       "path": "index.html",
@@ -3251,8 +3251,8 @@
     },
     {
       "path": "src/engine/ops/registry.ts",
-      "sha256": "b43167f365a2ff416c01be4355ab42b28506c860f3fe6ddeafd8f9b9724202dd",
-      "bytes": 38305
+      "sha256": "5eba25ba8ee2b96c88ffcd8687b6559cc80c71af6679791de16761427d1b584d",
+      "bytes": 38327
     },
     {
       "path": "src/engine/ops/shadowsHighlights.ts",
@@ -16351,8 +16351,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "7e1858f5942391ded41d4995769c9ad2e9716426b6a9bc72d008f62392a5852e",
-      "bytes": 94700
+      "sha256": "01bffde9635f218b429abfd35df4c8f4c7ebf4916cf92e8c5d9486fe4eace63d",
+      "bytes": 94659
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",

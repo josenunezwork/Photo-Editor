@@ -1,14 +1,14 @@
 {
-  "base": "379d23e7230ccdca469245694e8edcf2adc991a7f45124ea3e3354b55cd53e00",
-  "accepted": "22be9e9143523911ff9dea0912ece4210fa0a8c56c5e3dc003851b5b4155317c",
+  "base": "22be9e9143523911ff9dea0912ece4210fa0a8c56c5e3dc003851b5b4155317c",
+  "accepted": "8dead7e832627ef5c3980e4cf8858b7cd8d86b336ac657a49ffaa3f305b8ffee",
   "declarations": [
     {
-      "lane": "rec-rolewords",
+      "lane": "u-tonespacelabel",
       "files": [
-        "src/lib/automation/generalImage/catalogueLayerRunner.ts"
+        "src/engine/ops/registry.ts"
       ],
       "kind": "equivalent",
-      "reason": "Doubt layerId tagging only in catalogueLayerRunner.ts: splits gating compile doubts for ambiguous subject (more-than-one-product) and fixed-place box holds (place-outside, place-too-small) into distinct layerId tags while keeping gating, notes, compilation, matte resolution, rendering, and hold decisions byte-identical for every photo and saved Look."
+      "reason": "Display labels only: renames the Levels/Curves space choice label from 'TRC' to 'Tone math' and its 'linear' option label to 'Linear light', and updates HUE_RANGE_LABELS to ['All colors', 'Reds', 'Yellows', 'Greens', 'Cyans', 'Blues', 'Magentas'] (same length 7 and fixed band order). No op type, param name, option value, min, max, step, or default changed, and no executor or shader reads param labels or HUE_RANGE_LABELS, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []
