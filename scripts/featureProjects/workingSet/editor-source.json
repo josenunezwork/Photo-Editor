@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "95a6de209406115af43d390c05f0fd1575a8dcc9",
-  "editorRevision": "95a6de209406115af43d390c05f0fd1575a8dcc9",
+  "qualifiedBase": "9bdc5fc876683a13f9e6bc6449148d062df5d9fd",
+  "editorRevision": "9bdc5fc876683a13f9e6bc6449148d062df5d9fd",
   "files": [
     {
       "path": "index.html",
@@ -11391,8 +11391,8 @@
     },
     {
       "path": "src/state/slices/layerMaskSlice.ts",
-      "sha256": "2ee6623748f5cfb432ccbf5a8b5eef1cdb289986c8005185c816d868c06d001c",
-      "bytes": 17159
+      "sha256": "6b4ea5036ddf9f58c0b6e48c0ddb1aae259a090682a92adb0c2da1dbe0bba5f4",
+      "bytes": 17318
     },
     {
       "path": "src/state/slices/layerPlacementSlice.ts",
@@ -15361,8 +15361,8 @@
     },
     {
       "path": "src/ui/dialogs/MaskCommandDialog.tsx",
-      "sha256": "0a65de28153509a9fc877d190e45b9343ecea5b8e8ee65db8c5f73bcfdbcaaad",
-      "bytes": 3616
+      "sha256": "403ccd1ddfa1cd56eecd73d1c3a074af8f8b3215f53f93c3f11bcda1f85d9eec",
+      "bytes": 3634
     },
     {
       "path": "src/ui/dialogs/NewGroupDialog.tsx",
@@ -16521,8 +16521,8 @@
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
-      "sha256": "b507b845c957c9153aed9d4c475ff6abbdf7178aa5f97abc161219af5f83fc41",
-      "bytes": 6659
+      "sha256": "75ec1572aa6f7a7ee526ed15ae9a43e29b3326ba1de65b58142abe1f1887e9ae",
+      "bytes": 6677
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
