@@ -120,7 +120,8 @@ export function recoveryReviewDiscardSummary(discarded: number, retained: number
 export const RECOVERY_REVIEW_COPY = {
   label: RECOVERY_REVIEW_LABEL,
   intro: 'Restore a recovery copy to continue a document from an earlier session. A restore brings back visible pixels, masks and the active selection.',
-  about: 'About recovery',
+  subtitle: 'Bring back work from an earlier session.',
+  about: 'How it works',
   aboutFacts: [
     'Checkpoints keep 8-bit pixels; full float precision is not preserved.',
     'New tiled checkpoints also keep named selections; older checkpoints may omit them.',
@@ -180,6 +181,7 @@ export const RECOVERY_SELECTED_DELETE_COPY = {
   /** The one opener: checked rows when any are checked, else every offered row. */
   openAll: 'Delete…',
   title: 'Delete Recovery Checkpoints',
+  subtitle: 'This cannot be undone.',
   boundary: 'The checkpoints listed here are deleted from this device. This cannot be undone. Saved project files and Library snapshots are not affected. An older checkpoint saved separately for the same document may still appear in a later review.',
   unsupported: 'This older checkpoint will be kept. It can be restored but not deleted here.',
   unsupportedHelp: 'Older checkpoints cannot be deleted here, so they stay on this device and can still be restored. Restoring a checkpoint does not always delete it from this device.',

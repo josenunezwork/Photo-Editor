@@ -1,5 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react';
+import { FileImage, History, Trash2 } from 'lucide-react';
 import { Dialog } from '@/ui/primitives';
+import { DialogDetails } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { RecoveryReviewInventory, RecoveryReviewRow } from '@/ui/canvas/hooks/useRecoveryReview';
 import type { RecoveryRestoreBatchReview } from '@/ui/canvas/recoveryRestoreBatch';
@@ -64,31 +66,47 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   const canConfirm = deletion?.rows.some(canRetryRecoveryDeletion) ?? false;
   // A successful read is the expected case; its limit is an About recovery fact, not news.
   const status = phase === 'loading' ? copy.loading : phase === 'restoring' ? (restoreBatch?.summary ?? copy.restoring) + (restoreBatch?.stopRequested ? ' ' + batchCopy.stoppingHelp : '') : phase === 'deleting' ? deleteCopy.pending : notice === copy.inventoryRead ? null : notice;
+  const footer = deletion ? <>
+    <button aria-disabled={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onClick={() => { if (!busy) onLeaveDeletion(); }} ref={backRef} type="button">{attempted ? deleteCopy.back : deleteCopy.cancel}</button>
+    <button aria-disabled={busy || !canConfirm} className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger-action bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} onClick={() => { if (!busy && canConfirm) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm}</button>
+  </> : <>
+    {/* No checked row means every offered row, exactly as the former Delete All Offered… and Restore All. */}
+    <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>
+    <button aria-disabled={!actionable} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onReviewDeletion(); else onReviewAllDeletion(); }} ref={deleteTriggerRef} type="button">{deleteCopy.openAll}</button>
+    <button aria-disabled={!actionable} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
+  </>;
+  const docTile = <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><FileImage className="h-4 w-4" strokeWidth={2} /></span>;
   return (
-    <Dialog description={deletion ? deleteCopy.boundary : copy.intro} onOpenChange={(next) => { if (!next) onClose(); }} open={open} title={deletion ? deleteCopy.title : copy.label}>
+    <Dialog footer={footer} icon={deletion ? Trash2 : History} onOpenChange={(next) => { if (!next) onClose(); }} open={open} subtitle={deletion ? deleteCopy.subtitle : copy.subtitle} title={deletion ? deleteCopy.title : copy.label} tone={deletion ? 'danger' : 'tool'}>
       <div className="space-y-3">
-        {deletion ? <div aria-busy={busy} className="max-h-[40vh] overflow-y-auto rounded border border-border bg-input p-2">
-          <p className="mb-2 text-[12px] text-secondary">{deleteCopy.scope(deletion.rows.length, deletion.rows.filter((row) => row.witness !== null).length)}</p>
-          {deletion.rows.some((row) => row.witness === null) ? <p className="mb-2 text-[12px] leading-5 text-secondary">{deleteCopy.unsupportedHelp}</p> : null}
+        {deletion ? <div aria-busy={busy} className="max-h-[40vh] space-y-2 overflow-y-auto">
+          <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-5 text-primary">{deleteCopy.boundary}</p>
+          <p className="text-[12px] font-medium text-primary">{deleteCopy.scope(deletion.rows.length, deletion.rows.filter((row) => row.witness !== null).length)}</p>
+          {deletion.rows.some((row) => row.witness === null) ? <p className="text-[12px] leading-5 text-secondary">{deleteCopy.unsupportedHelp}</p> : null}
           <ul aria-label={copy.identities} className="space-y-2">
-            {deletion.rows.map((row) => <li className="rounded border border-border bg-panel px-2 py-1.5" key={row.key}>
-              <span className="numeric block break-words text-[12px] text-primary">{row.summary}</span>
-              <span className="mt-1 block text-[11px] text-muted">{copy.autosave(row.age)}</span>
-              <p className="mt-1 text-[12px] leading-5 text-secondary">{phase === 'deleting' && canRetryRecoveryDeletion(row) ? deleteCopy.pending : deleteCopy[row.outcome]}</p>
+            {deletion.rows.map((row) => <li className="flex items-start gap-3 rounded-floating bg-control-fill px-3 py-2" key={row.key}>
+              {docTile}
+              <div className="min-w-0">
+                <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
+                <span className="mt-0.5 block text-[11px] text-muted">{copy.autosave(row.age)}</span>
+                <p className="mt-1 text-[12px] leading-5 text-secondary">{phase === 'deleting' && canRetryRecoveryDeletion(row) ? deleteCopy.pending : deleteCopy[row.outcome]}</p>
+              </div>
             </li>)}
           </ul>
-          <p className="mt-2 text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
+          <p className="text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
         </div> : <>
-        <details className="text-[11px] leading-4 text-secondary">
-          <summary className="focus-ring w-fit cursor-pointer rounded text-[11px] font-medium text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11">{copy.about}</summary>
-          <ul className="mt-1 list-disc space-y-1 pl-4">
-            {copy.aboutFacts.map((fact) => <li key={fact}>{fact}</li>)}
-            <li id={dismissalId}>{recoveryDismissalNote}</li>
-          </ul>
-        </details>
-        {restoreBatch ? <section aria-label={batchCopy.title} className="space-y-2 rounded border border-border bg-panel p-2">
+        <DialogDetails summary={copy.about}>
+          <div className="space-y-2 text-[12px] leading-5">
+            <p>{copy.intro}</p>
+            <ul className="list-disc space-y-1 pl-4">
+              {copy.aboutFacts.map((fact) => <li key={fact}>{fact}</li>)}
+              <li id={dismissalId}>{recoveryDismissalNote}</li>
+            </ul>
+          </div>
+        </DialogDetails>
+        {restoreBatch ? <section aria-label={batchCopy.title} className="space-y-2 rounded-floating bg-control-fill p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[12px] font-medium text-primary">{batchCopy.title}</h3>
+            <h3 className="text-[13px] font-semibold text-primary">{batchCopy.title}</h3>
             <button
               aria-disabled={restoreBatch.settled || restoreBatch.stopRequested}
               className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'}
@@ -98,20 +116,23 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
           </div>
           <p className="text-[11px] leading-4 text-secondary">{restoreBatch.settled ? batchCopy.resultsHelp : restoreBatch.stopRequested ? batchCopy.stoppingHelp : batchCopy.stopHelp}</p>
           <ul aria-label={batchCopy.title} className="max-h-[24vh] space-y-1 overflow-y-auto">
-            {restoreBatch.rows.map((row) => <li className={'rounded border bg-input px-2 py-1.5 ' + (row.status === 'restoring' ? 'border-accent' : row.status === 'restored' ? 'border-success' : row.status === 'unconfirmed' ? 'border-warn' : 'border-border')} key={row.key}>
-              <span className="numeric block break-words text-[12px] text-primary">{row.summary}</span>
-              <span className="mt-1 block text-[11px] text-muted">{copy.autosave(row.age)}</span>
-              <span className="mt-1 block text-[12px] text-secondary">{batchCopy[row.status]}</span>
+            {restoreBatch.rows.map((row) => <li className={'flex items-start gap-3 rounded-floating border-l-2 bg-elevated px-3 py-2 ' + (row.status === 'restoring' ? 'border-accent' : row.status === 'restored' ? 'border-success' : row.status === 'unconfirmed' ? 'border-warn' : 'border-transparent')} key={row.key}>
+              {docTile}
+              <div className="min-w-0">
+                <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
+                <span className="mt-0.5 block text-[11px] text-muted">{copy.autosave(row.age)}</span>
+                <span className="mt-1 block text-[12px] text-secondary">{batchCopy[row.status]}</span>
+              </div>
             </li>)}
           </ul>
           {restoreBatch.rows.some((row) => row.status === 'unconfirmed') ? <p className="text-[11px] leading-4 text-secondary">{batchCopy.unconfirmedHelp}</p> : null}
         </section> : null}
-        {previousResults ? <p className="text-[12px] leading-5 text-secondary">{copy.previousResults}</p> : null}
+        {previousResults ? <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">{copy.previousResults}</p> : null}
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] text-secondary">{rows.length > 0 ? copy.count(rows.length) : null}</p>
-          <button aria-disabled={busy} className="focus-ring min-h-6 rounded px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!busy) onRefresh(); }} type="button">{inventory === 'unavailable' || inventory === 'unconfirmed' ? copy.retryReading : copy.refresh}</button>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{rows.length > 0 ? copy.count(rows.length) : null}</p>
+          <button aria-disabled={busy} className="focus-ring min-h-6 rounded px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!busy) onRefresh(); }} type="button">{inventory === 'unavailable' || inventory === 'unconfirmed' ? copy.retryReading : copy.refresh}</button>
         </div>
-        <div aria-busy={busy} aria-label={copy.identities} className={'focus-ring overflow-y-auto rounded border border-border bg-input p-2 ' + (restoreBatch ? 'max-h-[24vh]' : 'max-h-[40vh]')} ref={inventoryRef} role="region" tabIndex={-1}>
+        <div aria-busy={busy} aria-label={copy.identities} className={'focus-ring overflow-y-auto rounded-floating ' + (restoreBatch ? 'max-h-[24vh]' : 'max-h-[40vh]')} ref={inventoryRef} role="region" tabIndex={-1}>
           {rows.length > 0 ? (
             <>
               {choosing ? <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -119,20 +140,21 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                 <button aria-disabled={noneSelected} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass} onClick={() => { if (!noneSelected) onSelectionChange([]); }} type="button">{copy.clearSelection}</button>
                 <span className="text-[11px] text-secondary">{copy.selectedCount(selectedCount)}</span>
               </div> : null}
-              <ul aria-label={copy.identities} className="space-y-1">
-                {rows.map((row) => <li className="rounded border border-border bg-panel px-2 py-1.5" key={row.key}>
-                  <label className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
+              <ul aria-label={copy.identities} className="space-y-2">
+                {rows.map((row) => <li className={'rounded-floating border bg-control-fill transition-colors duration-[var(--motion-fast)] ease-pro ' + (row.selected ? 'border-accent bg-accent-surface' : 'border-transparent hover:bg-control-fill-hover')} key={row.key}>
+                  <label className="flex min-h-12 items-center gap-3 px-3 py-2 [@media(pointer:coarse)]:min-h-11">
                     {choosing ? <input
                       aria-label={copy.selectionLabel(row.summary, row.age, row.mayMissLatestEdits, row.newerThanSave)}
                       aria-disabled={!actionable}
                       checked={row.selected}
-                      className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                      className="focus-ring h-4 w-4 shrink-0 accent-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                       onChange={(event) => { if (actionable) onSelectionChange(rows.filter((candidate) => candidate.key === row.key ? event.currentTarget.checked : candidate.selected).map((candidate) => candidate.key)); }}
                       type="checkbox"
                     /> : null}
+                    {docTile}
                     <span className="min-w-0">
-                      <span className="numeric block break-words text-[12px] text-primary">{row.summary}</span>
-                      <span className="mt-1 block text-[11px] text-muted">{copy.autosave(row.age, row.mayMissLatestEdits, row.newerThanSave)}</span>
+                      <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
+                      <span className={'mt-0.5 block text-[11px] ' + (row.mayMissLatestEdits || row.newerThanSave ? 'text-warn' : 'text-muted')}>{copy.autosave(row.age, row.mayMissLatestEdits, row.newerThanSave)}</span>
                     </span>
                   </label>
                 </li>)}
@@ -142,18 +164,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
             : actionable ? <p className="text-[12px] text-secondary">{copy.empty}</p> : null}
         </div>
         </>}
-        <p aria-live="polite" className={'text-[12px] leading-5 text-secondary' + (status ? '' : ' sr-only')} role="status">{status}</p>
-        <div className={DIALOG_FOOTER_CLASS + ' flex-wrap'}>
-          {deletion ? <>
-            <button aria-disabled={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onClick={() => { if (!busy) onLeaveDeletion(); }} ref={backRef} type="button">{attempted ? deleteCopy.back : deleteCopy.cancel}</button>
-            <button aria-disabled={busy || !canConfirm} className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger-action bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} onClick={() => { if (!busy && canConfirm) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm}</button>
-          </> : <>
-          {/* No checked row means every offered row, exactly as the former Delete All Offered… and Restore All. */}
-          <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>
-          <button aria-disabled={!actionable} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onReviewDeletion(); else onReviewAllDeletion(); }} ref={deleteTriggerRef} type="button">{deleteCopy.openAll}</button>
-          <button aria-disabled={!actionable} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
-          </>}
-        </div>
+        <p aria-live="polite" className={status ? 'rounded-floating bg-accent-surface px-3 py-2 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{status}</p>
       </div>
     </Dialog>
   );
