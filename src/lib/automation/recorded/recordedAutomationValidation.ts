@@ -260,6 +260,7 @@ function parseReference(value: unknown, path: string): RecordedReferenceV1 {
 }
 
 function parseFindQuery(value: Record<string, unknown>, path: string): RecordedFindQueryV1 {
+  if (value.kind !== 'find') refuse(path + '.kind', 'must be "find".');
   const rec = exact(value, path, ['kind', 'noun', 'count']);
   if (typeof rec.noun !== 'string' || !RECORDED_NOUN_PATTERN.test(rec.noun)) refuse(path + '.noun', 'must be a short lower-case name.');
   if (rec.noun.trim().split(/\s+/).length > LIMITS.maxNounWords) refuse(path + '.noun', 'must be at most three words.');
@@ -496,6 +497,67 @@ function parseCompiled(value: unknown, path: string, steps: readonly RecordedSte
   };
 }
 
+const MAX_ROLE_LAYER_ID_LENGTH = 80;
+
+function nextUniqueLayerId(base: string, used: ReadonlySet<string>): string {
+  for (let suffixNumber = 2; ; suffixNumber += 1) {
+    const suffix = '-' + suffixNumber.toString();
+    const candidate = base.slice(0, MAX_ROLE_LAYER_ID_LENGTH - suffix.length) + suffix;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
+/**
+ * Multi-keep recordings from `generalizeKeptLayerProgramStepsV1` can carry two
+ * `role-layer` steps with the same `literal.id`, which later causes
+ * `parseRoleProgram` to drop the entire compiled program. Rename duplicates
+ * deterministically at parse (preserving every existing saved file) and keep
+ * `patch.over` pointed at a renamed parent from the same recorded History entry.
+ */
+function dedupeRoleLayerIds(steps: readonly RecordedStepV1[]): readonly RecordedStepV1[] {
+  const reserved = new Set<string>();
+  let hasDuplicate = false;
+  for (const step of steps) {
+    if (step.kind !== 'role-layer') continue;
+    if (reserved.has(step.literal.id)) hasDuplicate = true;
+    reserved.add(step.literal.id);
+  }
+  if (!hasDuplicate) return steps;
+
+  const seen = new Set<string>();
+  const groupRenames = new Map<string, Map<string, string>>();
+  return steps.map((step) => {
+    if (step.kind !== 'role-layer') return step;
+    const originalId = step.literal.id;
+    let assignedId = originalId;
+    if (seen.has(originalId)) {
+      assignedId = nextUniqueLayerId(originalId, reserved);
+      reserved.add(assignedId);
+    }
+    seen.add(assignedId);
+
+    const groupKey = step.from.historyIndex.toString() + ':' + step.from.producer;
+    let groupMap = groupRenames.get(groupKey);
+    const nextOver = step.literal.kind === 'patch' && step.literal.over !== undefined
+      ? (groupMap?.get(step.literal.over) ?? step.literal.over)
+      : undefined;
+    if (assignedId !== originalId) {
+      if (!groupMap) {
+        groupMap = new Map<string, string>();
+        groupRenames.set(groupKey, groupMap);
+      }
+      groupMap.set(originalId, assignedId);
+    }
+    if (assignedId === originalId && (step.literal.kind !== 'patch' || nextOver === step.literal.over)) {
+      return step;
+    }
+    const literal: RoleLayer = step.literal.kind === 'patch'
+      ? { ...step.literal, id: assignedId, ...(nextOver !== undefined ? { over: nextOver } : {}) }
+      : { ...step.literal, id: assignedId };
+    return { ...step, literal };
+  });
+}
+
 function parseAutomation(value: unknown, mode: ParseMode): RecordedAutomationV1 {
   // Bound the walk before anything else reads the value.
   try {
@@ -510,8 +572,9 @@ function parseAutomation(value: unknown, mode: ParseMode): RecordedAutomationV1 
   }
   const rawSteps = list(rec.steps, 'automation.steps', LIMITS.maxSteps);
   if (rawSteps.length === 0) refuse('automation.steps', 'must have at least one step.');
-  const steps = rawSteps.map((step, index) => parseStep(step, 'automation.steps[' + index.toString() + ']', mode));
-  if (new Set(steps.map((step) => step.id)).size !== steps.length) refuse('automation.steps', 'has two steps with the same id.');
+  const parsedSteps = rawSteps.map((step, index) => parseStep(step, 'automation.steps[' + index.toString() + ']', mode));
+  if (new Set(parsedSteps.map((step) => step.id)).size !== parsedSteps.length) refuse('automation.steps', 'has two steps with the same id.');
+  const steps = dedupeRoleLayerIds(parsedSteps);
   const constraints = list(rec.constraints, 'automation.constraints', LIMITS.maxConstraints)
     .map((constraint, index) => parseConstraint(constraint, 'automation.constraints[' + index.toString() + ']', steps));
   const automation: RecordedAutomationV1 = {
@@ -526,10 +589,21 @@ function parseAutomation(value: unknown, mode: ParseMode): RecordedAutomationV1 
   };
   try {
     canonicalStableJson(automation, RECORDED_AUTOMATION_JSON_BUDGET);
+    return automation;
   } catch {
+    if (steps !== parsedSteps) {
+      // Renaming duplicate literal.ids added bytes past the 200 KB budget; keep
+      // the un-renamed steps so a previously readable stored row stays readable.
+      const unrenamed: RecordedAutomationV1 = { ...automation, steps: parsedSteps };
+      try {
+        canonicalStableJson(unrenamed, RECORDED_AUTOMATION_JSON_BUDGET);
+        return unrenamed;
+      } catch {
+        // Fall through to the standard 200 KB refusal.
+      }
+    }
     refuse('automation', 'is larger than 200 KB.');
   }
-  return automation;
 }
 
 function run(value: unknown, mode: ParseMode): RecordedAutomationParseResult {
