@@ -148,6 +148,8 @@ import {
   historyRecordingElsewhereLabel,
   historyRecordingMergedBadge,
   historyRecordingMergedSuffix,
+  historyRecordingStatusLabel,
+  historyRecordingStepCount,
   historyShowRecordingTabLabel,
   historySnapshotCreatedToast,
   historySnapshotDeletedToast,
@@ -322,22 +324,24 @@ function historyRowAnnotation(command: Command | null): HistoryRowAnnotationV1 |
   }
 }
 
-/** Rows a live recording keeps as one step: the rows to hide, and the count on each row that stays. */
+/** Rows a live recording keeps as one step: the rows to hide, the count on each row that stays, and where each hidden row went. */
 export interface HistoryRecordingFoldsV1 {
   readonly hidden: ReadonlySet<number>;
   readonly merged: ReadonlyMap<number, number>;
+  /** Hidden row index -> the index of the row that stands for it (the last of its group). */
+  readonly keptOf: ReadonlyMap<number, number>;
 }
 
 /**
  * The recorder's own supersession rule (`recordedFromHistoryV1`): inside the recorded range, only the last
  * command per mint `supersedesKey` becomes a step, so the earlier ones are folded into that row. Display only:
  * Undo, Redo and history itself are untouched. Null when the session no longer matches the stack (another
- * document, or history rewound past its start). Rows in `keep` (bookmarked states) are never hidden.
+ * document, or history rewound past its start). Every superseded row is hidden, bookmarked or not, so the rows
+ * always match what Stop saves; `keptOf` lets "Show in timeline" land on the row that now stands for it.
  */
 export function historyRecordingFoldsV1(
   undoStack: readonly Command[],
   session: Readonly<{ startIndex: number; anchor: Command | null }>,
-  keep: ReadonlySet<number> = new Set(),
 ): HistoryRecordingFoldsV1 | null {
   if (!Number.isSafeInteger(session.startIndex) || session.startIndex < 0 || undoStack.length < session.startIndex) return null;
   const anchor = session.startIndex === 0 ? null : undoStack[session.startIndex - 1] ?? null;
@@ -353,18 +357,17 @@ export function historyRecordingFoldsV1(
   }
   const hidden = new Set<number>();
   const merged = new Map<number, number>();
+  const keptOf = new Map<number, number>();
   for (const group of groups.values()) {
     if (group.length < 2) continue;
     const last = group[group.length - 1]!;
-    let folded = 1;
     for (const index of group.slice(0, -1)) {
-      if (keep.has(index)) continue;
       hidden.add(index);
-      folded += 1;
+      keptOf.set(index, last);
     }
-    if (folded > 1) merged.set(last, folded);
+    merged.set(last, group.length);
   }
-  return hidden.size > 0 ? { hidden, merged } : null;
+  return hidden.size > 0 ? { hidden, merged, keptOf } : null;
 }
 
 function withRecordingMerge(annotation: HistoryRowAnnotationV1 | null, count: number | undefined): HistoryRowAnnotationV1 | null {
@@ -482,10 +485,15 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   // While this document records, rows the recorder will keep as one step show as one row (finding 15).
   const recordingFolds = useMemo(
     () => (recordedSession && recordedSession.documentId === documentId
-      ? historyRecordingFoldsV1(history.undoStack, recordedSession, new Set(resolvedBookmarks.map((bookmark) => bookmark.entryIndex)))
+      ? historyRecordingFoldsV1(history.undoStack, recordedSession)
       : null),
-    [documentId, history.undoStack, recordedSession, resolvedBookmarks],
+    [documentId, history.undoStack, recordedSession],
   );
+  // What Stop will save: the recorded entries, each merged group counted once. Null when not recording here.
+  const recordingStepCount = recordedSession && recordedSession.documentId === documentId
+    && history.undoStack.length >= recordedSession.startIndex
+    ? history.undoStack.length - recordedSession.startIndex - (recordingFolds?.hidden.size ?? 0)
+    : null;
   const filteredEntries = useMemo(
     () => (recordingFolds
       ? snapshotDiscovery.entries.filter((entry) => !recordingFolds.hidden.has(entry.index))
@@ -982,7 +990,9 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
 
     const retainedBookmark = activeBookmarks.find((candidate) => candidate.id === bookmark.id);
     const resolved = retainedBookmark ? resolveHistoryBookmark(retainedBookmark, liveState.history) : null;
-    const entry = resolved ? filteredEntries.find((candidate) => candidate.index === resolved.entryIndex) : null;
+    // A bookmark on a change the recording merged shows the row that now stands for it.
+    const shownIndex = resolved ? recordingFolds?.keptOf.get(resolved.entryIndex) ?? resolved.entryIndex : null;
+    const entry = shownIndex !== null ? filteredEntries.find((candidate) => candidate.index === shownIndex) : null;
     if (!entry) {
       setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
       return;
@@ -1139,7 +1149,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
         <div hidden={recordingElsewhereTab ? true : undefined}>
           <div
             aria-label={HISTORY_RECORDING_BAR_LABEL}
-            className="group/recbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden rounded border border-border bg-panel-raised px-2 py-1 has-[[data-recording-label]]:border-danger-action has-[[data-recording-label]]:bg-danger-surface [&_span:has(+[data-recording-label])]:hidden"
+            className="group/recbar flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden rounded border border-border bg-panel-raised px-2 py-1 has-[[data-recording-label]]:border-danger-action has-[[data-recording-label]]:bg-danger-surface [&_[data-recording-label]]:hidden [&_span:has(+[data-recording-label])]:hidden"
             data-history-recording-bar=""
             data-history-recording-row=""
             role="group"
@@ -1149,6 +1159,18 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
               <span className="text-[11px] font-medium text-primary">{HISTORY_RECORDING_BAR_LABEL}</span>
               <span className="text-[11px] text-muted">·</span>
             </span>
+            {recordingStepCount !== null ? (
+              // The bar's own count replaces the host's (hidden above): it counts merged changes once, as Stop saves them.
+              <span
+                aria-live="polite"
+                className="hidden min-w-0 truncate text-[11px] text-primary group-has-[[data-recording-label]]/recbar:inline"
+                data-history-recording-count=""
+                title={historyRecordingStatusLabel(recordingStepCount)}
+              >
+                <span aria-hidden="true">{historyRecordingStepCount(recordingStepCount)}</span>
+                <span className="sr-only">{historyRecordingStatusLabel(recordingStepCount)}</span>
+              </span>
+            ) : null}
             <Suspense fallback={null}>
               <RecordedAutomationHost onEnd={() => setRecordedSession(null)} session={recordedSession} />
             </Suspense>

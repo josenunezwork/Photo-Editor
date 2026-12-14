@@ -20,6 +20,7 @@ import {
   HISTORY_SNAPSHOT_EXPLAINER,
   historyRecordingMergedBadge,
   historyRecordingMergedSuffix,
+  historyRecordingStepCount,
 } from './historyPanelCopy';
 
 function plain(label: string): Command {
@@ -58,16 +59,27 @@ describe('historyRecordingFoldsV1 (the rows a recording keeps as one step)', () 
     for (const index of folds!.hidden) expect(kept).not.toContain(index);
   });
 
-  it('never folds rows before the recording, bookmarked rows, or a rewound or unmatched session', () => {
+  it('never folds rows before the recording, or for a rewound or unmatched session', () => {
     const first = brighten(1);
     const stack = [first, brighten(2), brighten(3), brighten(4)];
     expect([...historyRecordingFoldsV1(stack, { startIndex: 1, anchor: first })!.hidden]).toEqual([1, 2]);
-    const keep = historyRecordingFoldsV1(stack, { startIndex: 1, anchor: first }, new Set([2]))!;
-    expect([...keep.hidden]).toEqual([1]);
-    expect([...keep.merged]).toEqual([[3, 2]]);
     expect(historyRecordingFoldsV1(stack, { startIndex: 1, anchor: plain('other') })).toBeNull();
     expect(historyRecordingFoldsV1(stack.slice(0, 0), { startIndex: 1, anchor: first })).toBeNull();
     expect(historyRecordingFoldsV1([brighten(1, null), brighten(2, null)], { startIndex: 0, anchor: null })).toBeNull();
+  });
+});
+
+describe('review round 1: folds match the recorder exactly', () => {
+  it('folds every superseded row (bookmarked or not), counts every merged change, and maps each to the kept row', () => {
+    const anchor = plain('Before');
+    const stack = [anchor, brighten(1), brighten(2), brighten(3)];
+    const folds = historyRecordingFoldsV1(stack, { startIndex: 1, anchor })!;
+    const steps = recordedFromHistoryV1(stack, { startIndex: 1, endIndex: 3 }, new Map()).steps;
+    const visible = [1, 2, 3].filter((index) => !folds.hidden.has(index));
+    expect(visible.length).toBe(steps.length);
+    expect(folds.merged.get(3)).toBe(3);
+    expect(folds.keptOf.get(1)).toBe(3);
+    expect(folds.keptOf.get(2)).toBe(3);
   });
 });
 
@@ -122,6 +134,12 @@ describe('History recording bar and bookmarks help', () => {
     expect(row.dataset.historyIndex).toBe('2');
     expect(row.getAttribute('aria-label')).toContain(historyRecordingMergedSuffix(3));
     expect(row.querySelector('[data-history-row-annotation]')?.textContent).toBe(historyRecordingMergedBadge(3));
+    // The bar counts what Stop will save (one step), not the three history entries.
+    const count = document.querySelector('[data-history-recording-bar] [data-history-recording-count]');
+    const saved = recordedFromHistoryV1(useEditorStore.getState().history.undoStack, { startIndex: 0, endIndex: 2 }, new Map()).steps.length;
+    expect(saved).toBe(1);
+    expect(count?.querySelector('[aria-hidden="true"]')?.textContent).toBe(historyRecordingStepCount(saved));
+    expect(count?.querySelector('.sr-only')?.textContent).toContain(historyRecordingStepCount(saved));
     // Cancel: every row comes back.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel recording' }));
     await waitFor(() => expect(rows().length).toBe(3));

@@ -173,6 +173,16 @@ export const HISTORY_RECIPE_EDIT_FIRST_HINT = 'Make an edit before recording a r
 /** The word at the start of the recording bar; the bar's dot and the live step count follow it. */
 export const HISTORY_RECORDING_BAR_LABEL = 'Recording';
 
+/** The bar's live count: the steps Stop will save, after merged changes are counted once. */
+export function historyRecordingStepCount(count: number): string {
+  return countNoun(count, 'step');
+}
+
+/** Read by screen readers in place of the bar's visible word and count. */
+export function historyRecordingStatusLabel(count: number): string {
+  return 'Recording, ' + countNoun(count, 'step');
+}
+
 /** Short visible badge on a History row that stands for several changes the recording keeps as one step. */
 export function historyRecordingMergedBadge(count: number): string {
   return '×' + count.toString();
