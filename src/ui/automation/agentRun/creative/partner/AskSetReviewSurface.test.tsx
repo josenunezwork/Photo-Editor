@@ -347,7 +347,7 @@ it('pans native pixels without browser image dragging, browses adjacent photos a
   expect(viewport.scrollLeft).toBe(1300); expect(viewport.scrollTop).toBe(2430);
   fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectBottom }));
   expect(scrollTo).toHaveBeenLastCalledWith({ left: 1600, top: 5250 });
-  expect((screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectPrevious }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectPrevious }).getAttribute('aria-disabled')).toBe('true');
   fireEvent.keyDown(viewport, { key: 'ArrowRight' });
   expect(onInspectTile100).toHaveBeenLastCalledWith('t-2');
   fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectNext }));
@@ -355,7 +355,7 @@ it('pans native pixels without browser image dragging, browses adjacent photos a
   mounted.rerender(<AskSetReviewSurface {...props} view={{ ...base, inspection: { ...inspection, tileId: 't-3', ordinal: 3 } }} />);
   fireEvent.keyDown(viewport, { key: 'ArrowLeft' });
   expect(onInspectTile100).toHaveBeenLastCalledWith('t-2');
-  expect((screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectNext }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectNext }).getAttribute('aria-disabled')).toBe('true');
   vi.unstubAllGlobals();
 });
 
