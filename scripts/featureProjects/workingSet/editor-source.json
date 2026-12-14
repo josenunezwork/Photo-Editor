@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "02de5eafd5c21e848e0a76e9e97dcf511123be61",
-  "editorRevision": "02de5eafd5c21e848e0a76e9e97dcf511123be61",
+  "qualifiedBase": "bddb154757d6bde63a838fb693be0020c0b050e9",
+  "editorRevision": "bddb154757d6bde63a838fb693be0020c0b050e9",
   "files": [
     {
       "path": "index.html",
@@ -3876,8 +3876,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/lightBackground.ts",
-      "sha256": "57584f7c4ab6b9bbdb3239cc2c0d8236bfc12542256cb7c8ff6cb2f8908d7ec3",
-      "bytes": 12715
+      "sha256": "c422b173a7f74d87dbb61eb040c789a4b7cd9069899abf2ed4c15a3eceb13a1d",
+      "bytes": 22452
     },
     {
       "path": "src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts",
@@ -7781,8 +7781,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationCopy.ts",
-      "sha256": "fffe3e90c28ff015daff7dfc3cbea26e23b5fcf3c302ce74da0a9f3adde7d2d0",
-      "bytes": 10139
+      "sha256": "477fa87970a9ccec581c007003b01ec5ed532604a3c714eacb8e3c2e24a41b3e",
+      "bytes": 10205
     },
     {
       "path": "src/lib/automation/recorded/recordedAutomationFixtures.ts",
@@ -7851,8 +7851,8 @@
     },
     {
       "path": "src/lib/automation/recorded/recordedProjectRun.ts",
-      "sha256": "9517b674c24de2a02df9a436e2a268ca5f73d6e6dca864e9cf901ab64762d972",
-      "bytes": 5470
+      "sha256": "69ae9ec2582a83075253d0630bbf4d6e4e7834477cc573f229ffda15352990c7",
+      "bytes": 6302
     },
     {
       "path": "src/lib/automation/recorded/recordedReplay.ts",
@@ -7881,8 +7881,8 @@
     },
     {
       "path": "src/lib/automation/recorded/useRecordedReplayDraft.ts",
-      "sha256": "4071f18171de46254709026252729552ee6746a6b66aa62d63989f3ef8a3a57f",
-      "bytes": 10375
+      "sha256": "d3ed8305954fe227d25cee0cab855d51073645cdffdd886d9ff70bcec6aaf1db",
+      "bytes": 13110
     },
     {
       "path": "src/lib/automation/spatial/approvedMaskAuthority.ts",
@@ -15146,8 +15146,8 @@
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.tsx",
-      "sha256": "4f3eb46dc7b5629e123aeaecc752d91f3734d8ff92724e685c0bf66223018c35",
-      "bytes": 6632
+      "sha256": "91a5a6caf0bc0285282089bea4142cbc6971b8cda7d557c8f07fad26f913075e",
+      "bytes": 6880
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
@@ -17356,8 +17356,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts",
-      "sha256": "b6d93165759ced61a3ae2baec2723345c87141fa14bae25a001364fa63d94926",
-      "bytes": 1712
+      "sha256": "2f03eefb17ad321c2f44ed05fc3285beb9d51ae74a7f5b3d8747d95670343f3e",
+      "bytes": 4285
     },
     {
       "path": "src/ui/panels/stackReorder.ts",
@@ -18516,8 +18516,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "b5281ca43418e60b19c2a573478f343e86725fa648d93164186efdda208237cf",
-      "bytes": 39199
+      "sha256": "e12213670a5bcbdc1730fc6d844d472771007239f0068cc8ac8445b132f7e32d",
+      "bytes": 39871
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
