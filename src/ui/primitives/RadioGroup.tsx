@@ -25,6 +25,8 @@ interface RadioGroupProps {
   orientation?: 'vertical' | 'horizontal';
   disabled?: boolean;
   className?: string;
+  /** Size classes for each option row; see `ChoiceControl`. */
+  rowClassName?: string;
 }
 
 /**
@@ -32,7 +34,7 @@ interface RadioGroupProps {
  * the control baseline (16px circle; checked = accent with a 6px white dot). For 2-4 visual choices prefer choice
  * cards or a `ToggleGroup`.
  */
-export function RadioGroup({ className, disabled = false, hideLabel = false, label, name, onValueChange, options, orientation = 'vertical', value }: RadioGroupProps) {
+export function RadioGroup({ className, disabled = false, hideLabel = false, label, name, onValueChange, options, orientation = 'vertical', rowClassName, value }: RadioGroupProps) {
   const ownName = useId();
   const labelId = useId();
   return (
@@ -46,6 +48,7 @@ export function RadioGroup({ className, disabled = false, hideLabel = false, lab
           disabledReason={option.disabledReason}
           key={option.value}
           label={option.label}
+          rowClassName={rowClassName}
           name={name ?? ownName}
           onChange={(event) => { if (event.target.checked) onValueChange(option.value); }}
           type="radio"

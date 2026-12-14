@@ -44,7 +44,7 @@ export function SavePreferencePanel({ payload, scope = 'assignment', onScopeChan
     <label htmlFor={`${id}-text`} className="block space-y-1 text-[12px] text-primary"><span>{COPY.writtenIntention}</span>
       <textarea id={`${id}-text`} className={CONTEXT_FIELD_CLASS} value={payload.text} readOnly={pending}
         onChange={event => { if (!pending) onWrittenTextChange(event.target.value); }} /></label>
-    <RadioGroup label={COPY.scope} name={`${id}-scope`} disabled={pending} value={scope}
+    <RadioGroup rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={COPY.scope} name={`${id}-scope`} disabled={pending} value={scope}
       options={[{ value: 'assignment', label: COPY.thisEdit }, { value: 'project', label: COPY.thisProject }]}
       onValueChange={value => { if (!pending) onScopeChange(value as 'assignment' | 'project'); }} />
     <p className="text-[12px] text-secondary">{scope === 'project' ? COPY.projectMeaning : COPY.editMeaning}</p>

@@ -53,7 +53,7 @@ export function SeriesComparisonReview({ controller, view, onClose, onReturnSele
       <figure className="min-w-0"><figcaption>{COPY.draftPreview}</figcaption>{draftUrl
         ? <img src={draftUrl} alt={seriesTargetLabel(COPY.draftPreview, target.name)} className="max-h-80 w-full object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
     </div>
-    <Checkbox checked={target.selected} disabled={busy || !target.canSelect} label={COPY.comparisonSelect}
+    <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={target.selected} disabled={busy || !target.canSelect} label={COPY.comparisonSelect}
       aria-label={seriesTargetLabel(COPY.comparisonSelect, target.name)} aria-describedby={`${id}-selection`}
       onChange={event => controller.selectComparison(sequence, target.documentRefId, event.target.checked)} />
     <p id={`${id}-selection`} className="text-secondary">{COPY.comparisonSelectionScope}</p>

@@ -40,7 +40,7 @@ export function ProjectInstructionDiffPanel({ text, list, brief, pending, status
   return <section aria-label={COPY.instructionTitle} className="space-y-2 rounded border border-border p-3" data-testid="project-instruction-diff">
     <p className="text-[13px] font-medium text-primary">{COPY.instructionTitle}</p>
     <p className="text-[12px] text-secondary">{COPY.instructionMeaning}</p>
-    <RadioGroup label={COPY.instructionList} name="project-instruction-list" disabled={pending} value={list}
+    <RadioGroup rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={COPY.instructionList} name="project-instruction-list" disabled={pending} value={list}
       options={[{ value: 'keep', label: COPY.instructionKeep }, { value: 'avoid', label: COPY.instructionAvoid }]}
       onValueChange={value => onListChange(value as ProjectInstructionListV1)} />
     <div className="space-y-1">
