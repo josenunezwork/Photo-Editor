@@ -1166,7 +1166,6 @@ describe('menu information architecture', () => {
 
   it('gives Denoise and Dither one menu home each and keeps the other reachable from the palette', () => {
     renderMenusWithDocument();
-    const denoise = DENOISE_PHOTO_ACTION_COPY.title + '…';
     const rows = (menu: string): string[] => {
       const out: string[] = [];
       const walk = (items: readonly TestDropdownItem[], path: string): void => {
@@ -1180,7 +1179,9 @@ describe('menu information architecture', () => {
     };
     const all = ['Image', 'Filter'].flatMap(rows);
 
-    expect(all.filter((row) => /denoise \(non-local/i.test(row))).toEqual(['Image > Repair & Detail > ' + denoise]);
+    // The menu row shows the plain 'Denoise…'; the algorithm name stays on the registered command below.
+    expect(all.filter((row) => /denoise \(non-local/i.test(row))).toEqual([]);
+    expect(all.filter((row) => /^Image > Repair & Detail > Denoise…$/.test(row))).toEqual(['Image > Repair & Detail > Denoise…']);
     expect(all.filter((row) => /dither/i.test(row))).toEqual(['Filter > Stylize > Dither']);
     // The rows that left a menu still register, under their old ids, for the palette and recipes.
     const byTitle = (title: string) => [...new Set(registeredCommands.current.filter((command) => command.title === title).map((command) => command.id))];
@@ -1306,13 +1307,13 @@ describe('menu information architecture', () => {
       (image.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
 
     expect(group('Repair & Detail')).toEqual([
-      'Adaptive Equalize (CLAHE)…',
+      'Adaptive Equalize…',
       'Dehaze…',
       MATCH_COLOR_COPY.menu,
       'Match Color to Layer Below',
       'Surface Blur…',
-      'Denoise (Non-Local Means)…',
-      'Retinex (MSRCR)…',
+      'Denoise…',
+      'Retinex…',
       'Edge-Preserving Smooth (Anisotropic)…',
       'Total Variation Denoise…',
       'Median Filter…',
@@ -1323,9 +1324,9 @@ describe('menu information architecture', () => {
       'Quantize Colors…',
       'Superpixel Mosaic…',
       'Low Poly…',
-      'Ink Sketch (XDoG)…',
+      'Ink Sketch…',
       'Stipple (Weighted Voronoi)…',
-      'Painterly (Anisotropic Kuwahara)…',
+      'Painterly…',
       'CMYK Halftone…',
       'Crosshatch Sketch…',
       'Pixel Art…',

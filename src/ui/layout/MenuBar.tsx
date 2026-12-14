@@ -427,6 +427,76 @@ const pickerPaletteOptions = [
   { id: 'sample-5x5', title: 'Color Picker: 5×5 Average', options: { pickerSampleSize: 5 } },
 ] as const;
 
+interface WorkspaceMenu { label: string; items: DropdownItem[]; paletteOnly?: DropdownItem[] }
+
+/**
+ * Menu rows whose shown label drops a parenthesised algorithm name. The row becomes `menuOnly` and the original moves
+ * to the menu's palette-only list, so the registered title and id do not change (saved recipes, Ask, automation) and
+ * the algorithm name stays in the palette row, where searching for it still finds the command.
+ */
+const PLAIN_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
+  'Adaptive Equalize (CLAHE)…': { label: 'Adaptive Equalize…' },
+  [DENOISE_PHOTO_ACTION_COPY.title + '…']: { label: 'Denoise…' },
+  'Retinex (MSRCR)…': { label: 'Retinex…' },
+  'Ink Sketch (XDoG)…': { label: 'Ink Sketch…' },
+  'Painterly (Anisotropic Kuwahara)…': { label: 'Painterly…' },
+  'Scanlines (CRT)': { label: 'CRT Scanlines' },
+};
+
+/** Essentials only: the model name gives way to what the row does. Pro keeps the model name. */
+const ESSENTIALS_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
+  [samSelectionEntryCopy.menu]: { label: 'Select Object…', disabledReason: 'Open or create a document to select an object' },
+};
+
+/**
+ * Developer readouts, specialist generators and sample tours that the Essentials menus leave out. They move to the
+ * menu's palette-only list there (the same list retired rows use), so every command stays registered and searchable,
+ * and Pro shows them in place as before.
+ */
+const ESSENTIALS_PALETTE_ONLY_LABELS = new Set([
+  'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
+  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Layered Interchange', 'Try Sample',
+]);
+
+function essentialsPaletteOnlyRow(label: string): boolean {
+  return ESSENTIALS_PALETTE_ONLY_LABELS.has(label) || label.startsWith('Try Sample:');
+}
+
+/** Drops leading, trailing and doubled separators left behind when rows leave a menu. */
+function tidySeparators(items: DropdownItem[]): DropdownItem[] {
+  const tidy = items.filter((item, index) => item.label !== '-' || (index > 0 && items[index - 1]!.label !== '-'));
+  while (tidy[0]?.label === '-') tidy.shift();
+  while (tidy[tidy.length - 1]?.label === '-') tidy.pop();
+  return tidy;
+}
+
+/** Applies the plain labels everywhere and the Essentials row choices for `experienceMode`. */
+function workspaceMenu(menu: WorkspaceMenu, experienceMode: ExperienceMode): WorkspaceMenu {
+  const essentials = experienceMode === 'essentials';
+  const moved: DropdownItem[] = [];
+  const visit = (items: DropdownItem[]): DropdownItem[] => {
+    let removed = false;
+    const out: DropdownItem[] = [];
+    for (const item of items) {
+      if (essentials && essentialsPaletteOnlyRow(item.label)) {
+        moved.push(item);
+        removed = true;
+        continue;
+      }
+      const plain = item.children ? undefined : PLAIN_MENU_LABELS[item.label] ?? (essentials ? ESSENTIALS_MENU_LABELS[item.label] : undefined);
+      if (plain) {
+        moved.push(item);
+        out.push({ ...item, ...plain, menuOnly: true });
+        continue;
+      }
+      out.push(item.children ? { ...item, children: visit(item.children) } : item);
+    }
+    return removed ? tidySeparators(out) : out;
+  };
+  const items = visit(menu.items);
+  return moved.length ? { ...menu, items, paletteOnly: [...(menu.paletteOnly ?? []), ...moved] } : menu;
+}
+
 function projectFileNameDraft(documentName: string): string {
   const trimmed = documentName.trim() || 'Untitled';
   return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
@@ -2564,7 +2634,7 @@ export function MenuBar() {
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
-    const menus: Array<{ label: string; items: DropdownItem[]; paletteOnly?: DropdownItem[] }> = [
+    const menus: WorkspaceMenu[] = [
       {
         label: 'File',
         items: [
@@ -3858,7 +3928,7 @@ export function MenuBar() {
         };
       });
 
-    return menus.map((menu) => ({
+    return menus.map((spec) => workspaceMenu(spec, experienceMode)).map((menu) => ({
       label: menu.label,
       items: withMenuMetadata(menu.label, menu.items),
       ...(menu.paletteOnly ? { paletteOnly: withMenuMetadata(menu.label, menu.paletteOnly) } : {}),
