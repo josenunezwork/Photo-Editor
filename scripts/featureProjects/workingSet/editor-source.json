@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f2deb8c330b183269f3e4e118daee0213fef6bbb",
-  "editorRevision": "f2deb8c330b183269f3e4e118daee0213fef6bbb",
+  "qualifiedBase": "196dd816e0285565e4b9e1c4abcc55da1d23e97a",
+  "editorRevision": "196dd816e0285565e4b9e1c4abcc55da1d23e97a",
   "files": [
     {
       "path": "index.html",
@@ -16161,8 +16161,8 @@
     },
     {
       "path": "src/ui/layout/LayerTransformFields.tsx",
-      "sha256": "17089d1668f99e97c928cb15561a76c73a904acfec6d6d74462d3fbe039b52a4",
-      "bytes": 7321
+      "sha256": "9072df6bf4da7dd7af6dccf5f329066b4c42af678a501faa746d22e67b2a0d28",
+      "bytes": 8354
     },
     {
       "path": "src/ui/layout/LayerTransformNumberInput.tsx",
@@ -16206,8 +16206,8 @@
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
-      "sha256": "8de954f69b4c7e10fcfcc241a23c76cf22b1931415b291d3a1100924ebf299ca",
-      "bytes": 3531
+      "sha256": "f8c161ae83ebb2634fb20aeb59cb38bc4920214565024386faf17c95e49558b0",
+      "bytes": 3569
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
