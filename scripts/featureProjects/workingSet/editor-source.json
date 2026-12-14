@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8e6e40b9e3bf338eef4ebaa2a2b3f8f90df3ea0a",
-  "editorRevision": "8e6e40b9e3bf338eef4ebaa2a2b3f8f90df3ea0a",
+  "qualifiedBase": "f4a5a100a19bb30548aadc72909e2c88fe5cd838",
+  "editorRevision": "f4a5a100a19bb30548aadc72909e2c88fe5cd838",
   "files": [
     {
       "path": "index.html",
@@ -15951,8 +15951,8 @@
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "0aa9c4df8adeffe28e5ace68356129df7ff4605a32ff98915416be1bafd1ff58",
-      "bytes": 53684
+      "sha256": "c440007de20e1ff00165ee5957a775c40b7fc897b8b9c12130b4657f80fdb656",
+      "bytes": 53849
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
@@ -15961,8 +15961,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "261ac36380558731d4424977bf4941a66be036ad04e1b547d99f905ae9b59dae",
-      "bytes": 86958
+      "sha256": "07bade5c6b90e93771bb2c1c02cf0ec11072b7949fd8a9a803f42697a4d17a6a",
+      "bytes": 88408
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -17091,8 +17091,8 @@
     },
     {
       "path": "src/ui/panels/properties/GradientRampWidget.tsx",
-      "sha256": "e51bdc99c966fa18d2d5d2de902d4abbc16b6ea76a4f351fcb2f1a7985f8470e",
-      "bytes": 8329
+      "sha256": "8ae0082db37eab646c1a36d2a49f9c9c8a07af04cd4dddb104429866c7aaa983",
+      "bytes": 10405
     },
     {
       "path": "src/ui/panels/properties/LayerStylePresetWorkspace.tsx",
