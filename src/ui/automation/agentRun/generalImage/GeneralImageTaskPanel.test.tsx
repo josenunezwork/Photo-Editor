@@ -487,7 +487,20 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     expect(selected.disabled).toBe(true);
     expect(unselected.disabled).toBe(true);
-    expect(screen.getByRole('button', { name: METHODS_COPY.remove(version.definition.name) }).hasAttribute('disabled')).toBe(true);
+    // Remove stays focusable while Start validates (aria-disabled), but must not change the frozen selection.
+    const removeSelected = screen.getByRole('button', { name: METHODS_COPY.remove(version.definition.name) });
+    expect(removeSelected.getAttribute('aria-disabled')).toBe('true');
+    methodStore.deleteProjectMethod.mockClear();
+    removeSelected.focus();
+    expect(document.activeElement).toBe(removeSelected);
+    fireEvent.click(removeSelected);
+    fireEvent.keyDown(removeSelected, { key: 'Enter' });
+    fireEvent.keyDown(removeSelected, { key: ' ' });
+    fireEvent.keyUp(removeSelected, { key: ' ' });
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.remove(other.definition.name) }));
+    await act(async () => { await Promise.resolve(); });
+    expect(methodStore.deleteProjectMethod).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(METHODS_COPY.select(version.definition.name))).toBe(selected);
     selected.click();
     unselected.click();
     expect(selected.checked).toBe(true);
