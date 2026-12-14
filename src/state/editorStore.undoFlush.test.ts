@@ -165,34 +165,28 @@ describe('vector nudge run across a settled raster commit', () => {
 describe('decideGestureUndoTarget truth table', () => {
   const CURRENT = 'current', RECORDED = 'recorded', STALE = 'stale';
   const decide = (input: {
-    top: 'same-key' | 'other-key' | 'none'; recorded?: string; flushChanged?: boolean; supplied?: string;
+    top: 'same-key' | 'other-key' | 'none'; recorded?: string; supplied?: string;
   }) => decideGestureUndoTarget<string>({
     coalesceKey: 'k',
     topCoalesceKey: input.top === 'same-key' ? 'k' : input.top === 'other-key' ? 'other' : undefined,
     recorded: input.recorded,
-    flushChanged: input.flushChanged ?? false,
     supplied: input.supplied,
     current: CURRENT,
   });
 
   it.each([
-    // Recorded same-key entry: its target always wins, whatever is supplied, flush or not.
+    // Recorded same-key entry: its target always wins, whatever is supplied.
     [{ top: 'same-key', recorded: RECORDED, supplied: STALE }, { undoDocument: RECORDED, coalesce: true }],
     [{ top: 'same-key', recorded: RECORDED, supplied: CURRENT }, { undoDocument: RECORDED, coalesce: true }],
     [{ top: 'same-key', recorded: RECORDED }, { undoDocument: RECORDED, coalesce: true }],
     [{ top: 'same-key', recorded: RECORDED, supplied: RECORDED }, { undoDocument: RECORDED, coalesce: true }],
-    [{ top: 'same-key', recorded: RECORDED, supplied: STALE, flushChanged: true }, { undoDocument: RECORDED, coalesce: true }],
-    // Unrecorded same-key entry: a stale target or a settlement means a separate entry, no target.
+    // Unrecorded same-key entry (a non-gesture push): never merged into; a separate entry, no target.
     [{ top: 'same-key', supplied: STALE }, { undoDocument: undefined, coalesce: false }],
-    [{ top: 'same-key', supplied: STALE, flushChanged: true }, { undoDocument: undefined, coalesce: false }],
-    [{ top: 'same-key', supplied: CURRENT, flushChanged: true }, { undoDocument: undefined, coalesce: false }],
-    [{ top: 'same-key', flushChanged: true }, { undoDocument: undefined, coalesce: false }],
-    [{ top: 'same-key', supplied: CURRENT }, { undoDocument: CURRENT, coalesce: true }],
-    [{ top: 'same-key' }, { undoDocument: undefined, coalesce: true }],
+    [{ top: 'same-key', supplied: CURRENT }, { undoDocument: undefined, coalesce: false }],
+    [{ top: 'same-key' }, { undoDocument: undefined, coalesce: false }],
     // Nothing to merge into: a stale target is dropped, the key is kept for the run's later steps.
     [{ top: 'other-key', recorded: RECORDED, supplied: STALE }, { undoDocument: undefined, coalesce: true }],
     [{ top: 'none', supplied: STALE }, { undoDocument: undefined, coalesce: true }],
-    [{ top: 'none', supplied: STALE, flushChanged: true }, { undoDocument: undefined, coalesce: true }],
     [{ top: 'other-key', supplied: CURRENT }, { undoDocument: CURRENT, coalesce: true }],
     [{ top: 'none' }, { undoDocument: undefined, coalesce: true }],
   ] as const)('%o -> %o', (input, expected) => {
@@ -201,7 +195,7 @@ describe('decideGestureUndoTarget truth table', () => {
 
   it('a command without a key never merges into a recorded entry', () => {
     expect(decideGestureUndoTarget<string>({
-      coalesceKey: undefined, topCoalesceKey: undefined, recorded: RECORDED, flushChanged: false, supplied: STALE, current: CURRENT,
+      coalesceKey: undefined, topCoalesceKey: undefined, recorded: RECORDED, supplied: STALE, current: CURRENT,
     })).toEqual({ undoDocument: undefined, coalesce: true });
   });
 });
@@ -251,5 +245,64 @@ describe('a stale undo document against an unrecorded same-key entry', () => {
     state().undo();
     expect(labels()).toContain('Rename layer');
     expect(activeLayer().name).toBe('Important');
+  });
+});
+
+// Review round 2 reproductions: a same-key top entry pushed by a non-gesture path
+// (commitDocumentChange, commitCompletedResourceCommand) records no gesture undo target. A keyed
+// command must never merge into it, even with the current document or no undoDocument: merging
+// replaces that entry, disposes its retained data and loses its edit from Undo.
+describe('a keyed command never merges into an unrecorded same-key entry', () => {
+  it('passing the current document keeps a commitDocumentChange edit undoable', () => {
+    state().addLayerStyle('drop-shadow');
+    const layerId = activeLayer().id;
+    const styleId = activeLayer().styles[0]!.id;
+    state().clearHistory();
+    const d0 = state().document!;
+    const d1 = updateLayer(d0, layerId, (layer) => ({ ...layer, offsetX: 5 }));
+    state().commitDocumentChange('Nudge layer', d0, d1, { coalesceKey: 'shared:1' });
+
+    state().setLayerStyleParam(styleId, 'distance', 25, { coalesceKey: 'shared:1', undoDocument: state().document! });
+
+    expect(state().history.undoStack).toHaveLength(2);
+    while (state().history.undoStack.length > 0) state().undo();
+    expect(activeLayer().offsetX ?? 0).toBe(0);
+    expect(state().document).toBe(d0);
+  });
+
+  it('omitting undoDocument keeps a commitCompletedResourceCommand entry and its retained data', () => {
+    state().addLayerStyle('drop-shadow');
+    const styleId = activeLayer().styles[0]!.id;
+    state().clearHistory();
+    const brushUndo = vi.fn();
+    const brushDispose = vi.fn();
+    state().commitCompletedResourceCommand('Brush stroke', () => undefined, brushUndo, undefined, 64,
+      { coalesceKey: 'shared:1', disposeRetainedSnapshots: brushDispose });
+
+    state().setLayerStyleParam(styleId, 'distance', 25, { coalesceKey: 'shared:1' });
+
+    expect(brushDispose).not.toHaveBeenCalled();
+    while (state().history.undoStack.length > 0) state().undo();
+    expect(brushUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it("a gesture's later ticks still coalesce into its own entry after it starts over an unrecorded entry", () => {
+    state().addLayerStyle('drop-shadow');
+    const layerId = activeLayer().id;
+    const styleId = activeLayer().styles[0]!.id;
+    state().clearHistory();
+    const d0 = state().document!;
+    const d1 = updateLayer(d0, layerId, (layer) => ({ ...layer, offsetX: 5 }));
+    state().commitDocumentChange('Nudge layer', d0, d1, { coalesceKey: 'shared:1' });
+    const dRun = state().document!;
+    state().setLayerStyleParam(styleId, 'distance', 10, { coalesceKey: 'style:run', undoDocument: dRun });
+    state().setLayerStyleParam(styleId, 'distance', 20, { coalesceKey: 'style:run', undoDocument: dRun });
+    state().setLayerStyleParam(styleId, 'distance', 30, { coalesceKey: 'style:run' });
+
+    expect(state().history.undoStack).toHaveLength(2);
+    state().undo();
+    expect(state().document).toBe(dRun);
+    state().undo();
+    expect(state().document).toBe(d0);
   });
 });

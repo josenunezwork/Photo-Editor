@@ -1296,13 +1296,14 @@ const gestureUndoDocuments = new WeakMap<Command, Document>();
  * Decides the undo target of a keyed (gesture) document command. A gesture's `undoDocument` is the
  * document from before its run began, so it is a valid target only while the run's own entry tops
  * History. `coalesceKey`/`supplied` are the incoming command's; `topCoalesceKey`/`recorded` describe
- * the top History entry and the undo target recorded for it (if any); `flushChanged` says a pending
- * raster commit settled just before this command and moved the document.
+ * the top History entry and the undo target recorded for it (if any). A raster commit settled just
+ * before this command pushes its own row, so the run's entry no longer tops History.
  *
  * - Merging into a recorded same-key entry always keeps that entry's target, whatever was supplied.
- * - An unrecorded same-key entry is never merged into with a stale target (one that is not the
- *   current document) or after a settlement: restoring the stale document would wipe that entry's
- *   edit while its row stays. The command becomes its own entry, undoing to the current document.
+ * - An unrecorded same-key entry (pushed by a non-gesture path such as commitDocumentChange or
+ *   commitCompletedResourceCommand) is never merged into: merging would replace that entry, dispose
+ *   its retained data and lose its edit from Undo. The command becomes its own entry, undoing to
+ *   the current document; that entry is recorded, so the run's later steps merge into it.
  * - With nothing to merge into, a stale target is dropped (the entry undoes to the document it was
  *   applied to) and the key is kept so the run's later steps merge into this entry.
  */
@@ -1310,15 +1311,14 @@ export function decideGestureUndoTarget<D>(input: {
   coalesceKey: string | undefined;
   topCoalesceKey: string | undefined;
   recorded: D | undefined;
-  flushChanged: boolean;
   supplied: D | undefined;
   current: D | null;
 }): { undoDocument: D | undefined; coalesce: boolean } {
-  const { coalesceKey, topCoalesceKey, recorded, flushChanged, supplied, current } = input;
+  const { coalesceKey, topCoalesceKey, recorded, supplied, current } = input;
   const merging = coalesceKey !== undefined && topCoalesceKey === coalesceKey;
   const stale = supplied !== undefined && supplied !== current;
   if (merging && recorded !== undefined) return { undoDocument: recorded, coalesce: true };
-  if (merging && (stale || flushChanged)) return { undoDocument: undefined, coalesce: false };
+  if (merging) return { undoDocument: undefined, coalesce: false };
   return { undoDocument: stale ? undefined : supplied, coalesce: true };
 }
 
@@ -2200,7 +2200,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   // commit. Returns `options` itself when nothing changes, so a second resolve is a no-op.
   const resolveGestureUndoOptions = <T extends Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>>(
     options: T | undefined,
-    flushChanged: boolean,
   ): T | undefined => {
     if (!options) return options;
     const top = get().history.undoStack.at(-1);
@@ -2208,7 +2207,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       coalesceKey: options.coalesceKey,
       topCoalesceKey: top?.coalesceKey,
       recorded: top ? gestureUndoDocuments.get(top) : undefined,
-      flushChanged,
       supplied: options.undoDocument,
       current: get().document,
     });
@@ -3313,7 +3311,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     retainReplayWitness = false,
     editTargetAfter?: ActiveEditTarget,
   ) => {
-    const preFlushDocument = get().document;
     flushPendingRasterCommit();
     const beforeState = get();
     const before = beforeState.document;
@@ -3322,7 +3319,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
-    options = resolveGestureUndoOptions(options, before !== preFlushDocument);
+    options = resolveGestureUndoOptions(options);
     const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, beforeState.selectedLayerIds);
     const undoDocument = options?.undoDocument ?? before;
     const undoSelectedLayerIds = undoDocument === before
@@ -3385,9 +3382,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     options?: DocumentMutationOptions & { preserveTextSourceSize?: boolean },
     onResourceEntry?: () => void,
   ) => {
-    const preFlushDocument = get().document;
     flushPendingRasterCommit();
-    options = resolveGestureUndoOptions(options, get().document !== preFlushDocument);
+    options = resolveGestureUndoOptions(options);
     const source = get();
     const layer = findLayerById(source.document?.layers, layerId);
     if (!source.document) return false;
@@ -6714,10 +6710,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     updateVectorContent: (layerId, content, label, requestedOptions) => {
       // Settle first: the pre-run source and undo target below must come from the settled document.
-      const preFlushDocument = get().document;
       flushPendingRasterCommit();
       const document = get().document;
-      const options = resolveGestureUndoOptions(requestedOptions, document !== preFlushDocument);
+      const options = resolveGestureUndoOptions(requestedOptions);
       const layer = findLayerById(document?.layers, layerId) ?? null;
 
       if (!document || !layer?.vector || layer.locked) {
