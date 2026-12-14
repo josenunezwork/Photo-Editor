@@ -17,9 +17,9 @@ export const PROJECT_ARCHIVE_RECEIPT_COPY = {
   exportAgain: 'Back Up Again…',
   recover: 'Recover Sources…',
   addDocument: 'Add a photo to back up this project',
-  recoveryUnavailable: 'Recover Sources needs hosted access and a connected source service. Otherwise, grant access to the original files, or add saved copies of the photos, then back up again.',
+  recoveryUnavailable: 'Recover Sources is not available here. Grant access to the original files, or add saved copies of the photos, then back up again.',
   scope: 'Backups include photos saved in the project and readable original files. Saved versions, Undo history, and unsaved edits in open tabs are left out. Files are read one at a time, so finish editing before backing up.',
-  detached: 'Back Up Again prepares a new download from this project.',
+  detached: 'Back Up Again makes a new download of this project.',
   prepared: 'Backup details stay available until you leave this project.',
   unavailableDetails: 'This project has too many files to list all the details here. The totals and download status are still available.',
   unavailableName: 'Project name unavailable',
@@ -40,12 +40,12 @@ export const PROJECT_ARCHIVE_RECEIPT_COPY = {
   excludedRemote: 'This file is on another device. Add it on this device and back up the project again.',
   excludedCloud: "Its cloud copy hasn't been downloaded to this device. Download it and back up the project again.",
   name: 'Project Name',
-  filename: 'Suggested Filename',
+  filename: 'File Name',
   bytes: 'Backup Size',
   sourceTypes: 'Included File Types',
   snapshot: 'Saved photo',
   original: 'Original file',
-  identity: 'Photo ID',
+  identity: 'Photo Reference',
 } as const;
 
 export function projectArchiveRequestCopy(status: ProjectArchiveRequestStatus): string {
