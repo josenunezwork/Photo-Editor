@@ -23,6 +23,12 @@ interface ColorSwatchProps {
   picker?: 'app' | 'native';
   /** App picker only: show the opacity strip; `value` and `onChange` then carry `#rrggbbaa`. */
   alpha?: boolean;
+  /** App picker only: called once when the picker closes after the colour was changed (the commit moment; `onChange` is every tick). */
+  onClose?: (value: string) => void;
+  /** App picker only: called on every open and close, for controls that group a pick's ticks into one gesture. */
+  onOpenChange?: (open: boolean) => void;
+  /** App picker only: the trigger is a plain colour fill that fills its parent (the parent sets size, border and radius). */
+  fill?: boolean;
 }
 
 const SWATCH_COPY = {
@@ -35,7 +41,7 @@ const SWATCH_COPY = {
  * the app's own picker popover (ColorPickerPopover.tsx); Esc or a click outside closes it and focus returns to the
  * swatch (an Esc while the hex field holds a draft only reverts it). `picker="native"` keeps the platform colour input, drawn by the control baseline in index.css.
  */
-export function ColorSwatch({ alpha = false, className, description, disabled = false, disabledReason, hideLabel = false, label, onChange, picker = 'app', value }: ColorSwatchProps) {
+export function ColorSwatch({ alpha = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, onChange, onClose, onOpenChange: onOpenChanged, picker = 'app', value }: ColorSwatchProps) {
   const descriptionId = useId();
   const reasonId = useId();
   const valueId = useId();
@@ -50,30 +56,31 @@ export function ColorSwatch({ alpha = false, className, description, disabled = 
     if (next && (disabled || reason)) return;
     if (next) openedWith.current = value;
     // Only a colour the user actually picked joins the recent row.
-    else if (latest.current !== openedWith.current) rememberPickerColor(latest.current);
+    else if (latest.current !== openedWith.current) { rememberPickerColor(latest.current); onClose?.(latest.current); }
     setOpen(next);
+    onOpenChanged?.(next);
   };
 
   const shown = normalizeHex(value, alpha) ?? value;
   const labelText = hideLabel ? null : <span className={clsx('min-w-0', disabled && 'opacity-40')}>{label}</span>;
   const appRow = (
-    <label className={clsx('inline-flex min-h-7 items-center gap-2 text-[12px] text-primary', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
+    <label className={clsx('inline-flex items-center gap-2 text-[12px] text-primary', fill ? 'h-full w-full' : 'min-h-7', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
       <Popover.Trigger asChild>
         <button
           aria-describedby={clsx(valueId, describedBy)}
           aria-disabled={reason ? 'true' : undefined}
           aria-label={hideLabel ? label : undefined}
           className={clsx(
-            'focus-ring relative h-[22px] w-[22px] shrink-0 rounded-[7px] p-[3px] transition-shadow duration-[var(--motion-fast)]',
+            fill ? 'focus-ring h-full w-full rounded-[inherit]' : 'focus-ring relative h-[22px] w-[22px] shrink-0 rounded-[7px] p-[3px] transition-shadow duration-[var(--motion-fast)]',
             disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
             // One ring at a time: accent while the picker is open, hairline (track on hover) otherwise.
-              open ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : clsx('shadow-[inset_0_0_0_1px_var(--hairline)]', !disabled && 'hover:shadow-[inset_0_0_0_1px_var(--control-track)]'),
+            fill ? ['relative', open && 'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_2px_var(--accent)]'] : open ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : clsx('shadow-[inset_0_0_0_1px_var(--hairline)]', !disabled && 'hover:shadow-[inset_0_0_0_1px_var(--control-track)]'),
           )}
           data-color-swatch=""
           disabled={disabled && !reason}
           type="button"
         >
-          <span aria-hidden="true" className={clsx('block h-full w-full overflow-hidden rounded-[4px]', alpha && 'checkerboard')}><span className="block h-full w-full" style={{ backgroundColor: shown.slice(0, 7), opacity: alpha && shown.length === 9 ? parseInt(shown.slice(7), 16) / 255 : 1 }} /></span>
+          <span aria-hidden="true" className={clsx('block h-full w-full overflow-hidden', fill ? 'rounded-[inherit]' : 'rounded-[4px]', alpha && 'checkerboard')}><span className="block h-full w-full" style={{ backgroundColor: shown.slice(0, 7), opacity: alpha && shown.length === 9 ? parseInt(shown.slice(7), 16) / 255 : 1 }} /></span>
         </button>
       </Popover.Trigger>
       {labelText}
@@ -114,7 +121,7 @@ export function ColorSwatch({ alpha = false, className, description, disabled = 
   );
   // Description and reason sit outside the <label> so they describe the swatch instead of joining its name.
   return (
-    <div className={clsx('inline-flex flex-col', className)}>
+    <div className={clsx('inline-flex flex-col', fill && 'h-full w-full', className)}>
       {reason && picker === 'native' ? <Tooltip content={reason} side="top">{row}</Tooltip> : row}
       {description ? <span className={hideLabel ? 'sr-only' : 'pl-8 text-[11px] text-secondary'} id={descriptionId}>{description}</span> : null}
       {reason ? <span className="sr-only" id={reasonId}>{reason}</span> : null}
