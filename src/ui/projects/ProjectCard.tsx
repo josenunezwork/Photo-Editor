@@ -232,22 +232,66 @@ function MenuIcon({ icon: Icon }: { icon: LucideIcon }) {
   return <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />;
 }
 
-/** A small name dialog for the card's Rename…; the caller refuses empty and unchanged names. */
-function CardRenameDialog({ name, onClose, onSubmit }: { name: string; onClose: () => void; onSubmit: (name: string) => void }) {
+/** Reasons the card's Rename… is unavailable, shown beside the button. */
+export const CARD_RENAME_COPY = {
+  blankRefusal: 'Type a name to rename this project.',
+  unchangedRefusal: 'Type a different name to rename this project.',
+} as const;
+
+type CardRenameSave = (name: string) => Promise<string | null>;
+
+/**
+ * The card's Rename… dialog. It stays open while saving; a failed save shows why
+ * inline and keeps the typed name. Blank and unchanged names leave Rename
+ * focusable but unavailable, with the reason beside it.
+ */
+function CardRenameDialog({ name, onClose, onSave, returnFocus }: {
+  name: string;
+  onClose: () => void;
+  onSave: CardRenameSave;
+  returnFocus: () => HTMLElement | null;
+}) {
   const [draft, setDraft] = useState(name);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const savingRef = useRef(false);
   const input = useRef<HTMLInputElement>(null);
+  const reasonId = useId();
+  const failureId = useId();
+  const trimmed = draft.trim();
+  const refusal = !trimmed ? CARD_RENAME_COPY.blankRefusal : trimmed === name ? CARD_RENAME_COPY.unchangedRefusal : null;
+  const submit = () => {
+    if (refusal || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setFailure(null);
+    void onSave(trimmed).then((reason) => {
+      savingRef.current = false;
+      setSaving(false);
+      if (reason === null) onClose();
+      else setFailure(reason);
+    });
+  };
+  const describedBy = [refusal ? reasonId : null, failure ? failureId : null].filter(Boolean).join(' ') || undefined;
   return <Dialog description={PROJECT_RENAME_COPY.description} initialFocusRef={input}
-    onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RENAME_COPY.title}>
-    <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); onSubmit(draft); }}>
+    onOpenChange={(open) => { if (!open) onClose(); }} open returnFocusFallback={returnFocus} title={PROJECT_RENAME_COPY.title}>
+    <form aria-busy={saving} className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); submit(); }}>
       <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
         <label className="text-[11px] text-muted" htmlFor="project-card-rename-name">{PROJECT_RENAME_COPY.name}</label>
-        <input className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary"
-          data-project-card-rename-name="true" id="project-card-rename-name" ref={input}
-          onChange={(event) => setDraft(event.currentTarget.value)} value={draft} />
+        <input aria-describedby={failure ? failureId : undefined}
+          className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary"
+          data-project-card-rename-name="true" id="project-card-rename-name" readOnly={saving} ref={input}
+          onChange={(event) => { setDraft(event.currentTarget.value); setFailure(null); }} value={draft} />
       </div>
+      {failure ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary"
+        data-project-card-rename-failure="true" id={failureId} role="alert">{failure}</p> : null}
+      {refusal ? <p className="text-[11px] text-muted" data-project-card-rename-refusal="true" id={reasonId}>{refusal}</p> : null}
       <div className={DIALOG_FOOTER_CLASS}>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{PROJECT_RENAME_COPY.cancel}</button>
-        <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="submit">{PROJECT_RENAME_COPY.rename}</button>
+        <button aria-busy={saving || undefined} aria-describedby={describedBy} aria-disabled={refusal !== null || saving || undefined}
+          className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} type="submit">
+          {saving ? PROJECT_RENAME_COPY.pending : PROJECT_RENAME_COPY.rename}
+        </button>
       </div>
     </form>
   </Dialog>;
@@ -312,16 +356,19 @@ export function ProjectCard({
     });
   };
 
-  // Empty or unchanged names close quietly; a failed save toasts like colour and archive.
-  const handleRename = (draft: string) => {
-    setRenaming(false);
-    const name = draft.trim();
-    if (!name || name === project.name) return;
-    void useLibraryStore.getState().renameProject(project.id, name).then((result) => {
-      if (result.status === 'missing') actions?.showToast(PROJECT_CARD_COPY.renameFailed(project.name), 'error');
-    }).catch(() => {
-      actions?.showToast(PROJECT_CARD_COPY.renameFailed(project.name), 'error');
-    });
+  // The dialog refuses blank and unchanged names and stays open while saving. A failure is shown in the
+  // dialog with the typed name kept; if the dialog was closed meanwhile, it toasts like colour and archive.
+  const renameOpen = useRef(false);
+  const closeRename = () => { renameOpen.current = false; setRenaming(false); };
+  const handleRename: CardRenameSave = (name) => {
+    const failed = (reason: string) => {
+      if (!renameOpen.current) actions?.showToast(PROJECT_CARD_COPY.renameFailed(project.name), 'error');
+      return reason;
+    };
+    return useLibraryStore.getState().renameProject(project.id, name).then(
+      (result) => result.status === 'missing' ? failed(`${PROJECT_RENAME_COPY.missing} ${PROJECT_RENAME_COPY.missingNotice}`) : null,
+      () => failed(PROJECT_CARD_COPY.renameFailed(project.name)),
+    );
   };
 
   // Right-click opens the same menu (one item list) instead of the browser's.
@@ -491,7 +538,7 @@ export function ProjectCard({
             <DropdownMenu.Item
               className={MENU_ITEM}
               data-project-card-rename={project.id}
-              onSelect={() => { renameHandoff.current = true; setRenaming(true); }}
+              onSelect={() => { renameHandoff.current = true; renameOpen.current = true; setRenaming(true); }}
             >
               <MenuIcon icon={Pencil} />
               {PROJECT_CARD_COPY.renameAction}
@@ -548,7 +595,8 @@ export function ProjectCard({
         failureMessage={PROJECT_LIFECYCLE_COPY.failure} onConfirm={confirmDelete} onOpenChange={setDeleting} open={deleting}
         title={PROJECT_LIFECYCLE_COPY.deleteTitle} />
 
-      {renaming ? <CardRenameDialog name={project.name} onClose={() => setRenaming(false)} onSubmit={handleRename} /> : null}
+      {renaming ? <CardRenameDialog name={project.name} onClose={closeRename} onSave={handleRename}
+        returnFocus={() => menuTrigger.current} /> : null}
 
       {/* Dashed-accent drop affordance while a file drag hovers the card, naming the project the drop adds to. */}
       {dropActive ? (
