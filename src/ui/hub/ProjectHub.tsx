@@ -806,17 +806,10 @@ export function ProjectHub(props: ProjectHubProps) {
       {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
-      <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
-        {/* The title truncates on compact headers and yields its row to the
+      <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:pl-2 sm:pr-4" data-hub-header>
+        {/* Ask leads the bar so its left edge and height match the section nav below it (nav: p-2, min-h-7);
+            the title follows. The title truncates on compact headers and yields its row to the
             expanded phone search field, preventing horizontal overflow at 320px. */}
-        {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
-            heading is kept for assistive tech only: one visible "Projects", not two. */}
-        {/* One seat for the Ask pill on every page: the visible title is only absent on Projects, so a spacer keeps its width. */}
-        {hubSection === 'projects' ? <span aria-hidden="true" className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0', mobileSearchOpen && 'max-sm:hidden')} /> : null}
-        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
-          {activeMeta.label}
-        </h1>
-
         {/* Two explicit branches, not one button with `disabled={legacyRunActive}`:
             a disabled native button fires no pointer events and takes no focus,
             so a Tooltip wrapped around it would open for nobody. The refusal
@@ -849,6 +842,12 @@ export function ProjectHub(props: ProjectHubProps) {
               onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
           </Tooltip>
         )) : null}
+
+        {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
+            heading is kept for assistive tech only: one visible "Projects", not two. */}
+        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
+          {activeMeta.label}
+        </h1>
 
         {/* Hub-wide search — gated on the library having content to search (empty
             profiles show no search affordance). Below sm it collapses to an

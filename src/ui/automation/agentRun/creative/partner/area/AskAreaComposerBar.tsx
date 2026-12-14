@@ -6,7 +6,6 @@ import {
   cancelAskAreaPendingRequest,
   askAreaClearedBySize,
   clearAskMarkedArea,
-  hasMarkedAskAreaBefore,
   toggleAskAreaToolMode,
   useActiveAskArea,
   useAskAreaSurfaceFocused,
@@ -147,12 +146,10 @@ export function AskAreaComposerBar({
         : area.toolMode === 'point'
           ? ASK_AREA_COPY.pointHint
           : area.toolMode === 'brush'
-            ? (area.hasArea ? ASK_AREA_COPY.brushRefineHint : ASK_AREA_COPY.brushHint)
+            ? (area.hasArea ? null : ASK_AREA_COPY.brushHint)
             : null;
   const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
-  // Until the first mark on this device, the bar says what marking is for, wherever the tools themselves sit.
-  const firstRunHint = !area.hasArea && area.toolMode === 'idle' && !hasMarkedAskAreaBefore();
-  const shownHint = toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : firstRunHint ? ASK_AREA_COPY.firstRunHint : null);
+  const shownHint = toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
   if (!includeTools && !area.hasArea && shownHint === null) {
     return null;

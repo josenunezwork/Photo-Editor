@@ -56,6 +56,9 @@ interface Sample {
 interface RowThumbs { readonly before: string | null; readonly after: string | null }
 
 const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raster, rgba: raster.data });
+/** The same bounded preview for the recorded runner's pixels, which may be clamped. */
+const pixelThumb = ({ width, height, data }: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>) =>
+  rgbaPreviewDataUrl({ width, height, rgba: data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
 const EXPORT_ALL_READY = 'Export all ready';
@@ -140,6 +143,24 @@ async function loadRoleRuntime(): Promise<RoleRuntime> {
   return { library, memory, batch, synthesis, recorded, route, projectRun };
 }
 
+/**
+ * Passes a progress update on at most once per `ms` (the first goes out at once). A 300-photo run would otherwise commit
+ * one React render per photo. The caller flushes the final state itself, then `cancel`s so no late update lands.
+ */
+function throttledUpdate(apply: () => void, ms = 150) {
+  let timer = null as ReturnType<typeof setTimeout> | null;
+  let last = -Infinity;
+  const run = () => { timer = null; last = performance.now(); apply(); };
+  return {
+    push() {
+      if (timer !== null) return;
+      const wait = last + ms - performance.now();
+      if (wait <= 0) run(); else timer = setTimeout(run, wait);
+    },
+    cancel() { if (timer !== null) { clearTimeout(timer); timer = null; } },
+  };
+}
+
 const filename = (title: string) => title.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80) || 'Photo';
 
 export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAutomationId, readSource, onOpenInAsk, onOpenInEditor }: {
@@ -166,6 +187,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [recipeRows, setRecipeRows] = useState<readonly RecordedProjectRunRowV1[]>([]);
+  /** A recipe run is in progress (busy also covers an export, which keeps the summary and its button in place). */
+  const [running, setRunning] = useState(false);
+  /** Ready-row thumbnails made during the recipe run from the pixels it read and drew, keyed by that run's row object. */
+  const recipeThumbs = useRef(new WeakMap<RecordedProjectRunRowV1, RowThumbs>());
+  const runButton = useRef<HTMLButtonElement>(null);
+  /** The last control focused in the recipe panel; when it leaves the page (Cancel) focus goes to Run. */
+  const lastFocus = useRef<Element | null>(null);
   /** Thumbnails made during a run from the pixels it handed over, keyed by that run's row object (never matches another run). */
   const batchThumbs = useRef(new WeakMap<ProjectRoleBatchRow, RowThumbs>());
   const activity = useRef<AbortController | null>(null);
@@ -178,7 +206,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     for (const ref of project.documents) counts.set(ref.id, (counts.get(ref.id) ?? 0) + 1);
     return project.documents.filter(ref => ref.source.kind !== 'placeholder' && counts.get(ref.id) === 1);
   }, [project.documents]);
-  const title = (id: string) => photos.find(photo => photo.id === id)?.title ?? id;
+  const titleById = useMemo(() => new Map(photos.map(photo => [photo.id, photo.title])), [photos]);
+  const title = (id: string) => titleById.get(id) ?? id;
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const remembered = useMemo(() => runtime?.memory.listRememberedProjectEdits({ id: projectId, createdAt }).filter(entry => !repeatGoal
     || normalized(entry.roleProgram.description) === normalized(repeatGoal)) ?? [], [runtime, projectId, createdAt, repeatGoal]);
   // Run Automation… names a saved recorded automation; its RoleProgram is offered directly. Every recorded program shares
@@ -286,13 +316,29 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   // matched) shows the no-result placeholder. Only the bounded preview data URLs are kept.
   const rowThumbs = useMemo(() => new Map(rows.map(row => [row.photoId, batchThumbs.current.get(row) ?? { before: null, after: null }])), [rows]);
 
-  const training = new Set(method?.proof.samples.map(sample => sample.photoId));
-  const targets = photos.filter(photo => !training.has(photo.id) && (!selectedIds.length || selectedIds.includes(photo.id)));
-  const ready = rows.filter(row => row.output !== null);
-  const held = rows.filter(row => row.output === null);
-  const recipeTargets = photos.filter(photo => !selectedIds.length || selectedIds.includes(photo.id));
-  const recipeReady = recipeRows.filter(row => row.output !== null);
-  const recipeHeld = recipeRows.filter(row => row.output === null);
+  // Cancel exists only while busy: when it (or any focused control) goes away with the work, focus moves to Run
+  // instead of falling to the page.
+  useEffect(() => {
+    if (busy) return;
+    const last = lastFocus.current;
+    if (last && !last.isConnected && (!document.activeElement || document.activeElement === document.body)) runButton.current?.focus();
+  }, [busy]);
+
+  const targets = useMemo(() => {
+    const training = new Set(method?.proof.samples.map(sample => sample.photoId));
+    return photos.filter(photo => !training.has(photo.id) && (!selectedSet.size || selectedSet.has(photo.id)));
+  }, [photos, method, selectedSet]);
+  const ready = useMemo(() => rows.filter(row => row.output !== null), [rows]);
+  const held = useMemo(() => rows.filter(row => row.output === null), [rows]);
+  const recipeTargets = useMemo(() => photos.filter(photo => !selectedSet.size || selectedSet.has(photo.id)), [photos, selectedSet]);
+  const recipeReady = useMemo(() => recipeRows.filter(row => row.output !== null), [recipeRows]);
+  const recipeHeld = useMemo(() => recipeRows.filter(row => row.output === null), [recipeRows]);
+  const recipeLeft = useMemo(() => {
+    const done = new Set(recipeRows.map(row => row.photoId));
+    return recipeTargets.filter(photo => !done.has(photo.id)).length;
+  }, [recipeRows, recipeTargets]);
+  const recipeHoldGroups = useMemo(() => recipe ? recordedHoldGroups(recipeHeld, new Set(recipe.automation.steps
+    .filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))) : [], [recipe, recipeHeld]);
 
   if (!runtime) return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-busy={!message} aria-label={COPY.heading}>
     <p role="status" className="text-xs text-secondary">{message || COPY.loading}</p>
@@ -337,9 +383,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), recordedExportFileName(title(photoId)));
   }, COPY.exportFailed);
 
-  const rowThumbPair = (photoId: string) => {
+  const rowThumbPair = (photoId: string, pair = rowThumbs.get(photoId) as RowThumbs | undefined) => {
     const name = title(photoId);
-    const pair = rowThumbs.get(photoId);
     const cell = (src: string | null | undefined, label: string) => src
       ? <img alt={label} className="h-10 w-10 shrink-0 rounded-sm object-contain" src={src} />
       : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-sm border border-border text-[10px] text-secondary"
@@ -358,33 +403,69 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       {onOpenInEditor && firstPhoto ? <div><button className={BUTTON} type="button"
         onClick={event => onOpenInEditor(firstPhoto, event.currentTarget)}>{RUN_COPY.openInEditor}</button></div> : null}
     </section>;
-    return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
-      <p className="text-xs text-secondary">{total ? RUN_COPY.recipeScope(total) : RUN_COPY.recipeNoPhotos}</p>
+    // After a stop the finished rows stay; Continue runs only the photos without one (Start over, under More, redoes all).
+    const resume = !running && recipeRows.length > 0 && recipeLeft > 0;
+    const runRecipe = (fresh: boolean) => perform(async signal => {
+      const targetIds = new Set(recipeTargets.map(photo => photo.id));
+      const next: RecordedProjectRunRowV1[] = fresh ? [] : recipeRows.filter(row => targetIds.has(row.photoId));
+      const finished = new Set(next.map(row => row.photoId));
+      const ids = recipeTargets.map(photo => photo.id).filter(id => !finished.has(id));
+      setRecipeRows([...next]);
+      setRunning(true);
+      setMessage(COPY.checking(next.length, total));
+      // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
+      const progress = throttledUpdate(() => { setRecipeRows([...next]); setMessage(COPY.checking(next.length, total)); });
+      signal.addEventListener('abort', () => {
+        progress.cancel();
+        setRecipeRows([...next]);
+        setMessage(RUN_COPY.recipeStopped(next.length, total));
+      }, { once: true });
+      // The pixels the runner read for the photo it is on, held only until its row arrives (for the before thumbnail).
+      let source = null as Readonly<{ photoId: string; pixels: Awaited<ReturnType<RecordedProjectPhotoReaderV1>> }> | null;
+      const readForRun: RecordedProjectPhotoReaderV1 = async (photoId, need) => {
+        source = null;
+        const pixels = await readRecorded(photoId, need);
+        source = { photoId, pixels };
+        return pixels;
+      };
+      try {
+        // The runner takes up to 300 photos at a time; a larger project runs in turns under the same Cancel.
+        for (let start = 0; start < ids.length; start += RECORDED_PROJECT_RUN_MAX_PHOTOS) {
+          // Full-size rasters are dropped here: export re-renders a ready photo and checks it against its digests.
+          await runRecordedProjectBatchV1(automation, ids.slice(start, start + RECORDED_PROJECT_RUN_MAX_PHOTOS), readForRun, (row, raster) => {
+            const before = source?.photoId === row.photoId ? source.pixels : null;
+            source = null;
+            if (row.output && raster && before) recipeThumbs.current.set(row, { before: pixelThumb(before), after: pixelThumb(raster) });
+            next.push(row);
+            progress.push();
+          }, signal);
+        }
+      } finally {
+        source = null;
+        progress.cancel();
+        setRecipeRows([...next]);
+        setRunning(false);
+      }
+      setMessage('');
+    }, COPY.loadFailed);
+    return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}
+      onFocus={event => { lastFocus.current = event.target; }}>
+      <p className="text-xs text-secondary">{!total ? RUN_COPY.recipeNoPhotos
+        : selectedIds.length ? RUN_COPY.recipeScopeSelected(total) : RUN_COPY.recipeScope(total)}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <button className={PRIMARY} type="button" disabled={busy || total === 0 || total > RECORDED_PROJECT_RUN_MAX_PHOTOS}
-          onClick={() => void perform(async signal => {
-            const next: RecordedProjectRunRowV1[] = [];
-            setRecipeRows([]);
-            setMessage(COPY.checking(0, total));
-            signal.addEventListener('abort', () => setMessage(RUN_COPY.recipeStopped(next.length, total)), { once: true });
-            // Rasters are dropped here: export re-renders a ready photo and checks it against its digests.
-            await runRecordedProjectBatchV1(automation, recipeTargets.map(photo => photo.id), readRecorded, row => {
-              next.push(row);
-              setRecipeRows([...next]);
-              setMessage(COPY.checking(next.length, total));
-            }, signal);
-            setMessage('');
-          }, COPY.loadFailed)}><Play {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeRun}</button>
+        <button className={PRIMARY} type="button" ref={runButton} disabled={busy || total === 0}
+          onClick={() => void runRecipe(!resume)}><Play {...GLYPH} className={`${GLYPH.className} mr-1`} />{resume ? RUN_COPY.recipeContinue(recipeLeft) : RUN_COPY.recipeRun}</button>
         {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>
           <X {...GLYPH} className={`${GLYPH.className} mr-1`} />{RUN_COPY.recipeCancel}</button> : null}
       </div>
-      {total > RECORDED_PROJECT_RUN_MAX_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
-      {recipeRows.length && !busy ? <p className="text-xs font-medium">{COPY.summary(recipeReady.length, recipeHeld.length)}</p> : null}
-      {recipeReady.length && !busy ? <div><button className={BUTTON} type="button"
-        onClick={() => void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded))}><FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button></div> : null}
+      {recipeRows.length && !running ? <p className="text-xs font-medium">{COPY.summary(recipeReady.length, recipeHeld.length)}</p> : null}
+      {/* Stays mounted (aria-disabled) while it exports, so keyboard focus stays on it. */}
+      {recipeReady.length && !running ? <div><button className={BUTTON} type="button" aria-disabled={busy || undefined}
+        onClick={() => { if (!busy) void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded)); }}><FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button></div> : null}
       {recipeReady.length ? <details className="text-xs">
         <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} />{COPY.ready} ({recipeReady.length})</summary>
         <ul className="grid gap-1">{recipeReady.map(row => <li key={row.photoId} className="flex flex-wrap items-center gap-2">
+          {rowThumbPair(row.photoId, recipeThumbs.current.get(row) ?? { before: null, after: null })}
           <span>{title(row.photoId)}</span>
           <button className={BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
             () => reproduceRecordedProjectOutputV1(automation, row, readRecorded))}>{COPY.exportCopy}</button>
@@ -392,7 +473,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       </details> : null}
       {recipeHeld.length ? <div className="grid gap-1">
         <h4 className="flex items-center gap-1 text-xs font-medium"><CirclePause data-glyph="held" {...GLYPH} />{COPY.held}</h4>
-        {recordedHoldGroups(recipeHeld, new Set(automation.steps.filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))).map(({ key, reason, photoIds, sentence, textStep }) => {
+        {recipeHoldGroups.map(({ key, reason, photoIds, sentence, textStep }) => {
           const [kind, Icon] = recordedReasonGlyph([reason], textStep);
           return <details key={key} className="text-xs">
             <summary className="focus-ring cursor-pointer"><span data-glyph={kind} className="mr-1 inline-flex align-[-2px]"><Icon {...GLYPH} /></span>{RUN_COPY.heldGroup(sentence, photoIds.length)}</summary>
@@ -406,6 +487,10 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           </details>;
         })}
       </div> : null}
+      {resume ? <details className="text-xs">
+        <summary className="focus-ring w-fit cursor-pointer text-secondary">{COPY.more}</summary>
+        <button className={`${BUTTON} mt-1`} type="button" disabled={busy} onClick={() => void runRecipe(true)}>{RUN_COPY.recipeStartOver}</button>
+      </details> : null}
       {message ? <p role="status" className="text-xs text-secondary">{message}</p> : null}
     </section>;
   }
@@ -500,19 +585,24 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
             const next: ProjectRoleBatchRow[] = [];
             const total = targets.length;
             setMessage(COPY.checking(0, total));
+            // Rows and the count reach the screen at most every ~150 ms (and at the end), not once per photo.
+            const progress = throttledUpdate(() => { setRows([...next]); setMessage(COPY.checking(next.length, total)); });
             try {
               await runProjectRoleBatch(method, targets.map(photo => photo.id), read, (row, raster, source) => {
                 // Thumbnails come from the run itself; the full-size pixels are dropped after this call.
                 if (source) batchThumbs.current.set(row, { before: thumb(source), after: row.output ? thumb(raster) : null });
                 next.push(row);
-                setRows([...next]);
-                setMessage(COPY.checking(next.length, total));
+                progress.push();
               }, signal);
             } catch {
               // Cancel or a failed photo keeps every photo already checked.
+              progress.cancel();
+              setRows([...next]);
               setMessage(RUN_COPY.recipeStopped(next.length, total));
               return;
             }
+            progress.cancel();
+            setRows([...next]);
             setMessage('');
           }, COPY.loadFailed)}>{COPY.run}</button>
         {busy ? <button className={BUTTON} type="button" onClick={() => activity.current?.abort()}>

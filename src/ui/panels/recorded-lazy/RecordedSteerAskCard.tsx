@@ -7,6 +7,7 @@ import {
   askModelToUnderstandSteerV1,
   mintRecordedSteerGrantV1,
   recordedCompileRecipientCopyV1,
+  recordedSteerAskPhrasesV1,
   recordedSteerAskPromptV1,
   type RecordedAskAiV1,
   type RecordedSteerModelChipV1,
@@ -214,7 +215,9 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
   useEffect(() => { if (sources) setSourceId((current) => current ?? sources[0]?.id ?? null); }, [sources]);
   useEffect(() => () => abort.current?.abort(), []);
   const source = useMemo(() => sources?.find((entry) => entry.id === sourceId) ?? null, [sources, sourceId]);
-  const prompt = phrases.length > 0 ? recordedSteerAskPromptV1(phrases) : null;
+  // Shown and sent from the same cut of the phrases, so "Show the exact text" is byte for byte what leaves.
+  const askedPhrases = useMemo(() => recordedSteerAskPhrasesV1(phrases), [phrases]);
+  const prompt = askedPhrases.length > 0 ? recordedSteerAskPromptV1(askedPhrases) : null;
 
   const send = () => {
     // Checked synchronously: a second click before the first one's render must not start a second turn.
@@ -233,14 +236,15 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
     setPhase('sending');
     setMessage(null);
     setOffered([]);
-    void askModelToUnderstandSteerV1({ automation, phrases, grant, source, ai, runId, documentId, signal: controller.signal })
+    void askModelToUnderstandSteerV1({ automation, phrases: askedPhrases, grant, source, ai, runId, documentId, signal: controller.signal })
       .then((result) => {
         settled = true;
         // Sent only if a turn was spent; a refused ask never left this computer.
         if (result.turns > 0) setLastSent(snapshot);
         report?.(sendLogStatusOfTurnsV1(result.turns));
         setPhase(result.turns > 0 ? 'sent' : 'not-sent');
-        if (result.status !== 'answered') { setMessage(RECORDED_STEER_ASK_COPY.gaveUp); return; }
+        // Stopped, or no longer this card's send: an answer that lands now is not offered.
+        if (result.status !== 'answered' || controller.signal.aborted || abort.current !== controller) { setMessage(RECORDED_STEER_ASK_COPY.gaveUp); return; }
         setOffered(result.chips);
         if (result.chips.length === 0) setMessage(RECORDED_STEER_ASK_COPY.noMatch);
       })

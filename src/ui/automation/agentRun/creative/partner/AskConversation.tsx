@@ -75,7 +75,8 @@ export function formatAskReplySentence(text: string | null | undefined): string 
   if (typeof text !== 'string') return null;
   const trimmed = text.trim();
   if (!trimmed) return null;
-  return /[.!?…]$/u.test(trimmed) ? trimmed : `${trimmed}.`;
+  // A key hint (“Click the subject to keep · Esc cancels”) is a label, not a sentence, and takes no period.
+  return /[.!?…]$/u.test(trimmed) || trimmed.includes(' · ') ? trimmed : `${trimmed}.`;
 }
 
 /**

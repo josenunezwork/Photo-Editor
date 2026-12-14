@@ -1,5 +1,6 @@
 import type { TextSpliceCommitStatus } from '@/state/editorStore';
 import type { TextInputRejectionReason } from '@/lib/text/textInputSplice';
+import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 export function textInputRefusalMessage(reason: TextInputRejectionReason): string {
   if (reason === 'invalid-selection') return 'The text selection changed before the edit could be applied. The draft was restored.';
@@ -19,7 +20,7 @@ export function textEditUpdatedMessage(layerName: string): string {
 }
 
 export const textPlacementCopy = {
-  newTextDefaults: 'New text defaults',
+  newTextDefaults: 'Placeholder text',
   placeOnCanvas: 'Place text on canvas',
   editOnCanvas: 'Edit text on canvas',
   editLayerOnCanvas: (layerName: string) => 'Edit text on canvas for ' + layerName,
@@ -34,13 +35,14 @@ export const textPlacementCopy = {
 
 /**
  * What the inline editor's strip says about leaving it. The commit handler is
- * `Enter && (metaKey || ctrlKey)`, so Ctrl+Enter has always worked and the
- * strip named only the Mac half of it. The chord is spelled the way the
- * command palette footer and the Creative Partner composer already spell one,
- * rather than through a platform probe: the platform-aware formatter lives in
- * the on-demand automation chunk the editor must not pull in.
+ * `Enter && (metaKey || ctrlKey)`, so the strip names the platform's own chord:
+ * the Mac glyph pair on a Mac, Ctrl+Enter elsewhere.
  */
-export const inlineTextEditorKeyHint = 'Esc discards · ⌘/Ctrl+Enter keeps the text';
+export function inlineTextEditorKeyHintFor(platform = currentPlatformLabel()): string {
+  return shortcutPlatform(platform) === 'mac' ? 'Esc cancels · ⌘↵ keeps' : 'Esc cancels · Ctrl+Enter keeps';
+}
+
+export const inlineTextEditorKeyHint = inlineTextEditorKeyHintFor();
 
 /**
  * Why a canvas press on a text layer opened nothing. The second sentence is the

@@ -455,7 +455,7 @@ it('rejects a subjectless --reference-photo before writing the Look', async () =
 }, 35_000);
 
 it.each([
-  { flags: ['--reference-photos', 'unused.png'], error: 'Unknown option.' },
+  { flags: ['--reference-photos', 'unused.png'], error: 'Unknown option --reference-photos.' },
   { flags: ['--reference-photo', 'unused.png', '--reference-photo', 'unused.png'], error: 'Duplicate option --reference-photo.' },
   { flags: ['--reference-photo'], error: 'Missing value for --reference-photo.' },
 ])('rejects invalid reference arguments with $error', async ({ flags, error }) => {

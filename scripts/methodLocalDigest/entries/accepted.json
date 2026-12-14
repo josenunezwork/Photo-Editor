@@ -670,7 +670,7 @@
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "c6aef9e331a1a9cc644b150539a7c6cbb846fe37ac125d3aca33b25b0a4d757d",
-      "accepted": "c6aef9e331a1a9cc644b150539a7c6cbb846fe37ac125d3aca33b25b0a4d757d"
+      "accepted": "18bd53e5826c8505031dd5054f1aae69acc865fceaebc4717f57010d3dca9a40"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
@@ -710,7 +710,7 @@
     {
       "file": "scripts/catalogue/roleProgramCatalogue.ts",
       "row": "a473b2b64a7fef3347433c772b4d2ff85b65a5206dfaf3a5d3d6e674cdcaee01",
-      "accepted": "a473b2b64a7fef3347433c772b4d2ff85b65a5206dfaf3a5d3d6e674cdcaee01"
+      "accepted": "e4538d6b5b680423bba514636146deb5ae7d9ca59e6cf5012a041cbce362484b"
     },
     {
       "file": "scripts/generalImageWorker/sam31Runner.ts",

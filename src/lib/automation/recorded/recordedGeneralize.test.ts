@@ -131,9 +131,9 @@ describe('decision 4 selection rules (synthetic atlases)', () => {
     expect(step?.candidates).toHaveLength(2);
   });
 
-  it('a step with no context needs a decision instead of a guess', () => {
+  it('a step with no context stays as recorded instead of a dead-end decision', () => {
     const [step] = generalizeRecordedV1([adjustStep('s1', 9)], new Map());
-    expect(step).toMatchObject({ status: 'needs-decision', binding: { kind: 'literal' } });
+    expect(step).toMatchObject({ status: 'decided', binding: { kind: 'literal' } });
   });
 });
 

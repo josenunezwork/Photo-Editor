@@ -10,7 +10,8 @@ export const EXPORT_SOURCE_REVIEW_COPY = {
   remaining: 'The last export was made from an earlier version of the photo. Use Current Photo and export again.',
 } as const;
 
-export function exportReviewedSourceLabel(source: ExportSourceSummary): string {
+/** A whole-image export names only the photo; the layer is named when the export is of a layer or selection. */
+export function exportReviewedSourceLabel(source: ExportSourceSummary, scope?: string): string {
   // The revision number stays in the source summary for matching; people only need the photo and layer names.
-  return `“${source.documentName}”` + (source.activeLayerName ? ` · layer “${source.activeLayerName}”` : '');
+  return `“${source.documentName}”` + (source.activeLayerName && scope !== 'document' ? ` · layer “${source.activeLayerName}”` : '');
 }

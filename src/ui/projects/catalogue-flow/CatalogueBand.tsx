@@ -17,9 +17,11 @@ import {
 } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
+import { Tooltip } from '@/ui/primitives';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { GHOST, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
+import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
@@ -100,12 +102,12 @@ export interface CatalogueQuickExport {
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function CatalogueBand({ model, details, primaryDisabled = false, quickExport = null, handlers }: {
+export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
-  /** Export actions follow the page's busy state, as the old receipt bar's did. */
-  readonly primaryDisabled?: boolean;
+  /** Why the export actions are held (busy, editor not ready), or null when they are live; shown as tooltip and in the name. */
+  readonly primaryDisabledReason?: string | null;
   /**
    * Set once the remembered export settings are read: Export and Export Changed then export in one click, and
    * Change… beside them opens the dialog the band's export opened before. A failed export keeps the dialog.
@@ -121,7 +123,11 @@ export function CatalogueBand({ model, details, primaryDisabled = false, quickEx
   const isNewPhotos = waitingDestination?.kind === 'new-photos';
   const exportKind = primary?.kind === 'export' || primary?.kind === 'export-changed';
   const disabled = primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep'
-    ? primary.disabled : (exportKind || primary?.kind === 'keep-ready') && primaryDisabled;
+    ? primary.disabled : (exportKind || primary?.kind === 'keep-ready') && primaryDisabledReason !== null;
+  const primaryDisabled = primaryDisabledReason !== null;
+  const stopKind = primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
+  // The page holds export and keep while it is busy; say why, in the tooltip and the name.
+  const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
   const review = primary?.kind === 'keep-ready' ? primary.review : null;
   const checks = model.secondaryChecks;
   const line = model.secondary ? `${model.headline} · ${model.secondary}` : model.headline;
@@ -133,14 +139,14 @@ export function CatalogueBand({ model, details, primaryDisabled = false, quickEx
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
     : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
 
-  const button = primary && quick && quickLabel ? <button type="button" className={fill}
-    aria-label={COPY.exportNowLabel(quickLabel, quick.summary)}
+  const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason ?? quickLabel} side="top"><button type="button" className={fill}
+    aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quick.summary), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"
     disabled={primaryDisabled}
-    onClick={() => handlers.onQuickExport?.()}>{quickLabel}</button>
-    : primary ? <button type="button" className={fill}
-    aria-label={primary.kind === 'export-changed' ? primary.ariaLabel : undefined}
+    onClick={() => handlers.onQuickExport?.()}>{quickLabel}</button></Tooltip>
+    : primary ? <Tooltip content={heldReason ?? primary.label} side="top"><button type="button" className={fill}
+    aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : primary.label, heldReason)}
     data-catalogue-band-primary={primary.kind}
     data-project-method-review-open={primary.kind === 'waiting' && waitingDestination?.kind === 'review' ? 'true' : undefined}
     data-project-export-changed={primary.kind === 'export-changed' ? 'true' : undefined}
@@ -158,7 +164,7 @@ export function CatalogueBand({ model, details, primaryDisabled = false, quickEx
         case 'stop-keep': handlers.onStopKeep?.(); return;
         case 'show-proposal': handlers.onShowProposal?.(); return;
       }
-    }}>{primary.label}</button> : null;
+    }}>{primary.label}</button></Tooltip> : null;
 
   return (
     <section aria-label={`${COPY.region}: ${line}`} tabIndex={-1}
@@ -210,9 +216,11 @@ export function CatalogueBand({ model, details, primaryDisabled = false, quickEx
         {quick ? <>
           <span className="hidden min-w-0 truncate pl-1 text-[12px] text-secondary min-[1100px]:inline" data-catalogue-band-export-summary="true"
             title={quick.summary}>{quick.summary}</span>
-          <button type="button" aria-label={COPY.exportChangeLabel} className={GHOST} data-catalogue-band-export-change="true"
-            disabled={primaryDisabled}
-            onClick={primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport}>{COPY.exportChange}</button>
+          <Tooltip content={primaryDisabledReason ?? COPY.exportChangeLabel} side="top">
+            <button type="button" aria-label={refusedProjectControlName(COPY.exportChangeLabel, primaryDisabledReason)} className={GHOST}
+              data-catalogue-band-export-change="true" disabled={primaryDisabled}
+              onClick={primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport}>{COPY.exportChange}</button>
+          </Tooltip>
         </> : null}
         {review ? <button type="button" className={GHOST} data-catalogue-band-review="true" data-project-method-review-open="true"
           onClick={event => handlers.onOpenWaiting(review.destination, event.currentTarget)}>{PROJECT_CARD_COPY.reviewWaiting}</button> : null}

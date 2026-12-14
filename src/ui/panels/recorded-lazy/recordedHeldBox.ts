@@ -89,3 +89,18 @@ export function heldBoxStepIdsV1(steps: readonly RecordedStepV1[], constraints: 
   for (const step of out) rememberHeldWhyV1(step, held.get(step.id)!, otherPlaceClearsV1(steps, step, constraints));
   return out.map((step) => step.id);
 }
+
+/**
+ * The steering rules replay compiles to nothing (a tone rule with no tone step, an anchor pin on a canvas resize), read
+ * from the same compile as the holds, so the sheet can show those chips as having nothing to apply to (rec-steerpin
+ * F8a). Phrases nothing understood are left to the sheet's own line.
+ */
+export function ignoredSteerRulesV1(steps: readonly RecordedStepV1[], constraints: readonly RecordedConstraintV1[]): readonly RecordedConstraintV1[] {
+  if (constraints.length === 0) return [];
+  try {
+    const plan = compileRecordedForReplayV1({ schema: 'recorded-automation-v1', id: 'check', name: 'check', createdAt: '1970-01-01T00:00:00.000Z', steer: null, constraints, steps } as RecordedAutomationV1);
+    return plan.ignoredConstraints.filter((constraint) => constraint.kind !== 'unmapped');
+  } catch {
+    return [];
+  }
+}

@@ -20,7 +20,7 @@ export const EXPORT_FLOW_COPY = {
   squareHint: 'Fits the whole photo inside a square without cropping.',
   metadata: 'Metadata',
   keep: 'Keep',
-  stripLocation: 'Strip location',
+  stripLocation: 'Keep author and copyright',
   stripAll: 'Strip all',
   privacy: 'Location and camera details are always removed. Only the author and copyright below can be kept.',
   resampler: 'Resize keeps the proportions and uses high-quality smoothing.',

@@ -179,7 +179,7 @@ it.each(['kept', 'offered', 'none'] as const)('keeps the brushed area and waits 
 
   if (engine === 'none') {
     expect(document.querySelector('[data-ask-reply]')?.textContent)
-      .toBe(`${ASK_COPY.markedAreaRemovalDeclined} ${ASK_COPY.retouchTools('mark', true)}`);
+      .toBe(`${ASK_COPY.markedAreaRemovalDeclined} ${ASK_COPY.areaRetouchTools(true)}`);
     expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
     expect(effects.discover).not.toHaveBeenCalled();
     expect(effects.open.size).toBe(0);

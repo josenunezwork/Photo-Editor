@@ -8,7 +8,7 @@
 
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { subjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
-import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1 } from './recordedAutomationCopy';
+import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, recordedHoldSentenceV1, recordedTextHoldSentenceV1 } from './recordedAutomationCopy';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
@@ -241,13 +241,20 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
     { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}),
       ...(working ? { judgeOn: working } : {}) });
   const failed = new Map<string, string>();
+  // Where each document step is placed once steering pins apply, read only when a text is held.
+  let placed = null as ReturnType<typeof compileRecordedForReplayV1>['documentSteps'] | null;
+  const placedBinding = (stepId: string) => (placed ??= compileRecordedForReplayV1(automation).documentSteps).find((entry) => entry.stepId === stepId)?.binding;
   for (const entry of replay.binding.preconditions) {
-    if (!entry.ok && entry.reason !== null && !failed.has(entry.stepId)) failed.set(entry.stepId, RECORDED_HOLD_REASON_COPY[entry.reason]);
+    if (!entry.ok && entry.reason !== null && !failed.has(entry.stepId)) {
+      // A text that does not fit is named by where it is placed; a missing part by the part (rec-steerpin).
+      failed.set(entry.stepId, entry.reason === 'text-does-not-fit' ? recordedTextHoldSentenceV1(placedBinding(entry.stepId))
+        : recordedHoldSentenceV1(entry.part !== undefined ? { reason: entry.reason, part: entry.part } : { reason: entry.reason }));
+    }
   }
   // Text that does not fit or whose font is missing is a reason on its step; other render holds keep the step's tick (they run in the app).
   for (const hold of documentHolds ?? []) {
     if (failed.has(hold.stepId)) continue;
-    if (hold.reason === 'text-does-not-fit') failed.set(hold.stepId, RECORDED_HOLD_REASON_COPY[hold.reason]);
+    if (hold.reason === 'text-does-not-fit') failed.set(hold.stepId, recordedTextHoldSentenceV1(placedBinding(hold.stepId)));
     if (hold.reason === 'font-missing') failed.set(hold.stepId, hold.font !== undefined ? recordedFontMissingSentenceV1(hold.font) : RECORDED_HOLD_REASON_COPY[hold.reason]);
   }
   const whole = failed.get('*') ?? null;

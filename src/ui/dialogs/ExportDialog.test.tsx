@@ -2448,6 +2448,18 @@ describe('Export for Web in Essentials', () => {
     expect(screen.queryByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL })).toBeNull();
   });
 
+  it('hides Use Current Photo until the photo differs and Save Preset Changes until a preset is chosen', async () => {
+    const user = userEvent.setup({ delay: null });
+    useEditorStore.setState({ experienceMode: 'pro' });
+    renderExportDialog({ documentWidth: 1000, documentHeight: 800 });
+    expect(screen.queryByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh })).toBeNull();
+    expect(screen.queryByRole('button', { name: EXPORT_FLOW_COPY.savePreset })).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }), 'png');
+    expect(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset })).toBeTruthy();
+    act(() => useEditorStore.getState().setDocument({ ...useEditorStore.getState().document! }));
+    expect(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh })).toBeTruthy();
+  });
+
   it('keeps the source refusal and its recovery in the simple form', () => {
     renderExportDialog({ documentHeight: null, documentId: null, documentWidth: null });
 

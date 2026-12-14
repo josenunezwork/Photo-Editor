@@ -73,7 +73,9 @@ describe('compileRecordedV1', () => {
     const reread = parseStoredRecordedAutomationV1({ ...sampleRecordedAutomationJson(), compiled: JSON.parse(JSON.stringify(storedCompiledV1(plan))) });
     expect(reread.ok).toBe(true);
 
-    const bound = bindRecordedToPhotoV1(plan, photo(2000, { subject: [[500, 400, 1500, 1400]] }));
+    // The text under the product is placed on the frame's output (rec-steerpin): a 1000 px square product framed to
+    // 2000 px with 8% fills 160..1840, leaving no room below it for the 60 px text; a wider-than-tall product leaves room.
+    const bound = bindRecordedToPhotoV1(plan, photo(2000, { subject: [[500, 400, 1500, 1200]] }));
     expect(bound.layerProgram?.pre).toHaveLength(1);
     expect(bound.recipe && validateAutomationRecipe(bound.recipe).ok).toBe(true);
     expect(bound.preconditions.filter((entry) => !entry.ok)).toEqual([]);
