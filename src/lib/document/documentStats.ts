@@ -1,51 +1,26 @@
-import { embeddedSourceBytes } from '@/model/EmbeddedSource';
 import type { Document } from '@/model/Document';
-import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
-import { embeddedColorProfileRetainedBytes } from '@/lib/image/documentColorSettings';
-import { layerSourceSize } from '@/model/Layer';
+import { estimateDocumentRetainedBytes, type DocumentSaveDestination } from '@/lib/document/documentTabs';
 import { selectionRetainedBytes } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
-import { documentLutAssetBytes } from '@/model/LutAsset';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 
-const RGBA16F_BYTES_PER_PIXEL = 8;
 /**
- * Layer masks use RGBA8 GPU textures in `ResourceManager.createMaskTexture`
- * and the allocation branch of `ResourceManager.uploadMaskData`: four
- * unsigned-byte channels per texel, matching the engine's RGBA8 accounting.
- * The *selection* is deliberately not counted with this constant: its
- * authoritative copy is a CPU `Float32Array`, and `selectionRetainedBytes`
- * reads its retained backing allocation directly.
+ * Status-bar Memory figure. The document share is `estimateDocumentRetainedBytes`
+ * (the tab-capture estimate: source textures, masks with their colour carrier,
+ * the effected-layer cache, selection, ICC profile, LUTs, embedded sources), so
+ * the two figures the app shows for one document cannot drift apart again. The
+ * selection is lifted from its view length to its retained backing allocation,
+ * then history is added with the live selection it shares charged once.
  */
-const MASK_BYTES_PER_PIXEL = 4;
-
 export function estimateDocumentMemoryBytes(document: Document | null, history?: HistoryState): number {
   if (!document) {
     return 0;
   }
 
-  let bytes = 0;
-
-  for (const layer of document.layers) {
-    const sourceSize = layerSourceSize(layer);
-
-    if (layer.type === 'raster') {
-      bytes += sourceSize.w * sourceSize.h * RGBA16F_BYTES_PER_PIXEL;
-    }
-
-    if (layer.hasMask) {
-      bytes += sourceSize.w * sourceSize.h * MASK_BYTES_PER_PIXEL;
-    }
-  }
-
-  bytes += selectionRetainedBytes(document.selection);
-  // The embedded ICC profile is a CPU payload the document owns for its whole
-  // life, admitted at up to MAX_EMBEDDED_ICC_PROFILE_BYTES. Charged at its
-  // retained backing allocation, not its view length — a Uint8Array pins its
-  // whole ArrayBuffer.
-  bytes += embeddedColorProfileRetainedBytes(document.embeddedColorProfile);
-  bytes += documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
+  const selection = document.selection;
+  const bytes = estimateDocumentRetainedBytes(document)
+    + (selection ? Math.max(0, selectionRetainedBytes(selection) - selection.data.byteLength) : 0);
 
   if (!history) return bytes;
   // History's union already bills the live mask when a command's Redo endpoint holds it.

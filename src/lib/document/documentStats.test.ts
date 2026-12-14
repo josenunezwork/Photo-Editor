@@ -102,9 +102,31 @@ describe('estimateDocumentMemoryBytes', () => {
     expect(estimateDocumentMemoryBytes(makeDoc([group]))).toBe(0);
   });
 
-  it('counts a group mask but not group pixels', () => {
+  it('charges a masked group its mask plus the colour carrier the mask lives beside', () => {
+    // A group or adjustment mask shares a ResourceManager entry with an RGBA16F
+    // source texture, so the tab estimate charges 12 B/px; the status bar used to
+    // charge only the 4 B/px mask and read about a third of the tab figure.
     const group = makeGroupLayer({ name: 'G', hasMask: true });
-    expect(estimateDocumentMemoryBytes(makeDoc([group]))).toBe(10 * 10 * MASK_BYTES_PER_PIXEL);
+    expect(estimateDocumentMemoryBytes(makeDoc([group]))).toBe(10 * 10 * (RGBA16F_BYTES_PER_PIXEL + MASK_BYTES_PER_PIXEL));
+  });
+
+  it('agrees with documentTabs for a masked group and a masked adjustment layer', () => {
+    const doc = createDocument({
+      name: 'Masked group',
+      width: 1000,
+      height: 1000,
+      layers: [makeGroupLayer({ name: 'G', hasMask: true }), makeAdjustmentLayer({ name: 'A', hasMask: true })],
+    });
+    expect(estimateDocumentMemoryBytes(doc)).toBe(estimateDocumentRetainedBytes(doc));
+    expect(estimateDocumentMemoryBytes(doc)).toBeGreaterThan(0);
+  });
+
+  it('agrees with documentTabs for a raster layer with one enabled effect (effect cache included)', () => {
+    const layer = makeRasterLayer({ name: 'Fx', width: 40, height: 30 });
+    layer.effects = [fakeEffect('fx-cache')];
+    const doc = makeDoc([layer]);
+    expect(estimateDocumentMemoryBytes(doc)).toBe(estimateDocumentRetainedBytes(doc));
+    expect(estimateDocumentMemoryBytes(doc)).toBeGreaterThan(40 * 30 * RGBA16F_BYTES_PER_PIXEL);
   });
 
   it('adds a 4-byte-per-pixel RGBA8 mask on top of raster pixel bytes', () => {
@@ -292,7 +314,8 @@ describe('documentStatusCopyText', () => {
         'Size: 100 × 100 px @ 72 dpi',
         'Zoom: 150%',
         'Structure: 2 layers · 1 group · all visible · 1 mask · 1 effect',
-        'Memory: 1.3 KB',
+        // 1200 B masked raster + 800 B effect-cache entry for its enabled effect + 123 B history.
+        'Memory: 2.1 KB',
       ].join('\n'),
     );
   });
