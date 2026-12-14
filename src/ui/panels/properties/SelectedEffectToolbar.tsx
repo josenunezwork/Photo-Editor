@@ -19,7 +19,7 @@ interface SelectedEffectToolbarProps {
   readonly onAction: (action: 'up' | 'down' | 'duplicate' | 'delete' | 'reset' | 'strength') => void;
   readonly onBack: () => void;
   readonly onReveal: () => void;
-  /** The last effect change, shown as the status line; undo it with Edit › Undo (⌘Z). */
+  /** The last adjustment change, shown as the status line, up to two lines; undo it with Edit › Undo (⌘Z). */
   readonly undoLabel: string | null;
   /** Ignored: the toolbar's Undo text button is gone (Edit › Undo does the same). */
   readonly onUndo?: () => void;
@@ -38,7 +38,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
       <div className="flex min-w-0 items-start justify-between gap-1">
         <div className="min-w-0 flex-1">
           <div className="break-words text-[12px] font-semibold text-primary">{label}</div>
-          <div className="text-[11px] text-secondary">{effectStackPositionText(index + 1, total)}{definition ? ' · ' + definition.category : ''}</div>
+          <div className="text-[11px] text-secondary">{effectStackPositionText(index + 1, total)}</div>
         </div>
         <details className="shrink-0" data-effect-management="true" key={node.id}
           onKeyDown={(event) => {
@@ -48,9 +48,11 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
             event.currentTarget.open = false;
             event.currentTarget.querySelector('summary')?.focus();
           }}>
-          <summary aria-label={EFFECT_WORKSPACE_COPY.actions} className="focus-ring flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" title={EFFECT_WORKSPACE_COPY.actions}>
-            <Ellipsis aria-hidden="true" className="h-3.5 w-3.5" />
-          </summary>
+          <Tooltip content={EFFECT_WORKSPACE_COPY.actions} side="left">
+            <summary aria-label={EFFECT_WORKSPACE_COPY.actions} className="focus-ring flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
+              <Ellipsis aria-hidden="true" className="h-3.5 w-3.5" />
+            </summary>
+          </Tooltip>
           <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded border border-border bg-panel-raised p-2 shadow-xl shadow-black/30">
             <div className="flex flex-wrap items-center gap-1">
               <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : effectWorkspaceActionLabel('up', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index <= 0} label={effectWorkspaceActionLabel('up', label)} onClick={() => onAction('up')} size="sm">
@@ -89,7 +91,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
         : !node.enabled && node.disabledReason !== 'missing-lut-asset' ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.disabledHelp}</p> : null}
       </> : null}
       {message || undoLabel ? <div className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
-        <p aria-live="polite" className="min-w-0 flex-1 truncate py-1 text-[11px] leading-4 text-secondary" role="status" title={message || undoLabel || undefined}>{message || undoLabel}</p>
+        <p aria-live="polite" className="min-w-0 flex-1 line-clamp-2 break-words py-1 text-[11px] leading-4 text-secondary" role="status">{message || undoLabel}</p>
       </div> : null}
     </div>
   );

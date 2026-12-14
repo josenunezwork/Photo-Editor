@@ -1,84 +1,84 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const EFFECT_WORKSPACE_COPY = {
-  /** The Inspector's effect section header: a title, a Meta count, then Solo and Add. */
+  /** The Inspector's adjustment section header: a title, a Meta count, then Solo and Add. */
   sectionTitle: 'Adjustments',
   sectionEmpty: 'None yet',
   /** The one Meta line above the empty stack's quick adds. */
   emptyLead: 'Start with one of these',
   add: 'Add',
-  actions: 'Effect actions',
-  noSettings: 'This effect has no settings.',
+  actions: 'Adjustment actions',
+  noSettings: 'This adjustment has no settings.',
   lutFile: 'LUT file',
   lutUntitled: 'Imported LUT',
   resetDefaults: 'Reset to defaults',
-  searchLabel: 'Search installed effects',
-  searchPlaceholder: 'Search this effect stack…',
-  clearSearch: 'Clear installed effect search',
-  orderHelp: 'The first effect runs first. Each effect processes the result above it.',
+  searchLabel: 'Search adjustments on this layer',
+  searchPlaceholder: 'Search adjustments…',
+  clearSearch: 'Clear adjustment search',
+  orderHelp: 'The first adjustment runs first. Each adjustment processes the result above it.',
   reorderHelp: 'Clear search to reorder',
-  atTop: 'This effect is already at the top of the stack',
-  atBottom: 'This effect is already at the bottom of the stack',
-  fullStrength: 'This effect is already at 100% strength',
-  revealSelected: 'Reveal selected effect',
-  backToStack: 'Back to effect stack',
-  resetStrength: 'Reset Strength',
-  fullReset: 'Full Reset',
-  strengthHelp: 'Restore effect strength to 100% and keep parameters and LUT references',
-  fullResetHelp: 'Restore parameters and strength to defaults; this also clears any LUT reference',
-  disabledHelp: 'Changes are kept while this effect is disabled. Enable it to see the result.',
-  selectedTargetUnavailable: 'Select an effect on this layer first.',
-  selectedOperationUnavailable: 'This effect is not available in this version. You can disable it, but not enable it.',
-  selectedToggleUnconfirmed: 'Could not confirm the change. Check the effect stack before trying again.',
-  unknownMeta: 'Effect unavailable',
+  atTop: 'This adjustment is already at the top',
+  atBottom: 'This adjustment is already at the bottom',
+  fullStrength: 'This adjustment is already at 100% strength',
+  revealSelected: 'Reveal selected adjustment',
+  backToStack: 'Back to adjustments',
+  resetStrength: 'Reset strength',
+  fullReset: 'Full reset',
+  strengthHelp: 'Restore strength to 100% and keep settings and LUT references',
+  fullResetHelp: 'Restore settings and strength to defaults; this also clears any LUT reference',
+  disabledHelp: 'Changes are kept while this adjustment is hidden. Show it to see the result.',
+  selectedTargetUnavailable: 'Select an adjustment on this layer first.',
+  selectedOperationUnavailable: 'This adjustment is not available in this version. You can hide it, but not show it.',
+  selectedToggleUnconfirmed: 'Could not confirm the change. Check the adjustments before trying again.',
+  unknownMeta: 'Adjustment unavailable',
   lutUnavailableTooltip: 'This LUT file is unavailable',
-  reorderAction: 'Reorder effects',
-  dragRetired: 'The effects changed during the drag. Drag again.',
-  dragCanceled: 'Effect drag canceled.',
-  dragUnavailable: 'You can only drop here within this effect stack. Drag again.',
-  dragRefused: 'The order did not change. Check the stack, then drag again.',
-  dragUnconfirmed: 'Could not confirm the new order. Check the stack and History before trying again.',
-  unavailableHelp: 'This effect is not available in this version. You can select, move, disable or delete it, but not duplicate or reset it.',
-  missingLutHelp: 'This 3D LUT is disabled because its file is missing or damaged. Import the LUT again to add it as a new effect.',
-  finishAdjustment: 'Finish the current adjustment before changing the effect workspace.',
-  actionFailed: 'That did not finish. Check the effect stack before trying again.',
+  reorderAction: 'Reorder adjustments',
+  dragRetired: 'The adjustments changed during the drag. Drag again.',
+  dragCanceled: 'Drag canceled.',
+  dragUnavailable: 'You can only drop here within this layer\'s adjustments. Drag again.',
+  dragRefused: 'The order did not change. Check the order, then drag again.',
+  dragUnconfirmed: 'Could not confirm the new order. Check the order and History before trying again.',
+  unavailableHelp: 'This adjustment is not available in this version. You can select, move, hide or delete it, but not duplicate or reset it.',
+  missingLutHelp: 'This 3D LUT is hidden because its file is missing or damaged. Import the LUT again to add it as a new adjustment.',
+  finishAdjustment: 'Finish the current change before editing other adjustments.',
+  actionFailed: 'That did not finish. Check the adjustments before trying again.',
   undo: 'Undo',
   enabled: 'Enabled',
   disabled: 'Disabled',
   solo: 'Solo preview',
-  noMatches: 'No installed effects match this search.',
+  noMatches: 'No adjustments on this layer match this search.',
 } as const;
 
-/** "None yet", "1 effect", "2 effects": the Meta beside the section title. */
+/** "None yet", "1 adjustment", "2 adjustments": the Meta beside the section title. */
 export function effectSectionSummary(count: number): string {
-  return count === 0 ? EFFECT_WORKSPACE_COPY.sectionEmpty : countNoun(count, 'effect');
+  return count === 0 ? EFFECT_WORKSPACE_COPY.sectionEmpty : countNoun(count, 'adjustment');
 }
 
 export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'delete' | 'up' | 'down' | 'reset' | 'strength', label: string): string {
   if (action === 'up' || action === 'down') return 'Move ' + label + ' ' + action;
   if (action === 'reset') return 'Reset ' + label + ' to defaults';
   if (action === 'strength') return 'Reset ' + label + ' strength to 100%';
-  return action.charAt(0).toUpperCase() + action.slice(1) + ' ' + label + ' effect';
+  return action.charAt(0).toUpperCase() + action.slice(1) + ' ' + label + ' adjustment';
 }
 
 export function effectWorkspaceToggleLabel(label: string, enabled: boolean, unavailable: boolean): string {
-  return unavailable ? label + ' effect unavailable' : (enabled ? 'Disable ' : 'Enable ') + label + ' effect';
+  return unavailable ? label + ' adjustment unavailable' : (enabled ? 'Disable ' : 'Enable ') + label + ' adjustment';
 }
 
 export function selectedEffectToggleLabel(label: string, enabled: boolean): string {
-  return (enabled ? 'Disable' : 'Enable') + ' selected “' + label + '” effect';
+  return (enabled ? 'Disable' : 'Enable') + ' selected “' + label + '” adjustment';
 }
 
 export function selectedEffectToggleOutcomeLabel(label: string, enabled: boolean): string {
-  return (enabled ? 'Disable' : 'Enable') + ' “' + label + '” effect';
+  return (enabled ? 'Disable' : 'Enable') + ' “' + label + '” adjustment';
 }
 
 export function effectStackCountText(matching: number, total: number): string {
-  return countNoun(matching, 'effect') + ' shown of ' + countNoun(total, 'effect');
+  return countNoun(matching, 'adjustment') + ' shown of ' + countNoun(total, 'adjustment');
 }
 
 export function effectStackPositionText(position: number, total: number): string {
-  return 'Effect ' + position.toString() + ' of ' + total.toString();
+  return 'Adjustment ' + position.toString() + ' of ' + total.toString();
 }
 
 export function effectDragDestinationText(label: string, position: number, total: number): string {
@@ -93,6 +93,11 @@ export function effectStackResultText(label: string, position: number, total: nu
   return label + ' · ' + effectStackPositionText(position, total) + '. Press Enter to select.';
 }
 
+/** The eye's tooltip: it is the Inspector's before/after check, so it says so. */
+export function selectedEffectCompareTooltip(label: string, enabled: boolean): string {
+  return enabled ? 'Hide ' + label + ' to compare' : 'Show ' + label;
+}
+
 export function effectWorkspaceEditorLabel(label: string): string {
-  return label + ' effect editor';
+  return label + ' adjustment editor';
 }
