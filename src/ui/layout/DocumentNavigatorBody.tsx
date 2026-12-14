@@ -9,6 +9,7 @@ import { DOCUMENT_NAVIGATOR_COPY as copy } from './documentNavigatorCopy';
 import { documentNavigatorResults, initialDocumentNavigatorSelection, navigateDocumentResults } from './documentNavigatorNavigation';
 
 const ANNOUNCEMENT_SETTLE_MS = 350;
+const NO_OPEN_DOCUMENTS_COUNT = 'No open documents';
 
 export interface DocumentNavigatorProps {
   tabs: readonly DocumentTabSummary[];
@@ -46,10 +47,11 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
   const inspected = visible.find(({ tab }) => tab.id === selection.id);
   const selectedId = inspected?.tab.id ?? null;
   const selectionLost = selection.lost || (selection.id !== null && inspected === undefined);
-  const resultCount = copy.resultCount(visible.length, documentCount);
+  const resultCount = documentCount === 0 ? NO_OPEN_DOCUMENTS_COUNT : copy.resultCount(visible.length, documentCount);
   const status = pending ? copy.switching + (selectionLost ? ' ' + copy.selectionLost : '')
     : selectionLost ? copy.selectionLost : notice
-      ?? resultCount + (inspected ? '. ' + copy.inspected(inspected.ordinal, inspected.tab.title, inspected.tab.id === activeTabId, inspected.tab.dirty) : '');
+      ?? (documentCount === 0 ? ''
+        : resultCount + (inspected ? '. ' + copy.inspected(inspected.ordinal, inspected.tab.title, inspected.tab.id === activeTabId, inspected.tab.dirty) : ''));
 
   useLayoutEffect(() => {
     lifetimeRef.current = {};
@@ -71,7 +73,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
 
   useEffect(() => {
     if (composing) return;
-    if (pending || notice || selectionLost) {
+    if (pending || notice || selectionLost || !status) {
       setAnnouncement(status);
       return;
     }
@@ -159,8 +161,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
                 }
                 changeFilters('', unsavedOnly);
               }} placeholder={copy.placeholder} value={query} />
-            <p aria-hidden="true" className="text-[11px] text-secondary">{copy.keyboardHintShort}</p>
-            <p className="sr-only" id={listId + '-hint'}>{copy.keyboardHint}</p>
+            <p className="text-[11px] text-secondary" id={listId + '-hint'}>{copy.keyboardHintShort}</p>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button aria-pressed={unsavedOnly} className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={() => changeFilters(query, !unsavedOnly)} type="button">{copy.unsaved}</button>
