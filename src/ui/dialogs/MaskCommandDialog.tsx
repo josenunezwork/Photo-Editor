@@ -14,7 +14,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
   const destinations = request.document.layers.filter(candidate => candidate.id !== layer.id && !candidate.locked);
   const density = request.kind === 'density';
   const max = density ? DENSITY_MAX : FEATHER_MAX;
-  const [value, setValue] = useState(density ? (layer.maskProperties?.density ?? 1) * 100 : layer.maskProperties?.feather ?? 0);
+  const [value, setValue] = useState(density ? Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10 : layer.maskProperties?.feather ?? 0);
   const [target, setTarget] = useState(destinations[0]?.id ?? '');
   const fieldRef = useRef<HTMLInputElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);

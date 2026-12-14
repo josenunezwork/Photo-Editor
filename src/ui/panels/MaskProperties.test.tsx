@@ -82,3 +82,37 @@ it('clamps a typed value to the field range before sending it', () => {
     expect(set.mock.calls).toEqual([[document.layers[0]!.id, { feather: 1000 }], [document.layers[0]!.id, { density: 1 }], [document.layers[0]!.id, { density: 0 }]]);
   } finally { useEditorStore.setState({ setLayerMaskProperties: original }); }
 });
+
+function freshMask() {
+  const document = createBlankDocument(2, 2, 'white');
+  document.layers[0]!.hasMask = true;
+  useEditorStore.getState().setDocument(document);
+  return document;
+}
+const commitField = (name: string, value: string) => {
+  const field = screen.getByRole('spinbutton', { name });
+  field.focus(); fireEvent.change(field, { target: { value } }); fireEvent.keyDown(field, { key: 'Enter' });
+};
+
+it('shows a committed density without float noise', () => {
+  const document = freshMask();
+  const view = render(<MaskProperties layer={document.layers[0]!} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  commitField(COPY.density, '30');
+  const layer = useEditorStore.getState().document!.layers[0]!;
+  view.rerender(<MaskProperties layer={layer} documentId={document.id} maskActive />);
+  expect((screen.getByRole('spinbutton', { name: COPY.density }) as HTMLInputElement).value).toBe('30');
+  commitField(COPY.density, '57');
+  view.rerender(<MaskProperties layer={useEditorStore.getState().document!.layers[0]!} documentId={document.id} maskActive />);
+  expect((screen.getByRole('spinbutton', { name: COPY.density }) as HTMLInputElement).value).toBe('57');
+});
+
+it('writes no history when a commit leaves the mask unchanged', () => {
+  const document = freshMask();
+  render(<MaskProperties layer={document.layers[0]!} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  commitField(COPY.feather, '0');
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  commitField(COPY.density, '100');
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});

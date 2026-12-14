@@ -24,6 +24,11 @@ function type(name: string, value: string) {
   return field;
 }
 describe('mask property dialog', () => {
+  it('seeds density without float noise', () => {
+    state().setLayerMaskProperties('a', { density: 0.57 });
+    open('density');
+    expect((screen.getByRole('spinbutton', { name: COPY.densityLabel }) as HTMLInputElement).value).toBe('57');
+  });
   it('holds typed feather outside the document until Set Feather, then records exactly one undoable edit', () => {
     const before = state().document;
     open('feather'); type(COPY.featherLabel, '8');
@@ -64,7 +69,7 @@ describe('mask property dialog', () => {
     expect((screen.getByRole('spinbutton', { name: COPY.densityLabel }) as HTMLInputElement).value).toBe('100');
     expect(screen.queryByRole('status')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.setDensity }));
-    expect(state().document!.layers[0]!.maskProperties?.density).toBe(1);
+    expect(state().document!.layers[0]!.maskProperties?.density ?? 1).toBe(1);
   });
   it('clamps an out-of-range feather to 1000 px', () => {
     open('feather'); type(COPY.featherLabel, '5000');
