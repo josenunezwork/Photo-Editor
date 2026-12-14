@@ -1,15 +1,14 @@
 {
-  "base": "c2fa822ce940e2ce6f723aba58b913aa8a76ff07042c125a41613a849b20c3d9",
-  "accepted": "7f7fbb6c3701542df0929bb4ad9e4994e398534884ebe369da68aa479ad8e8f4",
+  "base": "7f7fbb6c3701542df0929bb4ad9e4994e398534884ebe369da68aa479ad8e8f4",
+  "accepted": "848933b13b7d2f96354e651afb2b6d0136835e8c74da0d42a1217c0b3312704a",
   "declarations": [
     {
-      "lane": "rec-clirole",
+      "lane": "u-draftcanon",
       "files": [
-        "scripts/catalogue/methodRun.ts",
-        "scripts/catalogue/roleProgramCatalogue.ts"
+        "src/lib/dimensions.ts"
       ],
       "kind": "equivalent",
-      "reason": "methodRun.ts only maps a stale-capability error to the existing stale-look message under --layer-program; roleProgramCatalogue.ts only moves held drafts from the output root into needs-check/. Neither changes any pixel, matte, tone, hold decision or recorded proof of a saved Look."
+      "reason": "Only the private percentText changed, which is read solely by imageScaleSummary, the Image Size dialog's text readout (MenuBar, copyFormat). Targets of 1% or more format exactly as before; only sub-1% readouts change from 0% to one decimal. No pixel, size or geometry helper a saved Look runs is touched."
     }
   ],
   "legacyIdentity": []
