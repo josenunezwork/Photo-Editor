@@ -21,7 +21,7 @@ import { PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
 
 afterEach(cleanup);
 
-function renderPreferences(canResetWorkspace = true, onExperienceModeChange = vi.fn()) {
+function renderPreferences(canResetWorkspace = true, onExperienceModeChange = vi.fn(), onResetWorkspace = vi.fn()) {
   return render(
     <TooltipProvider>
       <PreferencesDialog
@@ -31,7 +31,7 @@ function renderPreferences(canResetWorkspace = true, onExperienceModeChange = vi
         onAccentChange={vi.fn()}
         onExperienceModeChange={onExperienceModeChange}
         onOpenChange={vi.fn()}
-        onResetWorkspace={vi.fn()}
+        onResetWorkspace={onResetWorkspace}
         onThemeChange={vi.fn()}
         onTogglePixelGrid={vi.fn()}
         open
@@ -100,11 +100,15 @@ describe('PreferencesDialog groups', () => {
   });
 
   it('says why Reset Workspace is off beside it, and nothing while it is on', () => {
-    const view = renderPreferences(false);
+    const onReset = vi.fn();
+    const view = renderPreferences(false, vi.fn(), onReset);
     const reason = 'Already the default layout.';
 
     const reset = screen.getByRole('button', { name: 'Reset Workspace' });
-    expect((reset as HTMLButtonElement).disabled).toBe(true);
+    expect((reset as HTMLButtonElement).disabled).toBe(false);
+    expect(reset.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(reset);
+    expect(onReset).not.toHaveBeenCalled();
     expect(screen.getByText(reason)).toBeTruthy();
     expect(reset.getAttribute('aria-describedby')).toBe(screen.getByText(reason).id);
 
