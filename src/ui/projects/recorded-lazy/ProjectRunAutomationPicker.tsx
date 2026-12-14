@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Ban, CircleSlash, Info, Layers, Scaling, Type, type LucideIcon } from 'lucide-react';
+import { Ban, Check, ChevronRight, CircleDot, CircleSlash, Info, Layers, Scaling, Type, type LucideIcon } from 'lucide-react';
 
 import type { RecordedAutomationInventory, RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { PROJECT_RUN_AUTOMATION_COPY, projectRunAutomationUnreadableRowsCopy, type ProjectRunAutomationBlockerV1, type ProjectRunAutomationRouteV1 } from './projectRunAutomationCopy';
+import {
+  PROJECT_RUN_AUTOMATION_COPY, projectRunAutomationUnreadableRowsCopy,
+  type ProjectRunAutomationBlockerV1, type ProjectRunAutomationRouteV1, type ProjectRunRailStateV1,
+} from './projectRunAutomationCopy';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 
 type RouteOf = (automation: RecordedAutomationV1) => ProjectRunAutomationRouteV1;
@@ -15,15 +18,68 @@ const REFUSAL_ICON: Readonly<Record<ProjectRunAutomationBlockerV1, LucideIcon>> 
   'adds-text': Type, 'resizes-canvas': Scaling, 'needs-the-editor': Layers, 'cannot-repeat': Ban, 'nothing-to-do': CircleSlash,
 };
 
+const RAIL_DOT: Readonly<Record<ProjectRunRailStateV1, string>> = {
+  done: 'border-accent bg-accent-surface text-accent',
+  needs: 'border-warn bg-warn-surface text-warn',
+  ready: 'border-accent text-primary',
+  optional: 'border-border text-secondary',
+  blocked: 'border-dashed border-border text-muted',
+};
+
+/**
+ * Progress as structure: one dot per stage with its icon, joined by a line. Shared by History's Automation sheet
+ * (Record, Guide, Check, Try on, Save) and the project run (Samples, Check, Review, Export). It lives in this leaf so
+ * the project screens reach it without loading the sheet's chunk. The state and its numbers are each stage's accessible
+ * name and tooltip, never colour alone. With `onGo` each stage is a button that brings its part of the screen into view.
+ */
+export function StepRailV1<Key extends string>({ label, stages, icons, onGo }: {
+  label: string;
+  stages: readonly Readonly<{ key: Key; label: string; state: ProjectRunRailStateV1; detail: string }>[];
+  icons: Readonly<Record<Key, LucideIcon>>;
+  onGo?: (key: Key) => void;
+}) {
+  return (
+    <ol aria-label={label} className="flex items-start" data-rail="">
+      {stages.map((stage, index) => {
+        const Icon = icons[stage.key];
+        const name = stage.label + ': ' + stage.detail;
+        return (
+          <li className="relative flex min-w-0 flex-1 justify-center" data-rail-state={stage.state} key={stage.key}>
+            {index > 0 ? <span aria-hidden="true" className={'absolute right-[calc(50%+16px)] top-3 h-px w-[calc(100%-32px)] ' + (stage.state === 'done' && stages[index - 1]?.state === 'done' ? 'bg-accent' : 'bg-border')} /> : null}
+            <button
+              aria-label={name}
+              className="focus-ring group relative flex shrink-0 flex-col items-center gap-0.5 rounded px-1 disabled:cursor-default"
+              disabled={onGo === undefined}
+              onClick={() => onGo?.(stage.key)}
+              title={name}
+              type="button"
+            >
+              <span className={'relative grid h-6 w-6 place-items-center rounded-full border ' + RAIL_DOT[stage.state]}>
+                <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+                {stage.state === 'done' ? (
+                  <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 grid h-2.5 w-2.5 place-items-center rounded-full bg-accent text-[var(--bg-panel)]"><Check className="h-2 w-2" strokeWidth={3} /></span>
+                ) : stage.state === 'needs' ? (
+                  <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warn" />
+                ) : null}
+              </span>
+              <span aria-hidden="true" className={'text-[10px] leading-3 ' + (stage.state === 'blocked' ? 'text-muted' : stage.state === 'optional' ? 'text-secondary' : 'text-primary')}>{stage.label}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** The one honest line for an automation that can't run on a whole project, with its reason's icon. */
 export function ProjectRunAutomationRefusal({ blocker, name }: { blocker: ProjectRunAutomationBlockerV1; name: string }) {
   const Icon = REFUSAL_ICON[blocker];
-  return <p className="flex items-center gap-2 text-[12px] text-secondary" role="status">
-    <Icon aria-hidden="true" className="h-4 w-4 shrink-0" /><span className="font-medium text-primary">{name}</span>{PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}
+  return <p className="flex items-center gap-2 rounded border border-border border-l-2 border-l-warn px-2 py-1.5 text-[12px] text-secondary" role="status">
+    <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-warn" /><span className="font-medium text-primary">{name}</span><span>{PROJECT_RUN_AUTOMATION_COPY.refused[blocker]}</span>
   </p>;
 }
 
-const ROW = 'focus-ring w-full rounded border border-border bg-input px-2 py-1 text-left text-[12px] text-primary hover:bg-hover';
+const ROW = 'focus-ring group flex w-full items-center gap-2 rounded border border-border bg-input px-2 py-1.5 text-left text-[12px] text-primary hover:bg-hover';
 
 /**
  * Lists saved automations; choosing one hands back its route (with the automation id) into the project's run and
@@ -77,7 +133,11 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, s
                 const blocker = loaded!.blockerOf(automation);
                 if (blocker) setRefused({ blocker, name: automation.name });
                 else onRoute(route);
-              }}>{automation.name}</button>
+              }}>
+                <CircleDot aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />
+                <span className="min-w-0 flex-1 truncate">{automation.name}</span>
+                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted group-hover:text-secondary" />
+              </button>
             </li>
           ))}
         </ul>

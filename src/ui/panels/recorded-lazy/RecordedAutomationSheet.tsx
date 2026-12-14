@@ -12,6 +12,7 @@ import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedG
 import { Dialog } from '@/ui/primitives';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
 
 import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
 
@@ -49,7 +50,6 @@ import {
   recordedSaveBlockedShortV1,
   recordedSheetRailV1,
   type RecordedRailKeyV1,
-  type RecordedRailStateV1,
   type RecordedRailStepV1,
   stepBindingChoicesV1,
   withStepBindingV1,
@@ -204,50 +204,12 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, onUse, onIgnore
 
 const RAIL_ICONS: Readonly<Record<RecordedRailKeyV1, LucideIcon>> = { record: CircleDot, guide: Signpost, check: Sparkles, try: Images, save: Save };
 
-const RAIL_DOT: Readonly<Record<RecordedRailStateV1, string>> = {
-  done: 'border-accent bg-accent-surface text-accent',
-  needs: 'border-warn bg-warn-surface text-warn',
-  ready: 'border-accent text-primary',
-  optional: 'border-border text-secondary',
-  blocked: 'border-dashed border-border text-muted',
-};
-
 /**
  * The sheet's progress as structure: one dot per stage (Record, Guide, Check, Try on, Save), each a button that brings
- * its part of the sheet into view. The state and its numbers are the tooltip and the accessible name, never colour alone.
+ * its part of the sheet into view. Drawn by the shared StepRailV1, which the project run uses too.
  */
 export function RecordedStepRailV1({ rail, onGo }: { rail: readonly RecordedRailStepV1[]; onGo?: (key: RecordedRailKeyV1) => void }) {
-  return (
-    <ol aria-label={RECORDED_RAIL_COPY.label} className="flex items-start" data-rail="">
-      {rail.map((stage, index) => {
-        const Icon = RAIL_ICONS[stage.key];
-        const name = stage.label + ': ' + stage.detail;
-        return (
-          <li className="relative flex min-w-0 flex-1 justify-center" data-rail-state={stage.state} key={stage.key}>
-            {index > 0 ? <span aria-hidden="true" className={'absolute right-[calc(50%+16px)] top-3 h-px w-[calc(100%-32px)] ' + (stage.state === 'done' && rail[index - 1]?.state === 'done' ? 'bg-accent' : 'bg-border')} /> : null}
-            <button
-              aria-label={name}
-              className="focus-ring group relative flex shrink-0 flex-col items-center gap-0.5 rounded px-1 disabled:cursor-default"
-              disabled={onGo === undefined}
-              onClick={() => onGo?.(stage.key)}
-              title={name}
-              type="button"
-            >
-              <span className={'relative grid h-6 w-6 place-items-center rounded-full border ' + RAIL_DOT[stage.state]}>
-                <Icon aria-hidden="true" className="h-3.5 w-3.5" />
-                {stage.state === 'done' ? (
-                  <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 grid h-2.5 w-2.5 place-items-center rounded-full bg-accent text-[var(--bg-panel)]"><Check className="h-2 w-2" strokeWidth={3} /></span>
-                ) : stage.state === 'needs' ? (
-                  <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warn" />
-                ) : null}
-              </span>
-              <span aria-hidden="true" className={'text-[10px] leading-3 ' + (stage.state === 'blocked' ? 'text-muted' : stage.state === 'optional' ? 'text-secondary' : 'text-primary')}>{stage.label}</span>
-            </button>
-          </li>
-        );
-      })}
-    </ol>
-  );
+  return <StepRailV1 icons={RAIL_ICONS} label={RECORDED_RAIL_COPY.label} onGo={onGo} stages={rail} />;
 }
 
 /** The Automation sheet: plain steps, where each goes, Guide it, Save. Nothing leaves the device unless the person clicks Send on the ask card. */
