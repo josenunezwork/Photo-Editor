@@ -134,15 +134,15 @@ function sheetAutomationSteps(undecided: number) {
   return automation(undecided).steps;
 }
 
-it('ask send history: after a decide send left, the decide card unmounting and the check card mounting still say it was sent', async () => {
+it('ask send history: after a decide send left, the card switching from decide to check still says it was sent', async () => {
   state.result = { status: 'gave-up', turns: 1, reason: 'invalid-response' };
   render(<RecordedAutomationSheet contexts={contexts} documentId="d1" initialSteps={sheetAutomationSteps(1)} onClose={() => undefined} raster={null} />);
   await clickSend();
   expect(body()).toMatch(/Sent to CLI-A\./u);
   fireEvent.change(screen.getByRole('combobox', { name: 'Where: Brighten the product' }), { target: { value: '1' } });
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Send' })).toBeNull());
-  fireEvent.click(screen.getByRole('button', { name: RECORDED_CHECK_COPY.open }));
-  await screen.findByRole('button', { name: 'Send' });
+  // rec-sheetflow F7: one card stays mounted across decide → check (no second card, no link to open one).
+  await screen.findByRole('heading', { name: RECORDED_CHECK_COPY.title });
+  expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeNull();
   expect(body()).not.toMatch(/Nothing has been sent yet/u);
   expect(body()).toMatch(/Sent to CLI-A\./u);
 });

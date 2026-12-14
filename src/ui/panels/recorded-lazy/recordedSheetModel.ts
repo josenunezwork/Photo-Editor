@@ -16,6 +16,7 @@ import {
   type RecordedStepV1,
 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { normalizeRecordedSteerTextV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
+import { sayRoleLayerV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { parseRecordedSteerV1 } from '@/lib/automation/recorded/recordedSteer';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Command } from '@/state/history';
@@ -52,6 +53,11 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   saveToFile: 'Save to File…',
   close: 'Close',
   noSteps: 'No steps left. Close this and record again.',
+  noneRepeatable: 'None of these changes can be repeated yet.',
+  notRecorded: 'not recorded',
+  notRecordedWhy: 'This kind of change can’t be repeated on other photos yet, so it was left out.',
+  truncated: 'Only the first ' + RECORDED_AUTOMATION_LIMITS.maxSteps.toString() + ' steps were kept. The rest were left out.',
+  modelDecided: 'A model chose this place. Check it before you save.',
   'nothing-recorded': 'Nothing was recorded. Make a change to the photo, then press Stop.',
   'document-changed': 'The recording stopped because another photo was opened.',
   'history-rewound': 'The recording stopped because steps before it were undone.',
@@ -269,9 +275,39 @@ export function withStepBindingV1(steps: readonly RecordedStepV1[], stepId: stri
     const choice = stepBindingChoicesV1(step).find((entry) => stableKey(entry) === key);
     if (!choice) return step;
     changed = true;
-    return { ...step, binding: structuredClone(choice), status: 'decided' } as RecordedStepV1;
+    // A role-layer title names its place: a new place gets a new title (a model's title holds only until then).
+    const say = step.kind === 'role-layer' && stableKey(step.binding) !== key ? sayRoleLayerV1(step.literal, choice) : step.say;
+    return { ...step, binding: structuredClone(choice), status: 'decided', say } as RecordedStepV1;
   });
   return changed ? next : steps;
+}
+
+/** A change in the recorded range that kept nothing to repeat (from `recordedFromHistoryV1`'s `unrecorded`). */
+export interface RecordedUnrecordedV1 {
+  readonly historyIndex: number;
+  readonly label: string;
+}
+
+export type RecordedSheetRowV1 =
+  | Readonly<{ kind: 'step'; step: RecordedStepV1 }>
+  | Readonly<{ kind: 'unrecorded'; entry: RecordedUnrecordedV1 }>;
+
+/** The sheet's rows in History order: each change that was not recorded sits before the first step recorded after it. */
+export function recordedSheetRowsV1(steps: readonly RecordedStepV1[], unrecorded: readonly RecordedUnrecordedV1[]): RecordedSheetRowV1[] {
+  const rows: RecordedSheetRowV1[] = [];
+  const left = [...unrecorded].sort((a, b) => a.historyIndex - b.historyIndex);
+  for (const step of steps) {
+    while (left.length > 0 && left[0]!.historyIndex < step.from.historyIndex) rows.push({ kind: 'unrecorded', entry: left.shift()! });
+    rows.push({ kind: 'step', step });
+  }
+  for (const entry of left) rows.push({ kind: 'unrecorded', entry });
+  return rows;
+}
+
+/** Steps a model's answer moved from "needs a decision" to decided. */
+export function modelDecidedStepIdsV1(before: readonly RecordedStepV1[], after: readonly RecordedStepV1[]): string[] {
+  const open = new Set(before.filter((step) => step.status === 'needs-decision').map((step) => step.id));
+  return after.filter((step) => open.has(step.id) && step.status === 'decided').map((step) => step.id);
 }
 
 export function withoutStepV1(steps: readonly RecordedStepV1[], stepId: string): readonly RecordedStepV1[] {
