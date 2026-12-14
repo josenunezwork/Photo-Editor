@@ -82,7 +82,10 @@ describe('guide tools', () => {
     const before = store().document;
     open();
     expect(screen.getByText('Or drag from a ruler')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: orientation === 'horizontal' ? COPY.addHorizontal : COPY.addVertical }));
+    expect(screen.getByText(COPY.empty)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.next })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: orientation === 'horizontal' ? COPY.horizontal : COPY.vertical }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.addGuide }));
     expect(store().document!.guides).toHaveLength(1);
     expect(store().document!.guides[0]).toMatchObject({ orientation, position: orientation === 'horizontal' ? 150 : 200 });
     const field = screen.getByRole('textbox');
@@ -139,9 +142,22 @@ describe('guide tools', () => {
     open();
     store().newDocument(400, 300, 'white');
     const before = store().document;
-    fireEvent.click(screen.getByRole('button', { name: COPY.addHorizontal }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.addGuide }));
     expect(store().document).toBe(before);
     expect(store().document!.guides).toHaveLength(0);
+  });
+
+  it('closes from the header ×, filters with a segmented control, and pages only past one page', () => {
+    store().addGuide('vertical', 10);
+    store().addGuide('horizontal', 20);
+    const props = open();
+    expect(screen.queryByRole('button', { name: COPY.next })).toBeNull();
+    expect(screen.getByText('2 guides')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: COPY.vertical }));
+    expect(screen.getByText('1 guide')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Horizontal 1/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close Guides dialog' }));
+    expect(props.close).toHaveBeenCalledOnce();
   });
 
   describe('keyboard focus', () => {
@@ -177,14 +193,14 @@ describe('guide tools', () => {
       expect(document.activeElement).toBe(screen.getByRole('button', { name: guideRowText({ id: first, ordinal: 1, orientation: 'vertical', position: 120 }) }));
     });
 
-    it('a confirmed delete of the last guide focuses Add Horizontal', () => {
+    it('a confirmed delete of the last guide focuses Add Guide', () => {
       const id = store().addGuide('vertical', 120)!;
       open();
       chooseRow(id, 1, 120);
       press(COPY.delete);
       press(COPY.confirmDelete);
       expect(store().document!.guides).toHaveLength(0);
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.addHorizontal }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.addGuide }));
     });
 
     it('Next at the last page stays focused and aria-disabled instead of dropping focus', () => {
