@@ -264,6 +264,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
       : 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.';
   },
   retryNotice: 'Retries only the photos that failed here and are still in this project.',
+  retryUnavailable: 'The photos that failed are no longer in this project',
   busy: 'Finish the current document work before starting another action.',
   previous: 'Previous Photos',
   next: 'Next Photos',
