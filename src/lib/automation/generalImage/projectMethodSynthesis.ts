@@ -243,7 +243,7 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
   // and the per-photo runner count on, so a thin part lost there holds on all three. Rendering is unchanged.
   if (!moreThanOneProduct && program.templateId === RECORDED_HOLD_ONE_TEMPLATE_ID) {
     const { recordedJudgedProductsV1 } = await import('@/lib/automation/recorded/recordedRoleAtlas');
-    moreThanOneProduct = recordedJudgedProductsV1(input.source).count > 1;
+    moreThanOneProduct = (await recordedJudgedProductsV1(input.source)).count > 1;
   }
   if (moreThanOneProduct) reasons.push('more-than-one-product');
   if (hasDoubt('place-outside')) reasons.push('place-outside');
