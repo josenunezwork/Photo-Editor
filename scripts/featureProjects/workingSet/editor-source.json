@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f215fcd0cafead1f67c391e42e3e46af6ee43929",
-  "editorRevision": "f215fcd0cafead1f67c391e42e3e46af6ee43929",
+  "qualifiedBase": "eb0259b9a8a9fe21a68713e58415a920fa7c4459",
+  "editorRevision": "eb0259b9a8a9fe21a68713e58415a920fa7c4459",
   "files": [
     {
       "path": "index.html",
@@ -16451,8 +16451,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "8aef23b6c9976e2e726a84f44f01adc1450ee269f31fe1114b40208afaab4098",
-      "bytes": 88706
+      "sha256": "5a082b62f2fe06b0762a6fff6651baa00bc24ff0c7e1756988457b46291f16b0",
+      "bytes": 91581
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -16646,13 +16646,13 @@
     },
     {
       "path": "src/ui/panels/color/colorEntryCopy.ts",
-      "sha256": "3c9b3339cca40f39c44bae598fe71aec6fc608894b0bc174d117725a67659aef",
-      "bytes": 338
+      "sha256": "7b3cc364904c2e98aa67f69642bea429ca86796c9b4ee286f6cc0c3c7d8cf338",
+      "bytes": 602
     },
     {
       "path": "src/ui/panels/color/colorEntryModel.ts",
-      "sha256": "99e363f3a7f41e2a646dc46d5563cffe75eaac7b09ce436dc3c1d35d8c0cb779",
-      "bytes": 2002
+      "sha256": "b7324f147561d03f228557c5c631c804f1f8a04caf2c12d4109e0ccf867ea3b7",
+      "bytes": 2794
     },
     {
       "path": "src/ui/panels/color/colorPanelMoreCopy.ts",
@@ -16686,8 +16686,8 @@
     },
     {
       "path": "src/ui/panels/color/useColorEntryWorkflow.ts",
-      "sha256": "af4e6f35eac66402e2fee7df5d95d602b8ce43422f27ea20ba9c3469949cb9ac",
-      "bytes": 17385
+      "sha256": "4826b7f3b490e25da2fb7b6e7cf990d4662e678844f5c3e6f8d97b4e262559dd",
+      "bytes": 17689
     },
     {
       "path": "src/ui/panels/color/useExtractedPaletteWorkflow.ts",
