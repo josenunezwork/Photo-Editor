@@ -573,6 +573,11 @@ export function AskAreaCanvasOverlay({
       event.preventDefault();
       strokeRef.current = null;
       setLiveBrushMask(null);
+      // Escape stops a Point find in flight: its late answer must not mark the area once the tool is off.
+      pickAbortRef.current?.abort();
+      pickAbortRef.current = null;
+      setFindingAt(null);
+      setQuickPick(null);
       cancelAskAreaPendingRequest();
       // A pending request returns to the composer so its words can be revised.
       const focusTarget = focusCanvas ? host : composerRef?.current;
@@ -878,7 +883,8 @@ export function AskAreaCanvasOverlay({
       ...(excludePeople ? { excludePeople } : {}),
     })
       .then((mask) => {
-        if (abort.signal.aborted || getAskAreaRawState().pendingRequest !== pendingConfirm) return;
+        const live = getAskAreaRawState();
+        if (abort.signal.aborted || live.toolMode === 'idle' || live.pendingRequest !== pendingConfirm) return;
         if (noPixels) {
           withoutPixels();
           return;
@@ -934,7 +940,8 @@ export function AskAreaCanvasOverlay({
     if (event.key !== 'Enter' || keyboardRect === null) return;
     event.preventDefault();
     event.stopPropagation();
-    const base = area.source === 'ask' ? area.featheredMask : null;
+    // As with a stroke, a box drawn for a waiting request is that box alone, never added to the earlier mark.
+    const base = area.pendingRequest === null && area.source === 'ask' ? area.featheredMask : null;
     const box = askAreaKeyboardRectMask(keyboardRect, width, height, base);
     setKeyboardRect(null);
     if (area.toolMode === 'point') {
