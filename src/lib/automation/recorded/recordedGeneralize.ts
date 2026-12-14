@@ -221,6 +221,20 @@ export function placeAnchoredV1(
   };
 }
 
+/** An anchor's stored `size`: the placed width as a fraction of its reference width, to three places. */
+export function recordedAnchorSizeV1(width: number, referenceWidth: number): number {
+  return round3(width / referenceWidth);
+}
+
+/** Where a canvas resize puts the old canvas's top-left corner on the new canvas (the engine's `resizeOffset`). */
+export function recordedResizeOffsetV1(
+  resize: Readonly<{ width: number; height: number; anchor?: AutomationCanvasAnchor }>,
+  before: Readonly<{ width: number; height: number }>,
+): Readonly<{ x: number; y: number }> {
+  const [hx, hy] = ANCHOR_POINTS[resize.anchor ?? 'center'];
+  return { x: Math.round((resize.width - before.width) * hx), y: Math.round((resize.height - before.height) * hy) };
+}
+
 function anchorFor(textBox: RecordedPixelBoxV1, reference: RecordedPixelBoxV1): RecordedBindingV1 | null {
   if (reference.width <= 0 || reference.height <= 0) return null;
   const centreX = textBox.x + textBox.width / 2, centreY = textBox.y + textBox.height / 2;
@@ -232,7 +246,7 @@ function anchorFor(textBox: RecordedPixelBoxV1, reference: RecordedPixelBoxV1): 
   }
   if (!best) return null;
   const [ax, ay] = ANCHOR_POINTS[best];
-  const size = round3(textBox.width / reference.width);
+  const size = recordedAnchorSizeV1(textBox.width, reference.width);
   const offsetX = round3((textBox.x + ax * textBox.width - reference.x - ax * reference.width) / reference.width);
   const offsetY = round3((textBox.y - reference.y - ay * reference.height) / reference.height);
   if (!inRange(offsetX) || !inRange(offsetY) || !(size > 0) || size > maxFraction) return null;

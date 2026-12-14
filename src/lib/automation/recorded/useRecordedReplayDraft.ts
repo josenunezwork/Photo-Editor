@@ -52,6 +52,8 @@ export interface RecordedReplayDraftInputV1 {
   readonly name: string;
   /** The photo, already decoded and downscaled to a thumbnail. */
   readonly pixels: RecordedRoleSampleV1;
+  /** The photo's own size before downscaling; omitted: `pixels` is the photo at its size. */
+  readonly photoSize?: Readonly<{ width: number; height: number }>;
   /** The people check, when the caller already ran it; otherwise `checkPeople` runs it (only when needed). */
   readonly peopleChecked?: RecordedPeopleCheckV1;
 }
@@ -131,6 +133,11 @@ export interface RecordedReplayDraftOptionsV1 {
    * photo ('has-person'), 'none' lets it run, and 'unavailable' or no answer holds it ('people-unchecked': fail closed).
    */
   readonly peopleChecked?: RecordedPeopleCheckV1;
+  /**
+   * The photo's own size when `pixels` is a downscaled copy (Try on's thumbnail). The automation binds and judges at
+   * this size, as the project run does on the full photo, and only the after picture is drawn on the copy.
+   */
+  readonly photoSize?: Readonly<{ width: number; height: number }>;
 }
 
 /** "Couldn't check for people": the binding with one more whole-photo hold, so the photo is held. */
@@ -158,9 +165,12 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedTryOnRenderV1> {
   const compiled = compileRecordedForReplayV1(automation);
   const atlas = recordedRoleAtlasFromPixelsV1(pixels);
+  // Bound at the photo's own size, so a thumbnail gets the same places, font sizes and holds as the full photo.
+  const photoSize = options.photoSize ?? null;
+  const size = photoSize ? { width: photoSize.width, height: photoSize.height } : { width: pixels.width, height: pixels.height };
   const document = {
-    width: pixels.width, height: pixels.height,
-    layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: pixels.width, height: pixels.height } }],
+    width: size.width, height: size.height,
+    layers: [{ type: 'raster', visible: true, opacity: 1, blendMode: 'normal', offset: { x: 0, y: 0 }, size: { width: size.width, height: size.height } }],
   };
   const sourceSha256 = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
   options.signal?.throwIfAborted();
@@ -183,7 +193,8 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   if (roleTier === 'unrendered') return { replay, after: null, roleTier, documentHolds: null };
   const base = after ?? { width: pixels.width, height: pixels.height, data: Uint8Array.from(pixels.data) };
   const rendered = await renderRecordedDocumentStepsV1(base, recipe, compiled.documentSteps.map((entry) => entry.stepId),
-    { ...(options.textPainter !== undefined ? { painter: options.textPainter } : {}), ...(options.signal ? { signal: options.signal } : {}) });
+    { ...(options.textPainter !== undefined ? { painter: options.textPainter } : {}), ...(options.signal ? { signal: options.signal } : {}),
+      ...(photoSize ? { photoSize } : {}) });
   if (rendered.status === 'rendered') return { replay, after: rendered.raster, roleTier, documentHolds: [] };
   const hold = { stepId: rendered.stepId, reason: recordedRenderHoldKeyV1(rendered.reason) };
   return { replay, after: null, roleTier, documentHolds: [rendered.font !== undefined ? { ...hold, font: rendered.font } : hold] };
@@ -192,7 +203,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
 /** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
 export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV1, input: RecordedReplayDraftInputV1,
   options: RecordedReplayDraftOptionsV1 = {}, checkPeople?: RecordedPeopleCheckerV1): Promise<RecordedReplayDraftPhotoV1> {
-  const { pixels } = input;
+  const { pixels, photoSize } = input;
   // The same people answer the project run uses (rec-people), so Try on and the run agree.
   let peopleChecked = input.peopleChecked ?? options.peopleChecked;
   if (peopleChecked === undefined && checkPeople && recordedPeopleCheckNeededV1(compileRecordedForReplayV1(automation))) {
@@ -200,7 +211,7 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
     options.signal?.throwIfAborted();
   }
   const { replay, after, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
-    { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}) });
+    { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}) });
   const failed = new Map<string, string>();
   for (const entry of replay.binding.preconditions) {
     if (!entry.ok && entry.reason !== null && !failed.has(entry.stepId)) failed.set(entry.stepId, RECORDED_HOLD_REASON_COPY[entry.reason]);

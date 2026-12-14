@@ -40,6 +40,12 @@ export interface RecordedDocumentRenderOptionsV1 {
   /** Omitted: the page painter; null: none (holds). */
   readonly painter?: RecordedTextPainterV1 | null;
   readonly signal?: AbortSignal;
+  /**
+   * The photo the recipe was bound on, when `source` is a smaller copy of it (Try on's thumbnail): each text layer
+   * is made at the photo's size, with the editor's clamps, then drawn scaled down to the copy. Omitted: `source` is
+   * the photo itself.
+   */
+  readonly photoSize?: Readonly<{ width: number; height: number }>;
 }
 
 /** The page painter (text.ts), or null where there is no DOM canvas. */
@@ -94,6 +100,18 @@ function textContentOf(step: AutomationTextLayerStep, width: number, height: num
   return { ...text, x: Math.max(0, Math.min(width - 1, Math.round(step.position.x))), y: Math.max(0, Math.min(height - 1, Math.round(step.position.y))) };
 }
 
+/** A text layer made on the photo, drawn on a `width` × `height` copy of it. */
+function scaledTextContentOf(text: TextContent, photo: Readonly<{ width: number; height: number }>, width: number, height: number): TextContent {
+  if (photo.width === width && photo.height === height) return text;
+  const sx = width / photo.width, sy = height / photo.height;
+  return {
+    ...text,
+    fontSize: text.fontSize * sx,
+    x: Math.max(0, Math.min(width - 1, Math.round(text.x * sx))),
+    y: Math.max(0, Math.min(height - 1, Math.round(text.y * sy))),
+  };
+}
+
 /** Normal blend, opacity 1, straight alpha: the layer flattened onto the document in place. */
 function flattenOnto(target: Uint8Array, layer: Uint8Array): void {
   for (let i = 0; i < target.length; i += 4) {
@@ -141,17 +159,31 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
   for (const [index, step] of recipe.steps.entries()) {
     signal?.throwIfAborted();
     if (step.type !== 'add-text-layer') return { status: 'held', stepId: idOf(index), reason: 'needs-the-app' };
-    const text = textContentOf(step.text, width, height);
+    // With a photo size, the layer is made, checked for its font and measured for fit on the photo, exactly as the
+    // run on the full photo does; only the drawing is scaled to the copy.
+    const photo = options.photoSize ?? { width, height };
+    const text = textContentOf(step.text, photo.width, photo.height);
+    const drawn = options.photoSize ? scaledTextContentOf(text, photo, width, height) : text;
     let layer: Uint8Array;
     let ink: InkBoxV1 | null;
     try {
       if (!painter.fontReady(text)) return { status: 'held', stepId: idOf(index), reason: 'font-missing', font: missingFamily(painter, text) };
-      ink = painter.inkBounds(text);
-      if (!ink) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
-      if (ink.left < 0 || ink.top < 0 || ink.right > width || ink.bottom > height) {
+      const photoInk = painter.inkBounds(text);
+      if (!photoInk) return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
+      if (photoInk.left < 0 || photoInk.top < 0 || photoInk.right > photo.width || photoInk.bottom > photo.height) {
         return { status: 'held', stepId: idOf(index), reason: 'text-does-not-fit' };
       }
-      layer = painter.paint(text, width, height);
+      // On the copy, the painted-something check covers the drawn layer's own ink (its place is rounded there) and the
+      // photo's ink scaled down, one pixel wider: it only guards against a layer that painted nothing at all.
+      const sx = width / photo.width, sy = height / photo.height;
+      const drawnInk = drawn === text ? null : painter.inkBounds(drawn);
+      ink = drawn === text ? photoInk : {
+        left: Math.min(photoInk.left * sx, drawnInk?.left ?? Infinity) - 1,
+        top: Math.min(photoInk.top * sy, drawnInk?.top ?? Infinity) - 1,
+        right: Math.max(photoInk.right * sx, drawnInk?.right ?? -Infinity) + 1,
+        bottom: Math.max(photoInk.bottom * sy, drawnInk?.bottom ?? -Infinity) + 1,
+      };
+      layer = painter.paint(drawn, width, height);
     } catch {
       return { status: 'held', stepId: idOf(index), reason: 'step-failed' };
     }

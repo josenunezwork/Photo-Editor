@@ -26,7 +26,7 @@ export function unreadableLabelV1(count: number, of: number): string {
 const THUMB_EDGE = 160;
 const SMALL_BUTTON = 'focus-ring-within cursor-pointer rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
 
-/** Decodes a picked file to a small RGBA thumbnail in the browser. */
+/** Decodes a picked file to a small RGBA thumbnail in the browser, with the photo's own size. */
 export async function decodeRecordedTryPhotoV1(file: File): Promise<RecordedReplayDraftInputV1> {
   const bitmap = await createImageBitmap(file);
   try {
@@ -38,7 +38,9 @@ export async function decodeRecordedTryPhotoV1(file: File): Promise<RecordedRepl
     if (!context) throw new Error(RECORDED_REPLAY_DRAFT_COPY.unreadable);
     context.drawImage(bitmap, 0, 0, width, height);
     const data = new Uint8Array(context.getImageData(0, 0, width, height).data.buffer);
-    return { photoId: `${file.name}:${file.size.toString()}:${file.lastModified.toString()}`, name: file.name, pixels: { width, height, data } };
+    // The photo's own size goes with the thumbnail: the automation is bound and judged at that size.
+    return { photoId: `${file.name}:${file.size.toString()}:${file.lastModified.toString()}`, name: file.name, pixels: { width, height, data },
+      photoSize: { width: bitmap.width, height: bitmap.height } };
   } finally {
     bitmap.close();
   }
