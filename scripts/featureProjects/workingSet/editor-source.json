@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "adfea69d45a5931fd27cee0db91bd936f7b1f56c",
-  "editorRevision": "adfea69d45a5931fd27cee0db91bd936f7b1f56c",
+  "qualifiedBase": "9cb4591d2b7cb5e54f124bba3234f1d8492bf1d1",
+  "editorRevision": "9cb4591d2b7cb5e54f124bba3234f1d8492bf1d1",
   "files": [
     {
       "path": "index.html",
@@ -16441,8 +16441,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "8a97d51b59ca11ad7a6c95b31d3d2df4d930f1cf7e93d7e3dca734c0a1448202",
-      "bytes": 86743
+      "sha256": "8aef23b6c9976e2e726a84f44f01adc1450ee269f31fe1114b40208afaab4098",
+      "bytes": 88706
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -17986,8 +17986,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx",
-      "sha256": "e99f3512980f4c8ef9e8831549fe477ee8d3e61c8e3eb6d67dc5a0ab785545d2",
-      "bytes": 70120
+      "sha256": "e91a42fa33cd6d7f60287d987991d4504793b5c5eea4fb6e0fbbf699da2d25ff",
+      "bytes": 71189
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportAltTextCopy.ts",
