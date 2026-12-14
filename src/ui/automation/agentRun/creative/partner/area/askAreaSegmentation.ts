@@ -5,6 +5,7 @@ import type { AskAreaPoint } from './askAreaBrushRaster';
 import { defaultFeatherRadius, rasterizeRoughBrushStroke } from './askAreaBrushRaster';
 import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
 import { noteAskAreaModelObject } from './askAreaBrushObject';
+import { clearDroppedAskAreaCells, keepClickedAskAreaPart } from './askAreaClickedPart';
 
 export { eraseRoughBrushStroke, rasterizeRoughBrushStroke, type AskAreaPoint } from './askAreaBrushRaster';
 
@@ -103,24 +104,6 @@ export function askAreaPickWarningFor(state: PickWarningState | null, documentId
   return state && documentId !== null && state.documentId === documentId && state.mark === mark ? state.warning : null;
 }
 
-/** 4-connected steps from each cell to the nearest non-zero cell of `seed` (a large number when there is none). */
-function gridDistance(seed: Uint8Array, width: number, height: number): Int32Array {
-  const n = width * height;
-  const d = new Int32Array(n).fill(0x3fffffff);
-  const queue = new Int32Array(n);
-  let head = 0, tail = 0;
-  for (let i = 0; i < n; i++) if (seed[i]) { d[i] = 0; queue[tail++] = i; }
-  while (head < tail) {
-    const i = queue[head++]!;
-    const x = i % width, next = d[i]! + 1;
-    if (x > 0 && d[i - 1]! > next) { d[i - 1] = next; queue[tail++] = i - 1; }
-    if (x < width - 1 && d[i + 1]! > next) { d[i + 1] = next; queue[tail++] = i + 1; }
-    if (i >= width && d[i - width]! > next) { d[i - width] = next; queue[tail++] = i - width; }
-    if (i + width < n && d[i + width]! > next) { d[i + width] = next; queue[tail++] = i + width; }
-  }
-  return d;
-}
-
 /**
  * Checks the object finder's Point mask (document-sized, 0..1) against the photo's pixels (any smaller size of the
  * same frame): background carried into the mark is cleared (sam2MaskSelection.ts checkMarkAgainstPhoto), and a
@@ -142,24 +125,8 @@ export async function checkAskAreaPointMask(mask: Float32Array, docWidth: number
   if (!check.dropped) return { mask, dropped: 0 };
   // A mark cleared to nothing is no mark (said as unclear), never an empty area.
   if (!small.some((v) => v > 0)) return { mask: null, dropped: 0 };
-  // Cleared: the dropped pixels, and every pixel outside the kept mark that lies nearer the dropped part than the
-  // kept part, so the feather ramp outside a dropped rim (under one half, never in `before`) goes with it instead of
-  // floating as a faint halo. The kept part's own ramp is nearer the kept part and stays.
-  const fromKept = gridDistance(small, width, height);
-  const droppedCells = new Uint8Array(width * height);
-  for (let i = 0; i < droppedCells.length; i++) droppedCells[i] = before[i] && !small[i] ? 1 : 0;
-  const fromDropped = gridDistance(droppedCells, width, height);
-  const clear = new Uint8Array(width * height);
-  for (let i = 0; i < clear.length; i++) clear[i] = !small[i] && fromDropped[i]! < fromKept[i]! ? 1 : 0;
-  const out = mask.slice();
-  for (let y = 0; y < docHeight; y++) {
-    const sy = Math.min(height - 1, Math.floor(((y + 0.5) * height) / docHeight)) * width;
-    for (let x = 0; x < docWidth; x++) {
-      const s = sy + Math.min(width - 1, Math.floor(((x + 0.5) * width) / docWidth));
-      if (clear[s]) out[y * docWidth + x] = 0;
-    }
-  }
-  return { mask: out, dropped: check.dropped };
+  // Cleared: the dropped pixels and the feather ramp nearer them than the kept part (askAreaClickedPart.ts).
+  return { mask: clearDroppedAskAreaCells(mask, docWidth, docHeight, small, before, width, height), dropped: check.dropped };
 }
 
 let anonymousSampleKeys = 0;
@@ -344,20 +311,25 @@ async function selectWithModel(options: PickObjectAtPointOptions, selector: NonN
       if (result.reason === 'no-object' && selector.mode === 'click') onRefused();
       return null;
     }
-    if (selector.mode !== 'click' || !options.onPickWarning || !selector.points[0]) return noteAskAreaModelObject(result.mask);
+    const click = selector.mode === 'click' ? selector.points[0] : undefined;
+    // One click means one object: a separate thing beside the clicked one (a mug beside a spoon) is not marked.
+    const mask = click ? keepClickedAskAreaPart(result.mask, options.docWidth, options.docHeight, click).mask : result.mask;
+    if (!click || !options.onPickWarning) return noteAskAreaModelObject(mask);
     const { promptMaskTouchesBackground } = await import('@/lib/segmentation/sam2MaskSelection');
-    if (promptMaskTouchesBackground(result.mask, options.docWidth, options.docHeight)) {
+    if (promptMaskTouchesBackground(mask, options.docWidth, options.docHeight)) {
       // The table or wall the click landed on (three or more photo edges): marked, and said before Send.
       options.onPickWarning('background');
-      return noteAskAreaModelObject(result.mask);
+      return noteAskAreaModelObject(mask);
     }
-    const checked = await checkWithPhoto(options, result.mask, selector.points[0]);
+    const checked = await checkWithPhoto(options, mask, click);
     if (signal.aborted) return null;
     if (!checked) {
       options.onPickWarning('unclear');
       return UNCLEAR;
     }
-    return noteAskAreaModelObject(checked);
+    // Background cleared between two things (a strip of table between a spoon and a mug) can leave them apart: the
+    // mark is cut to the clicked one again.
+    return noteAskAreaModelObject(checked === mask ? checked : keepClickedAskAreaPart(checked, options.docWidth, options.docHeight, click).mask);
   } catch {
     return null;
   } finally {
