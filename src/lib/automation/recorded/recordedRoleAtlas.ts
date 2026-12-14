@@ -3,10 +3,15 @@
  * product, the background and the whole frame, read from the pixels of the document just before the step. On
  * device and pure; no model. A photo without a light, even backdrop gets the whole frame only, so role rules stay
  * off there and selection, canvas and text rules still work.
+ *
+ * One judge (rec-onejudge): "the product" is the dominant blob(s) of what is not backdrop, under the blob rules of
+ * `countSubjectProducts` (a caption band, a crumb or dust is not the product), and Try on and the per-photo runner
+ * admit it with the role method's own subject test (`recordedAdmitSubjectV1`), so all three hold the same photos.
  */
 
 import { analyseLightBackground, lightBackgroundSubjectMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PartAtlas, PartRef, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import { SUBJECT_COMPONENT_LIMITS } from '@/lib/automation/generalImage/roleProgram';
 
 export interface RecordedRoleMaskV1 {
   /** A part id `partToSymbolicRole` understands: 'subject', 'backdrop', 'whole-photo', … */
@@ -50,20 +55,158 @@ export function recordedRoleAtlasFromMasksV1(width: number, height: number, part
   });
 }
 
+interface SubjectBlob { area: number; x0: number; x1: number; y0: number; y1: number }
+
+/**
+ * The product within a not-backdrop mask: the blob(s) `countSubjectProducts` would count, on its lattice and with its
+ * bridge (a shadow, cap or saucer within the bridge stays with the product). A blob under `minLargestShare` of the
+ * largest (a crumb, dust, a line of caption glyphs) and a caption banner in a top or bottom band apart from the
+ * product (its own caption rule) are dropped. Returns `alpha` itself when nothing is dropped, so a plain photo's
+ * mask is unchanged to the byte.
+ */
+export function recordedDominantSubjectV1(alpha: Uint8Array, width: number, height: number): Uint8Array {
+  const { grid, bridgeShortSide, minLargestShare } = SUBJECT_COMPONENT_LIMITS;
+  if (width <= 0 || height <= 0 || alpha.length !== width * height) return alpha;
+  const cells = grid * grid;
+  const cellX = new Int32Array(width);
+  for (let x = 0; x < width; x++) cellX[x] = Math.min(grid - 1, Math.floor((x * grid) / width));
+  const cellRow = (y: number) => Math.min(grid - 1, Math.floor((y * grid) / height)) * grid;
+  const on = new Uint8Array(cells);
+  for (let y = 0; y < height; y++) {
+    const row = cellRow(y), base = y * width;
+    for (let x = 0; x < width; x++) if (alpha[base + x]! > 127) on[row + cellX[x]!] = 1;
+  }
+  const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
+  const rx = Math.max(1, Math.round((halfBridge * grid) / width));
+  const ry = Math.max(1, Math.round((halfBridge * grid) / height));
+  const grown = new Uint8Array(cells);
+  for (let y = 0; y < grid; y++) {
+    for (let x = 0; x < grid; x++) {
+      if (!on[y * grid + x]) continue;
+      for (let yy = Math.max(0, y - ry); yy <= Math.min(grid - 1, y + ry); yy++) {
+        grown.fill(1, yy * grid + Math.max(0, x - rx), yy * grid + Math.min(grid - 1, x + rx) + 1);
+      }
+    }
+  }
+  const label = new Int32Array(cells);
+  const blobs: SubjectBlob[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < cells; start++) {
+    if (!grown[start] || label[start]) continue;
+    const blob: SubjectBlob = { area: 0, x0: grid, x1: -1, y0: grid, y1: -1 };
+    blobs.push(blob);
+    label[start] = blobs.length;
+    stack.push(start);
+    while (stack.length > 0) {
+      const index = stack.pop()!;
+      const x = index % grid, y = (index - x) / grid;
+      if (on[index]) {
+        blob.area += 1;
+        blob.x0 = Math.min(blob.x0, x); blob.x1 = Math.max(blob.x1, x);
+        blob.y0 = Math.min(blob.y0, y); blob.y1 = Math.max(blob.y1, y);
+      }
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= grid || yy >= grid) continue;
+          const n = yy * grid + xx;
+          if (grown[n] && !label[n]) { label[n] = blobs.length; stack.push(n); }
+        }
+      }
+    }
+  }
+  if (blobs.length <= 1) return alpha;
+  // The caption banner rule of `countSubjectProducts`: centred, near full width, short, in a top or bottom band.
+  const isCaption = (b: SubjectBlob) => {
+    const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
+    const inMarginBand = (b.y1 + 1) / grid <= 0.22 || b.y0 / grid >= 0.78;
+    const wideBanner = bw / grid >= 0.65 && Math.abs((b.x0 + b.x1 + 1) / (2 * grid) - 0.5) <= 0.1;
+    return b.area > 0 && inMarginBand && wideBanner && bh / grid <= 0.135 && bw * width >= 2.5 * bh * height;
+  };
+  const products = blobs.filter((b) => b.area > 0 && !isCaption(b));
+  const largest = Math.max(0, ...products.map((b) => b.area));
+  if (largest === 0) return alpha;
+  const major = products.filter((b) => b.area >= minLargestShare * largest);
+  const keep = blobs.map((b) => {
+    if (major.includes(b)) return true;
+    // A caption banner stays only when it is not apart from the product (overlapping it in height, or beside it).
+    if (isCaption(b) && b.area >= minLargestShare * largest) {
+      return !(major.every((o) => b.y1 < o.y0 || b.y0 > o.y1) && major.some((o) => Math.min(b.x1, o.x1) >= Math.max(b.x0, o.x0)));
+    }
+    return false;
+  });
+  if (keep.every(Boolean)) return alpha;
+  const out = alpha.slice();
+  for (let y = 0; y < height; y++) {
+    const row = cellRow(y), base = y * width;
+    for (let x = 0; x < width; x++) {
+      const id = label[row + cellX[x]!]!;
+      if (out[base + x]! > 0 && (id === 0 || !keep[id - 1])) out[base + x] = 0;
+    }
+  }
+  return out;
+}
+
+/** The not-backdrop mask of a light-backdrop photo, before the product is taken from it; null without such a backdrop. */
+function notBackdropMask(sample: RecordedRoleSampleV1): Uint8Array | null {
+  const reference = analyseLightBackground(sample);
+  if (!reference) return null;
+  const mask = lightBackgroundSubjectMask(sample, reference).alpha;
+  let covered = 0;
+  for (const value of mask) if (value >= 128) covered += 1;
+  // Nothing (or everything) left after the flood is not a product on a backdrop.
+  return covered > 0 && covered < mask.length ? mask : null;
+}
+
 /** Whole frame always; product and background when the photo has a light, even backdrop around the product. */
 export function recordedRoleAtlasFromPixelsV1(sample: RecordedRoleSampleV1): PartAtlas {
   const { width, height } = sample;
   const parts: RecordedRoleMaskV1[] = [{ id: 'whole-photo', alpha: new Uint8Array(width * height).fill(255), reliable: true }];
-  const reference = analyseLightBackground(sample);
-  if (reference) {
-    const subject = lightBackgroundSubjectMask(sample, reference).alpha;
-    let covered = 0;
-    for (const value of subject) if (value >= 128) covered += 1;
-    // Nothing (or everything) left after the flood is not a product on a backdrop.
-    if (covered > 0 && covered < subject.length) {
-      parts.push({ id: 'subject', alpha: subject, reliable: true });
-      parts.push({ id: 'backdrop', alpha: subject.map((value) => 255 - value), reliable: true });
-    }
+  const notBackdrop = notBackdropMask(sample);
+  if (notBackdrop) {
+    parts.push({ id: 'subject', alpha: recordedDominantSubjectV1(notBackdrop, width, height), reliable: true });
+    // The backdrop stays the flood's own: a caption or crumb is neither product nor backdrop to a role step.
+    parts.push({ id: 'backdrop', alpha: notBackdrop.map((value) => 255 - value), reliable: true });
   }
   return recordedRoleAtlasFromMasksV1(width, height, parts);
+}
+
+/**
+ * The role method's subject admission on one photo (read-only from `buildCataloguePartAtlas`, strict as a project
+ * run): the Tier-0 product must be reliable and our product mask must overlap it by the supplied-matte floor. True
+ * when there is no product to judge; false when the test cannot run (fail closed: the photo holds, never guesses).
+ * `sample` is the frame the judgement is made on (Try on's working-size copy, the runner's photo).
+ */
+export async function recordedAdmitSubjectV1(sample: RecordedRoleSampleV1, sourceSha256: string): Promise<boolean> {
+  const notBackdrop = notBackdropMask(sample);
+  if (!notBackdrop) return true;
+  const subject = recordedDominantSubjectV1(notBackdrop, sample.width, sample.height);
+  try {
+    // Loaded on use: Try on's chunk does not carry the catalogue runner until a photo is tried.
+    const [{ buildCataloguePartAtlas }, { GENERAL_IMAGE_LIMITS }] = await Promise.all([
+      import('@/lib/automation/generalImage/catalogueLayerRunner'), import('@/lib/automation/generalImage/types')]);
+    const raster = { width: sample.width, height: sample.height, data: Uint8Array.from(sample.data) };
+    // The catalogue's own working edge (`catalogueWorkingEdge`): photos over the pixel limit are analysed at 1024.
+    const atlas = buildCataloguePartAtlas(raster, sourceSha256, { subjectMask: subject, strictSubject: true,
+      ...(sample.width * sample.height > GENERAL_IMAGE_LIMITS.maxPixels ? { workingEdge: 1024 } : {}) });
+    return atlas.isReliable({ part: 'subject' });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The atlas a replay binds to after the admission test: a turned-down product is unreliable and not there, so a step
+ * on "the product" holds as the role method holds a photo whose product outline it cannot trust. The backdrop and
+ * the whole frame stay, as on the role method. An admitted product: the atlas itself.
+ */
+export function recordedAdmittedAtlasV1(atlas: PartAtlas, admitted: boolean): PartAtlas {
+  if (admitted || !atlas.listParts().includes('subject')) return atlas;
+  const isSubject = (ref: PartRef) => 'part' in ref && ref.part === 'subject';
+  return Object.freeze({
+    ...atlas,
+    getMask: (ref: PartRef, grid: Parameters<PartAtlas['getMask']>[1], roi?: PixelRect) => (isSubject(ref) ? null : atlas.getMask(ref, grid, roi)),
+    isReliable: (ref: PartRef) => !isSubject(ref) && atlas.isReliable(ref),
+    listParts: () => atlas.listParts().filter((id) => id !== 'subject'),
+  });
 }

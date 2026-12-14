@@ -19,7 +19,7 @@ let peopleQueue = Promise.resolve() as Promise<void>;
 export const RECORDED_TRY_PEOPLE_CHECK_MS = 30_000;
 
 /**
- * Try on's people check, the project run's own (`detectProjectPhotoPeople`), on the picked photo's thumbnail. Runs only
+ * Try on's people check, the project run's own (`detectProjectPhotoPeople`), on the picked photo's working-size copy. Runs only
  * for an automation with "Skip photos with a person"; the model loads on first use. A check that cannot run throws,
  * and Try on holds the photo as "Couldn't check for people on this device" (rec-people).
  */

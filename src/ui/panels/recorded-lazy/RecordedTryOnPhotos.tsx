@@ -24,23 +24,29 @@ export function unreadableLabelV1(count: number, of: number): string {
 }
 
 const THUMB_EDGE = 160;
+/** The project run's working frame: the people check and the product-outline check run at this size, as the run's do. */
+const RECORDED_TRY_WORKING_EDGE = 768;
 const SMALL_BUTTON = 'focus-ring-within cursor-pointer rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary';
 
-/** Decodes a picked file to a small RGBA thumbnail in the browser, with the photo's own size. */
+function drawAt(bitmap: ImageBitmap, edge: number): { width: number; height: number; data: Uint8Array } {
+  const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error(RECORDED_REPLAY_DRAFT_COPY.unreadable);
+  context.drawImage(bitmap, 0, 0, width, height);
+  return { width, height, data: new Uint8Array(context.getImageData(0, 0, width, height).data.buffer) };
+}
+
+/** Decodes a picked file to a small RGBA thumbnail in the browser, with the photo's own size and a working-size copy. */
 export async function decodeRecordedTryPhotoV1(file: File): Promise<RecordedReplayDraftInputV1> {
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, THUMB_EDGE / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error(RECORDED_REPLAY_DRAFT_COPY.unreadable);
-    context.drawImage(bitmap, 0, 0, width, height);
-    const data = new Uint8Array(context.getImageData(0, 0, width, height).data.buffer);
+    const pixels = drawAt(bitmap, THUMB_EDGE);
     // The photo's own size goes with the thumbnail: the automation is bound and judged at that size.
-    return { photoId: `${file.name}:${file.size.toString()}:${file.lastModified.toString()}`, name: file.name, pixels: { width, height, data },
-      photoSize: { width: bitmap.width, height: bitmap.height } };
+    return { photoId: `${file.name}:${file.size.toString()}:${file.lastModified.toString()}`, name: file.name, pixels,
+      working: drawAt(bitmap, RECORDED_TRY_WORKING_EDGE), photoSize: { width: bitmap.width, height: bitmap.height } };
   } finally {
     bitmap.close();
   }

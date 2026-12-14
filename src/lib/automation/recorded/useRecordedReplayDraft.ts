@@ -13,7 +13,7 @@ import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { planRecordedReplayV1, recordedHoldsOfV1, type RecordedReplayHoldV1, type RecordedReplayPlanV1 } from './recordedReplay';
 import { recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1, type RecordedRasterV1, type RecordedTextPainterV1 } from './recordedDocumentRender';
-import { recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedRoleAtlasFromPixelsV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 import type { RecordedCompiledPlanV1 } from './recordedCompile';
 
@@ -52,6 +52,11 @@ export interface RecordedReplayDraftInputV1 {
   readonly name: string;
   /** The photo, already decoded and downscaled to a thumbnail. */
   readonly pixels: RecordedRoleSampleV1;
+  /**
+   * The photo at the project run's working size (long edge up to 768), for the checks that must agree with the run:
+   * the people check and the product-outline admission. Omitted: `pixels` is used.
+   */
+  readonly working?: RecordedRoleSampleV1;
   /** The photo's own size before downscaling; omitted: `pixels` is the photo at its size. */
   readonly photoSize?: Readonly<{ width: number; height: number }>;
   /** The people check, when the caller already ran it; otherwise `checkPeople` runs it (only when needed). */
@@ -138,6 +143,11 @@ export interface RecordedReplayDraftOptionsV1 {
    * this size, as the project run does on the full photo, and only the after picture is drawn on the copy.
    */
   readonly photoSize?: Readonly<{ width: number; height: number }>;
+  /**
+   * The frame the product's outline is judged on (`recordedAdmitSubjectV1`), when `pixels` is a thumbnail: Try on's
+   * working-size copy. Omitted: `pixels`, as the project run judges its own photo.
+   */
+  readonly judgeOn?: RecordedRoleSampleV1;
 }
 
 /** "Couldn't check for people": the binding with one more whole-photo hold, so the photo is held. */
@@ -164,7 +174,7 @@ export interface RecordedTryOnRenderV1 {
 export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pixels: RecordedRoleSampleV1,
   options: RecordedReplayDraftOptionsV1 = {}): Promise<RecordedTryOnRenderV1> {
   const compiled = compileRecordedForReplayV1(automation);
-  const atlas = recordedRoleAtlasFromPixelsV1(pixels);
+  const found = recordedRoleAtlasFromPixelsV1(pixels);
   // Bound at the photo's own size, so a thumbnail gets the same places, font sizes and holds as the full photo.
   const photoSize = options.photoSize ?? null;
   const size = photoSize ? { width: photoSize.width, height: photoSize.height } : { width: pixels.width, height: pixels.height };
@@ -174,6 +184,10 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   };
   const sourceSha256 = await recordedPixelDigestV1(pixels.width, pixels.height, Uint8Array.from(pixels.data));
   options.signal?.throwIfAborted();
+  // One judge (rec-onejudge): the role method's own subject admission; a product it would not trust is not there.
+  const admitted = found.listParts().includes('subject') ? await recordedAdmitSubjectV1(options.judgeOn ?? pixels, sourceSha256) : true;
+  options.signal?.throwIfAborted();
+  const atlas = recordedAdmittedAtlasV1(found, admitted);
   let context = buildRecordedStepContextV1(document, null, atlas);
   const checksPeople = recordedPeopleCheckNeededV1(compiled);
   // Only an automation with the person rule reads the check, so every other automation binds exactly as before.
@@ -203,15 +217,17 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
 /** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
 export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV1, input: RecordedReplayDraftInputV1,
   options: RecordedReplayDraftOptionsV1 = {}, checkPeople?: RecordedPeopleCheckerV1): Promise<RecordedReplayDraftPhotoV1> {
-  const { pixels, photoSize } = input;
-  // The same people answer the project run uses (rec-people), so Try on and the run agree.
+  const { pixels, photoSize, working } = input;
+  // The same people answer the project run uses (rec-people), so Try on and the run agree: on the working-size copy
+  // when there is one, as the run checks its working frame, not on the thumbnail.
   let peopleChecked = input.peopleChecked ?? options.peopleChecked;
   if (peopleChecked === undefined && checkPeople && recordedPeopleCheckNeededV1(compileRecordedForReplayV1(automation))) {
-    try { peopleChecked = await checkPeople(pixels, options.signal); } catch { peopleChecked = 'unavailable'; }
+    try { peopleChecked = await checkPeople(working ?? pixels, options.signal); } catch { peopleChecked = 'unavailable'; }
     options.signal?.throwIfAborted();
   }
   const { replay, after, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
-    { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}) });
+    { ...options, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}),
+      ...(working ? { judgeOn: working } : {}) });
   const failed = new Map<string, string>();
   for (const entry of replay.binding.preconditions) {
     if (!entry.ok && entry.reason !== null && !failed.has(entry.stepId)) failed.set(entry.stepId, RECORDED_HOLD_REASON_COPY[entry.reason]);

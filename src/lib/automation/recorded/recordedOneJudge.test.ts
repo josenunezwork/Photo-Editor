@@ -1,0 +1,185 @@
+// One judge (rec-onejudge): Try on, the per-photo runner and the project role method decide "the product" the same
+// way. Synthetic scenes only (generated shapes, no photos).
+import { describe, expect, it, vi } from 'vitest';
+
+import { prepareProjectRoleSample } from '@/lib/automation/generalImage/projectMethodSynthesis';
+import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
+import type { RecordedAutomationV1, RecordedConstraintV1, RecordedStepV1 } from './recordedAutomationTypes';
+import { recordedBatchRouteV1, toProjectRoleMethodProgram } from './recordedBatch';
+import { boxPainter } from './recordedDocumentRender.test';
+import { runRecordedProjectBatchV1, type RecordedProjectRasterV1, type RecordedProjectRunRowV1 } from './recordedProjectRun';
+import { compileRecordedForReplayV1 } from './recordedReplayPlan';
+import * as roleAtlas from './recordedRoleAtlas';
+import type { RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { recordedReplayDraftPhotoV1 } from './useRecordedReplayDraft';
+
+type Px = readonly [number, number, number];
+const BACKDROP: Px = [244, 244, 244];
+const PRODUCT: Px = [40, 70, 130];
+const INK: Px = [30, 30, 30];
+const S = 960;
+
+class Scene {
+  readonly data: Uint8Array;
+  constructor(readonly width = S, readonly height = S) {
+    this.data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) this.data.set([...BACKDROP, 255], i * 4);
+  }
+  rect(x0: number, y0: number, x1: number, y1: number, c: Px): this {
+    const { width: w, height: h } = this;
+    for (let y = Math.round(y0 * h); y < Math.round(y1 * h); y++) for (let x = Math.round(x0 * w); x < Math.round(x1 * w); x++) this.data.set([...c, 255], (y * w + x) * 4);
+    return this;
+  }
+  ellipse(cx: number, cy: number, rx: number, ry: number, c: Px): this {
+    const { width: w, height: h } = this;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const dx = (x / w - cx) / rx, dy = (y / h - cy) / ry;
+      if (dx * dx + dy * dy <= 1) this.data.set([...c, 255], (y * w + x) * 4);
+    }
+    return this;
+  }
+  sample(): RecordedRoleSampleV1 { return { width: this.width, height: this.height, data: this.data }; }
+}
+
+/** Box-filter downscale to a long edge (Try on's thumbnail and working copy). */
+function shrink(src: RecordedRoleSampleV1, edge: number): RecordedRoleSampleV1 {
+  const scale = Math.min(1, edge / Math.max(src.width, src.height));
+  const w = Math.max(1, Math.round(src.width * scale)), h = Math.max(1, Math.round(src.height * scale));
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const x0 = Math.floor((x * src.width) / w), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * src.width) / w));
+    const y0 = Math.floor((y * src.height) / h), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * src.height) / h));
+    const sum = [0, 0, 0, 0];
+    for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) for (let c = 0; c < 4; c++) sum[c]! += src.data[(yy * src.width + xx) * 4 + c]!;
+    for (let c = 0; c < 4; c++) out[(y * w + x) * 4 + c] = Math.round(sum[c]! / ((x1 - x0) * (y1 - y0)));
+  }
+  return { width: w, height: h, data: out };
+}
+
+const brighten = {
+  id: 's1', say: 'Brighten the product', from: { historyIndex: 1, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+  literal: { id: 's1', kind: 'adjust', intent: 'Brighten', where: { role: 'subject' }, node: { type: 'brightness-contrast', params: { brightness: 0.4 } } },
+  binding: { kind: 'role', where: { role: 'subject' } }, status: 'decided',
+} as unknown as RecordedStepV1;
+const textUnder = {
+  id: 't', say: 'Add text under the product', from: { historyIndex: 2, producer: 'operator-add-text' }, kind: 'document',
+  literal: { type: 'add-text-layer', text: { content: 'SALE', fontSize: 48 } },
+  binding: { kind: 'anchor', of: { role: 'subject' }, anchor: 'bottom', offsetX: 0, offsetY: 0.06, size: 0.5 }, status: 'decided',
+} as unknown as RecordedStepV1;
+const automation = (steps: readonly RecordedStepV1[], constraints: readonly RecordedConstraintV1[] = []): RecordedAutomationV1 => ({
+  schema: 'recorded-automation-v1', id: 'a', name: 'T', createdAt: '2026-12-12T00:00:00.000Z', steer: null, constraints, steps,
+});
+const raster = (s: RecordedRoleSampleV1) => ({ width: s.width, height: s.height, data: Uint8Array.from(s.data) });
+
+const scenes = {
+  plain: () => new Scene().rect(0.3, 0.25, 0.7, 0.75, PRODUCT),
+  shadowBeside: () => new Scene().rect(0.3, 0.25, 0.6, 0.75, PRODUCT).ellipse(0.78, 0.72, 0.1, 0.03, [150, 150, 150]),
+  reflectionBelow: () => new Scene().rect(0.35, 0.1, 0.65, 0.5, PRODUCT).rect(0.35, 0.62, 0.65, 0.95, [170, 180, 200]),
+  whiteLabelBand: () => new Scene().rect(0.3, 0.2, 0.7, 0.8, PRODUCT).rect(0.3, 0.45, 0.7, 0.55, [244, 244, 244]),
+  lidBeside: () => new Scene().rect(0.15, 0.25, 0.5, 0.75, PRODUCT).ellipse(0.75, 0.68, 0.1, 0.07, PRODUCT),
+};
+function captioned(): Scene {
+  const c = new Scene().rect(0.3, 0.15, 0.7, 0.6, PRODUCT);
+  for (let i = 0; i < 24; i++) c.rect(0.2 + i * 0.025, 0.86, 0.215 + i * 0.025, 0.89, INK);
+  return c;
+}
+const crumb = () => new Scene().rect(0.3, 0.15, 0.7, 0.6, PRODUCT).rect(0.1, 0.94, 0.112, 0.952, [90, 90, 90]);
+
+async function runOne(auto: RecordedAutomationV1, photo: RecordedRoleSampleV1) {
+  let out = null as { row: RecordedProjectRunRowV1; raster: RecordedProjectRasterV1 | null } | null;
+  await runRecordedProjectBatchV1(auto, ['p'], async () => photo, (row, r) => { out = { row, raster: r }; }, undefined, { textPainter: boxPainter() });
+  return out!;
+}
+const at = (r: { width: number; data: ArrayLike<number> }, fx: number, fy: number) => {
+  const i = (Math.round(fy * S) * r.width + Math.round(fx * S)) * 4;
+  return [r.data[i], r.data[i + 1], r.data[i + 2]];
+};
+
+describe('one judge for "the product" (rec-onejudge)', () => {
+  it('Try on (thumbnail, and with a working copy) and the per-photo runner hold exactly the photos the role method holds', async () => {
+    const auto = automation([brighten]);
+    const compiled = compileRecordedForReplayV1(auto);
+    expect(recordedBatchRouteV1(compiled)).toBe('role-method');
+    const program = toProjectRoleMethodProgram(compiled)!;
+    const admit = vi.spyOn(roleAtlas, 'recordedAdmitSubjectV1');
+    const seen: Record<string, string> = {};
+    const expected: Record<string, string> = {};
+    for (const [name, make] of Object.entries(scenes)) {
+      const full = make().sample();
+      const role = await prepareProjectRoleSample(program, { photoId: name, source: raster(full), peopleChecked: 'clear' });
+      const verdict = role.raster ? 'applies' : 'held';
+      const thumbOnly = await recordedReplayDraftPhotoV1(auto, { photoId: name, name, pixels: shrink(full, 160) });
+      const withWorking = await recordedReplayDraftPhotoV1(auto, { photoId: name, name, pixels: shrink(full, 160), working: shrink(full, 768), photoSize: { width: S, height: S } });
+      const runner = await runOne(auto, full);
+      seen[name] = [thumbOnly.steps[0]!.ok, withWorking.steps[0]!.ok, runner.row.holds.length === 0].map((ok) => (ok ? 'applies' : 'held')).join(' ');
+      expected[name] = [verdict, verdict, verdict].join(' ');
+    }
+    expect(seen).toEqual(expected);
+    // The role method holds the four doubtful scenes and runs the plain one; all three recorded paths follow it.
+    expect(Object.values(expected)).toEqual(['applies applies applies', ...Array(4).fill('held held held')]);
+    // The admission ran once per photo on each recorded path; the working copy is the frame it judged.
+    expect(admit).toHaveBeenCalledTimes(3 * Object.keys(scenes).length);
+    expect(admit.mock.calls.some(([sample]) => sample.width === 768)).toBe(true);
+    admit.mockRestore();
+  });
+
+  it('a held product reads as the role method reads it: "Couldn\'t find the product"', async () => {
+    const tried = await recordedReplayDraftPhotoV1(automation([brighten]), { photoId: 'p', name: 'p', pixels: shrink(scenes.shadowBeside().sample(), 160) });
+    expect(tried.steps[0]).toMatchObject({ ok: false, reason: RECORDED_HOLD_REASON_COPY['part-missing'] });
+  });
+
+  it('"Brighten the product" leaves a caption under the product alone in the per-photo runner, as the role method does', async () => {
+    const photo = captioned().sample();
+    const auto = automation([brighten]);
+    const role = await prepareProjectRoleSample(toProjectRoleMethodProgram(compileRecordedForReplayV1(auto))!, { photoId: 'p', source: raster(photo), peopleChecked: 'clear' });
+    const runner = await runOne(auto, photo);
+    expect(role.raster).not.toBeNull();
+    expect(runner.raster).not.toBeNull();
+    const glyph = [0.2075, 0.875] as const;
+    expect(at(role.raster!, ...glyph)).toEqual([...INK]);
+    expect(at(runner.raster!, ...glyph)).toEqual([...INK]);
+    // The product itself is still brightened.
+    expect(at(runner.raster!, 0.5, 0.4)).not.toEqual([...PRODUCT]);
+  });
+
+  it('a caption or a 12 px crumb below the product does not hold "text under the product"', async () => {
+    const auto = automation([textUnder]);
+    const holds = async (scene: Scene) => (await runOne(auto, scene.sample())).row.holds.map((h) => RECORDED_HOLD_REASON_COPY[h.reason]);
+    expect({ plain: await holds(new Scene().rect(0.3, 0.15, 0.7, 0.6, PRODUCT)), captioned: await holds(captioned()), crumb: await holds(crumb()) })
+      .toEqual({ plain: [], captioned: [], crumb: [] });
+  });
+
+  it('the product mask of a plain photo is the flood mask itself; a caption and a crumb are cut from it', () => {
+    const subjectOf = (scene: Scene) => roleAtlas.recordedRoleAtlasFromPixelsV1(scene.sample()).getMask({ part: 'subject' }, 'working')!;
+    const backdropOf = (scene: Scene) => roleAtlas.recordedRoleAtlasFromPixelsV1(scene.sample()).getMask({ part: 'backdrop' }, 'working')!;
+    const alpha = new Uint8Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (x >= 0.3 * S && x < 0.7 * S && y >= 0.25 * S && y < 0.75 * S) alpha[y * S + x] = 255;
+    expect(roleAtlas.recordedDominantSubjectV1(alpha, S, S)).toBe(alpha);
+    const plain = subjectOf(scenes.plain());
+    expect(Array.from(backdropOf(scenes.plain()), (v) => 255 - v)).toEqual(Array.from(plain));
+    for (const scene of [captioned(), crumb()]) {
+      const subject = subjectOf(scene);
+      const backdrop = backdropOf(scene);
+      const cut = subject.reduce((n, v, i) => n + (v === 0 && backdrop[i] === 0 ? 1 : 0), 0);
+      expect(cut).toBeGreaterThan(0); // caption glyphs / crumb: neither product nor backdrop
+      expect(subject[Math.round(0.4 * S) * S + Math.round(0.5 * S)]).toBe(255);
+    }
+  });
+
+  it('a pair of equal products keeps both', () => {
+    const pair = new Scene().rect(0.1, 0.3, 0.4, 0.7, PRODUCT).rect(0.6, 0.3, 0.9, 0.7, PRODUCT).sample();
+    const subject = roleAtlas.recordedRoleAtlasFromPixelsV1(pair).getMask({ part: 'subject' }, 'working')!;
+    expect(subject[Math.round(0.5 * S) * S + Math.round(0.25 * S)]).toBe(255);
+    expect(subject[Math.round(0.5 * S) * S + Math.round(0.75 * S)]).toBe(255);
+  });
+
+  it('Try on runs the people check on the working-size copy when it has one', async () => {
+    const full = scenes.plain().sample();
+    const checked: number[] = [];
+    const checkPeople = async (pixels: RecordedRoleSampleV1) => { checked.push(pixels.width); return 'none' as const; };
+    const auto = automation([brighten], [{ kind: 'hold-if', role: 'person', present: true }]);
+    await recordedReplayDraftPhotoV1(auto, { photoId: 'p', name: 'p', pixels: shrink(full, 160), working: shrink(full, 768) }, {}, checkPeople);
+    await recordedReplayDraftPhotoV1(auto, { photoId: 'q', name: 'q', pixels: shrink(full, 160) }, {}, checkPeople);
+    expect(checked).toEqual([768, 160]);
+  });
+});
