@@ -37,7 +37,7 @@ import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SI
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogIconTile, type DialogChoice } from '@/ui/primitives/dialogParts';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
@@ -1514,7 +1514,7 @@ export function ExportDialog({
   const previewImage = (
     // A viewport no taller than 760 px (1280 × 720) gives the frame 22vh so the whole preview card, its
     // encoded size included, stays above the footer under the preset row; taller viewports keep 28vh.
-    <div className={clsx('relative h-[min(300px,28vh)] min-h-[180px] max-h-[min(300px,28vh)] shrink-0 p-5 [@media(max-height:760px)]:h-[22vh] [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]',
+    <div className={clsx('relative h-[min(340px,34vh)] min-h-[180px] max-h-[min(340px,34vh)] shrink-0 overflow-hidden rounded-floating p-5 shadow-[inset_0_0_0_1px_var(--hairline)] [@media(max-height:760px)]:h-[22vh] [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]',
       previewAt100 ? 'overflow-auto' : 'overflow-hidden')} data-export-preview-frame="true" style={backdropStyle}
       aria-label={canScrollPreview ? EXPORT_FLOW_COPY.actualPixels : undefined}
       role={canScrollPreview ? 'region' : undefined} tabIndex={canScrollPreview ? 0 : undefined}>
@@ -1597,7 +1597,13 @@ export function ExportDialog({
           }}
         >
           <div className={DIALOG_HEADER_CLASS}>
-            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
+            <div className="flex min-w-0 items-center gap-3">
+              <DialogIconTile icon={Download} tone="tool" />
+              <div className="min-w-0">
+                <DialogPrimitive.Title className="truncate text-[15px] font-semibold leading-5 text-primary">{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
+                {documentName ? <p className="truncate text-[12px] leading-4 text-muted" data-export-subtitle="true">{documentName}</p> : null}
+              </div>
+            </div>
             <Tooltip content={EXPORT_IMAGE_COPY.close} {...closeTooltip.tooltip} side="bottom">
               <DialogPrimitive.Close asChild>
                 <IconButton disabled={exporting} label={EXPORT_IMAGE_COPY.close} size="lg">
@@ -1616,15 +1622,15 @@ export function ExportDialog({
               void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
-            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
-              <div className="min-w-0 flex-1 text-[11px] leading-4">
-                <h3 className="font-semibold text-primary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
+            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-1 pt-0">
+              <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-[12px] leading-4">
+                <h3 className="font-medium text-secondary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
                 {source ? <p className="break-words text-secondary">{exportReviewedSourceLabel(source, exportScope)}</p> : null}
                 <p className="text-secondary" role="status">{sourceReason}</p>
               </div>
               {sourceCurrent ? null : <button
                 aria-disabled={exporting}
-                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-wait aria-disabled:opacity-40`}
+                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-wait aria-disabled:opacity-40`}
                 onClick={() => {
                   if (!mountedRef.current || !visit.active || exportAbortRef.current) return;
                   sourceReview.refresh();
@@ -1639,9 +1645,9 @@ export function ExportDialog({
                 className="focus-ring min-h-8 shrink-0 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
             </div> : null}
-            {!successfulCompletion ? <section className="shrink-0 space-y-2 border-b border-border px-4 py-3 [@media(max-height:760px)]:py-2">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-secondary">
-                <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
+            {!successfulCompletion ? <section className="shrink-0 space-y-2 px-5 py-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-secondary">
+                <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'shrink-0')}>{EXPORT_FLOW_COPY.presets}</span>
                 <Select
                   className="min-w-[10rem] flex-1"
                   disabled={exporting || !sourceCurrent}
@@ -1660,34 +1666,34 @@ export function ExportDialog({
                   ]}
                   value={quickPresetIsModified ? 'modified' : shownQuickPreset?.id ?? quickPresetId}
                 />
-                {shownQuickPreset && shownQuickPreset.id !== 'last-used' ? <button type="button" className="focus-ring min-h-9 shrink-0 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
+                {shownQuickPreset && shownQuickPreset.id !== 'last-used' ? <button type="button" className="focus-ring min-h-9 shrink-0 rounded px-2 text-[12px] font-medium text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={exporting || !sourceCurrent || activeDimensions.width === null || activeDimensions.height === null}
                   onClick={saveQuickPreset}>{EXPORT_FLOW_COPY.savePreset}</button> : null}
               </div>
               {presetSaveNotice ? <p className="text-[11px] text-secondary" role="status">{presetSaveNotice}</p> : null}
             </section> : null}
             <div id="export-completion-details" style={successfulCompletion && !completionDetailsOpen ? { display: 'none' } : undefined}
-              className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
+              className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-5 pb-5 pt-3 md:grid-cols-[minmax(0,1fr)_360px]">
               <section
                 aria-label="Live export preview"
-                className={clsx('flex min-w-0 flex-col', 'overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
+                className={clsx('flex min-w-0 flex-col gap-2', '[@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
                 data-export-preview={displayedPreview.status}
               >
-                <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
+                <header className="flex shrink-0 items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="truncate text-[12px] font-semibold text-primary">{documentName ?? 'Document'} preview</div>
+                    <div className="truncate text-[13px] font-medium text-primary">{documentName ?? 'Document'} preview</div>
                     {exportScope === 'active-layer' && activeLayerName ? (
-                      <div className="flex min-w-0 text-[10px] text-secondary" title={activeLayerName}>
+                      <div className="flex min-w-0 text-[11px] text-muted" title={activeLayerName}>
                         <LayerName name={activeLayerName} />
                         <span className="min-w-0 truncate whitespace-pre">{' · ' + summary.encodingText}</span>
                       </div>
                     ) : (
-                      <div className="truncate text-[10px] text-secondary">
+                      <div className="truncate text-[11px] text-muted">
                         {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Active layer' : 'Whole image'} · {summary.encodingText}
                       </div>
                     )}
                   </div>
-                  <span className="numeric shrink-0 rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary">
+                  <span className="numeric shrink-0 rounded-full bg-control-fill px-2.5 py-0.5 text-[11px] font-medium text-secondary">
                     {outputDimensionsText}
                   </span>
                 </header>
@@ -1700,14 +1706,14 @@ export function ExportDialog({
                   restoreSettings={restoreComparisonSettings} visit={visit}
                 >{previewImage}</ExportEncodingComparisonOwner>}
 
-                <div className="space-y-2 border-t border-border bg-panel px-3 py-2">
+                <div className="space-y-2">
                   <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
                     items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels }]}
                     value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
-                  <div className="text-[10px] text-secondary" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
+                  <div className="text-[11px] text-muted" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   {displayedPreview.error ? <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Preview backdrop</span>
+                    <span className={DIALOG_SECTION_LABEL_CLASS}>Preview backdrop</span>
                     <ToggleGroup
                       coarse="floor"
                       items={[
@@ -1723,15 +1729,15 @@ export function ExportDialog({
                   </div>}
                   {/* UX12 — the Source capture card beside it restated the size chip above and the matte choice. */}
                   <div
-                    className="rounded border border-border bg-input px-3 py-2"
+                    className="rounded-floating bg-control-fill px-3 py-2.5"
                     data-export-encoded-bytes={displayedPreview.byteSize ?? 'unavailable'}
                     data-export-estimated-bytes={displayedPreview.byteSize === null ? displayedRegionEstimate ?? undefined : undefined}
                   >
-                    <div className="text-[10px] text-muted">{EXPORT_PREVIEW_FILE_SIZE_LABEL}</div>
-                    <div className="numeric mt-1 text-[15px] font-semibold text-primary">
+                    <div className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_PREVIEW_FILE_SIZE_LABEL}</div>
+                    <div className="numeric mt-1 text-[20px] font-semibold leading-6 text-primary">
                       {displayedPreview.byteSize === null ? displayedRegionEstimate === null ? '—' : '≈ ' + formatExportBytes(displayedRegionEstimate) : formatExportBytes(displayedPreview.byteSize)}
                     </div>
-                    <div className="mt-1 text-[10px] leading-4 text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : displayedPreview.byteSize === null && displayedRegionEstimate !== null ? EXPORT_FLOW_COPY.regionEstimate : scopedDimensionsReason ?? displayedPreview.measurementNote}</div>
+                    <div className="mt-1 text-[11px] leading-4 text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : displayedPreview.byteSize === null && displayedRegionEstimate !== null ? EXPORT_FLOW_COPY.regionEstimate : scopedDimensionsReason ?? displayedPreview.measurementNote}</div>
                   </div>
                   <span aria-live="polite" className="sr-only">{previewStatusText}</span>
                 </div>
