@@ -286,6 +286,8 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
               data-color-picker-alpha=""
               onKeyDown={onAlphaKey}
               role="slider"
+              // A finer checker than the canvas one, so a 12px strip still reads as transparency.
+              style={{ backgroundSize: '8px 8px', backgroundPosition: '0 0, 0 4px, 4px -4px, -4px 0' }}
               tabIndex={0}
               {...alphaPointer}
             >

@@ -63,9 +63,10 @@ export function ColorSwatch({ alpha = false, className, description, disabled = 
           aria-disabled={reason ? 'true' : undefined}
           aria-label={hideLabel ? label : undefined}
           className={clsx(
-            'focus-ring relative h-[22px] w-[22px] shrink-0 rounded-[7px] p-[3px] shadow-[inset_0_0_0_1px_var(--hairline)] transition-shadow duration-[var(--motion-fast)]',
-            disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer hover:shadow-[inset_0_0_0_1px_var(--control-track)]',
-            open && 'shadow-[inset_0_0_0_1.5px_var(--accent)] hover:shadow-[inset_0_0_0_1.5px_var(--accent)]',
+            'focus-ring relative h-[22px] w-[22px] shrink-0 rounded-[7px] p-[3px] transition-shadow duration-[var(--motion-fast)]',
+            disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
+            // One ring at a time: accent while the picker is open, hairline (track on hover) otherwise.
+              open ? 'shadow-[inset_0_0_0_1.5px_var(--accent)]' : clsx('shadow-[inset_0_0_0_1px_var(--hairline)]', !disabled && 'hover:shadow-[inset_0_0_0_1px_var(--control-track)]'),
           )}
           data-color-swatch=""
           disabled={disabled && !reason}
