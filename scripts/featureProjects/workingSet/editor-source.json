@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "099b21b7b964b809fbeed342a16cbb44e5e21f33",
-  "editorRevision": "099b21b7b964b809fbeed342a16cbb44e5e21f33",
+  "qualifiedBase": "e43c4175165cc17e3091cd39e847142ddc1dfce8",
+  "editorRevision": "e43c4175165cc17e3091cd39e847142ddc1dfce8",
   "files": [
     {
       "path": "index.html",
@@ -16541,8 +16541,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "4db87eece859d438e0bf6c08f250cfcce60338650ad5e62fb90e157288d441b5",
-      "bytes": 198044
+      "sha256": "9a78e603a01260c42a1b8beedf1cb931efd937ec15a0f58caac2bbe2a0612a05",
+      "bytes": 198241
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -17081,8 +17081,8 @@
     },
     {
       "path": "src/ui/panels/properties/EffectStackSearch.tsx",
-      "sha256": "053411d50f5339e510622557ad61c26f2329a40ef82a3242560396dfb0ed3dd5",
-      "bytes": 2312
+      "sha256": "c0659c8b5231bb43a27c26a09f7767951d6a2b5d62d782142d3f113283c24b1a",
+      "bytes": 2494
     },
     {
       "path": "src/ui/panels/properties/GradientRampReviewLauncher.tsx",
@@ -17106,8 +17106,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "b29f3a1d7c80bf0818bdc6ef76456f3fe1037eff786fcf05e7ad87fe8813561d",
-      "bytes": 11282
+      "sha256": "738dec60a77cd817bd4066fa6b83aa4056c83a9e263f8238942cd45b16a9caf6",
+      "bytes": 11718
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
@@ -17131,8 +17131,8 @@
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectToolbar.tsx",
-      "sha256": "b09382fa3c9be2467a0acb020073612d324b914c86f8d2cba2a4edcd52386eef",
-      "bytes": 8089
+      "sha256": "4dff39c177ced3289af33a2352e39be7276678c0ad51968c6cbb90164dc4d593",
+      "bytes": 8537
     },
     {
       "path": "src/ui/panels/properties/TextMetricField.tsx",
@@ -17231,8 +17231,8 @@
     },
     {
       "path": "src/ui/panels/properties/effectWorkspaceCopy.ts",
-      "sha256": "7cba93f225ef8f9b94a30633116c80279b5a9d06d29b3c4f4ec152272f00daf2",
-      "bytes": 5422
+      "sha256": "c9ccc2fea6e9d06ed8010690a2e49c50405b859014667e932ad174ed133995a1",
+      "bytes": 6014
     },
     {
       "path": "src/ui/panels/properties/gradientRampReviewCopy.ts",
