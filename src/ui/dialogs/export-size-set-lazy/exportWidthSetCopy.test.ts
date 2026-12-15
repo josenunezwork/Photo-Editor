@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EXPORT_WIDTH_SET_COPY, exportWidthSetApplied, exportWidthSetBadEntry, exportWidthSetTooMany, exportWidthSetUnattainable, exportWidthSetUpscale,
+  EXPORT_WIDTH_SET_COPY, exportWidthSetApplied, exportWidthSetBadEntry, exportWidthSetChangesSummary, exportWidthSetTooMany, exportWidthSetUnattainable, exportWidthSetUpscale,
 } from './exportWidthSetCopy';
 import { reviewExportWidthSet } from './exportWidthSetModel';
 import type { ExportWidthSetContext } from '@/ui/dialogs/ExportWidthSetOwner';
@@ -12,7 +12,7 @@ const JARGON = /native|gesture|commit|retire|receipt|comparison|unattainable|que
 describe('width set copy', () => {
   it('uses plain words', () => {
     const all = [...Object.values(EXPORT_WIDTH_SET_COPY), ...Object.values(EXPORT_WIDTH_SET_OWNER_COPY),
-      exportWidthSetUnattainable(640, 480), exportWidthSetApplied(3)];
+      exportWidthSetUnattainable(640, 480), exportWidthSetApplied(3), exportWidthSetChangesSummary(1, 3)];
     for (const text of all) expect(text).not.toMatch(JARGON);
   });
   it('keeps the agreed lines', () => {
