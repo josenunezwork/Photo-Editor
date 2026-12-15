@@ -9,7 +9,7 @@ import type { PlatformNotifySection } from '@/lib/platform/host/platformHost';
 
 export const SCHEDULED_RUN_NOTICE_COPY = {
   startedTitle: 'Scheduled run started',
-  startedBody: 'Return to GIMPshop Web to follow it.',
+  startedBody: 'Return to GIMPshop to follow it.',
   notStartedTitle: 'A scheduled run did not start',
   notStartedBody: 'The saved Look changed or another run was running. Open the project to start it.',
   missedTitle: 'A scheduled run was missed',
