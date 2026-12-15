@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import { FileImage, History, Trash2 } from 'lucide-react';
-import { Dialog } from '@/ui/primitives';
+import { Checkbox, Dialog } from '@/ui/primitives';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { RecoveryReviewInventory, RecoveryReviewRow } from '@/ui/canvas/hooks/useRecoveryReview';
@@ -141,23 +141,38 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                 <span className="text-[11px] text-secondary">{copy.selectedCount(selectedCount)}</span>
               </div> : null}
               <ul aria-label={copy.identities} className="space-y-2">
-                {rows.map((row) => <li className={'rounded-floating border bg-control-fill transition-colors duration-[var(--motion-fast)] ease-pro ' + (row.selected ? 'border-accent bg-accent-surface' : 'border-transparent hover:bg-control-fill-hover')} key={row.key}>
-                  <label className="flex min-h-12 items-center gap-3 px-3 py-2 [@media(pointer:coarse)]:min-h-11">
-                    {choosing ? <input
-                      aria-label={copy.selectionLabel(row.summary, row.age, row.mayMissLatestEdits, row.newerThanSave)}
-                      aria-disabled={!actionable}
-                      checked={row.selected}
-                      className="focus-ring h-4 w-4 shrink-0 accent-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                      onChange={(event) => { if (actionable) onSelectionChange(rows.filter((candidate) => candidate.key === row.key ? event.currentTarget.checked : candidate.selected).map((candidate) => candidate.key)); }}
-                      type="checkbox"
-                    /> : null}
-                    {docTile}
-                    <span className="min-w-0">
-                      <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
-                      <span className={'mt-0.5 block text-[11px] ' + (row.mayMissLatestEdits || row.newerThanSave ? 'text-warn' : 'text-muted')}>{copy.autosave(row.age, row.mayMissLatestEdits, row.newerThanSave)}</span>
-                    </span>
-                  </label>
-                </li>)}
+                {rows.map((row) => {
+                  const rowContent = (
+                    <>
+                      {docTile}
+                      <span className="min-w-0">
+                        <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
+                        <span className={'mt-0.5 block text-[11px] ' + (row.mayMissLatestEdits || row.newerThanSave ? 'text-warn' : 'text-muted')}>{copy.autosave(row.age, row.mayMissLatestEdits, row.newerThanSave)}</span>
+                      </span>
+                    </>
+                  );
+                  return (
+                    <li className={'rounded-floating border bg-control-fill transition-colors duration-[var(--motion-fast)] ease-pro ' + (row.selected ? 'border-accent bg-accent-surface' : 'border-transparent hover:bg-control-fill-hover')} key={row.key}>
+                      {choosing ? (
+                        <Checkbox
+                          aria-disabled={!actionable}
+                          aria-label={copy.selectionLabel(row.summary, row.age, row.mayMissLatestEdits, row.newerThanSave)}
+                          checked={row.selected}
+                          className="w-full"
+                          label={<span className="flex min-w-0 items-center gap-3">{rowContent}</span>}
+                          onChange={(event) => {
+                            if (actionable) onSelectionChange(rows.filter((candidate) => candidate.key === row.key ? event.currentTarget.checked : candidate.selected).map((candidate) => candidate.key));
+                          }}
+                          rowClassName={'flex min-h-12 w-full items-center gap-3 px-3 py-2 [@media(pointer:coarse)]:min-h-11' + (!actionable ? ' !cursor-not-allowed' : '')}
+                        />
+                      ) : (
+                        <div className="flex min-h-12 items-center gap-3 px-3 py-2 [@media(pointer:coarse)]:min-h-11">
+                          {rowContent}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </>
           ) : phase === 'loading' ? <p className="text-[12px] text-secondary">{copy.loading}</p>

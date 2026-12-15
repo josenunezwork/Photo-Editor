@@ -2,6 +2,7 @@ import { useId, useRef } from 'react';
 
 import { formatBytes } from '@/lib/document/documentTabs';
 import type { OpenDocumentCloseVisit } from '@/ui/canvas/hooks/useOpenDocumentCloseLauncher';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { SearchInput } from '@/ui/primitives/SearchInput';
 
 import { DOCUMENT_CLOSE_REVIEW_COPY as COPY } from './documentCloseReviewCopy';
@@ -67,12 +68,15 @@ export function OpenDocumentCloseReview({ visit, currentMethod, editIsActive, na
         <h3 className="text-[12px] font-semibold">{COPY.available}</h3>
         <ul className="divide-y divide-border rounded border border-border bg-input">
           {visible.map((fact) => <li key={fact.id}>
-            <label className="flex min-h-11 cursor-pointer items-start gap-3 p-3 hover:bg-hover">
-              <input aria-label={COPY.choose(fact.ordinal, fact.name)} checked={state.chosen.includes(fact.id)}
-                className="focus-ring mt-1 h-4 w-4 shrink-0 accent-[var(--accent)]"
-                disabled={state.composing} onChange={() => workflow.choose(fact.id)} type="checkbox" />
-              <span className="min-w-0 flex-1"><TabFacts fact={fact} /></span>
-            </label>
+            <Checkbox
+              aria-label={COPY.choose(fact.ordinal, fact.name)}
+              checked={state.chosen.includes(fact.id)}
+              className="w-full"
+              disabled={state.composing}
+              label={<TabFacts fact={fact} />}
+              onChange={() => workflow.choose(fact.id)}
+              rowClassName="flex min-h-11 w-full items-start gap-3 p-3 hover:bg-hover [&>input]:mt-1"
+            />
           </li>)}
         </ul>
         {visible.length === 0 ? <p className="text-[12px] text-secondary">{COPY.noMatches}</p> : null}
