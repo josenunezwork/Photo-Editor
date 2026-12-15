@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ad486b5e940c62d0f87dd42552cd628cb15367ac",
-  "editorRevision": "ad486b5e940c62d0f87dd42552cd628cb15367ac",
+  "qualifiedBase": "a20223b5c3c9732e37a5dbd8302d54f159ee730c",
+  "editorRevision": "a20223b5c3c9732e37a5dbd8302d54f159ee730c",
   "files": [
     {
       "path": "index.html",
@@ -15496,8 +15496,8 @@
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.tsx",
-      "sha256": "2765b222d12c3d17f9a882e459ef86a847f3d2c200ef1ec85317d753bf94655d",
-      "bytes": 6851
+      "sha256": "c3f855a9ef17770919583d3f8ba817d36de2eb3f12dbf5fa444699c527ccf9d8",
+      "bytes": 12182
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
