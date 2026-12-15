@@ -8,9 +8,7 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import {
   DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
   DialogDetails,
-  type DialogFact,
 } from '@/ui/primitives/dialogParts';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
@@ -43,22 +41,34 @@ const DIALOG_SUBMIT_REASON_CLASS =
 
 const UNCHANGED_REASON = 'Change the width or height first.';
 
-function buildSizeSummaryFacts(sizeHint: string): DialogFact[] {
+interface SizeSummaryFact {
+  label: string;
+  tone: 'muted' | 'warn';
+  value?: string;
+}
+
+function formatSizeTransition(part: string): string {
+  // canvasResizeSummary / imageScaleSummary repeat "px" on both sides;
+  // keep a single trailing unit when both dimensions are in pixels.
+  return part.replace(/\s+px(\s*→\s*.+\s+px)$/u, '$1');
+}
+
+function buildSizeSummaryFacts(sizeHint: string): SizeSummaryFact[] {
   const parts = sizeHint.split(' · ').map((part) => part.trim()).filter(Boolean);
   const shrinking = parts.some((part) => /-\d+\s*[WH]/u.test(part));
 
-  return parts.map((part): DialogFact => {
+  return parts.map((part): SizeSummaryFact => {
     if (part.includes('→')) {
       return {
         label: 'Size',
-        tone: shrinking ? 'warn' : 'success',
-        value: part,
+        tone: shrinking ? 'warn' : 'muted',
+        value: formatSizeTransition(part),
       };
     }
 
     if (/^[+-]?\d+\s*W,\s*[+-]?\d+\s*H$/u.test(part) || part === 'Delta unknown') {
       return {
-        label: shrinking ? 'Crops canvas' : 'Delta',
+        label: shrinking ? 'Crops canvas' : 'Change',
         tone: shrinking ? 'warn' : 'muted',
         value: part,
       };
@@ -383,7 +393,40 @@ export function SizeOnlyDialog({
         ) : null}
         {sizeHint ? (
           <DialogDetails defaultOpen summary={summaryLabel}>
-            <DialogChecklist facts={summaryFacts} label={summaryLabel} />
+            {/* Plain label/value fact rows: no checklist icons that could read as choices. */}
+            <ul
+              aria-label={summaryLabel}
+              className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill py-0.5"
+            >
+              {summaryFacts.map((fact, index) => (
+                <li
+                  className="flex min-h-8 items-center justify-between gap-3 px-3 py-1.5 text-[12px]"
+                  data-fact-tone={fact.tone}
+                  key={`${fact.label}-${index.toString()}`}
+                >
+                  <span
+                    className={
+                      fact.tone === 'warn'
+                        ? 'min-w-0 text-warn'
+                        : fact.value
+                          ? 'min-w-0 text-secondary'
+                          : 'min-w-0 text-primary'
+                    }
+                  >
+                    {fact.label}
+                  </span>
+                  {fact.value ? (
+                    <span
+                      className={`numeric shrink-0 tabular-nums ${
+                        fact.tone === 'warn' ? 'font-medium text-warn' : 'text-primary'
+                      }`}
+                    >
+                      {fact.value}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           </DialogDetails>
         ) : null}
       </form>
