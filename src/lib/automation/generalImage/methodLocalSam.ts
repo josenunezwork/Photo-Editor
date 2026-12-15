@@ -13,7 +13,7 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, analyzeLocalMethodPhotoMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte,
-  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, setsAsideCornerMarks, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
+  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, setsAsideCornerMarks, judgeGivenBackPlates, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, type CapabilityExclusionMaskOutcome, type LocalMethodPhotoAnalysis, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import { SCENE_MODEL_LIMITS } from './sceneModelTypes';
@@ -348,9 +348,11 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     && validatedMark.mark?.onPlainBackground === true;
   let busyScene = null as BusySubjectSceneEvidence | null;
   let hasPerson = false;
-  const classical = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped, markCleared ? validatedMark.mark : null,
+  const read = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped, markCleared ? validatedMark.mark : null,
     options.photoAnalysis?.working(cleanSource, bound.pixelDigest, cleanedPixels ?? null),
     options.onSceneEvidence ? scene => { busyScene = scene; } : undefined, setAsideMarks);
+  const classical = { ...read, evidence: judgeGivenBackPlates(read.evidence, read.working,
+    artifact.helpers.some(helper => helper.op === 'background-fill') ? artifact.targetProfile.background : null) };
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
   const outcome = (

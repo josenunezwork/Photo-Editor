@@ -31,6 +31,7 @@ import { measureMaxSourceEdgeContact, measureSourceEdgeContacts } from '@/lib/ma
 import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1, restorePunchedLabels } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { measureStudioRimAgreement, studioBaseHasResidual, STUDIO_GLASS_MIN_RIM_AGREEMENT } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
+import { srgb8ToLab } from '@/lib/marketplace/color';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { admitBrandMarkInk } from './logoPlacement';
 import { METHOD_CLIPPED_CONTACT, VISIBLE_INK_FLOOR } from './methodLocalFraming';
@@ -79,6 +80,8 @@ export interface LocalSubjectEvidence {
   readonly cornerMarksSetAside?: number;
   /** A source-alpha cut-out trimmed to its own outline (matte on all four frame edges): framed whole, never as source-clipped. */
   readonly trimmedCutout?: true;
+  /** The outline reads as one product only because punched-out plates were given back to it (see `judgeGivenBackPlates`). */
+  readonly platesGivenBack?: true;
 }
 
 export function resampleSubjectExcludedMasks(
@@ -370,7 +373,9 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (!reason && clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   const assess = route === STUDIO_GLASS_SUBJECT_ROUTE ? assessSubjectMattePlacementV1 : assessSubjectMatteConfidenceV1;
   const unreliable = (subjectAlpha: Uint8Array) => assess({ width, height, rgba, subjectAlpha, method, hasFace: false }) === 'low';
-  if (!reason && route === 'plain-background') alpha = restorePunchedLabels(width, height, alpha, rgba) ?? alpha;
+  const restored = !reason && route === 'plain-background' ? restorePunchedLabels(width, height, alpha, rgba) : null;
+  const platesGivenBack = !!restored && unreliable(alpha);
+  if (restored) alpha = restored;
   if (!reason && !hasAlpha && unreliable(alpha)) reason = 'not-separated';
   if (!reason && !clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   let full: Uint8Array | null = null;
@@ -382,7 +387,27 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   return result({ alpha: full,
     confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact,
     ...(markAside && !reason ? { cornerMarksSetAside: markAside.pieces } : {}),
-    ...(trimmedCutout && !reason ? { trimmedCutout: true as const } : {}) });
+    ...(trimmedCutout && !reason ? { trimmedCutout: true as const } : {}),
+    ...(platesGivenBack && !reason ? { platesGivenBack: true as const } : {}) });
+}
+
+/** A new background this near the old one (CIELAB) hides whether a patch of the old one is a plate or a gap. */
+const PLATE_BACKDROP_MATCH = 5;
+
+/**
+ * Plates a few pixels high are given back to an outline on their shape alone. On the old backdrop's own colour a wrong
+ * guess cannot be seen; on any other it can, so there such an outline stays as unseparated as it was without them.
+ * `background` is the new background as `#rrggbb`, or null when the photo keeps its own.
+ */
+export function judgeGivenBackPlates(evidence: LocalSubjectEvidence, working: ReturnType<typeof localMethodWorkingSource>, background: string | null): LocalSubjectEvidence {
+  if (!evidence.platesGivenBack) return evidence;
+  const { platesGivenBack: _given, ...settled } = evidence;
+  const old = background ? cutoutBorderStatistics(working)?.mean : null;
+  if (!background || !old) return settled;
+  const [r, g, b] = [1, 3, 5].map(k => parseInt(background.slice(k, k + 2), 16));
+  const to = srgb8ToLab(r!, g!, b!), from = srgb8ToLab(old[0]!, old[1]!, old[2]!);
+  return Math.hypot(to.l - from.l, to.a - from.a, to.b - from.b) <= PLATE_BACKDROP_MATCH ? settled
+    : { ...settled, alpha: null, confidence: 0, reason: 'not-separated' };
 }
 
 /**

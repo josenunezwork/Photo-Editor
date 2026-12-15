@@ -235,8 +235,6 @@ const RIM_HALO_MAX_GAIN = 1.35;
 const RIM_HALO_MAX_SPREAD = 0.1;
 const RIM_HALO_MIN_BACKDROP_CHANGE = 0.1;
 const BODY_ALTERED_LEVELS = 16, BODY_ALTERED_SHARE = 0.005;
-const ENCLOSED_BACKDROP_CONTRAST = 0.75;
-const ENCLOSED_BACKDROP_OPEN = 0.1;
 const COMPASS_DIRS = [
   [-1, 0], [1, 0], [0, -1], [0, 1],
   [-1, -1], [1, -1], [-1, 1], [1, 1],

@@ -635,9 +635,7 @@ function referenceDecontaminate(input: {
 }
 
 /** Share of a patch's surround that must be product, clearly unlike the backdrop, for the patch to be a see-through gap. */
-const ENCLOSED_BACKDROP_CONTRAST = 0.75;
 /** Share of a patch's surround that may lie outside the outline before it stops counting as enclosed. */
-const ENCLOSED_BACKDROP_OPEN = 0.1;
 
 /**
  * Finds backdrop seen through a gap the outline closed over: a mug's handle, the loop of a strap. Such a patch

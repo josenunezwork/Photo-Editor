@@ -4,7 +4,7 @@ import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { runLocalMethod } from './methodLocalRunner';
-import { deriveClassicalSubject, type ValidatedLocalMethodMark } from './methodLocalSubject';
+import { deriveClassicalSubject, judgeGivenBackPlates, type ValidatedLocalMethodMark } from './methodLocalSubject';
 
 type Rgb = readonly [number, number, number];
 type Photo = { width: number; height: number; rgba: Uint8Array };
@@ -117,21 +117,12 @@ describe.each([['white', 255, 190], ['grey', 200, 120], ['dark', 40, 130]] as co
   });
 });
 
-it('gives a tiny name plate back to the outline a Look uses', () => {
-  const p = photo(320, 320, grey(255));
-  rect(p, 70, 40, 180, 240, grey(190));
-  for (let c = 0; c < 3; c++) rect(p, 100 + c * 50, 90, 8, 4, grey(255));
-  const { evidence } = deriveClassicalSubject(saved(p, 85));
-  expect(evidence.reason).toBeNull();
-  for (let c = 0; c < 3; c++) expect(evidence.alpha![92 * 320 + 104 + c * 50]).toBe(255);
-});
-
-it('finishes a Look with the product where it would be without the specks', async () => {
+async function studioLook(background: string) {
   const catalog = await localMethodCatalog();
-  const look = {
+  return {
     schema: 'general-image-method-v6', name: 'White studio', purpose: 'White background and centred product', appliesWhen: 'One complete product', excludes: 'Ambiguous scenes', guidance: '', parameters: [], referenceSlots: [],
     artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null,
-      targetProfile: { width: 320, height: 320, background: '#ffffff', tone: { mode: 'preserve' }, shadow: 'keep' }, limits: catalog.limits, maxEnlargement: 1.25,
+      targetProfile: { width: 320, height: 320, background: background, tone: { mode: 'preserve' }, shadow: 'keep' }, limits: catalog.limits, maxEnlargement: 1.25,
       helpers: [
         { ...await localMethodIdentity('subject-evidence'), policy: 'plain-or-admitted-matte' },
         { ...await localMethodIdentity('frame-subject'), margin: 0.15 },
@@ -143,6 +134,51 @@ it('finishes a Look with the product where it would be without the specks', asyn
         { ...await localMethodIdentity('output-size'), scope: 'output', unit: 'pixels', required: true },
       ], onCheckFailure: 'needs-check' },
   };
+}
+
+describe('tiny name plates the cut-out punched out', () => {
+  // A bank of doors seen at a slight angle, each with an 8x3 px plate, drawn at 8x8 samples a pixel.
+  const p = photo(240, 240, grey(255));
+  rect(p, 40, 20, 160, 200, grey(190));
+  for (let y = 30; y < 190; y++) for (let x = 45; x < 189; x++) {
+    let cover = 0;
+    for (let k = 0; k < 64; k++) {
+      const u = (x + (k % 8 + 0.5) / 8 - 45) % 24 - 12.3, v = (y + (Math.floor(k / 8) + 0.5) / 8 - 30) % 24 - 12.4;
+      if (Math.abs(u) < 4 && Math.abs(v + u * 0.15) < 1.5) cover += 1 / 64;
+    }
+    rect(p, x, y, 1, 1, grey(Math.round(190 + 65 * cover)));
+  }
+  const { evidence, working } = deriveClassicalSubject(p);
+
+  it('are given back to the outline, which says it depends on them', () => {
+    expect([evidence.reason, evidence.platesGivenBack]).toEqual([null, true]);
+    for (let c = 0; c < 6; c++) expect(evidence.alpha![42 * 240 + 57 + c * 24]).toBe(255);
+  });
+
+  it.each([['white', '#ffffff'], ['nearly white', '#f7f7f7'], ['the photo\'s own background', null]])('are enough on %s', (_name, background) => {
+    const judged = judgeGivenBackPlates(evidence, working, background);
+    expect([judged.reason, judged.alpha === evidence.alpha, judged.platesGivenBack]).toEqual([null, true, undefined]);
+  });
+
+  it.each(['#e0e0e0', '#2f4858', '#000000'])('are not enough on %s, where a wrong guess would show', background => {
+    const judged = judgeGivenBackPlates(evidence, working, background);
+    expect([judged.reason, judged.alpha]).toEqual(['not-separated', null]);
+  });
+
+  it('leave an outline alone that never needed them', () => {
+    const plain = { ...evidence, platesGivenBack: undefined };
+    expect(judgeGivenBackPlates(plain, working, '#000000')).toBe(plain);
+  });
+
+  it.each([['#ffffff', []], ['#000000', ['not-separated']]] as const)('decide a whole Look on %s', async (background, failures) => {
+    const run = await runLocalMethod(await studioLook(background), { ...p, identity: 'plates', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' });
+    expect(run.receipt.failures).toEqual(failures);
+  });
+});
+
+
+it('finishes a Look with the product where it would be without the specks', async () => {
+  const look = await studioLook('#ffffff');
   const run = async (specks: boolean) => {
     const p = photo(320, 320, grey(255));
     rect(p, 90, 30, 130, 250, [40, 70, 120]);

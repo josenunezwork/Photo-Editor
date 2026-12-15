@@ -43,7 +43,8 @@ const HOLD = ['background-residual:outside-method-threshold'];
 
 describe('old backdrop that would show on the new background', () => {
   it.each([['at full size', undefined], ['already in review', 'review']] as const)('holds a blank plate that may be a gap, %s', async (_when, output) => {
-    const run = await runLocalMethod(await look('#2f4858', 900), await source('blank plate'), {}, undefined, undefined, output);
+    const method = await look('#2f4858', 900), photo = await source('blank plate');
+    const run = output ? await runLocalMethod(method, photo, {}, undefined, undefined, output) : await runLocalMethod(method, photo);
     expect([run.status, run.receipt.failures]).toEqual(['needs-check', HOLD]);
   });
 

@@ -4,8 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { estimateStudioSweepField, sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { findEnclosedBackdrop, frameRenderHelpersForTest } from './subjectBackgroundFill';
 
-const ENCLOSED_BACKDROP_CONTRAST = 0.75;
-const ENCLOSED_BACKDROP_OPEN = 0.1;
 
 /** The search as it was before this change (array literal per neighbour, `number[]` stack, sampler call per pixel). */
 function referenceEnclosedBackdrop(input: {

@@ -54,6 +54,7 @@ import {
   deriveClassicalSubject,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
+  judgeGivenBackPlates,
   localMethodWorkingSource,
   methodRequiresSubject,
   resampleAlphaArea,
@@ -1531,6 +1532,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     let subject = requiresSubject ? prepared?.evidence ?? deriveLocalSubjectEvidence(
       cleanSource, admitted, anchorClipped, markCleared ? verifiedPlainMark : null, setAsideMarks,
     ) : null;
+    if (subject?.platesGivenBack) {
+      subject = judgeGivenBackPlates(subject, localMethodWorkingSource(cleanSource),
+        artifact.helpers.some(helper => helper.op === 'background-fill') ? target.background : null);
+    }
 
     // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND
     // independent host checks agree (edge agreement >= 0.85, coverage 0.005..0.80, no frame contact, no person).
