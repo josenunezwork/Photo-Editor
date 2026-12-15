@@ -4,6 +4,7 @@ import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { runLocalMethod } from './methodLocalRunner';
+import { resolveMethodSubject } from './methodLocalSam';
 import { deriveClassicalSubject, judgeGivenBackPlates, type ValidatedLocalMethodMark } from './methodLocalSubject';
 
 type Rgb = readonly [number, number, number];
@@ -168,6 +169,14 @@ describe('tiny name plates the cut-out punched out', () => {
   it('leave an outline alone that never needed them', () => {
     const plain = { ...evidence, platesGivenBack: undefined };
     expect(judgeGivenBackPlates(plain, working, '#000000')).toBe(plain);
+  });
+
+  it('are judged against each Look\'s own background when its evidence was worked out for another', async () => {
+    const source = { ...p, identity: 'plates', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const };
+    const { artifact } = await studioLook('#ffffff');
+    const { evidence: kept } = await resolveMethodSubject(artifact as never, source, {});
+    const on = async (background: string) => (await runLocalMethod(await studioLook(background), { ...source, evidence: kept })).receipt.failures;
+    expect([await on('#ffffff'), await on('#000000')]).toEqual([[], ['not-separated']]);
   });
 
   it.each([['#ffffff', []], ['#000000', ['not-separated']]] as const)('decide a whole Look on %s', async (background, failures) => {

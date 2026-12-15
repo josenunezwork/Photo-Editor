@@ -129,6 +129,8 @@ export interface LocalMethodSource {
      * means no person/animal detector ran). Forwarded to `post-subject` `subject-mask` admission.
      */
     readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
+    /** The matte holds only with given-back plates. Evidence is kept across backgrounds, so the run judges this against its own. */
+    readonly platesGivenBack?: true;
     /** Structured attribution when a capability step refused during `resolveMethodSubject`. */
     readonly failedCapability?: LocalMethodFailedCapability;
   };
@@ -1518,6 +1520,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           reason: input.evidence.refusalReason ?? null,
           route: input.evidence.route ?? 'admitted-matte',
           borderContact: 0,
+          ...(input.evidence.platesGivenBack ? { platesGivenBack: true as const } : {}),
           ...(input.evidence.excludedMasks !== undefined ? { excludedMasks: input.evidence.excludedMasks } : {}),
         };
       }

@@ -13,7 +13,7 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
   admittedMatteConfidence, analyzeLocalMethodPhotoMarks, applyCapabilityExclusionMask, applyCapabilityExclusionToMarkOutcome, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte,
-  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, setsAsideCornerMarks, judgeGivenBackPlates, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
+  countSubjectMattePieces, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, setsAsideCornerMarks, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, type CapabilityExclusionMaskOutcome, type LocalMethodPhotoAnalysis, type PreparedClassicalReader, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import { SCENE_MODEL_LIMITS } from './sceneModelTypes';
@@ -348,16 +348,14 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     && validatedMark.mark?.onPlainBackground === true;
   let busyScene = null as BusySubjectSceneEvidence | null;
   let hasPerson = false;
-  const read = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped, markCleared ? validatedMark.mark : null,
+  const classical = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped, markCleared ? validatedMark.mark : null,
     options.photoAnalysis?.working(cleanSource, bound.pixelDigest, cleanedPixels ?? null),
     options.onSceneEvidence ? scene => { busyScene = scene; } : undefined, setAsideMarks);
-  const classical = { ...read, evidence: judgeGivenBackPlates(read.evidence, read.working,
-    artifact.helpers.some(helper => helper.op === 'background-fill') ? artifact.targetProfile.background : null) };
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
   const outcome = (
     route: string,
-    result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability'>,
+    result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability' | 'platesGivenBack'>,
   ) => {
     if (busyScene) options.onSceneEvidence?.(busyScene, hasPerson, classical.workingAlpha ? initial.borderContact : null);
     let alpha = result.alpha;
@@ -573,7 +571,8 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
   const explicitSelection = subjectOverride && !GENERIC_NOUNS.has(subjectOverride.toLowerCase());
   if (initial.alpha && !classicalReason) {
-    return tryPostSubjectCapability(outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence }));
+    return tryPostSubjectCapability(outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence,
+      ...(initial.platesGivenBack ? { platesGivenBack: true as const } : {}) }));
   }
   if (anchorClipped && classicalReason === 'more-than-one-product') {
     return tryPostSubjectCapability(refuse(initial.route, classicalReason));

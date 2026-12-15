@@ -494,7 +494,8 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const kept = reason ? null : admitted.alpha.slice();
   if (kept && counted) clearSetAsideAtSource(kept, source.width, source.height, counted.aside, width, height);
   return { alpha: kept, confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact,
-    ...(kept && counted ? { cornerMarksSetAside: counted.pieces } : {}) };
+    ...(kept && counted ? { cornerMarksSetAside: counted.pieces } : {}),
+    ...(kept && admitted.platesGivenBack ? { platesGivenBack: true as const } : {}) };
 }
 
 // ── 2. Matte Admission and Consolidation ───────────────────────────────────────
