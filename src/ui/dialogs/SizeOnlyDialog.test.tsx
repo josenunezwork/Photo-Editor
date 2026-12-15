@@ -105,7 +105,7 @@ describe('SizeOnlyDialog coarse-pointer targets', () => {
 });
 
 describe('SizeOnlyDialog change line', () => {
-  function renderWithHint(sizeHint: string | null) {
+  function renderWithHint(sizeHint: string | null, summaryLabel = 'Canvas change', title = 'Canvas Size') {
     render(
       <TooltipProvider>
         <SizeOnlyDialog
@@ -117,8 +117,8 @@ describe('SizeOnlyDialog change line', () => {
           onWidthChange={vi.fn()}
           open
           sizeHint={sizeHint}
-          summaryLabel="Canvas change"
-          title="Canvas Size"
+          summaryLabel={summaryLabel}
+          title={title}
           width={1600}
         />
       </TooltipProvider>,
@@ -131,24 +131,55 @@ describe('SizeOnlyDialog change line', () => {
     expect(screen.queryByText('Canvas change')).toBeNull();
   });
 
-  it('shows the change once there is one inside DialogDetails fact rows', () => {
-    renderWithHint('1600 × 1000 px → 1800 × 1000 px · +200 W, 0 H · Anchor Center');
+  it('shows the change once there is one inside open DialogDetails fact rows without icons', () => {
+    renderWithHint('960 × 720 px → 1200 × 720 px · +240 W, 0 H · Anchor Center');
 
     const summary = screen.getByText('Canvas change');
-    expect(summary.closest('details')).not.toBeNull();
+    const details = summary.closest('details');
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute('open')).toBe(true);
+
     const list = screen.getByRole('list', { name: 'Canvas change' });
-    expect(within(list).getByText('1600 × 1000 px → 1800 × 1000 px')).toBeTruthy();
-    expect(within(list).getByText('+200 W, 0 H')).toBeTruthy();
+    expect(list.querySelectorAll('svg')).toHaveLength(0);
+    expect(within(list).getByText('Size')).toBeTruthy();
+    expect(within(list).getByText('960 × 720 → 1200 × 720 px')).toBeTruthy();
+    expect(within(list).getByText('Change')).toBeTruthy();
+    expect(within(list).getByText('+240 W, 0 H')).toBeTruthy();
+    expect(within(list).getByText('Anchor')).toBeTruthy();
     expect(within(list).getByText('Center')).toBeTruthy();
+    expect(within(list).queryByText('Delta')).toBeNull();
     expect(screen.getByRole('dialog').innerHTML).not.toContain('bg-input');
   });
 
-  it('marks cropping canvas deltas with warning tone', () => {
+  it('renders Image Size summary as open iconless fact rows and preserves unknown source text', () => {
+    renderWithHint('960 × 720 px → 1200 × 900 px · 125% × 125% · Locked ratio', 'New size', 'Image Size');
+
+    const summary = screen.getByText('New size');
+    expect(summary.closest('details')?.hasAttribute('open')).toBe(true);
+    const list = screen.getByRole('list', { name: 'New size' });
+    expect(list.querySelectorAll('svg')).toHaveLength(0);
+    expect(within(list).getByText('960 × 720 → 1200 × 900 px')).toBeTruthy();
+    expect(within(list).getByText('Scale')).toBeTruthy();
+    expect(within(list).getByText('125% × 125%')).toBeTruthy();
+    expect(within(list).getByText('Proportions')).toBeTruthy();
+    expect(within(list).getByText('Locked ratio')).toBeTruthy();
+    cleanup();
+
+    renderWithHint('Unknown size → 1280 × 720 px · Delta unknown · Anchor Top left');
+    const fallbackList = screen.getByRole('list', { name: 'Canvas change' });
+    expect(within(fallbackList).getByText('Unknown size → 1280 × 720 px')).toBeTruthy();
+    expect(within(fallbackList).getByText('Change')).toBeTruthy();
+    expect(within(fallbackList).getByText('Top left')).toBeTruthy();
+  });
+
+  it('marks cropping canvas deltas with warning tone and no icons', () => {
     renderWithHint('1600 × 1000 px → 1400 × 1000 px · -200 W, 0 H · Anchor Center');
 
     const list = screen.getByRole('list', { name: 'Canvas change' });
+    expect(list.querySelectorAll('svg')).toHaveLength(0);
     const warnRows = list.querySelectorAll('[data-fact-tone="warn"]');
     expect(warnRows.length).toBe(2);
+    expect(within(list).getByText('1600 × 1000 → 1400 × 1000 px')).toBeTruthy();
     expect(within(list).getByText('Crops canvas')).toBeTruthy();
     expect(within(list).getByText('-200 W, 0 H')).toBeTruthy();
   });
