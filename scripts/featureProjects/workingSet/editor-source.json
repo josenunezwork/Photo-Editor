@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "212053d34e37c94ae8db68e1b5550ccb973c9be5",
-  "editorRevision": "212053d34e37c94ae8db68e1b5550ccb973c9be5",
+  "qualifiedBase": "1bbfb7ecb3145e9bdc0f67a084abffc864ce99d3",
+  "editorRevision": "1bbfb7ecb3145e9bdc0f67a084abffc864ce99d3",
   "files": [
     {
       "path": "index.html",
@@ -16461,8 +16461,8 @@
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
-      "sha256": "60b61e476a572a1973c2aaae6cad45a3527aa0af72c797270ebe314bd6ebf656",
-      "bytes": 133228
+      "sha256": "cf6aa08c8c2e27e2b35a467a39a95231472165cec9b1dc48359dfe324d86e36e",
+      "bytes": 133379
     },
     {
       "path": "src/ui/panels/ChannelsPanel.tsx",
@@ -17426,8 +17426,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
-      "sha256": "e7dd817b71736b4832ead8b7fd6a5b0c5264cbde9260e0292a43718e5c0b3465",
-      "bytes": 19286
+      "sha256": "b89da004941837bafb577b4197476f0e20bead54a2e1f0be3e4dfa86a24b04f2",
+      "bytes": 19230
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
@@ -17436,13 +17436,13 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationSheet.tsx",
-      "sha256": "f97fa40fe4826571c55db4a87b3d9e7f5085169c759edc507dfa74132a2d5dae",
-      "bytes": 40696
+      "sha256": "15ebfe64a95f9bb3917b9c1b848dc7a8217f21015b5389676eb55be310b03ed3",
+      "bytes": 41154
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx",
-      "sha256": "961bd00f579795c2495771f61bc0b63b9dab61184469c128a5bfccdc0a402851",
-      "bytes": 21790
+      "sha256": "437a6ede77b41b5b201a37a281cb8a944193ef6945e0f79a8a8a4ad1b0397c19",
+      "bytes": 21734
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx",
@@ -18676,8 +18676,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "1b6b4ce4b90386ab50981dd9c7f07951217ece3ad16192727ee1103f8526b713",
-      "bytes": 50313
+      "sha256": "4f740051f69aad35fdad553d20c08236fecc4493f2aa59487520d5da5294db5c",
+      "bytes": 50870
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
