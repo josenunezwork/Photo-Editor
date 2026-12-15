@@ -12,13 +12,14 @@ import {
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { clsx } from 'clsx';
 import {
+  AlignHorizontalJustifyStart,
   ArrowDown,
   ArrowUp,
   Check,
@@ -33,9 +34,12 @@ import {
   FolderPlus,
   Image as ImageIcon,
   ImagePlus,
+  Layers,
+  Loader2,
   Lock,
   MoreHorizontal,
   MoveVertical,
+  Paintbrush,
   Pencil,
   Plus,
   Search,
@@ -43,9 +47,11 @@ import {
   SlidersHorizontal,
   SquareDashed,
   Trash2,
+  TriangleAlert,
   Type,
   Unlock,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
@@ -2574,128 +2580,161 @@ export function LayersPanel() {
             </Tooltip>
           )}
         </div>
-          <Tooltip content={document ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}>
-            <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              aria-disabled={!document || selectedLayerIds.length === 0 || !photographicMergeWorkflow.available || Boolean(photographicMergeWorkflow.presentation) || undefined}
-              onClick={() => { if (document && selectedLayerIds.length > 0 && photographicMergeWorkflow.available && !photographicMergeWorkflow.presentation) photographicMergeWorkflow.open(); }} ref={photographicMergeWorkflow.launcherRef} type="button">{LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.launcher}</button>
-          </Tooltip>
-          {photographicMergeWorkflow.presentation && !PhotographicMergeWorkspace ? (
-            <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={photographicMergeWorkflow.bindContent}>
-              <p role="status">{photographicMergeWorkflow.presentation.loadFailed ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.loadFailed
-                : photographicMergeWorkflow.presentation.message || LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.loading}</p>
-              <button className="focus-ring mt-2 min-h-9 rounded border border-control px-2 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-                onClick={photographicMergeWorkflow.close} type="button">{LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.close}</button>
-            </div>
-          ) : null}
-          {PhotographicMergeWorkspace && photographicMergeWorkflow.presentation?.review ? (
-            <PhotographicMergeWorkspace bindContent={photographicMergeWorkflow.bindContent} documentName={photographicMergeWorkflow.presentation.documentName}
-              key={photographicMergeWorkflow.presentation.id}
-              message={photographicMergeWorkflow.presentation.message} onApply={photographicMergeWorkflow.apply} onClose={photographicMergeWorkflow.close}
-              onPresent={photographicMergeWorkflow.onPresent} onRefresh={photographicMergeWorkflow.refresh}
-              phase={photographicMergeWorkflow.presentation.phase} review={photographicMergeWorkflow.presentation.review} />
-          ) : null}
+          <div className="flex flex-col gap-1" data-layer-workflow-launchers="true">
+            <LayerWorkflowLauncher
+              disabled={!document || selectedLayerIds.length === 0 || !photographicMergeWorkflow.available || Boolean(photographicMergeWorkflow.presentation)}
+              icon={Layers}
+              label={LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.launcher}
+              launcherRef={photographicMergeWorkflow.launcherRef}
+              onOpen={photographicMergeWorkflow.open}
+              tooltip={document ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}
+            />
+            {photographicMergeWorkflow.presentation && !PhotographicMergeWorkspace ? (
+              <LayerWorkflowFallback
+                bindContent={photographicMergeWorkflow.bindContent}
+                closeLabel={LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.close}
+                loadFailed={photographicMergeWorkflow.presentation.loadFailed}
+                message={photographicMergeWorkflow.presentation.loadFailed
+                  ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.loadFailed
+                  : photographicMergeWorkflow.presentation.message || LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.loading}
+                onClose={photographicMergeWorkflow.close}
+              />
+            ) : null}
+            {PhotographicMergeWorkspace && photographicMergeWorkflow.presentation?.review ? (
+              <PhotographicMergeWorkspace bindContent={photographicMergeWorkflow.bindContent} documentName={photographicMergeWorkflow.presentation.documentName}
+                key={photographicMergeWorkflow.presentation.id}
+                message={photographicMergeWorkflow.presentation.message} onApply={photographicMergeWorkflow.apply} onClose={photographicMergeWorkflow.close}
+                onPresent={photographicMergeWorkflow.onPresent} onRefresh={photographicMergeWorkflow.refresh}
+                phase={photographicMergeWorkflow.presentation.phase} review={photographicMergeWorkflow.presentation.review} />
+            ) : null}
 
-          <Tooltip content={document ? LAYER_NAMING_WORKFLOW_COPY.tooltip : LAYER_NAMING_WORKFLOW_COPY.unavailable}>
-            <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              aria-disabled={!document || selectedLayerIds.length === 0 || Boolean(namingWorkflow.presentation) || undefined} onClick={() => { if (document && selectedLayerIds.length > 0 && !namingWorkflow.presentation) namingWorkflow.open(); }}
-              ref={namingWorkflow.launcherRef} type="button">{LAYER_NAMING_WORKFLOW_COPY.launcher}</button>
-          </Tooltip>
-          {namingWorkflow.presentation && !NamingWorkspace ? (
-            <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={namingWorkflow.bindContent}>
-              <p role="status">{namingWorkflow.presentation.loadFailed ? LAYER_NAMING_WORKFLOW_COPY.loadFailed
-                : namingWorkflow.presentation.message || LAYER_NAMING_WORKFLOW_COPY.loading}</p>
-              <button className="focus-ring mt-2 min-h-9 rounded border border-control px-2 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-                onClick={namingWorkflow.close} type="button">{LAYER_NAMING_WORKFLOW_COPY.close}</button>
-            </div>
-          ) : null}
-          {NamingWorkspace && namingWorkflow.presentation?.review ? (
-            <NamingWorkspace bindContent={namingWorkflow.bindContent} documentName={namingWorkflow.presentation.documentName}
-              message={namingWorkflow.presentation.message} onApply={namingWorkflow.apply} onClose={namingWorkflow.close}
-              onPresent={namingWorkflow.onPresent} phase={namingWorkflow.presentation.phase} review={namingWorkflow.presentation.review} />
-          ) : null}
+            <LayerWorkflowLauncher
+              disabled={!document || selectedLayerIds.length === 0 || Boolean(namingWorkflow.presentation)}
+              icon={Pencil}
+              label={LAYER_NAMING_WORKFLOW_COPY.launcher}
+              launcherRef={namingWorkflow.launcherRef}
+              onOpen={namingWorkflow.open}
+              tooltip={document ? LAYER_NAMING_WORKFLOW_COPY.tooltip : LAYER_NAMING_WORKFLOW_COPY.unavailable}
+            />
+            {namingWorkflow.presentation && !NamingWorkspace ? (
+              <LayerWorkflowFallback
+                bindContent={namingWorkflow.bindContent}
+                closeLabel={LAYER_NAMING_WORKFLOW_COPY.close}
+                loadFailed={namingWorkflow.presentation.loadFailed}
+                message={namingWorkflow.presentation.loadFailed
+                  ? LAYER_NAMING_WORKFLOW_COPY.loadFailed
+                  : namingWorkflow.presentation.message || LAYER_NAMING_WORKFLOW_COPY.loading}
+                onClose={namingWorkflow.close}
+              />
+            ) : null}
+            {NamingWorkspace && namingWorkflow.presentation?.review ? (
+              <NamingWorkspace bindContent={namingWorkflow.bindContent} documentName={namingWorkflow.presentation.documentName}
+                message={namingWorkflow.presentation.message} onApply={namingWorkflow.apply} onClose={namingWorkflow.close}
+                onPresent={namingWorkflow.onPresent} phase={namingWorkflow.presentation.phase} review={namingWorkflow.presentation.review} />
+            ) : null}
 
-          <Tooltip content={document ? LAYER_ALIGNMENT_WORKFLOW_COPY.tooltip : LAYER_ALIGNMENT_WORKFLOW_COPY.unavailable}>
-            <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              aria-disabled={!document || selectedLayerIds.length === 0 || Boolean(alignmentWorkflow.presentation) || undefined} onClick={() => { if (document && selectedLayerIds.length > 0 && !alignmentWorkflow.presentation) alignmentWorkflow.open(); }}
-              ref={alignmentWorkflow.launcherRef} type="button">{LAYER_ALIGNMENT_WORKFLOW_COPY.launcher}</button>
-          </Tooltip>
-          {alignmentWorkflow.presentation && !AlignmentWorkspace ? (
-            <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={alignmentWorkflow.bindContent}>
-              <p role="status">{alignmentWorkflow.presentation.loadFailed ? LAYER_ALIGNMENT_WORKFLOW_COPY.loadFailed
-                : alignmentWorkflow.presentation.message || LAYER_ALIGNMENT_WORKFLOW_COPY.loading}</p>
-              <button className="focus-ring mt-2 min-h-8 rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-                onClick={alignmentWorkflow.close} type="button">{LAYER_ALIGNMENT_WORKFLOW_COPY.close}</button>
-            </div>
-          ) : null}
-          {AlignmentWorkspace && alignmentWorkflow.presentation?.review ? (
-            <AlignmentWorkspace bindContent={alignmentWorkflow.bindContent} documentName={alignmentWorkflow.presentation.documentName}
-              message={alignmentWorkflow.presentation.message} onApply={alignmentWorkflow.apply} onClose={alignmentWorkflow.close}
-              onPresent={alignmentWorkflow.onPresent} phase={alignmentWorkflow.presentation.phase} review={alignmentWorkflow.presentation.review} />
-          ) : null}
+            <LayerWorkflowLauncher
+              disabled={!document || selectedLayerIds.length === 0 || Boolean(alignmentWorkflow.presentation)}
+              icon={AlignHorizontalJustifyStart}
+              label={LAYER_ALIGNMENT_WORKFLOW_COPY.launcher}
+              launcherRef={alignmentWorkflow.launcherRef}
+              onOpen={alignmentWorkflow.open}
+              tooltip={document ? LAYER_ALIGNMENT_WORKFLOW_COPY.tooltip : LAYER_ALIGNMENT_WORKFLOW_COPY.unavailable}
+            />
+            {alignmentWorkflow.presentation && !AlignmentWorkspace ? (
+              <LayerWorkflowFallback
+                bindContent={alignmentWorkflow.bindContent}
+                closeLabel={LAYER_ALIGNMENT_WORKFLOW_COPY.close}
+                loadFailed={alignmentWorkflow.presentation.loadFailed}
+                message={alignmentWorkflow.presentation.loadFailed
+                  ? LAYER_ALIGNMENT_WORKFLOW_COPY.loadFailed
+                  : alignmentWorkflow.presentation.message || LAYER_ALIGNMENT_WORKFLOW_COPY.loading}
+                onClose={alignmentWorkflow.close}
+              />
+            ) : null}
+            {AlignmentWorkspace && alignmentWorkflow.presentation?.review ? (
+              <AlignmentWorkspace bindContent={alignmentWorkflow.bindContent} documentName={alignmentWorkflow.presentation.documentName}
+                message={alignmentWorkflow.presentation.message} onApply={alignmentWorkflow.apply} onClose={alignmentWorkflow.close}
+                onPresent={alignmentWorkflow.onPresent} phase={alignmentWorkflow.presentation.phase} review={alignmentWorkflow.presentation.review} />
+            ) : null}
 
-          <Tooltip content={document ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.tooltip : LAYER_STYLE_SELECTION_WORKFLOW_COPY.unavailable}>
-            <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              aria-disabled={!document || selectedLayerIds.length === 0 || Boolean(styleSelectionWorkflow.presentation) || undefined} onClick={() => { if (document && selectedLayerIds.length > 0 && !styleSelectionWorkflow.presentation) styleSelectionWorkflow.open(); }}
-              ref={styleSelectionWorkflow.launcherRef} type="button">{LAYER_STYLE_SELECTION_WORKFLOW_COPY.launcher}</button>
-          </Tooltip>
-          {styleSelectionWorkflow.presentation && !StyleSelectionWorkspace ? (
-            <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={styleSelectionWorkflow.bindContent}>
-              <p role="status">{styleSelectionWorkflow.presentation.loadFailed ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.loadFailed
-                : styleSelectionWorkflow.presentation.message || LAYER_STYLE_SELECTION_WORKFLOW_COPY.loading}</p>
-              <button className="focus-ring mt-2 min-h-9 rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-                onClick={styleSelectionWorkflow.close} type="button">{LAYER_STYLE_SELECTION_WORKFLOW_COPY.close}</button>
-            </div>
-          ) : null}
-          {StyleSelectionWorkspace && styleSelectionWorkflow.presentation?.review ? (
-            <StyleSelectionWorkspace bindContent={styleSelectionWorkflow.bindContent} documentName={styleSelectionWorkflow.presentation.documentName}
-              message={styleSelectionWorkflow.presentation.message} onApply={styleSelectionWorkflow.apply} onChoose={styleSelectionWorkflow.choose}
-              onClose={styleSelectionWorkflow.close} onPresent={styleSelectionWorkflow.onPresent}
-              phase={styleSelectionWorkflow.presentation.phase} review={styleSelectionWorkflow.presentation.review} />
-          ) : null}
+            <LayerWorkflowLauncher
+              disabled={!document || selectedLayerIds.length === 0 || Boolean(styleSelectionWorkflow.presentation)}
+              icon={Paintbrush}
+              label={LAYER_STYLE_SELECTION_WORKFLOW_COPY.launcher}
+              launcherRef={styleSelectionWorkflow.launcherRef}
+              onOpen={styleSelectionWorkflow.open}
+              tooltip={document ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.tooltip : LAYER_STYLE_SELECTION_WORKFLOW_COPY.unavailable}
+            />
+            {styleSelectionWorkflow.presentation && !StyleSelectionWorkspace ? (
+              <LayerWorkflowFallback
+                bindContent={styleSelectionWorkflow.bindContent}
+                closeLabel={LAYER_STYLE_SELECTION_WORKFLOW_COPY.close}
+                loadFailed={styleSelectionWorkflow.presentation.loadFailed}
+                message={styleSelectionWorkflow.presentation.loadFailed
+                  ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.loadFailed
+                  : styleSelectionWorkflow.presentation.message || LAYER_STYLE_SELECTION_WORKFLOW_COPY.loading}
+                onClose={styleSelectionWorkflow.close}
+              />
+            ) : null}
+            {StyleSelectionWorkspace && styleSelectionWorkflow.presentation?.review ? (
+              <StyleSelectionWorkspace bindContent={styleSelectionWorkflow.bindContent} documentName={styleSelectionWorkflow.presentation.documentName}
+                message={styleSelectionWorkflow.presentation.message} onApply={styleSelectionWorkflow.apply} onChoose={styleSelectionWorkflow.choose}
+                onClose={styleSelectionWorkflow.close} onPresent={styleSelectionWorkflow.onPresent}
+                phase={styleSelectionWorkflow.presentation.phase} review={styleSelectionWorkflow.presentation.review} />
+            ) : null}
 
-          <Tooltip content={document ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}>
-            <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              aria-disabled={!activeLayer || Boolean(clippingWorkflow.presentation) || undefined} onClick={() => { if (activeLayer && !clippingWorkflow.presentation) clippingWorkflow.open(); }}
-              ref={clippingWorkflow.launcherRef} type="button">{LAYER_CLIPPING_WORKFLOW_COPY.launcher}</button>
-          </Tooltip>
-          {clippingWorkflow.presentation && !ClippingWorkspace ? (
-            <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={clippingWorkflow.bindContent}>
-              <p role="status">{clippingWorkflow.presentation.loadFailed ? LAYER_CLIPPING_WORKFLOW_COPY.loadFailed
-                : clippingWorkflow.presentation.message || LAYER_CLIPPING_WORKFLOW_COPY.loading}</p>
-              <button className="focus-ring mt-2 min-h-8 rounded border border-control px-2 text-primary hover:bg-hover"
-                onClick={clippingWorkflow.close} type="button">{LAYER_CLIPPING_WORKFLOW_COPY.close}</button>
-            </div>
-          ) : null}
-          {ClippingWorkspace && clippingWorkflow.presentation?.review ? (
-            <ClippingWorkspace bindContent={clippingWorkflow.bindContent} documentName={clippingWorkflow.presentation.documentName}
-              documentNameShortened={clippingWorkflow.presentation.documentNameShortened}
-              message={clippingWorkflow.presentation.message} onApply={clippingWorkflow.apply} onChoose={clippingWorkflow.choose}
-              onClose={clippingWorkflow.close} onPresent={clippingWorkflow.onPresent} onRefresh={clippingWorkflow.refresh}
-              phase={clippingWorkflow.presentation.phase} review={clippingWorkflow.presentation.review} />
-          ) : null}
+            <LayerWorkflowLauncher
+              disabled={!activeLayer || Boolean(clippingWorkflow.presentation)}
+              icon={CornerDownRight}
+              label={LAYER_CLIPPING_WORKFLOW_COPY.launcher}
+              launcherRef={clippingWorkflow.launcherRef}
+              onOpen={clippingWorkflow.open}
+              tooltip={document ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}
+            />
+            {clippingWorkflow.presentation && !ClippingWorkspace ? (
+              <LayerWorkflowFallback
+                bindContent={clippingWorkflow.bindContent}
+                closeLabel={LAYER_CLIPPING_WORKFLOW_COPY.close}
+                loadFailed={clippingWorkflow.presentation.loadFailed}
+                message={clippingWorkflow.presentation.loadFailed
+                  ? LAYER_CLIPPING_WORKFLOW_COPY.loadFailed
+                  : clippingWorkflow.presentation.message || LAYER_CLIPPING_WORKFLOW_COPY.loading}
+                onClose={clippingWorkflow.close}
+              />
+            ) : null}
+            {ClippingWorkspace && clippingWorkflow.presentation?.review ? (
+              <ClippingWorkspace bindContent={clippingWorkflow.bindContent} documentName={clippingWorkflow.presentation.documentName}
+                documentNameShortened={clippingWorkflow.presentation.documentNameShortened}
+                message={clippingWorkflow.presentation.message} onApply={clippingWorkflow.apply} onChoose={clippingWorkflow.choose}
+                onClose={clippingWorkflow.close} onPresent={clippingWorkflow.onPresent} onRefresh={clippingWorkflow.refresh}
+                phase={clippingWorkflow.presentation.phase} review={clippingWorkflow.presentation.review} />
+            ) : null}
 
-          {activeLayer?.hasMask ? (
-            <Tooltip content={selectedLayerIds.length === 1 ? MASK_REUSE_LAUNCH_COPY.tooltip : MASK_REUSE_LAUNCH_COPY.unavailable}>
-              <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-                aria-disabled={selectedLayerIds.length !== 1 || Boolean(maskReuseWorkflow.presentation) || undefined}
-                onClick={() => { if (selectedLayerIds.length === 1 && !maskReuseWorkflow.presentation) maskReuseWorkflow.open(); }} ref={maskReuseWorkflow.launcherRef} type="button">
-                {MASK_REUSE_LAUNCH_COPY.launcher}
-              </button>
-            </Tooltip>
-          ) : null}
-          {maskReuseWorkflow.presentation && !MaskReuseWorkspace ? (
-            <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary">
-              <p role="status">{maskReuseWorkflow.presentation.loadFailed ? MASK_REUSE_LAUNCH_COPY.loadFailed : MASK_REUSE_LAUNCH_COPY.loading}</p>
-              <button className="focus-ring mt-2 min-h-8 rounded border border-control px-2 text-primary hover:bg-hover" onClick={() => maskReuseWorkflow.close()} type="button">
-                {MASK_REUSE_LAUNCH_COPY.close}
-              </button>
-            </div>
-          ) : null}
-          {MaskReuseWorkspace && maskReuseWorkflow.presentation ? (
-            <MaskReuseWorkspace bindContent={maskReuseWorkflow.bindContent} onAddMask={maskReuseWorkflow.addMask}
-              onClose={maskReuseWorkflow.close} onMakeSelection={maskReuseWorkflow.makeSelection}
-              readDocument={maskReuseWorkflow.readDocument} review={maskReuseWorkflow.presentation.review} />
-          ) : null}
+            {activeLayer?.hasMask ? (
+              <LayerWorkflowLauncher
+                disabled={selectedLayerIds.length !== 1 || Boolean(maskReuseWorkflow.presentation)}
+                icon={SquareDashed}
+                label={MASK_REUSE_LAUNCH_COPY.launcher}
+                launcherRef={maskReuseWorkflow.launcherRef}
+                onOpen={maskReuseWorkflow.open}
+                tooltip={selectedLayerIds.length === 1 ? MASK_REUSE_LAUNCH_COPY.tooltip : MASK_REUSE_LAUNCH_COPY.unavailable}
+              />
+            ) : null}
+            {maskReuseWorkflow.presentation && !MaskReuseWorkspace ? (
+              <LayerWorkflowFallback
+                closeLabel={MASK_REUSE_LAUNCH_COPY.close}
+                loadFailed={maskReuseWorkflow.presentation.loadFailed}
+                message={maskReuseWorkflow.presentation.loadFailed ? MASK_REUSE_LAUNCH_COPY.loadFailed : MASK_REUSE_LAUNCH_COPY.loading}
+                onClose={() => maskReuseWorkflow.close()}
+              />
+            ) : null}
+            {MaskReuseWorkspace && maskReuseWorkflow.presentation ? (
+              <MaskReuseWorkspace bindContent={maskReuseWorkflow.bindContent} onAddMask={maskReuseWorkflow.addMask}
+                onClose={maskReuseWorkflow.close} onMakeSelection={maskReuseWorkflow.makeSelection}
+                readDocument={maskReuseWorkflow.readDocument} review={maskReuseWorkflow.presentation.review} />
+            ) : null}
+          </div>
           {activeLayer?.hasMask && document ? <MaskProperties layer={activeLayer} documentId={document.id}
             maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} /> : null}
 
@@ -2975,12 +3014,15 @@ export function LayersPanel() {
         </div>
       </div>
       {groupingWorkflow.presentation && !GroupingDialog ? (
-        <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={groupingWorkflow.bindContent}>
-          <p role="status">{groupingWorkflow.presentation.loadFailed ? LAYER_GROUPING_WORKFLOW_COPY.loadFailed
-            : groupingWorkflow.presentation.message || LAYER_GROUPING_WORKFLOW_COPY.loading}</p>
-          <button className="focus-ring mt-2 min-h-9 rounded border border-control px-2 text-primary hover:bg-hover"
-            onClick={groupingWorkflow.close} type="button">{LAYER_GROUPING_WORKFLOW_COPY.close}</button>
-        </div>
+        <LayerWorkflowFallback
+          bindContent={groupingWorkflow.bindContent}
+          closeLabel={LAYER_GROUPING_WORKFLOW_COPY.close}
+          loadFailed={groupingWorkflow.presentation.loadFailed}
+          message={groupingWorkflow.presentation.loadFailed
+            ? LAYER_GROUPING_WORKFLOW_COPY.loadFailed
+            : groupingWorkflow.presentation.message || LAYER_GROUPING_WORKFLOW_COPY.loading}
+          onClose={groupingWorkflow.close}
+        />
       ) : null}
       {GroupingDialog && groupingWorkflow.presentation?.review ? (
         <GroupingDialog bindContent={groupingWorkflow.bindContent} documentName={groupingWorkflow.presentation.documentName}
@@ -3646,5 +3688,69 @@ function PanelButton({ disabled = false, icon: Icon, label, onClick, testId, too
     <TooltipIconButton data-testid={testId} disabled={disabled} label={label} onClick={onClick} side="bottom" size="sm" tooltip={tooltip ?? label}>
       <Icon aria-hidden="true" className="h-4 w-4" />
     </TooltipIconButton>
+  );
+}
+
+interface LayerWorkflowLauncherProps {
+  disabled: boolean;
+  icon: LucideIcon;
+  label: string;
+  launcherRef: RefObject<HTMLButtonElement | null>;
+  onOpen: () => void;
+  tooltip: string;
+}
+
+function LayerWorkflowLauncher({ disabled, icon: Icon, label, launcherRef, onOpen, tooltip }: LayerWorkflowLauncherProps) {
+  return (
+    <Tooltip content={tooltip}>
+      <button
+        aria-disabled={disabled || undefined}
+        className="focus-ring flex min-h-8 w-full items-center gap-2 rounded bg-control-fill px-2.5 py-1.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-control-fill aria-disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11"
+        onClick={() => { if (!disabled) onOpen(); }}
+        ref={launcherRef}
+        type="button"
+      >
+        <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" strokeWidth={2} />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+      </button>
+    </Tooltip>
+  );
+}
+
+interface LayerWorkflowFallbackProps {
+  bindContent?: (node: HTMLElement | null) => void;
+  closeLabel: string;
+  loadFailed: boolean;
+  message: string;
+  onClose: () => void;
+}
+
+function LayerWorkflowFallback({ bindContent, closeLabel, loadFailed, message, onClose }: LayerWorkflowFallbackProps) {
+  return (
+    <div
+      className="flex flex-col items-center gap-2 rounded-floating bg-control-fill px-3 py-3 text-center"
+      data-layer-workflow-fallback={loadFailed ? 'failed' : 'loading'}
+      ref={bindContent}
+    >
+      <span
+        aria-hidden="true"
+        className={clsx(
+          'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
+          loadFailed ? 'bg-warn-surface text-warn' : 'bg-accent-surface text-accent',
+        )}
+      >
+        {loadFailed
+          ? <TriangleAlert className="h-4 w-4" strokeWidth={2} />
+          : <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />}
+      </span>
+      <p className="text-[12px] leading-4 text-secondary" role="status">{message}</p>
+      <button
+        className="focus-ring min-h-8 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] [@media(pointer:coarse)]:min-h-11"
+        onClick={onClose}
+        type="button"
+      >
+        {closeLabel}
+      </button>
+    </div>
   );
 }
