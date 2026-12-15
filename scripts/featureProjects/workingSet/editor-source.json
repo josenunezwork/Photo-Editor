@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e6e9f69e1ab6fb52a347a1f1f441cc48c221579f",
-  "editorRevision": "e6e9f69e1ab6fb52a347a1f1f441cc48c221579f",
+  "qualifiedBase": "d43c3343919a507768c3c7edbadb543819bdd68e",
+  "editorRevision": "d43c3343919a507768c3c7edbadb543819bdd68e",
   "files": [
     {
       "path": "index.html",
@@ -14196,8 +14196,8 @@
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/OpenDocumentCloseReview.tsx",
-      "sha256": "5a11595e4aa1bf0474f96b13287f27380ad3ff14818ef404e0c2fec8e03991d5",
-      "bytes": 22869
+      "sha256": "707b14728ef77a19a91dcaee50ee8b41b2332363497f62cdc270f5f259ddc5d9",
+      "bytes": 22767
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/documentCloseReviewCopy.ts",
@@ -15281,8 +15281,8 @@
     },
     {
       "path": "src/ui/dialogs/DocumentSizeDialog.tsx",
-      "sha256": "3c6cbae3c0eb4f9d5f387204ba2ff708eade58851228cf2d3e42101e1c52d553",
-      "bytes": 8281
+      "sha256": "8c124132d4d8ec6d8337b213255eaeeebfc29a3293511f701e49030276d363d3",
+      "bytes": 8243
     },
     {
       "path": "src/ui/dialogs/DuplicateLayerDialog.tsx",
@@ -15411,8 +15411,8 @@
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
-      "sha256": "92eebfcd592e45cc2c629eec2cbc7ccb2439121a41c59bb707e2cbecb639645c",
-      "bytes": 14512
+      "sha256": "6149c50c735abfae34c0e5286f57a7b69fb65d2b0b66cfb1f249f5d8e7e8ec27",
+      "bytes": 14322
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
@@ -15421,8 +15421,8 @@
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
-      "sha256": "9100bf12cd45989a7e734c8a151aad6ba4c6ec508b4db807aa06183748120302",
-      "bytes": 16250
+      "sha256": "518359a761fffd0aa23362a548ea6b7a5e86a1660013d3710d2a3da9ce5f716d",
+      "bytes": 16139
     },
     {
       "path": "src/ui/dialogs/RenameLayerDialog.copy.ts",
@@ -15476,8 +15476,8 @@
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
-      "sha256": "6520851d3bc50c58df57beb8d0e1d8cbe13cc11e13479fc96a94c6ec659e6f6b",
-      "bytes": 18994
+      "sha256": "73dacce1b75684e265ed44437d4463461e95c1039a4abdde6e4a77fc32e96d78",
+      "bytes": 18956
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
