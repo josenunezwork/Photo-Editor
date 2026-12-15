@@ -1289,7 +1289,10 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       {comparing && canReview ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
-      <div className="pointer-events-auto absolute inset-x-0 bottom-0 flex min-h-11 w-full items-center">
+      {/* The old range input kept every editor key local; this wrapper keeps the kit Slider's keys local too, Undo and Redo included, so a preview never writes History. */}
+      <div data-editor-control-shortcuts="true" onKeyDownCapture={event => {
+        if ((event.metaKey || event.ctrlKey) && ['z', 'y'].includes(event.key.toLowerCase())) event.preventDefault();
+      }} className="pointer-events-auto absolute inset-x-0 bottom-0 flex min-h-11 w-full items-center">
         <Slider label={COPY.slider} min={0} max={100} step={1} value={split} valueText={`${String(split)}%`} onChange={next => { setSplit(next); updateView({ split: next }); }} />
       </div></> : null}
     </div>
