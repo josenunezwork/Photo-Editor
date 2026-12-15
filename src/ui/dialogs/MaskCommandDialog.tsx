@@ -2,7 +2,7 @@ import { Contrast, Copy, Feather } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
-import { Dialog, DialogButtons, DraftNumberInput, Select } from '@/ui/primitives';
+import { Dialog, DialogButtons, DraftNumberInput, Select, Slider } from '@/ui/primitives';
 import { MASK_COMMAND_COPY as COPY } from './maskCommandCopy';
 import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 import { closeMaskCommand, type MaskCommandRequest } from './maskCommandStore';
@@ -47,9 +47,15 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
             value: candidate.id,
             label: `${request.document.layers.indexOf(candidate) + 1}. ${shortenName(candidate.name)}`,
           }))} />
-      </div> : <DraftNumberInput inputRef={fieldRef} label={label} min={0} max={max} step={1} value={value}
-        onClamp={(typed, committed) => setNotice(clampNoticeText(label.split(' (')[0]!, typed, committed, density ? '%' : 'px'))}
-        onCommit={next => { setNotice(null); setValue(next); }} />}
+      </div> : <div className="space-y-1.5">
+        <p className="text-[12px] text-secondary">{label}</p>
+        <div className="grid grid-cols-[1fr_84px] items-center gap-3">
+          <Slider label={label} max={max} min={0} onChange={next => { setNotice(null); setValue(next); }} step={1} value={Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0} />
+          <DraftNumberInput aria-label={label} inputRef={fieldRef} label="" min={0} max={max} step={1} value={value}
+            onClamp={(typed, committed) => setNotice(clampNoticeText(label.split(' (')[0]!, typed, committed, density ? '%' : 'px'))}
+            onCommit={next => { setNotice(null); setValue(next); }} />
+        </div>
+      </div>}
       {request.kind === 'copyTo' ? null : <ClampNotice text={notice} />}
       {reason !== null ? <p role="status" className="text-[12px] text-secondary">{reason}</p> : null}
       <DialogButtons actionLabel={action} disabled={reason !== null} disabledReason={reason ?? undefined} onCancel={closeMaskCommand} />

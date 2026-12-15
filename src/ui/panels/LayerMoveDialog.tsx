@@ -97,7 +97,7 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
               <ChoiceControl
                 aria-describedby={value === 'inside' && !hasGroup ? noGroupId : undefined}
                 checked={position === value}
-                className={'focus-ring-within !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ' + (position === value
+                className={'relative focus-ring-within [&_input:checked]:sr-only !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ' + (position === value
                   ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')}
                 key={value}
                 label={<span className="flex min-w-0 flex-col items-start gap-1">

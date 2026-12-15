@@ -29,7 +29,7 @@ interface Props {
 const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded border border-control bg-control-fill px-2 text-[12px] text-primary disabled:opacity-40 [@media(pointer:coarse)]:h-11';
 const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
-const CARD_CLASS = 'focus-ring-within !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ';
+const CARD_CLASS = 'relative focus-ring-within [&_input:checked]:sr-only !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ';
 const cardTone = (selected: boolean) => selected
   ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]'
   : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover';

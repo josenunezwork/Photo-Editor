@@ -143,7 +143,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
           <div className="grid grid-cols-3 gap-2">
             {(['anchor', 'hIn', 'hOut'] as const).map(kind => <ChoiceControl key={kind} type="radio" name={id + '-target'} value={kind} checked={draft.kind === kind}
               disabled={!targetPoint(source, kind)} onChange={() => choose(kind)}
-              className={'focus-ring-within !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ' + (draft.kind === kind
+              className={'relative focus-ring-within [&_input:checked]:sr-only !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ' + (draft.kind === kind
                 ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')}
               rowClassName="min-h-8 w-full items-start"
               label={<span className="flex min-w-0 flex-col items-start gap-1"><TargetDiagram kind={kind} /><span>{kind === 'anchor' ? COPY.anchor : kind === 'hIn' ? COPY.incoming : COPY.outgoing}</span></span>} />)}
