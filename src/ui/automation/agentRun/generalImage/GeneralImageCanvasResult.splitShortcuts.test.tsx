@@ -41,7 +41,7 @@ it('keeps editor shortcuts off the focused Before/After split slider', async () 
   function Harness() {
     useGlobalKeymap(actions, dialogs);
     return <TooltipProvider><GeneralImageCanvasResult candidateId="c1" pixels={{ width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' }}
-      documentId={doc.id} keepLabel="Keep" busy={false} onKeep={vi.fn()} onDiscard={vi.fn()} /></TooltipProvider>;
+      documentId={doc.id} keepLabel="Keep" busy={false} onKeep={vi.fn()} onDiscard={vi.fn()} onTryAgain={vi.fn()} /></TooltipProvider>;
   }
 
   try {
