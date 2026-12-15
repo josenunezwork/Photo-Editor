@@ -201,13 +201,16 @@ export function AskExperience(props: AskExperienceProps) {
     const eventId = ++failureSequence.current;
     setFailure({ revision: view.viewRevision, message, eventId });
   };
-  const emit = (input: CreativeAssignmentInputV1) => {
+  /** False when the input was refused or lost, so nothing will answer it. */
+  const emit = (input: CreativeAssignmentInputV1): boolean => {
     setFailure(null);
     if (input.type === 'submit') coverAskPhotoForRequest();
     try {
       const result = onInput(input);
-      if (result?.code === 'refused') publishFailure(ASK_REFUSAL_COPY[result.reason]);
+      if (result?.code !== 'refused') return true;
+      publishFailure(ASK_REFUSAL_COPY[result.reason]);
     } catch { publishFailure(ASK_COPY.failedAction); }
+    return false;
   };
   const action = !setReviewOpen && view.actions.steer.enabled && draft.context !== null ? 'steer' : 'submit';
   const availability = view.actions[action];
@@ -997,11 +1000,12 @@ export function AskExperience(props: AskExperienceProps) {
   // ── 6. Replies and Status ──────────────────────────────────────────────────────────────────────
 
   const sendWords = (text: string) => {
-    if (!wordsSendable || !view.inputContext) return;
+    if (!wordsSendable || !view.inputContext) return false;
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
-    emit({ type: wordsAction, text, context: view.inputContext });
+    const sent = emit({ type: wordsAction, text, context: view.inputContext });
     inputRef.current?.focus({ preventScroll: true });
+    return sent;
   };
   const focusAnswer = () => inputRef.current?.focus({ preventScroll: true });
   // Words in the box dim the answers; say so, but only when that alone is the cause.
@@ -1166,20 +1170,22 @@ export function AskExperience(props: AskExperienceProps) {
     ? askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })
       .leadingTiles.filter(starter => normalizeStarterWords(starter.text) !== normalizeStarterWords(latestWords)).slice(0, ASK_REFUSAL_STARTER_COUNT) : [];
   // A request that failed or was stopped says what to do next; these chips are that step. Try Again sends the same words
-  // through the box's own path (sendWords), once per request; Edit Words puts them back in an empty box to reword.
+  // through the box's own path (sendWords), once per failure; Edit Words puts them back in an empty box to reword.
+  // The view revision is part of the key: the same request can fail again, and that failure gets its own retry.
   const retriedFor = useRef<string | null>(null);
+  const retryKey = `${replyRequestKey}:${view.viewRevision.toString()}`;
   const retryRefused = (failureOutcome === ASK_REFUSAL_COPY['internal-failure'] || failureOutcome === ASK_REFUSAL_COPY['provider-unavailable']
     || failureOutcome === ASK_REFUSAL_COPY.cancelled || stoppedOutcome !== null) && latestWords.trim().length > 0
     // Words the box would route elsewhere (Keep, a project request or review) are not resent from here.
     && !isAskKeepConfirmation(latestWords) && props.projectRequest?.matches(latestWords) !== true
     && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
-  const retryWaiting = !wordsSendable || retriedFor.current === replyRequestKey;
+  const retryWaiting = !wordsSendable || retriedFor.current === retryKey;
   const outcomeRetry = retryRefused ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
     data-ask-outcome-retry="true" aria-disabled={retryWaiting || undefined} aria-describedby={wordsUnsafeReasonId} onClick={() => {
-      if (!wordsSendable || retriedFor.current === replyRequestKey) return;
-      retriedFor.current = replyRequestKey;
+      if (retryWaiting || retriedFor.current === retryKey) return;
+      retriedFor.current = retryKey;
       cancelAskAreaPendingRequest();
-      sendWords(latestWords);
+      if (!sendWords(latestWords)) retriedFor.current = null;
     }}>{ASK_COPY.tryAgain}</button></div>
     : failureOutcome === ASK_REFUSAL_COPY['invalid-plan'] && latestWords.trim().length > 0 ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit`}
       data-ask-outcome-edit="true" onClick={() => {

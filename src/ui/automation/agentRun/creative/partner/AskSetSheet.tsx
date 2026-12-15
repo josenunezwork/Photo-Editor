@@ -161,19 +161,23 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const knownTargets = useRef<ReadonlySet<string>>(new Set());
   // Preview tabs this sheet opened (tab id -> the document and History it opened with); a tab already open before stays out.
   const openedBySheet = useRef(new Map<string, AskSetOpenedTab>());
-  const unmounted = useRef(false);
-  useEffect(() => {
-    unmounted.current = false;
-    return () => {
-      unmounted.current = true;
-      run.current?.abort();
-      const opened = openedBySheet.current;
-      openedBySheet.current = new Map();
-      if (opened.size) void closeAskSetPreviewTabs(opened, actionsRef.current).then(returnFocusToComposerIfUnclaimed, returnFocusToComposerIfUnclaimed);
-    };
+  // Every preparation and run this sheet started. An aborted one still finishes the photo in hand, then switches back to
+  // the starting tab; closing before that is refused (the photo is held) or leaves the person on another tab.
+  const work = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => () => {
+    run.current?.abort();
+    const opened = openedBySheet.current;
+    openedBySheet.current = new Map();
+    void work.current.then(async () => {
+      if (!opened.size) return;
+      await closeAskSetPreviewTabs(opened, actionsRef.current);
+      returnFocusToComposerIfUnclaimed();
+    });
   }, []);
   useEffect(() => {
     const abort = new AbortController();
+    // Held for the whole preparation: a tab that finishes opening after the sheet is gone still joins the tabs to close.
+    const openedTabs = openedBySheet.current;
     setPreparing(true); setOutcomes(null);
     const tabs = useDocumentTabsStore.getState();
     const live = useEditorStore.getState().document;
@@ -186,7 +190,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
     const sourceRefId = getProjectDocumentLink(look.sourceDocumentId)?.refId;
     const refs = scope !== 'tabs' ? projectSnapshot?.documents.filter(ref => ref.id !== sourceRefId && (scope === 'project' || selectedIds.has(ref.id))) ?? [] : [];
     setTargets([]);
-    void (async () => {
+    const preparation = (async () => {
       const prepared: AskSetTarget[] = [];
       try {
         try { await actionsRef.current.prepareAskSetPaging?.(); } catch { /* Native tab admission reports unavailable paging per photo. */ }
@@ -198,9 +202,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
             const tabsBefore = new Set(useDocumentTabsStore.getState().tabs.map(tab => tab.id));
             const item = entry.document ? { ...entry, document: entry.document } : await openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current);
             if (!entry.document && !tabsBefore.has(item.id)) {
-              const openedTab: AskSetOpenedTab = { document: item.document, history: askSetTabSession(item.id)?.history };
-              if (unmounted.current) void closeAskSetPreviewTabs(new Map([[item.id, openedTab]]), actionsRef.current);
-              else openedBySheet.current.set(item.id, openedTab);
+              openedTabs.set(item.id, { document: item.document, history: askSetTabSession(item.id)?.history });
             }
             if (abort.signal.aborted) return;
             const briefRules = mapProjectBriefRules(projectSnapshot?.brief);
@@ -228,6 +230,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
         if (!abort.signal.aborted) { setPreparedKey(`${scope}:${mode}:${refresh}`); setPreparing(false); }
       }
     })();
+    work.current = Promise.allSettled([work.current, preparation]);
     return () => abort.abort();
   }, [look, mode, refresh, scope, projectId]);
 
@@ -331,7 +334,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           onClick={stop}>{stopping ? COPY.stopping : COPY.stop}</button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button>
         : <button className={`${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
-          onClick={() => { if (!adding) void apply(); }}>{COPY.keepCount(previewCount)}</button>}
+          onClick={() => { if (!adding) work.current = Promise.allSettled([work.current, apply()]); }}>{COPY.keepCount(previewCount)}</button>}
     </>}>
     <div className="grid gap-4" data-ask-set-sheet="true">
       <p className="text-[13px] text-primary">{COPY.lookLabel}: {look.name}</p>

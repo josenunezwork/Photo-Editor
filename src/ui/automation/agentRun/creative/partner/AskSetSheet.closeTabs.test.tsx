@@ -1,15 +1,25 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { DocumentTabTransitionObservation } from '@/lib/document/documentTabTransitionOutcome';
-import { createBlankDocument } from '@/model/Document';
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import type { LibraryProject } from '@/lib/library/types';
+import { createBlankDocument, type Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 import { createHistoryState, type Command } from '@/state/history';
+import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from '@/ui/canvas/hooks/useDocumentIO';
-import { ASK_SET_CLOSE_RETRY_WINDOW_MS, closeAskSetPreviewTabs, type AskSetOpenedTab } from './AskSetSheet';
+import { TooltipProvider } from '@/ui/primitives';
+import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
+import { ASK_SET_CLOSE_RETRY_WINDOW_MS, AskSetSheet, closeAskSetPreviewTabs, type AskSetOpenedTab } from './AskSetSheet';
+import { ASK_SET_COPY as COPY } from './askSetCopy';
+import type { KeptAskLook } from './askSetLook';
+
+vi.mock('@/ui/projects/saveProjectEdit', () => ({ saveProjectEdit: vi.fn() }));
 
 function sessionTab(id: string, session: EditorDocumentSession): DocumentTabSession {
   return { ...createEmptyDocumentTab(id), kind: 'document', title: id, dirty: session.dirty, session };
@@ -74,6 +84,7 @@ function lifecyclePorts(document: NonNullable<ReturnType<typeof useEditorStore.g
 
 const initialTabs = useDocumentTabsStore.getState();
 const initialEditor = useEditorStore.getState();
+const initialLibrary = useLibraryStore.getState();
 beforeEach(() => {
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null, busy: false, transitioning: false,
     automationLease: null, automationIsolation: null, savedDocumentByTabId: new Map() });
@@ -81,7 +92,10 @@ beforeEach(() => {
   useEditorStore.setState({ history: createHistoryState(), dirty: false, savedProjectName: null });
 });
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
+  useLibraryStore.setState(initialLibrary, true);
+  rememberProjectPhotoSelection('project', []);
   useDocumentTabsStore.setState(initialTabs, true);
   useEditorStore.setState(initialEditor, true);
 });
@@ -168,4 +182,83 @@ it('gives up after a bounded time when the tab system never settles, leaving the
   expect(settled).toBe(true);
   expect(t.outcomes.every(outcome => outcome === 'refused:busy')).toBe(true);
   expect(t.tabIds()).toEqual(['source', 'preview']);
+});
+
+const look: KeptAskLook = { name: 'Warm look', sourceDocumentId: 'kept', sourceLongEdge: 8,
+  operations: [{ kind: 'exposure', exposureMilliEv: 200 }], target: analysePhotoStatistics(new Uint8Array(8 * 8 * 4).fill(128))! };
+
+/** The sheet over the real tab lifecycle; only reading a photo from storage and drawing its preview are stand-ins. */
+function setupSheet(previewAskSetLook?: (document: Document) => Promise<unknown>) {
+  const project: LibraryProject = { id: 'project', name: 'Spring', createdAt: 1, updatedAt: 1,
+    documents: ['One', 'Two'].map(title => ({ id: title, title, addedAt: 1, width: 8, height: 8, layerCount: 1, thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: title } })) };
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  rememberProjectPhotoSelection(project.id, ['One', 'Two']);
+  const source = createBlankDocument(8, 8, 'Source');
+  useEditorStore.getState().setDocument(source, { dirty: false });
+  useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+  const ports = lifecyclePorts(source);
+  const { result } = renderHook(() => useDocumentLifecycle(ports));
+  const actions = {
+    openLibrarySnapshotInTab: async (_id: string, title: string) => {
+      const tabs = useDocumentTabsStore.getState();
+      const parked = useEditorStore.getState().captureDocumentSession();
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, title), { dirty: false });
+      tabs.publish([...tabs.tabs.map(tab => tab.id === tabs.activeTabId ? sessionTab(tab.id, parked) : tab),
+        sessionTab(title, useEditorStore.getState().captureDocumentSession())], title);
+      return { opened: true };
+    },
+    previewAskSetLook: previewAskSetLook ?? (async (document: Document) => ({ before: document, after: { ...document, layers: [...document.layers] },
+      url: 'data:image/png;base64,', plainUrl: '', operations: look.operations })),
+    switchDocumentTab: (id: string) => result.current.switchDocumentTab(id),
+    closeDocumentTab: (id: string, observer?: (observation: DocumentTabTransitionObservation) => void) => result.current.closeDocumentTab(id, observer),
+  } as unknown as CanvasActions;
+  const sheet = render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={vi.fn()} /></TooltipProvider>);
+  const tabIds = () => useDocumentTabsStore.getState().tabs.map(tab => tab.id);
+  const ready = () => waitFor(() => expect(screen.getByRole('button', { name: COPY.keepCount(2) }).hasAttribute('disabled')).toBe(false));
+  return { sheet, ports, result, tabIds, ready };
+}
+const pause = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+
+it('closes every preview when the sheet goes away while a photo is still being saved, without an error', async () => {
+  let refuseSave = () => {};
+  vi.mocked(saveProjectEdit).mockImplementation(() => new Promise((_resolve, reject) => { refuseSave = () => reject(new Error('stopped')); }));
+  const t = setupSheet();
+  await t.ready();
+  expect(t.tabIds()).toEqual(['source', 'One', 'Two']);
+  fireEvent.click(screen.getByRole('button', { name: COPY.keepCount(2) }));
+  await waitFor(() => expect(saveProjectEdit).toHaveBeenCalled());
+  t.sheet.unmount();
+  await pause();
+  // The save in hand still holds its photo, so nothing may be closed under it.
+  expect(t.tabIds()).toEqual(['source', 'One', 'Two']);
+  await act(async () => { refuseSave(); });
+  await waitFor(() => expect(t.tabIds()).toEqual(['source']));
+  expect(useEditorStore.getState().document?.name).toBe('Source');
+  expect(vi.mocked(t.ports.showToast).mock.calls.filter(call => call[1] === 'error')).toEqual([]);
+});
+
+it('closes a preview still being prepared when the sheet goes away, and returns to the photo it started from', async () => {
+  let finish = () => {};
+  const t = setupSheet(() => new Promise(resolve => { finish = () => resolve(null); }));
+  await waitFor(() => expect(t.tabIds()).toEqual(['source', 'One']));
+  t.sheet.unmount();
+  await act(async () => { finish(); });
+  await waitFor(() => expect(t.tabIds()).toEqual(['source']));
+  expect(useEditorStore.getState().document?.name).toBe('Source');
+});
+
+it('keeps a preview that was really edited and undone, with its redo step', async () => {
+  const t = setupSheet();
+  await t.ready();
+  await act(() => t.result.current.switchDocumentTab('One'));
+  const before = useEditorStore.getState().document!;
+  act(() => {
+    useEditorStore.getState().commitDocumentChange('Brush', before, { ...before, layers: [...before.layers] });
+    useEditorStore.getState().undo();
+  });
+  await act(() => t.result.current.switchDocumentTab('source'));
+  t.sheet.unmount();
+  await waitFor(() => expect(t.tabIds()).toEqual(['source', 'One']));
+  expect(useDocumentTabsStore.getState().tabs.find(tab => tab.id === 'One')?.session?.history.redoStack).toHaveLength(1);
 });
