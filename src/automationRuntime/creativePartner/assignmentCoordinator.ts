@@ -329,11 +329,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     finish?.();
     return finish !== null;
   }
+  /** Only Stop's own refusal goes when nothing was cut short: why an earlier request failed is still true. */
+  const withoutCancelled = () => state.view.refusal === 'cancelled' ? { refusal: null } : {};
   /** The cut-short run has ended: stopped if Continue has something to go back to, at rest if not. */
   function settleStop(): void {
     if (state.view.execution !== 'stopping') return;
     update(interrupted ? { execution: 'stopped', announcement: announce('stopped') }
-      : { execution: 'idle', refusal: state.view.refusal === 'cancelled' ? null : state.view.refusal });
+      : { execution: 'idle', ...withoutCancelled() });
   }
   function forgetSteps(): void { steps = []; keptDepth = 0; pendingStrength = null; pendingCropReposition = null; triedDirections = []; keptIsNewest = false; }
 
@@ -1565,7 +1567,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       ...(working || state.publicationAttempt ? { ...stopped, execution: 'stopping' as const }
         // The photo changed under Ask: an edit made by hand may be being read as an example, which Stop ends too.
         : state.view.sourceStatus !== 'current' ? { ...stopped, execution: 'stopped' as const }
-          : partial ? { execution: 'awaiting-choice' as const } : { execution: 'idle' as const, refusal: null }) },
+          : { execution: partial ? 'awaiting-choice' as const : 'idle' as const, ...withoutCancelled() }) },
     { workEpoch: state.workEpoch + 1, pendingInput: null });
   }
   // ── 9. Input dispatch ──────────────────────────────────────────────

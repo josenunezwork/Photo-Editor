@@ -259,3 +259,27 @@ it('Stop with nothing running says nothing stopped and offers no Continue', asyn
   expect(shown(STOPPED)).toHaveLength(0);
   expect(button(ASK_COPY.resume)).toBeNull();
 });
+
+it('Stop after a failed request leaves the reason and Try Again, which asks before it sends', async () => {
+  const f = await setup('model');
+  wire.turn.mockImplementationOnce(async ({ prepared, coverage }: Turn) => {
+    const lease = coverage.reserve(prepared.request, prepared.payloadDigest)!;
+    coverage.beginDispatch(lease);
+    sent.push(prepared.request);
+    coverage.settle(lease, 'provider-unavailable');
+    return { code: 'refused', reason: 'provider-unavailable' };
+  });
+  await f.ask('brighten it'); await f.approve();
+  await screen.findByRole('button', { name: ASK_COPY.tryAgain });
+  await act(async () => { f.client.dispatch({ type: 'stop' }); });
+  await settle();
+  expect(shown(ASK_REFUSAL_COPY['provider-unavailable'])).toHaveLength(1);
+  expect(f.client.getView().allowance).toMatchObject({ status: 'revoked', requestsSpent: 1 });
+
+  await f.press(ASK_COPY.tryAgain);
+  await waitFor(() => expect(f.provider.controls.getView().review).not.toBeNull());
+  await settle();
+  expect(sent).toHaveLength(1);
+  await f.approve();
+  await waitFor(() => expect(sent).toHaveLength(2));
+});
