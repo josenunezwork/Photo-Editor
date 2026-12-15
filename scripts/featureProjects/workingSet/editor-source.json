@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "92d2530682f3d0bda1907dced8ac0cd9f056cbc3",
-  "editorRevision": "92d2530682f3d0bda1907dced8ac0cd9f056cbc3",
+  "qualifiedBase": "794cefe46356c96d8bcf3f2d4be98279fa816c21",
+  "editorRevision": "794cefe46356c96d8bcf3f2d4be98279fa816c21",
   "files": [
     {
       "path": "index.html",
@@ -19586,8 +19586,8 @@
     },
     {
       "path": "src/ui/projects/source-recovery-lazy/ProjectSourceRecoveryBody.tsx",
-      "sha256": "340b3d1aad9e3e6c48b0f3fa80bf976729e9c20ac638aacc02ca9e6a15be8d45",
-      "bytes": 3509
+      "sha256": "8b3b858cc086e39397911ad2257e5e8aaf15155397d418a6fa5458c894eeef6f",
+      "bytes": 4327
     },
     {
       "path": "src/ui/projects/source-recovery-lazy/sourceRecoveryCoordinator.ts",
@@ -19596,8 +19596,8 @@
     },
     {
       "path": "src/ui/projects/source-recovery-lazy/sourceRecoveryCopy.ts",
-      "sha256": "7fc4192bad87a6edb6105fa50a8b9045b7a4d2c29f363772a3039eb91774c34a",
-      "bytes": 2568
+      "sha256": "d369e2c1027f0c594f3738435cf4793f15093f43838e8c2c66d21a5240f17924",
+      "bytes": 2604
     },
     {
       "path": "src/ui/projects/source-recovery-lazy/sourceRecoveryModel.ts",
