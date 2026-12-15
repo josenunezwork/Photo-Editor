@@ -220,6 +220,35 @@ export function textLayerPlainText(text: TextContent): string {
   return text.content;
 }
 
+/**
+ * Formats per-run overrides as SVG `<tspan>` attributes.
+ *
+ * `text-transform` is CSS-only (not an SVG presentation attribute), so it rides
+ * in `style=""`; `font-variant-caps` maps to SVG's `font-variant` presentation
+ * attribute, matching `<text>`. Every other override from `fragmentStyleOverrides`
+ * is already an SVG presentation attribute.
+ */
+function svgFragmentAttributes(overrides: Array<[string, string]>): string {
+  const attributes: string[] = [];
+  const styles: string[] = [];
+
+  for (const [property, value] of overrides) {
+    if (property === 'text-transform') {
+      styles.push('text-transform: ' + value);
+    } else if (property === 'font-variant-caps') {
+      attributes.push(' font-variant="' + escapeHtmlAttribute(value) + '"');
+    } else {
+      attributes.push(' ' + property + '="' + escapeHtmlAttribute(value) + '"');
+    }
+  }
+
+  if (styles.length > 0) {
+    attributes.push(' style="' + escapeHtmlAttribute(styles.join('; ')) + '"');
+  }
+
+  return attributes.join('');
+}
+
 export function textLayerSvg(text: TextContent, layerName: string, width: number, height: number): string {
   const className = textLayerCssClassName(layerName);
   // SVG 1.1 has no justification: there is no `text-anchor` value that spreads
@@ -243,18 +272,30 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
     const open = '    <tspan x="' + cssNumber(anchor) + '" dy="' + step + '">';
     if (!line || line.uniform) return open + escapeHtmlText(source) + '</tspan>';
     const body = line.fragments.map((fragment) => {
-      const overrides = fragmentStyleOverrides(text, fragment).map(([property, value]) => ' ' + property + '="' + escapeHtmlAttribute(value) + '"').join('');
+      const overrides = svgFragmentAttributes(fragmentStyleOverrides(text, fragment));
       return overrides ? '<tspan' + overrides + '>' + escapeHtmlText(fragmentSource(text, fragment)) + '</tspan>' : escapeHtmlText(fragmentSource(text, fragment));
     }).join('');
     return open + body + escapeHtmlText(text.content.slice(line.paintEnd, line.end)) + '</tspan>';
   });
   const fontWeight = typeof text.fontWeight === 'number' ? Math.round(text.fontWeight).toString() : text.bold ? '700' : '400';
   const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';
+  const characterDefaults = resolveRunStyle(text, undefined);
+  // DT6a layer defaults, emitted only when stated so pre-DT6a layers stay
+  // byte-identical. `text-transform` is CSS-only in SVG (not a presentation
+  // attribute), while `text-decoration` and `font-variant` are SVG attributes.
+  const textDecoration = characterDefaults.underline || characterDefaults.strikethrough
+    ? ' text-decoration="' + decorationValue(characterDefaults) + '"'
+    : '';
+  const capsAttribute = characterDefaults.caps === 'all'
+    ? ' style="text-transform: uppercase"'
+    : characterDefaults.caps === 'small'
+      ? ' font-variant="small-caps"'
+      : '';
 
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" width="' + cssNumber(width) + '" height="' + cssNumber(height) + '" viewBox="0 0 ' + cssNumber(width) + ' ' + cssNumber(height) + '">',
     ...(layout.clipped && text.boxWidth && text.boxHeight ? ['  <clipPath id="' + escapeHtmlAttribute(className) + '-clip"><rect x="' + cssNumber(text.x) + '" y="' + cssNumber(text.y) + '" width="' + cssNumber(text.boxWidth) + '" height="' + cssNumber(text.boxHeight) + '" /></clipPath>'] : []),
-    '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(layout.anchorX) + '" y="' + cssNumber(layout.anchorY) + '" dominant-baseline="text-before-edge"' + (layout.clipped ? ' clip-path="url(#' + escapeHtmlAttribute(className) + '-clip)"' : '') + ' fill="' + escapeHtmlAttribute(text.color) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(layout.effectiveFontSize) + '" font-weight="' + fontWeight + '" font-stretch="' + fontStretch + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '" text-anchor="' + textAnchor + '" xml:space="preserve">',
+    '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(layout.anchorX) + '" y="' + cssNumber(layout.anchorY) + '" dominant-baseline="text-before-edge"' + (layout.clipped ? ' clip-path="url(#' + escapeHtmlAttribute(className) + '-clip)"' : '') + ' fill="' + escapeHtmlAttribute(text.color) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(layout.effectiveFontSize) + '" font-weight="' + fontWeight + '" font-stretch="' + fontStretch + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '"' + textDecoration + capsAttribute + ' text-anchor="' + textAnchor + '" xml:space="preserve">',
     ...tspans,
     '  </text>',
     '</svg>',
