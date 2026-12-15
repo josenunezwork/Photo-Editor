@@ -180,8 +180,11 @@ describe('ProjectDetail empty-state and culling affordances', () => {
 
   it('reports a rejected color write with the affected project name', () => {
     // One handler serves every choice in Project options › Color Label, No color included.
-    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(project.id, colorTag).catch(() => {');
-    expect(PROJECT_DETAIL_SOURCE).toContain("PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error'");
+    // The toast's Undo reports a failure the same way; ProjectDetail.colorToast.test.tsx drives the handler itself.
+    expect(PROJECT_DETAIL_SOURCE).toContain("const colorFailed = () => actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(name), 'error');");
+    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(projectId, colorTag).then(() => {');
+    expect(PROJECT_DETAIL_SOURCE).toContain('}).catch(colorFailed);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(projectId, previous).catch(colorFailed);');
   });
 
   it('keeps the project automation action at 44px on a coarse pointer, enabled or refused', () => {
