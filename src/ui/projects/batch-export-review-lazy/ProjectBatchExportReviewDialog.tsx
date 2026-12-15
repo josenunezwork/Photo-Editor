@@ -64,7 +64,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Download, FileImage, FileType2, Globe } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { Select } from '@/ui/primitives/Select';
@@ -821,7 +821,10 @@ export function ProjectBatchExportReviewDialog({
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const square = draft.longEdgePreset === 'square';
-  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
+  const [sizeNotice, setSizeNotice] = useState<HeldClampNotice | null>(null);
+  const sizeFieldName = (square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel).split(' (')[0]!;
+  // A long edge can be longer than the largest square, and the export clamps it: show the number it will use.
+  const shownSizePx = clampBatchExportLongEdgePx(draft.customLongEdgePx, square);
   const sizeGuard = useDraftSubmitGuard();
   const losslessWebp = draft.format === 'webp' && draft.quality === MAX_BATCH_EXPORT_QUALITY;
   const lossyWebp = draft.format === 'webp' && !losslessWebp;
@@ -1147,13 +1150,12 @@ export function ProjectBatchExportReviewDialog({
             <Select
               className={SELECT_CLASS}
               label={COPY.longEdgeLabel}
-              onChange={(value) => {
-                setSizeNotice(null);
+              onChange={(value) =>
                 setDraft((current) => ({
                   ...current,
                   longEdgePreset: value as BatchExportLongEdgePreset,
-                }));
-              }}
+                }))
+              }
               options={longEdgeSelectOptions}
               value={draft.longEdgePreset}
             />
@@ -1179,17 +1181,15 @@ export function ProjectBatchExportReviewDialog({
               label=""
               max={square ? MAX_BATCH_EXPORT_SQUARE_EDGE_PX : MAX_BATCH_EXPORT_LONG_EDGE_PX}
               min={MIN_BATCH_EXPORT_LONG_EDGE_PX}
-              onClamp={(typed, committed) => setSizeNotice(
-                clampNoticeText((square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel).split(' (')[0]!, typed, committed, 'px'))}
+              onClamp={(typed, committed) => setSizeNotice(heldClampNotice(sizeFieldName, typed, committed, 'px'))}
               onCommit={(edge) => {
                 setSizeNotice(null);
                 setDraft((current) => ({ ...current, customLongEdgePx: Math.round(edge) }));
               }}
               step={1}
-              // A long edge can be longer than the largest square, and the export clamps it: show the number it will use.
-              value={clampBatchExportLongEdgePx(draft.customLongEdgePx, square)}
+              value={shownSizePx}
             />
-            <ClampNotice text={[sizeNotice, sizeGuard.notice].filter(Boolean).join(' ') || null} />
+            <ClampNotice text={[heldClampText(sizeNotice, { [sizeFieldName]: shownSizePx }), sizeGuard.notice].filter(Boolean).join(' ') || null} />
           </div>
         ) : null}
 

@@ -39,7 +39,7 @@ import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SI
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
-import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
@@ -252,7 +252,7 @@ export function ExportDialog({
   const [quickPresetId, setQuickPresetId] = useState('');
   const [presetSaveNotice, setPresetSaveNotice] = useState('');
   const [squareSize, setSquareSize] = useState<number | undefined>();
-  const [squareNotice, setSquareNotice] = useState<string | null>(null);
+  const [squareNotice, setSquareNotice] = useState<HeldClampNotice | null>(null);
   const sizeGuard = useDraftSubmitGuard();
   const [samplePreview, setSamplePreview] = useState<string | null>(null);
   const pixelsCacheRef = useRef<{ key: string; pixels: PixelBuffer } | null>(null);
@@ -387,8 +387,12 @@ export function ExportDialog({
       repeatLongEdge: deepColor ? undefined : activeQueueItem.repeatLongEdge,
     };
   };
-  const applyQuickPreset = (preset: QuickExportPreset) => {
+  const applyQuickPreset = (saved: QuickExportPreset) => {
     if (exportAbortRef.current || !sourceIsCurrent(review)) return;
+    // An older preset can hold a square too large to save. Show the largest one; the stored preset stays as it is.
+    const oversized = saved.size.kind === 'square' && saved.size.pixels > MAX_EXPORT_SQUARE_EDGE ? saved.size.pixels : null;
+    const preset: QuickExportPreset = oversized === null ? saved : { ...saved, size: { kind: 'square', pixels: MAX_EXPORT_SQUARE_EDGE } };
+    setSquareNotice(oversized === null ? null : heldClampNotice(EXPORT_FLOW_COPY.square, oversized, MAX_EXPORT_SQUARE_EDGE, 'px'));
     const { scope, notice } = availableExportScope(preset.scope ?? 'document', hasSelection, activeLayerExportable);
     const scopedScale = scope === 'document' ? undefined : preset.scopedScale;
     const { documentWidth: width, documentHeight: height } = review.summary;
@@ -1793,7 +1797,7 @@ export function ExportDialog({
                 {squareSize !== undefined ? <div className="text-[11px] text-secondary">
                   <div className="w-44">
                     <DraftNumberInput label={EXPORT_FLOW_COPY.square} max={MAX_EXPORT_SQUARE_EDGE} min={1} step={1} value={squareSize}
-                      onClamp={(typed, committed) => setSquareNotice(clampNoticeText(EXPORT_FLOW_COPY.square, typed, committed, 'px'))}
+                      onClamp={(typed, committed) => setSquareNotice(heldClampNotice(EXPORT_FLOW_COPY.square, typed, committed, 'px'))}
                       onCommit={(value) => {
                         const edge = Math.round(value);
                         setSquareNotice(null);
@@ -1801,7 +1805,7 @@ export function ExportDialog({
                         setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
                       }} />
                   </div>
-                  <ClampNotice text={squareNotice} />
+                  <ClampNotice text={heldClampText(squareNotice, { [EXPORT_FLOW_COPY.square]: squareSize })} />
                   <span className="mt-1 block text-[10px]">{EXPORT_FLOW_COPY.squareHint}</span>
                 </div> : null}
                 <section aria-label={EXPORT_IMAGE_COPY.outputLabel} className="space-y-3" data-export-output="true">

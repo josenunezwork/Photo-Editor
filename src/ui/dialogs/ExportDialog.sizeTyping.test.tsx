@@ -24,7 +24,7 @@ import { ExportDialog } from './ExportDialog';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { exportSelectedActionLabel } from './exportWorkspaceCopy';
 import type { ExportSubmission } from './exportWorkspaceModel';
-import { saveLastExportPreset } from '@/lib/export/quickPresets';
+import { loadLastExportPreset, saveLastExportPreset } from '@/lib/export/quickPresets';
 import { MAX_EXPORT_SQUARE_EDGE } from '@/lib/export/workspace';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -99,14 +99,13 @@ const squareField = () => screen.getByRole<HTMLInputElement>('spinbutton', { nam
 const exportButton = () => screen.getByRole<HTMLButtonElement>('button', { name: exportSelectedActionLabel(1) });
 
 /** Opens the dialog on the built-in Shop square preset's settings: a 2000 px square. */
-function openSquare() {
+function openSquare(pixels = 2000, maxBytes?: number) {
   saveLastExportPreset({
     id: 'last-used', name: 'Last used', format: 'jpeg', quality: 0.92,
-    background: 'white', metadataPolicy: 'strip-location', size: { kind: 'square', pixels: 2000 },
+    background: 'white', metadataPolicy: 'strip-location', size: { kind: 'square', pixels }, maxBytes,
   });
   const onSubmit = vi.fn(async (_submission: ExportSubmission) => undefined);
   render(<Harness onSubmit={onSubmit} />);
-  expect(squareField().value).toBe('2000');
   return { onSubmit, user: userEvent.setup({ delay: null }) };
 }
 const savedSquare = (onSubmit: ReturnType<typeof openSquare>['onSubmit']) => onSubmit.mock.calls[0]?.[0].targets[0]?.squareSize;
@@ -160,6 +159,7 @@ describe('typing an export size', () => {
     await user.type(longEdge, '20000');
     await user.click(exportButton());
     expect(longEdge.value).toBe('9600');
+    expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 20_000, 9600, 'px'))).toBeTruthy();
     expect(onSubmit).not.toHaveBeenCalled();
     await user.click(exportButton());
     expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 9600 });
@@ -173,5 +173,57 @@ describe('typing an export size', () => {
     expect(squareField().value).toBe('2000');
     await user.click(exportButton());
     expect(savedSquare(onSubmit)).toBe(2000);
+  });
+
+  it('keeps the limit note only while the field holds that limit', async () => {
+    const { user } = openSquare();
+    await user.clear(squareField());
+    await user.type(squareField(), '99999');
+    await user.tab();
+    const note = clampNoticeText(EXPORT_FLOW_COPY.square, 99_999, MAX_EXPORT_SQUARE_EDGE, 'px');
+    expect(screen.getByText(note)).toBeTruthy();
+    screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).focus();
+    await user.keyboard('{ArrowDown}');
+    fireEvent.keyDown(await screen.findByRole('option', { name: /Shop square/u }), { key: 'Enter' });
+    expect(squareField().value).toBe('2000');
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
+  it('opens a saved square over the limit at the limit, says so, and leaves the saved preset alone', async () => {
+    const { onSubmit, user } = openSquare(20_000);
+    expect(squareField().value).toBe(String(MAX_EXPORT_SQUARE_EDGE));
+    expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.square, 20_000, MAX_EXPORT_SQUARE_EDGE, 'px'))).toBeTruthy();
+    expect(loadLastExportPreset()?.size).toEqual({ kind: 'square', pixels: 20_000 });
+    await user.click(exportButton());
+    expect(savedSquare(onSubmit)).toBe(MAX_EXPORT_SQUARE_EDGE);
+  });
+
+  it.each(['', '800000'])('still exports on Enter in the file size limit (typed "%s")', async (typed) => {
+    const { onSubmit, user } = openSquare(2000, 900_000);
+    const limit = screen.getByDisplayValue('900000');
+    await user.click(limit);
+    if (typed) { await user.clear(limit); await user.type(limit, typed); }
+    await user.keyboard('{Enter}');
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0]![0].targets[0]?.maxBytes).toBe(typed ? 800_000 : 900_000);
+  });
+
+  it('keeps the focus in the field when a click without a press is refused', async () => {
+    const { onSubmit, user } = openSquare();
+    await user.clear(squareField());
+    fireEvent.click(exportButton());
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(squareField());
+  });
+
+  it('puts the focus on Export when a refused press left it on the page, as Safari does', async () => {
+    const { onSubmit, user } = openSquare();
+    await user.clear(squareField());
+    const button = exportButton();
+    fireEvent.pointerDown(button);
+    squareField().blur();
+    fireEvent.click(button, { detail: 1 });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button);
   });
 });

@@ -86,4 +86,18 @@ describe('typing the project export size', () => {
     openSquare(16_000);
     expect(field().value).toBe(String(MAX_BATCH_EXPORT_SQUARE_EDGE_PX));
   });
+
+  it('drops the limit note when the size choice changes the number in the field', async () => {
+    const { user } = openSquare();
+    await user.clear(field());
+    await user.type(field(), '99999');
+    await user.tab();
+    const note = clampNoticeText(COPY.squareEdgeLabel.split(' (')[0]!, 99_999, MAX_BATCH_EXPORT_SQUARE_EDGE_PX, 'px');
+    expect(screen.getByText(note)).toBeTruthy();
+    screen.getByRole('combobox', { name: COPY.longEdgeLabel }).focus();
+    await user.keyboard('{ArrowDown}');
+    fireEvent.keyDown(await screen.findByRole('option', { name: COPY.longEdgePresets.custom }), { key: 'Enter' });
+    expect(screen.getByRole('spinbutton', { name: COPY.customLongEdgeLabel })).toBeTruthy();
+    expect(screen.queryByText(note)).toBeNull();
+  });
 });

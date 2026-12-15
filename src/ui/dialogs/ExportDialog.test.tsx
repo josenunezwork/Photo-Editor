@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import { DRAFT_SUBMIT_HELD_NOTICE } from '@/ui/primitives/useDraftSubmitGuard';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -764,6 +765,52 @@ describe('ExportDialog', () => {
       Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
     }
   });
+
+  it.each([['pixels read from the canvas', true], ['a region picture, when pixels cannot be read', false]])(
+    'shows a large photo inside its square and estimates the square file, from %s', async (_source, readsPixels) => {
+      const user = userEvent.setup({ delay: null });
+      const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+      Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:region'), revokeObjectURL: vi.fn() });
+      const samples: Array<{ options: EncodeOptions; sample: { width: number; height: number } }> = [];
+      class PreviewWorker {
+        onmessage: ((event: { data: { id: number; blob: Blob; estimate?: number } }) => void) | null = null;
+        onerror: (() => void) | null = null;
+        terminate = vi.fn();
+        postMessage(request: { id: number; options: EncodeOptions; sample?: { width: number; height: number } }) {
+          if (request.sample) samples.push({ options: request.options, sample: request.sample });
+          else if (!readsPixels) return; // The whole file is still being encoded: the estimate stands in for its size.
+          queueMicrotask(() => this.onmessage?.({ data: { id: request.id, blob: new Blob([new Uint8Array(1000)], { type: 'image/jpeg' }),
+            ...(request.sample ? { estimate: 800_000 } : {}) } }));
+        }
+      }
+      vi.stubGlobal('Worker', PreviewWorker);
+      encodeMocks.decodeBlobToImageData.mockResolvedValue({ width: 256, height: 256, data: new Uint8ClampedArray(256 * 256 * 4) });
+      const actions = createCanvasActions();
+      if (readsPixels) {
+        actions.readExportPreviewPixels = vi.fn(async ({ rect }: ExportPreviewPixelsRequest): Promise<PixelBuffer | null> => ({
+          width: rect?.w ?? 1536, height: rect?.h ?? 1536, data: new Uint8Array(4),
+        }));
+      }
+      try {
+        renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+        await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
+        await waitFor(() => expect(samples.at(-1)?.options.squareSize).toBe(2000));
+        expect(samples.at(-1)).toMatchObject({
+          sample: { width: 6000, height: 4000 },
+          options: { format: 'jpeg', quality: 0.92, flattenAlpha: true, matte: [255, 255, 255], resolution: useEditorStore.getState().document!.dpi },
+        });
+        expect(await screen.findByText('≈ ' + formatExportBytes(800_000))).toBeTruthy();
+        if (!readsPixels) return;
+        const picture = screen.getByRole('img', { name: 'Campaign ' + EXPORT_FLOW_COPY.wholeSourcePreview.toLowerCase() });
+        expect(picture.style.aspectRatio).toBe('1');
+        expect(picture.style.backgroundColor).toBe('white');
+        await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
+        await waitFor(() => expect(screen.getByRole('img').style.backgroundColor).toBe(''));
+      } finally {
+        cleanup(); vi.unstubAllGlobals();
+        Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
+      }
+    });
 
   it('fills Web and Shop fields and saves edits to the chosen local preset', async () => {
     const user = userEvent.setup({ delay: null });
@@ -1643,6 +1690,28 @@ describe('ExportDialog', () => {
       exportBatchOutcomeMessage(2, 8, EXPORT_DELIVERY_COPY.failed),
     ));
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('holds Restart Selected, like Export, when pressing it settles an empty size field', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onSubmit = vi.fn(async ({ targets }: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onDelivery(0, { status: 'download-requested', fileName: targets[0]!.fileName });
+      controls.onProgress(1, targets.length, 1);
+      throw new Error('Disk access was denied.');
+    });
+    renderExportDialog({ onSubmit });
+    await fillExportQueue(user, 2);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
+    const restart = await screen.findByRole<HTMLButtonElement>('button', { name: EXPORT_WORKSPACE_COPY.restart });
+    const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
+    const before = scale.value;
+    await user.clear(scale);
+    await user.click(restart);
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(scale.value).toBe(before);
+    expect(screen.getByText(DRAFT_SUBMIT_HELD_NOTICE)).toBeTruthy();
+    await user.click(restart);
+    expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
   it('stops a single file before any download is requested', async () => {

@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import {
-  exportScaleFromHeight, exportScaleFromWidth, exportScaleLabel, exportTargetDimensions,
+  clampExportScale, exportScaleFromHeight, exportScaleFromWidth, exportScaleLabel, exportTargetDimensions,
   MAX_EXPORT_QUEUE_ITEMS, nextFreeExportScale, suggestedExportSuffix,
 } from '@/lib/export/workspace';
 import {
@@ -15,7 +15,7 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
-import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
+import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
 
 const FOCUS_SURFACE_SELECTOR = '[data-gimpshop-focus-layer="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -97,13 +97,23 @@ interface ExportQueuePanelProps {
   showDimensions?: boolean;
 }
 
+/** The longest a side can be exported: the encoder's limit, or the largest scale when a small photo reaches that first. */
+function longestExportSide(side: number): number {
+  return Math.min(MAX_IMAGE_DATA_DIMENSION, Math.round(side * clampExportScale(MAX_IMAGE_DATA_DIMENSION / side)));
+}
+
 export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher, simple = false, showDimensions = true }: ExportQueuePanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const removalFocusRef = useRef<RemovalFocusIntent | null>(null);
-  // Why a typed size was moved into range; the next size commit clears it.
-  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
+  // Why a typed size was moved into range; shown while that field still holds the number.
+  const [sizeNotice, setSizeNotice] = useState<HeldClampNotice | null>(null);
   const activeTarget = deepColor ? rows[0] : queue.items.find((item) => item.id === queue.activeId);
   const dimensions = exportTargetDimensions(source.width, source.height, activeTarget?.scale ?? 1);
+  const scalePercent = Math.round((activeTarget?.scale ?? 1) * 10_000) / 100;
+  const sizeNoticeText = heldClampText(sizeNotice, {
+    [EXPORT_FLOW_COPY.longEdge]: Math.max(dimensions.width ?? 0, dimensions.height ?? 0),
+    [COPY.scale]: scalePercent, [COPY.width]: dimensions.width, [COPY.height]: dimensions.height,
+  });
   const dimensionsAvailable = dimensions.width !== null && dimensions.height !== null;
   const addRefusal = deepColor ? COPY.deepLock : queue.items.length >= MAX_EXPORT_QUEUE_ITEMS ? COPY.queueFull : null;
   const removeRefusal = deepColor ? COPY.deepLock : queue.items.length === 1 ? COPY.keepOne : null;
@@ -216,8 +226,8 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           <div className="min-w-0 flex-1">
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef} label={EXPORT_FLOW_COPY.longEdge}
-              max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
-              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(EXPORT_FLOW_COPY.longEdge, typed, committed, 'px'))}
+              max={longestExportSide(Math.max(source.width!, source.height!))} min={1} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
+              onClamp={(typed, committed) => setSizeNotice(heldClampNotice(EXPORT_FLOW_COPY.longEdge, typed, committed, 'px'))}
               onCommit={(value) => {
                 setSizeNotice(null);
                 if (!deepColor && source.width && source.height) {
@@ -235,20 +245,20 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative}
               label={COPY.scale} max={800} min={1} step={0.01}
-              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.scale, typed, committed, '%'))}
+              onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.scale, typed, committed, '%'))}
               onCommit={(value) => { setSizeNotice(null); if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
-              value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
+              value={scalePercent}
             />
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.width}
-              max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={dimensions.width!}
-              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.width, typed, committed, 'px'))}
+              max={longestExportSide(source.width!)} min={1} step={1} value={dimensions.width!}
+              onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.width, typed, committed, 'px'))}
               onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromWidth(source.width, value) }); }}
             />
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.height}
-              max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={dimensions.height!}
-              onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.height, typed, committed, 'px'))}
+              max={longestExportSide(source.height!)} min={1} step={1} value={dimensions.height!}
+              onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.height, typed, committed, 'px'))}
               onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromHeight(source.height, value) }); }}
             />
           </div>
@@ -257,16 +267,16 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           <DraftNumberInput
             disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
             label={COPY.scale} max={800} min={1} step={0.01}
-            onClamp={(typed, committed) => setSizeNotice(clampNoticeText(COPY.scale, typed, committed, '%'))}
+            onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.scale, typed, committed, '%'))}
             onCommit={(value) => { setSizeNotice(null); if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
-            value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
+            value={scalePercent}
           />
           <NumberInput aria-label={exportUnavailableDimensionLabel(COPY.width, source.unavailableReason)} disabled disabledTooltip={source.unavailableReason} label={COPY.width} value={COPY.unavailable} />
           <NumberInput aria-label={exportUnavailableDimensionLabel(COPY.height, source.unavailableReason)} disabled disabledTooltip={source.unavailableReason} label={COPY.height} value={COPY.unavailable} />
         </>}
         </div>
       </div> : null}
-      {showDimensions ? <ClampNotice text={sizeNotice} /> : null}
+      {showDimensions ? <ClampNotice text={sizeNoticeText} /> : null}
       {showDimensions ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FLOW_COPY.resampler}</p> : null}
       {showDimensions && !dimensionsAvailable ? <p className="text-[11px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
       {simple ? null : <>
