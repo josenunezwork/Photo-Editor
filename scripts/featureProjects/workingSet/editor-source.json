@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9cd7785b432649509b4114caea1078df41ea8175",
-  "editorRevision": "9cd7785b432649509b4114caea1078df41ea8175",
+  "qualifiedBase": "e4cd531c5d8b776a6e0b5ac31875e61cb152430d",
+  "editorRevision": "e4cd531c5d8b776a6e0b5ac31875e61cb152430d",
   "files": [
     {
       "path": "index.html",
@@ -15301,8 +15301,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDeliveryReceiptOwner.tsx",
-      "sha256": "cfb2c7660baca7b298c099e580671de8a19da9b842b1a642853bcbe01b53e671",
-      "bytes": 6847
+      "sha256": "8aa3a6495b1e2749b02f50451b920d5818abf31e27eaa90a30dd1f8a6f9ef58e",
+      "bytes": 10126
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
@@ -15551,13 +15551,13 @@
     },
     {
       "path": "src/ui/dialogs/export-delivery-review-lazy/ExportDeliveryReceiptReview.tsx",
-      "sha256": "307e237c04fa2145dcb03b42c3035658ded11953756f2043041e0cafe6cf1d01",
-      "bytes": 4611
+      "sha256": "cc5af94c3d0d4ca28eb5351600e5764b45d569869992fcc22bd459e71937a48e",
+      "bytes": 6847
     },
     {
       "path": "src/ui/dialogs/export-delivery-review-lazy/exportDeliveryReceiptCopy.ts",
-      "sha256": "17be4b722bf54910b894d43ee8354aabfda8a2a95446acb70bad4f7252af2c7b",
-      "bytes": 3339
+      "sha256": "cca14aaff4b94e6fded6249a6cb4097f0621fd8c2cf1e79aad8b7b17ea541c09",
+      "bytes": 3911
     },
     {
       "path": "src/ui/dialogs/export-size-set-lazy/ExportWidthSetReview.tsx",
