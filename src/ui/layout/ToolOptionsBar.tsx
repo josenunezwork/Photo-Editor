@@ -93,6 +93,7 @@ import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './to
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Vocabularies             — Criteria, aspect ratios, and angle conversions feed the complete tool-control catalog.
@@ -578,7 +579,7 @@ export function ToolOptionsBar() {
           ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
             <ToggleGroup
-              items={cloneSampleSourceToggleItems()}
+              items={cloneSampleSourceToggleItems(activeTool)}
               label={activeTool === 'heal' ? 'Heal sample source' : 'Clone sample source'}
               onValueChange={(value) => updateToolOptions({ cloneSampleMerged: value === 'merged' })}
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
@@ -2175,6 +2176,22 @@ function CloneSourceArmToggle({
   onToggle: () => void;
   tool: 'clone' | 'heal';
 }) {
+  // Escape backs out of an armed Set source, unless something already handled
+  // the key (a canvas gesture, a draft field) or focus is in an editable control.
+  useEffect(() => {
+    if (!armed) {
+      return undefined;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || isEditableTarget(event.target)) {
+        return;
+      }
+      event.preventDefault();
+      onToggle();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [armed, onToggle]);
   const button = (
     <button
       aria-describedby={descriptionId}
