@@ -370,6 +370,10 @@ describe('ProjectPanel', () => {
     // H8-3: the caption used to promise "durable" over an origin the app never
     // asked the browser to keep. It now reads from the one shared sentence.
     expect(screen.getByText(LIBRARY_STORAGE_COPY.bestEffort)).not.toBeNull();
+    // The storage sentence sits in a collapsed disclosure, not a prose wall beside New Project.
+    const storage = screen.getByText(LIBRARY_STORAGE_COPY.bestEffort).closest('details');
+    expect(storage?.open).toBe(false);
+    expect(storage?.querySelector('summary')?.textContent).toBe('How local projects are stored');
     expect(screen.getByText('0 documents')).not.toBeNull();
     expect(screen.getByText('No documents yet. Open a document, then use “Add current document”.')).not.toBeNull();
     expect((screen.getByRole('button', { name: 'Add current document to Campaign — ' + PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
