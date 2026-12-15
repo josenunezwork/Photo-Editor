@@ -2,9 +2,13 @@ import { useRef } from 'react';
 
 import { FOLDER_TEMPLATE_TOKENS } from '@/lib/library/batchExportNameTemplate';
 
+import { Select } from '@/ui/primitives/Select';
+
 import { BATCH_EXPORT_REVIEW_COPY } from './batchExportReviewCopy';
 
 const COPY = BATCH_EXPORT_REVIEW_COPY.folderTemplate;
+/** Radix items cannot carry an empty value, so the prompt row has its own; choosing it does nothing. */
+const INSERT_PROMPT = '__insert__';
 const TOKEN_LABELS = BATCH_EXPORT_REVIEW_COPY.template.tokens;
 
 /**
@@ -53,20 +57,19 @@ export function ExportFolderTemplateField({
           type="text"
           value={value}
         />
-        <select
-          aria-label={COPY.insertLabel}
-          className={`${fieldClassName} !w-auto shrink-0`}
-          onChange={(event) => {
-            const token = FOLDER_TEMPLATE_TOKENS.find(item => item === event.target.value);
+        <Select
+          className="shrink-0"
+          label={COPY.insertLabel}
+          onChange={(next) => {
+            const token = FOLDER_TEMPLATE_TOKENS.find(item => item === next);
             if (token) insert(token);
           }}
-          value=""
-        >
-          <option value="">{BATCH_EXPORT_REVIEW_COPY.template.insertPrompt}</option>
-          {FOLDER_TEMPLATE_TOKENS.map(token => (
-            <option key={token} value={token}>{TOKEN_LABELS[token]}</option>
-          ))}
-        </select>
+          options={[
+            { value: INSERT_PROMPT, label: BATCH_EXPORT_REVIEW_COPY.template.insertPrompt },
+            ...FOLDER_TEMPLATE_TOKENS.map(token => ({ value: token, label: TOKEN_LABELS[token] })),
+          ]}
+          value={INSERT_PROMPT}
+        />
       </div>
       {problem ? (
         <p className="text-[11px] leading-4 text-primary" id={`${id}-help`} role="alert">{problem}</p>
