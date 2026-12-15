@@ -226,9 +226,7 @@ describe('new guide position', () => {
     // one, so switching axis used to leave a value the dialog would refuse.
     const { onOrientationChange, onPositionChange } = renderGuide(900);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Guide orientation' }), {
-      target: { value: 'horizontal' },
-    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Horizontal' }));
 
     expect(onPositionChange).toHaveBeenCalledWith(768);
     expect(onOrientationChange).toHaveBeenCalledWith('horizontal');
@@ -237,9 +235,7 @@ describe('new guide position', () => {
   it('leaves a position the new axis can hold alone', () => {
     const { onOrientationChange, onPositionChange } = renderGuide(100);
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Guide orientation' }), {
-      target: { value: 'horizontal' },
-    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Horizontal' }));
 
     expect(onPositionChange).not.toHaveBeenCalled();
     expect(onOrientationChange).toHaveBeenCalledWith('horizontal');

@@ -17,7 +17,13 @@ const TRANSPARENT_SWATCH: CSSProperties = {
 };
 
 function FillSwatch({ style }: { style: CSSProperties }) {
-  return <span aria-hidden="true" className="inline-block size-3 shrink-0 rounded-[2px] border border-control" style={style} />;
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-block size-3 shrink-0 rounded-[2px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.22),0_0_0_1px_rgba(255,255,255,0.18)]"
+      style={style}
+    />
+  );
 }
 
 function swatchTooltip(name: string, color: string): string {

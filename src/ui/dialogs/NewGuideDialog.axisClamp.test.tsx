@@ -28,9 +28,8 @@ function dialog(orientation: GuideOrientation, position: number) {
 }
 
 async function pick(user: ReturnType<typeof userEvent.setup>, option: string) {
-  screen.getByRole('combobox', { name: 'Guide orientation' }).focus();
-  await user.keyboard('{ArrowDown}');
-  fireEvent.keyDown(await screen.findByRole('option', { name: option }), { key: 'Enter' });
+  expect(screen.getByRole('radiogroup', { name: 'Guide orientation' })).toBeTruthy();
+  await user.click(screen.getByRole('radio', { name: option }));
 }
 
 it('says why the position moved when an orientation switch clamps it, and clears on a switch that does not', async () => {

@@ -27,8 +27,16 @@ it('says why Add Guide is unavailable with no document, and submitting does noth
 
 it('is unchanged with a document: enabled, no reason, submit adds the guide', () => {
   const { action, onSubmit } = renderDialog({ w: 800, h: 600 });
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+  expect(dialog.textContent).toContain('800 × 600 px');
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByRole('radiogroup', { name: 'Guide orientation' })).toBeTruthy();
+  expect(dialog.querySelector('[data-new-guide-row="orientation"]')?.className).toContain('grid-cols-[84px_1fr]');
+  expect(dialog.querySelector('[data-new-guide-row="position"]')?.className).toContain('grid-cols-[84px_1fr]');
+  expect(dialog.querySelector('[data-new-guide-preview="true"]')).not.toBeNull();
   expect(action.hasAttribute('disabled')).toBe(false);
   expect(screen.queryByText(NEW_GUIDE_DIALOG_COPY.noDocumentReason)).toBeNull();
-  fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  fireEvent.submit(dialog.querySelector('form')!);
   expect(onSubmit).toHaveBeenCalledWith(10);
 });
