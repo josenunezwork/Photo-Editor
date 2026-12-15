@@ -11,6 +11,7 @@ import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, listOpenableFilesIn
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Select } from '@/ui/primitives/Select';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { Check, Image as ImageIcon, ImagePlus, Package, Scissors, ShoppingBag, ShoppingCart, Store, Tag, X, type LucideIcon } from 'lucide-react';
@@ -22,6 +23,8 @@ import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/
 import { cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
 
 type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string; captured?: boolean; preview?: Blob; failed?: boolean; cutoutReason?: string };
+/** Radix items cannot carry an empty value, so the prompt row has its own; choosing it does nothing. */
+const PROJECT_PROMPT = '__choose__';
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
 const secondary = 'focus-ring min-h-8 rounded bg-control-fill px-3 py-1.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
 const quietIcon = 'focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
@@ -218,7 +221,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
           <span className="mr-auto text-[12px] text-secondary">{COPY.dropHint}</span><span className="basis-full sm:hidden" />
           <label className={secondary + ' inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
           {supportsDirectoryPicker() && <button className={secondary} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
-          <label className="flex min-w-0 basis-full items-center gap-2 pl-10 text-[12px] text-secondary"><span className="shrink-0">{COPY.addProject}</span> <select className="min-h-8 w-full min-w-0 max-w-64 rounded px-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-[44px]" defaultValue="" disabled={locked} onChange={event => { const project = projects.find(p => p.id === event.target.value); if (project) void add(projectDocumentItems(project)); event.target.value = ''; }}><option value="">{COPY.chooseProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+          <div className="flex min-w-0 basis-full items-center gap-2 pl-10 text-[12px] text-secondary"><span className="shrink-0">{COPY.addProject}</span> <Select className="w-full min-w-0 max-w-64" disabled={locked} label={COPY.addProject} onChange={value => { const project = projects.find(p => p.id === value); if (project) void add(projectDocumentItems(project)); }} options={[{ value: PROJECT_PROMPT, label: COPY.chooseProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]} value={PROJECT_PROMPT} /></div>
         </div>
         {items.length > 0 && <ul aria-label={COPY.images} className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill">{items.map((entry, index) => <li className="flex flex-wrap items-center gap-3 px-3 py-2" key={`${entry.item.id}-${index}`}>
           {sourceUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded object-contain" style={checker} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />

@@ -3,6 +3,7 @@ import { Columns2, Minus, Plus, SplitSquareHorizontal } from 'lucide-react';
 
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { Select } from '@/ui/primitives/Select';
+import { Slider } from '@/ui/primitives/Slider';
 
 import { useVersionReviewPreviews } from './useVersionReviewPreviews';
 import { useVersionReviewViewport, type DetailPatchRect } from './useVersionReviewViewport';
@@ -428,15 +429,14 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </div>
           <div className="mt-1.5 flex items-center gap-2 px-1">
             <span className="text-[11px] text-secondary">{COPY.head}</span>
-            <input
-              aria-label={COPY.splitSliderLabel}
-              aria-valuetext={COPY.splitValueText(viewport.splitPercent)}
-              className="focus-ring h-6 flex-1 accent-accent"
+            <Slider
+              label={COPY.splitSliderLabel}
               max={100}
               min={0}
-              onChange={(event) => viewport.setSplitPercent(Number(event.currentTarget.value))}
-              type="range"
+              onChange={(next) => viewport.setSplitPercent(next)}
+              step={1}
               value={Math.round(viewport.splitPercent)}
+              valueText={COPY.splitValueText(viewport.splitPercent)}
             />
             <span className="text-[11px] text-secondary">{COPY.version}</span>
           </div>
