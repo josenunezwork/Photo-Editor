@@ -78,6 +78,12 @@ is applied.
   protections listed below. Prefer a CDN/proxy in front that re-adds them, or
   use one of the recommended hosts.
 
+**Serve the files exactly as built.** The service worker carries the SHA-256 of every file in `dist/` and installs
+only when the host returns those bytes. A host or proxy feature that edits files on the way out (script or analytics
+injection, HTML minifying, email obfuscation) leaves the site working online but never installable for offline use, and
+keeps returning visitors on the build they already have. `_headers` marks the page `no-transform`, which Cloudflare's
+injection honours; on other hosts switch such features off.
+
 ### 3. `deploy-static.yml` repository setup
 
 To use the checked-in static publish workflow, configure the standalone

@@ -24,6 +24,7 @@ import {
   isOnDemandRawDecoderAssetPath,
   isOnDemandWorkerAssetPath,
   rewriteServiceWorkerVersion,
+  stampServiceWorker,
   standalonePrecachePaths,
 } from './sw-build';
 
@@ -81,6 +82,37 @@ describe('rewriteServiceWorkerVersion', () => {
       .split('\n')
       .filter((line, i) => line !== out.split('\n')[i]);
     expect(changedLines).toEqual(["const CACHE_VERSION = 'gimpshop-dev';"]);
+  });
+});
+
+describe('stampServiceWorker', () => {
+  const source = readFileSync(resolve(import.meta.dirname, '..', 'public', 'sw.js'), 'utf8');
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  const files = new Map([
+    ['index.html', bytes('page')], ['assets/app.js', bytes('app')], ['heic-lazy/libheif.wasm', bytes('wasm')],
+    ['assets/app.js.map', bytes('map')], ['_headers', bytes('h')], ['sw.js', bytes('w')], ['precache-manifest.json', bytes('[]')],
+  ]);
+  const install = ['./', './index.html', './assets/app.js'];
+  const read = (worker: string) => JSON.parse(/^const BUILD_FILES = (.*);$/m.exec(worker)![1]) as Record<string, Record<string, string>>;
+
+  it('lists each served file once, with its digest, and the page under the scope root', () => {
+    const build = read(stampServiceWorker(source, 'gimpshop-abc', files, install));
+    expect(Object.keys(build.install)).toEqual(['./assets/app.js', './']);
+    expect(Object.keys(build.onDemand)).toEqual(['./heic-lazy/libheif.wasm']);
+    expect(build.install['./']).toBe('sha256-NmAxWprz3yVdjxmrB35Hl4IrQUiKDioEvGr3EhPCMnQ=');
+  });
+
+  it('names the cache after the content, so two builds of one commit never share it', () => {
+    const name = (worker: string) => /CACHE_VERSION = '([^']*)'/.exec(worker)![1];
+    const first = name(stampServiceWorker(source, 'gimpshop-abc', files, install));
+    expect(first).toMatch(/^gimpshop-abc-[0-9a-f]{12}$/);
+    expect(name(stampServiceWorker(source, 'gimpshop-abc', files, install))).toBe(first);
+    expect(name(stampServiceWorker(source, 'gimpshop-abc', new Map([...files, ['assets/app.js', bytes('changed')]]), install))).not.toBe(first);
+  });
+
+  it('fails the build rather than ship a worker that could not install', () => {
+    expect(() => stampServiceWorker(source, 'v', files, [...install, './assets/missing.js'])).toThrow('./assets/missing.js');
+    expect(() => stampServiceWorker("const CACHE_VERSION = 'x';", 'v', files, install)).toThrow('BUILD_FILES');
   });
 });
 

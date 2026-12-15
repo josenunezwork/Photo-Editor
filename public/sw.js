@@ -1,52 +1,70 @@
 /*
  * GIMPshop Web service worker.
  *
- * Strategy: install-time precache + stale-while-revalidate for same-origin GET
- * requests. On install the worker warms Cache Storage from the build's emitted
- * ./precache-manifest.json (shell + every hashed asset) so a client that goes
- * offline right after a deploy still resolves the new chunks. Subsequent visits
- * serve instantly from cache and refresh in the background, so the editor keeps
- * working fully offline.
+ * One worker version serves exactly one build. The build writes the SHA-256 of every file it shipped into this
+ * worker (`BUILD_FILES`, see scripts/sw-build.ts), and a response is stored or served as one of those files only
+ * when its bytes match. A network sign-in page, a host's HTML fallback, another deploy's copy and a cut-off
+ * download all fail that one test, whatever status or type they arrive with.
  *
- * The cache name includes the registration scope and a build version. At build
- * time vite.config.ts rewrites the version in the emitted dist/sw.js to a build-derived
- * value (`gimpshop-<git-sha>`), so every deploy ships byte-different worker
- * source and the browser's SW update algorithm actually re-installs. Pruning
- * old caches on activate then keeps storage bounded and avoids stale-shell bugs.
- * Do not hand-edit this value expecting it to reach production — it is
- * substituted per build (see scripts/sw-build.ts).
+ * A stored file is therefore never refreshed. A new deploy ships a different worker, which fills its own cache
+ * completely or does not install; until then the old worker keeps serving the old build whole.
  */
+// Both declarations are placeholders: the build replaces their values in the emitted worker.
 const CACHE_VERSION = 'gimpshop-dev';
-const CACHE_PREFIX = `gimpshop-shell:${encodeURIComponent(self.registration.scope)}:`;
+const BUILD_FILES = { install: {}, onDemand: {} };
+
+const SCOPE = self.registration.scope;
+const CACHE_PREFIX = `gimpshop-shell:${encodeURIComponent(SCOPE)}:`;
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
+/** Full URL -> `integrity` value. The page is listed once, as the scope root: some hosts redirect `index.html` there. */
+const INTEGRITY = new Map(
+  Object.entries({ ...BUILD_FILES.install, ...BUILD_FILES.onDemand }).map(([path, value]) => [new URL(path, SCOPE).href, value]),
+);
+/** Entry holding the time a build's worker took over. Caches from workers that did not check files have none. */
+const ACTIVATED_AT = `${SCOPE}.activated-at`;
+// Entries may carry `Vary: Origin`, and page module requests send an Origin where this worker's own do not.
+const MATCH = { ignoreVary: true };
+
+/** The browser checks the bytes: anything but the file this build shipped rejects, as does a redirect. */
+async function fetchBuildFile(url) {
+  const options = { integrity: INTEGRITY.get(url), redirect: 'error', credentials: 'same-origin' };
+  try {
+    return await fetch(url, options);
+  } catch {
+    // The wrong bytes may have come from the browser's own HTTP cache.
+    return fetch(url, { ...options, cache: 'reload' });
+  }
+}
+
+async function otherBuildCaches() {
+  return (await caches.keys()).filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME);
+}
+
+/** A tab opened before the last deploy still asks for the chunks of its own build. */
+async function keptByEarlierBuild(url) {
+  for (const name of await otherBuildCaches()) {
+    const kept = await (await caches.open(name)).match(url, MATCH);
+    if (kept) return kept;
+  }
+  return undefined;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      // Warm the cache with the exact assets this build shipped so a client
-      // that goes offline (or lazy-import()s a route chunk) right after a
-      // deploy still resolves the new hashed files instead of 503-ing. The
-      // manifest is emitted into dist by vite.config.ts's closeBundle. The
-      // dev-served raw sw.js has no manifest, so the whole warm-up is guarded:
-      // a missing/invalid manifest must not block installation.
-      try {
-        const res = await fetch('./precache-manifest.json', { cache: 'reload' });
-        if (res && res.ok) {
-          const urls = await res.json();
-          if (Array.isArray(urls)) {
-            const cache = await caches.open(CACHE_NAME);
-            // Add each URL independently so one 404 or network blip does not
-            // abort the whole precache (cache.addAll is all-or-nothing).
-            await Promise.allSettled(
-              urls.map((url) => cache.add(new Request(url, { cache: 'reload' }))),
-            );
-          }
-        }
-      } catch {
-        // No manifest (dev) or a transient failure — install anyway; the fetch
-        // handler fills the cache lazily on first use.
+      const cache = await caches.open(CACHE_NAME);
+      const results = await Promise.allSettled(Object.keys(BUILD_FILES.install).map(async (path) => {
+        const url = new URL(path, SCOPE).href;
+        // Present after an attempt that stopped part way, or a rollback to a build still kept.
+        if (await cache.match(url, MATCH)) return;
+        await cache.put(url, await fetchBuildFile(url));
+      }));
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure) {
+        // What did arrive is proven, so the next attempt continues from it, unless it is filling a full disk.
+        if (results.some((result) => result.reason?.name === 'QuotaExceededError')) await caches.delete(CACHE_NAME);
+        throw failure.reason;
       }
-      // Activate this worker as soon as it finishes installing.
       await self.skipWaiting();
     })(),
   );
@@ -55,17 +73,27 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys();
-      // Cache Storage is shared across the origin. An old unscoped cache may still serve another registration.
-      await Promise.all(
-        keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME).map((key) => caches.delete(key)),
-      );
+      // Cache Storage is shared across the origin: touch only this registration's caches.
+      const others = await otherBuildCaches();
+      let previous;
+      if ((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).length > 0) {
+        let latest = 0;
+        for (const name of others) {
+          const stamp = await (await caches.open(name)).match(ACTIVATED_AT);
+          const time = stamp ? Number(await stamp.text()) : 0;
+          if (time > latest) [latest, previous] = [time, name];
+        }
+      }
+      await Promise.all(others.filter((name) => name !== previous).map((name) => caches.delete(name)));
+      await caches.open(CACHE_NAME)
+        .then((cache) => cache.put(ACTIVATED_AT, new Response(String(Date.now()))))
+        .catch(() => { /* Storage is full: the next deploy then keeps no copy of this build for open tabs. */ });
       await self.clients.claim();
     })(),
   );
 });
 
-// Only this worker's cache proves what its fetch handler can serve offline.
+// Only the caches this worker serves from prove what it can serve offline.
 self.addEventListener('message', (event) => {
   if (event.data?.type !== 'GIMPSHOP_PRELOAD_CACHED' || !event.ports[0]) return;
   event.waitUntil((async () => {
@@ -80,7 +108,9 @@ self.addEventListener('message', (event) => {
         return;
       }
       const cache = await caches.open(CACHE_NAME);
-      const entries = await Promise.all(urls.map((url) => cache.match(url, { ignoreVary: true })));
+      const entries = await Promise.all(urls.map(async (url) => (
+        await cache.match(url, MATCH) ?? (INTEGRITY.has(url) ? undefined : keptByEarlierBuild(url))
+      )));
       event.ports[0].postMessage(entries.every((entry) => entry?.status === 200));
     } catch {
       event.ports[0].postMessage(false);
@@ -88,63 +118,50 @@ self.addEventListener('message', (event) => {
   })());
 });
 
+const offline = () => new Response('Offline', { status: 503, statusText: 'Offline' });
+
+/** A file of this build: the stored copy, else a proven download, which is then kept. */
+async function serveBuildFile(event, url) {
+  const cache = await caches.open(CACHE_NAME).catch(() => undefined);
+  const kept = await cache?.match(url, MATCH).catch(() => undefined);
+  if (kept) return kept;
+  try {
+    const response = await fetchBuildFile(url);
+    // A full disk must not cost the person the file that has just arrived.
+    if (cache) event.waitUntil(cache.put(url, response.clone()).catch(() => {}));
+    return response;
+  } catch {
+    // A person navigating must be able to reach a network's sign-in page; code and data never receive it.
+    return event.request.mode === 'navigate' ? fetch(event.request).catch(offline) : offline();
+  }
+}
+
+/** Not a file of this build, so nothing can prove it and it is never stored. */
+async function serveOther(request, url) {
+  const navigating = request.mode === 'navigate';
+  const kept = navigating ? undefined : await keptByEarlierBuild(url).catch(() => undefined);
+  if (kept) return kept;
+  try {
+    return await fetch(request);
+  } catch {
+    const shell = navigating && await caches.match(SCOPE, { ...MATCH, cacheName: CACHE_NAME }).catch(() => undefined);
+    return shell || offline();
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
 
   // Only handle same-origin GETs; let the browser deal with everything else
-  // (cross-origin, POST, range requests, etc.).
+  // (cross-origin, POST, etc.).
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Authentication callbacks carry one-time PKCE codes in the query string.
-  // Never copy query-bearing responses into Cache Storage.
+  // Authentication callbacks carry one-time PKCE codes in the query string. Leave them to the browser.
   if (url.search) return;
 
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(CACHE_NAME);
-      // ignoreVary: precache entries are stored from requests this worker
-      // issues, which carry no Origin header, while the page's module-script
-      // and stylesheet requests do. On any host that answers assets with
-      // `Vary: Origin` (vite preview does; some CDNs do), strict vary-matching
-      // rejects every precached entry and offline degrades to a blank page —
-      // reproduced end-to-end at IMP24 integration. Hashed static assets never
-      // vary by request header, so ignoring Vary cannot serve a wrong variant.
-      const cached = await cache.match(request, { ignoreVary: true });
-
-      const network = fetch(request)
-        .then((response) => {
-          // Cache successful, non-opaque, basic responses for offline reuse.
-          if (response && response.status === 200 && response.type === 'basic') {
-            cache.put(request, response.clone());
-            // Also index navigations under the scope-root key `./` so the
-            // offline navigation fallback below (cache.match('./')) resolves.
-            // Real navigations are keyed by the directory URL (`<scope>/`),
-            // not `./index.html`, so without this the fallback never fires.
-            if (request.mode === 'navigate') {
-              cache.put('./', response.clone());
-            }
-          }
-          return response;
-        })
-        .catch(() => undefined);
-
-      // Serve cache immediately when present; otherwise wait on the network.
-      // For navigations with no cache and no network, fall back to the shell.
-      if (cached) {
-        event.waitUntil(network);
-        return cached;
-      }
-      const response = await network;
-      if (response) return response;
-      if (request.mode === 'navigate') {
-        // Prefer the scope-root key (how navigations are actually cached),
-        // then fall back to the precached './index.html' entry.
-        const shell = (await cache.match('./')) || (await cache.match('./index.html'));
-        if (shell) return shell;
-      }
-      return new Response('Offline', { status: 503, statusText: 'Offline' });
-    })(),
-  );
+  url.hash = '';
+  const file = url.href === `${SCOPE}index.html` ? SCOPE : url.href;
+  event.respondWith(INTEGRITY.has(file) ? serveBuildFile(event, file) : serveOther(request, file));
 });
