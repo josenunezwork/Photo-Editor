@@ -14,6 +14,7 @@ import {
 } from '@/lib/library/organization-lazy/productListMatch';
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
+import { FileSpreadsheet, Upload } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import {
@@ -312,7 +313,9 @@ export function ProjectProductListDialog({
   return (
     <Dialog
       description={COPY.description}
+      descriptionClassName="text-[12px] leading-5 text-secondary"
       dismissable={!saving}
+      icon={FileSpreadsheet}
       footer={
         <>
           <p
@@ -355,6 +358,7 @@ export function ProjectProductListDialog({
       showCloseButton={!saving}
       surfaceWidthClass="w-[min(880px,calc(100vw-2rem))]"
       title={COPY.title}
+      tone="tool"
     >
       <div className="mt-3 space-y-4 text-[12px] text-primary">
         <input
@@ -373,8 +377,8 @@ export function ProjectProductListDialog({
         {!report && phase.kind === 'idle' ? (
           <div
             className={
-              'flex flex-col items-center justify-center gap-2 rounded border border-dashed px-4 py-6 text-center transition-colors duration-150 ease-pro '
-              + (dragOver ? 'border-accent bg-accent-surface' : 'border-border bg-inset')
+              'flex flex-col items-center justify-center gap-2 rounded-floating border border-dashed px-4 py-8 text-center transition-colors duration-150 ease-pro '
+              + (dragOver ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill')
             }
             onDragLeave={(event) => {
               if (event.currentTarget === event.target) setDragOver(false);
@@ -392,6 +396,9 @@ export function ProjectProductListDialog({
               if (dropped) void handleFile(dropped);
             }}
           >
+            <span aria-hidden="true" className="mb-1 flex h-12 w-12 items-center justify-center rounded-full bg-accent-surface text-accent">
+              <Upload className="h-5 w-5" strokeWidth={2} />
+            </span>
             <button
               className={SECONDARY}
               aria-disabled={saving || undefined}
@@ -407,7 +414,7 @@ export function ProjectProductListDialog({
         ) : null}
 
         {phase.kind !== 'idle' ? (
-          <div className="flex items-center justify-between gap-3 rounded border border-border bg-inset px-3 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill px-3 py-2.5">
             <p className="numeric text-[12px] text-secondary" role="status">
               {phase.kind === 'reading' ? COPY.reading(phase.percent) : COPY.matching}
             </p>
