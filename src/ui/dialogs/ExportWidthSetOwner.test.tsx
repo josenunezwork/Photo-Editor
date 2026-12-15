@@ -1,16 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ExportWidthSetOwner, type ExportWidthSetContext } from './ExportWidthSetOwner';
+import { ExportWidthSetOwner, type ExportWidthSetContext, type ExportWidthSetReviewProps } from './ExportWidthSetOwner';
 import { EXPORT_WIDTH_SET_OWNER_COPY as COPY } from './exportWidthSetOwnerCopy';
 import type { ExportQueueDraft } from './exportWorkspaceModel';
 
 vi.mock('@/ui/dialogs/export-size-set-lazy/ExportWidthSetReview', () => ({
-  ExportWidthSetReview: () => <section>Review</section>,
+  ExportWidthSetReview: ({ onReturn }: ExportWidthSetReviewProps) => (
+    <section>
+      Review
+      <button onClick={(event) => onReturn(event.currentTarget)} type="button">Return</button>
+    </section>
+  ),
 }));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
 });
 
@@ -70,5 +76,28 @@ describe('ExportWidthSetOwner status line', () => {
     const staleContext = goStale(rerender);
     rerender(staleContext);
     expect(screen.getByRole('status').textContent).toBe(COPY.stale);
+  });
+
+  it('hides the launcher while the review is open and restores focus when returning', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const current = makeContext();
+    render(
+      <div role="dialog">
+        <ExportWidthSetOwner context={current} getCurrent={() => current} onApply={() => null}>
+          {(launcher) => launcher}
+        </ExportWidthSetOwner>
+      </div>,
+    );
+    const launcher = screen.getByRole('button', { name: COPY.launch }) as HTMLButtonElement;
+    vi.spyOn(launcher, 'getClientRects').mockImplementation(() => (launcher.hidden ? [] : [{ width: 80, height: 32 }]) as unknown as DOMRectList);
+    fireEvent.click(launcher);
+    await act(async () => { await Promise.resolve(); });
+    expect(launcher.hidden).toBe(true);
+    const returnButton = screen.getByRole('button', { name: 'Return' });
+    returnButton.focus();
+    expect(document.activeElement).toBe(returnButton);
+    fireEvent.click(returnButton);
+    expect(launcher.hidden).toBe(false);
+    expect(document.activeElement).toBe(launcher);
   });
 });

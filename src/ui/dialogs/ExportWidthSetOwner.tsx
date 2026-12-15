@@ -65,6 +65,8 @@ export function ExportWidthSetOwner({ context, getCurrent, onApply, children }: 
   // The context a stale load was measured against; any later live, available context clears the stale line.
   const staleAtRef = useRef<ExportWidthSetContext | null>(null);
   const contextRef = useRef(context);
+  // Recorded synchronously on return so focus lands back on the launcher once hiding clears on idle commit.
+  const pendingReturnFocusRef = useRef<{ dialog: HTMLElement | null; target: WeakRef<HTMLButtonElement> } | null>(null);
 
   useLayoutEffect(() => {
     contextRef.current = context;
@@ -81,9 +83,25 @@ export function ExportWidthSetOwner({ context, getCurrent, onApply, children }: 
     }
   }, [context, load.phase]);
 
+  useLayoutEffect(() => {
+    if (load.phase !== 'idle' || !pendingReturnFocusRef.current) return;
+    const pending = pendingReturnFocusRef.current;
+    pendingReturnFocusRef.current = null;
+    const target = pending.target.deref();
+    const dialog = pending.dialog;
+    const active = document.activeElement;
+    const focusDropped = !active || active === document.body || active === document.documentElement || active === dialog;
+    if (focusDropped && document.hasFocus() && document.visibilityState === 'visible'
+      && target?.isConnected && dialog?.isConnected && dialog.contains(target)
+      && target.closest('[role="dialog"]') === dialog && !target.disabled
+      && !target.closest('[hidden], [inert], [aria-hidden="true"], [data-state="closed"]')
+      && target.getClientRects().length > 0) target.focus();
+  }, [load.phase]);
+
   useLayoutEffect(() => () => {
     if (requestRef.current) requestRef.current.active = false;
     requestRef.current = null;
+    pendingReturnFocusRef.current = null;
   }, []);
 
   const launch = (launcher: HTMLButtonElement) => {
@@ -117,31 +135,30 @@ export function ExportWidthSetOwner({ context, getCurrent, onApply, children }: 
 
   const returnToSizes = (origin: HTMLElement) => {
     if (load.phase !== 'ready') return;
-    const target = load.request.launcher.deref();
     const dialog = origin.closest<HTMLElement>('[role="dialog"]');
     const ownsFocus = document.hasFocus() && document.visibilityState === 'visible'
       && document.activeElement === origin && origin.isConnected && dialog?.isConnected
       && !origin.closest('[hidden], [inert], [aria-hidden="true"], [data-state="closed"]');
+    pendingReturnFocusRef.current = ownsFocus ? { dialog, target: load.request.launcher } : null;
     load.request.active = false;
     requestRef.current = null;
     setLoad({ phase: 'idle' });
-    if (ownsFocus && target?.isConnected && dialog?.contains(target)
-      && target.closest('[role="dialog"]') === dialog && !target.disabled
-      && !target.closest('[hidden], [inert], [aria-hidden="true"], [data-state="closed"]')
-      && target.getClientRects().length > 0) target.focus();
   };
 
+  const statusText = load.phase === 'loading' ? COPY.loading : context.unavailableReason
+    ?? (load.phase === 'failed' ? COPY.failed : load.phase === 'stale' ? COPY.stale : null);
+
   return <>
-    {children(<div className="space-y-1">
+    {children(<div className={load.phase === 'ready' && !statusText ? 'contents' : 'space-y-1'}>
       <button aria-disabled={Boolean(context.unavailableReason) || load.phase === 'loading' || load.phase === 'ready'}
         aria-expanded={load.phase === 'ready'} aria-controls={load.phase === 'ready' ? 'export-width-set-review' : undefined}
-        className="focus-ring min-h-8 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+        className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11"
+        hidden={load.phase === 'ready'}
         onClick={(event) => launch(event.currentTarget)} type="button">
         {load.phase === 'failed' ? COPY.retry : COPY.launch}
       </button>
-      <p className="text-[10px] leading-4 text-secondary" role="status">
-        {load.phase === 'loading' ? COPY.loading : context.unavailableReason
-          ?? (load.phase === 'failed' ? COPY.failed : load.phase === 'stale' ? COPY.stale : null)}
+      <p className={statusText ? 'text-[11px] leading-4 text-secondary' : 'sr-only'} role="status">
+        {statusText}
       </p>
     </div>)}
     {load.phase === 'ready' ? <load.Surface context={context} expected={load.request.expected}

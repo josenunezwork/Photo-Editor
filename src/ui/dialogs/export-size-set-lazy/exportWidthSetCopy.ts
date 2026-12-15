@@ -2,7 +2,7 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 export const EXPORT_WIDTH_SET_COPY = {
   title: 'Prepare Widths',
-  description: 'Enter pixel widths in the order you want them, separated by commas or new lines. You can check the list before it is applied.',
+  description: 'Widths by comma or new line.',
   widths: 'Pixel widths',
   placeholder: '320, 640, 960, 1280',
   limits: 'Up to 8 widths.',
@@ -12,6 +12,7 @@ export const EXPORT_WIDTH_SET_COPY = {
   return: 'Back to Sizes',
   candidates: 'Proposed Sizes',
   previousCandidates: 'Previously Reviewed Sizes',
+  newSizes: 'New Sizes',
   displaced: 'Sizes Being Replaced',
   suffix: 'Suffix',
   noSuffix: 'No custom suffix',
@@ -19,8 +20,7 @@ export const EXPORT_WIDTH_SET_COPY = {
   result: 'Actual size',
   scale: 'Scale',
   filename: 'Full filename',
-  queueOnly: 'This only changes the size list. Nothing exports until you choose Export.',
-  receipts: 'Earlier exports are not changed.',
+  queueOnly: 'Only the size list changes; earlier exports stay as they are, and nothing exports until you choose Export.',
   parse: 'Enter 1 to 8 whole widths, separated by commas or new lines.',
   textLimit: 'The width text exceeds 256 characters. Shorten it and try again.',
   nameLimit: 'A file name is too long. Shorten the export file name first.',
@@ -31,11 +31,15 @@ export const EXPORT_WIDTH_SET_COPY = {
   unconfirmed: "We couldn't confirm the change. Check the current size list before trying again.",
   pending: 'Updating sizes…',
   changedAfterApply: 'The size list changed after this. The result below describes the earlier change.',
-  ready: 'Check the new file names and the sizes being replaced, then replace the size list.',
+  ready: 'Ready to replace the size list.',
   draft: 'The widths changed. Check them again before replacing the size list.',
   invalid: "Some widths can't be used. Fix them and check again; nothing was changed.",
   widthLimit: 'This width is larger than the maximum size.',
 } as const;
+
+export function exportWidthSetChangesSummary(beforeCount: number, afterCount: number): string {
+  return 'Old → new sizes (' + beforeCount.toString() + ' → ' + afterCount.toString() + ')';
+}
 
 export function exportWidthSetRequested(width: number): string {
   return width.toString() + ' px';

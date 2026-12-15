@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExportWidthSetApply, ExportWidthSetContext } from '@/ui/dialogs/ExportWidthSetOwner';
 import type { ExportQueueDraft } from '@/ui/dialogs/exportWorkspaceModel';
 import { ExportWidthSetReview } from './ExportWidthSetReview';
-import { EXPORT_WIDTH_SET_COPY as COPY } from './exportWidthSetCopy';
+import { EXPORT_WIDTH_SET_COPY as COPY, exportWidthSetChangesSummary, exportWidthSetUpscale } from './exportWidthSetCopy';
 
 afterEach(() => {
   cleanup();
@@ -135,5 +135,48 @@ describe('ExportWidthSetReview focus when the review retires', () => {
     fireEvent.change(textarea, { target: { value: '320' } });
     rerender(expected);
     expect(document.activeElement).toBe(textarea);
+  });
+});
+
+describe('ExportWidthSetReview primary action contrast and dialogParts layout', () => {
+  it('gives Replace Size List the action background class without a conflicting panel background', () => {
+    setup(() => null);
+    checkWidths('400, 800, 1200');
+    const replace = screen.getByRole('button', { name: COPY.replace });
+    const classes = replace.className.split(/\s+/);
+    expect(classes).toContain('bg-action');
+    expect(classes).toContain('text-white');
+    expect(classes).not.toContain('bg-panel');
+    expect(classes).not.toContain('text-primary');
+    const cancel = screen.getByRole('button', { name: COPY.cancel });
+    expect(cancel.className.split(/\s+/)).not.toContain('bg-panel');
+    const check = screen.getByRole('button', { name: COPY.review });
+    expect(check.className.split(/\s+/)).toContain('bg-control-fill');
+    expect(check.className.split(/\s+/)).not.toContain('bg-panel');
+  });
+
+  it('renders a DialogIconTile header, compact checklist, old→new table inside DialogDetails, and one reassurance sentence', () => {
+    setup(() => null);
+    checkWidths('400, 800, 1200');
+    const review = document.getElementById('export-width-set-review')!;
+    expect(review.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    expect(review.querySelectorAll('dl')).toHaveLength(0);
+
+    const facts = review.querySelectorAll('[data-fact-tone]');
+    expect(facts).toHaveLength(3);
+    expect(Array.from(facts).map((node) => node.getAttribute('data-fact-tone'))).toEqual(['success', 'success', 'warn']);
+    expect(screen.getByText(exportWidthSetUpscale(1000, 120)).hasAttribute('data-width-set-note')).toBe(true);
+
+    const details = review.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details?.querySelector('summary')?.textContent).toContain(exportWidthSetChangesSummary(1, 3));
+    const table = details?.querySelector('table');
+    expect(table).not.toBeNull();
+    expect(table?.textContent).toContain('photo.png');
+    expect(table?.textContent).toContain('photo-400w.png');
+    expect(table?.textContent).toContain('photo-1200w.png');
+
+    expect(screen.getByText(COPY.queueOnly)).toBeTruthy();
+    expect(COPY.queueOnly.split(/(?<=[.!?])\s+/)).toHaveLength(1);
   });
 });
