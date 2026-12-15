@@ -40,6 +40,14 @@ interface ModelTurnPorts<RequestToken> {
 /** A critic turn that has not answered by now is given up, so a stalled provider never leaves a draft on "Checking" until the task limit. */
 export const GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS = 90_000;
 
+/** A critic turn gave no answer in time. Its own outcome: a review that could not finish, not an unavailable provider. */
+export class GeneralImageCriticStallError extends Error {
+  constructor() {
+    super('The critic did not answer in time.');
+    this.name = 'GeneralImageCriticStallError';
+  }
+}
+
 export class ModelAdmissionError extends Error {
   constructor(
     message: string,
@@ -181,16 +189,16 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       ...(critic && request.role === 'critic' && reviewedCandidateId !== undefined ? { candidateId: reviewedCandidateId } : {}),
     });
     const taskSignal = ports.signal();
-    const stall = critic ? new AbortController() : null;
+    const stall = critic && request.role === 'critic' ? new AbortController() : null;
     const stallTimer = stall ? setTimeout(() => stall.abort(), GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS) : null;
     try {
       const result = await ports.propose(request, stall ? AbortSignal.any([taskSignal, stall.signal]) : taskSignal);
+      if (stallTimer !== null) clearTimeout(stallTimer);
       reconcileModelReceipt(result.receipt, request, reservation, run);
       return result.proposal;
     } catch (error) {
-      if (stall?.signal.aborted && !taskSignal.aborted) {
-        throw new ModelAdmissionError(MODEL_COPY.providerUnavailable, 'provider-unavailable');
-      }
+      const stalled = stall?.signal.aborted === true && !taskSignal.aborted;
+      if (stallTimer !== null) clearTimeout(stallTimer);
       if (
         error instanceof GeneralImageUnsentModelRequestError
         && ports.live(run)
@@ -238,6 +246,7 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
           error.refusalCause,
         );
       }
+      if (stalled) throw new GeneralImageCriticStallError();
       throw error;
     } finally {
       if (stallTimer !== null) clearTimeout(stallTimer);
