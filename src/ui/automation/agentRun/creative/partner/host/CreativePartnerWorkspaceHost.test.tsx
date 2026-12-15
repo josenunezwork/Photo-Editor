@@ -2207,6 +2207,53 @@ describe('Ask production workspace host', () => {
     expect(admitSource).toHaveBeenCalledOnce();
   });
 
+  it('stops a first request on Escape pressed right after Return, before any of its work starts', async () => {
+    paint.held = true;
+    const { dispatch, admitSource } = sessionFixture();
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    composer.focus();
+    fireEvent.change(composer, { target: { value: 'brighten it' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    expect(composer.value).toBe('');
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(composer.value).toBe('brighten it');
+    expect(document.activeElement).toBe(composer);
+    await act(async () => { paint.flush(); await Promise.resolve(); });
+    expect(admitSource).not.toHaveBeenCalled(); expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['stops the run', 'interpreting' as const, ['submit', 'stop']],
+    // A settled draft keeps its review: Stop there would take Keep away.
+    ['leaves a finished run alone', 'idle' as const, ['submit']],
+  ])('%s when Escape lands after a first request was handed over but before the screen shows it', async (_what, execution, sent) => {
+    const live = liveSessionFixture();
+    const first = { ...live.current(), brief: null, source: null, inputContext: null, execution: 'idle' as const };
+    live.publish(first);
+    live.dispatch.mockImplementation(((input: { type: string }) => {
+      if (input.type === 'submit') live.publish({ ...first, viewRevision: first.viewRevision + 1, execution });
+      return { code: 'accepted' as const };
+    }) as never);
+    let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
+    vi.mocked(live.session.admitSource).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    composer.focus();
+    fireEvent.change(composer, { target: { value: 'brighten it' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(live.session.admitSource).toHaveBeenCalledOnce());
+    await act(async () => {
+      finish({ code: 'admitted' });
+      for (let turn = 0; turn < 10 && live.dispatch.mock.calls.length === 0; turn++) await Promise.resolve();
+      expect(live.dispatch).toHaveBeenCalledOnce();
+      fireEvent.keyDown(composer, { key: 'Escape' });
+    });
+    expect((live.dispatch.mock.calls as unknown as [{ type: string }][]).map(([input]) => input.type)).toEqual(sent);
+  });
+
   it('retires initial dispatch on unmount and ignores late admission', async () => {
     const { session, dispatch, admitSource } = sessionFixture();
     let finish!: (value: Readonly<{ code: 'admitted' }>) => void;

@@ -97,6 +97,7 @@ import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/act
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
@@ -1555,7 +1556,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const stopFirstRequest = () => {
     const held = acknowledgedRef.current;
-    if (!held || !initialRequest.cancel()) return;
+    if (!held) {
+      // The request was handed over since the screen last drew, so this Stop is for the run it became.
+      const live = sessionRef.current;
+      if (live && isAssignmentStageActiveV1(live.client.getView().execution)) onInput({ type: 'stop' });
+      return;
+    }
+    if (!initialRequest.cancel()) return;
     clearPendingInitialPreview();
     settleFirstRequest(held.request, 'returned');
     if (composerRef.current?.isConnected) composerRef.current.focus({ preventScroll: true });

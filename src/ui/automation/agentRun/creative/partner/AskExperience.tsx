@@ -1251,12 +1251,13 @@ export function AskExperience(props: AskExperienceProps) {
       event.preventDefault();
       return;
     }
-    // Unsent words in a field keep Escape's leave-field, so they are never at risk; a held key stops once.
+    // Unsent words in a field keep Escape's leave-field, so they are never at risk; a held key stops once. A first
+    // request can be stopped from the moment its words are taken, before the photo is checked and its run begins.
     const wordsInField = event.target instanceof HTMLTextAreaElement && event.target.value.length > 0;
-    if ((action === 'leave-field' && !wordsInField || action === 'discard') && stopRunning && !draftOnPhoto && !inOptions
+    if ((action === 'leave-field' && !wordsInField || action === 'discard') && (stopRunning || acknowledged) && !draftOnPhoto && !inOptions
       && activeAskArea.toolMode === 'idle') {
       event.preventDefault();
-      if (!event.repeat) emit({ type: 'stop' });
+      if (!event.repeat) { if (acknowledged) acknowledged.onStop(); else emit({ type: 'stop' }); }
       return;
     }
     if (action === 'leave-field') {
@@ -1438,7 +1439,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive ? <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           reply={needsAreaPromptShown ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
-          working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: workingLine === null ? null : acknowledged ? <button type="button" className={ASK_CONTROL_CLASS} onClick={acknowledged.onStop}>{ASK_COPY.stop}</button>
+          working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: workingLine === null ? null : acknowledged ? <button type="button" className={ASK_CONTROL_CLASS} aria-keyshortcuts="Escape" onClick={acknowledged.onStop}>{ASK_COPY.stop}</button>
             : stopRunning ? <button type="button" className={ASK_CONTROL_CLASS} aria-keyshortcuts="Escape" onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null }}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: threadRefusalChips(failureOutcome === ASK_REFUSAL_COPY.unsupported) ?? (refusalStarters.length > 0 ? <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
             {refusalStarters.map(starterButton)}</div> : outcomeRetry) }}
