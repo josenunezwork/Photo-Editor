@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "97ce03f1b65c5827511e751df5873935217f7bf3",
-  "editorRevision": "97ce03f1b65c5827511e751df5873935217f7bf3",
+  "qualifiedBase": "5f5f717aed16160c657857f5e6c8689c221bf69b",
+  "editorRevision": "5f5f717aed16160c657857f5e6c8689c221bf69b",
   "files": [
     {
       "path": "index.html",
@@ -16521,8 +16521,8 @@
     },
     {
       "path": "src/ui/panels/HistoryRecipeRecorderDialog.tsx",
-      "sha256": "7f81c408f6eb3a7f0ff57dc825d3122ef44e555b9c05bea02230898f3d835ba2",
-      "bytes": 14941
+      "sha256": "f741e10040d5511fe5d9c1478e78384b7807fced3ef68878666c3211e9ca6915",
+      "bytes": 16963
     },
     {
       "path": "src/ui/panels/HistoryTimelineReturnNotice.tsx",
