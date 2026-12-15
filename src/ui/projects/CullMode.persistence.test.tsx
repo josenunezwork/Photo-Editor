@@ -21,7 +21,6 @@ vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite:
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => canvasActions.current }));
 
 import { CullMode } from './CullMode';
-import { CULL_KEY_LEGEND } from './cullModeCopy';
 import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
@@ -169,7 +168,8 @@ describe('CullMode persistence', () => {
 
     await act(async () => first.resolve(changed()));
     expect(currentId()).toBe('second');
-    expect(screen.getByText(CULL_KEY_LEGEND)).toBeTruthy();
+    expect(document.querySelector('[data-cull-persistence-saving]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Keyboard shortcuts' })).toBeTruthy();
     expect(document.querySelector('[data-cull-arrival-highlight]')).not.toBeNull();
     await waitFor(() => expect(document.querySelector('[data-cull-arrival-highlight]')).toBeNull());
   });
@@ -583,5 +583,146 @@ describe('CullMode persistence', () => {
 
     expect(currentId()).toBe('second');
     expect(setDocumentFlag).not.toHaveBeenCalled();
+  });
+
+  it('opens the Keyboard shortcuts popover on ? and dismisses only the popover on Escape', async () => {
+    const setDocumentFlag = vi.fn(async () => changed());
+    open(vi.fn(async () => changed()), setDocumentFlag);
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    root.focus();
+
+    // No permanent shortcut strip at rest
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    expect(trigger.getAttribute('aria-keyshortcuts')).toBe('?');
+
+    // ? opens the popover without leaking to the app-level listener
+    const questionEvent = new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true });
+    act(() => { root.dispatchEvent(questionEvent); });
+    expect(questionEvent.defaultPrevented).toBe(true);
+    const legend = document.querySelector('[data-cull-key-legend="true"]');
+    expect(legend).not.toBeNull();
+    expect(legend?.textContent).toContain('Pick & next');
+    expect(legend?.textContent).toContain('Compare side by side');
+    expect(legend?.textContent).toContain('Lock zoom while browsing');
+
+    // Escape closes ONLY the popover and keeps CullMode open with focus on the trigger
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // Every cull shortcut still works afterwards (e.g. compare + popover shows compare legend)
+    act(() => { fireEvent.keyDown(window, { key: 'c' }); });
+    expect(document.querySelector('[data-cull-pane="challenger"]')).not.toBeNull();
+    fireEvent.click(trigger);
+    const compareLegend = document.querySelector('[data-cull-key-legend="true"]');
+    expect(compareLegend?.textContent).toContain('Browse candidates');
+    expect(compareLegend?.textContent).toContain('Exit compare');
+
+    // Second Escape (after dismissing popover) closes CullMode
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it('yields ? to an open modal above Cull and to text inputs', () => {
+    open(vi.fn(async () => changed()));
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('role', 'dialog');
+    document.body.append(modal);
+
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    root.focus();
+    expect(fireEvent.keyDown(root, { key: '?' })).toBe(true);
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    modal.remove();
+
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    expect(fireEvent.keyDown(input, { key: '?' })).toBe(true);
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    input.remove();
+  });
+
+  it('keeps the header quiet with sr-only readout, quiet icon controls, and plain Close', () => {
+    open(vi.fn(async () => changed()), vi.fn(async () => changed()), [
+      { ...documentRef('first'), rating: 4, flag: 'pick' },
+      documentRef('second'),
+    ]);
+
+    const readout = document.querySelector<HTMLElement>('[data-cull-readout="true"]');
+    expect(readout?.className).toContain('sr-only');
+    expect(readout?.textContent).toBe('★★★★ · Pick');
+
+    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    expect(close.className).not.toContain('bg-input');
+    expect(close.className).not.toContain('border-border');
+    expect(close.textContent?.trim()).toBe('');
+
+    const compare = screen.getByRole('button', { name: 'Compare' });
+    expect(compare.getAttribute('aria-keyshortcuts')).toBe('C');
+    expect(compare.getAttribute('aria-pressed')).toBe('false');
+    expect(compare.className).not.toContain('bg-input');
+    fireEvent.click(compare);
+    expect(compare.getAttribute('aria-pressed')).toBe('true');
+
+    const lockZoom = screen.getByRole('button', { name: 'Lock zoom' });
+    expect(lockZoom.getAttribute('aria-keyshortcuts')).toBe('L');
+    expect(lockZoom.getAttribute('aria-pressed')).toBe('false');
+    expect(lockZoom.className).not.toContain('bg-input');
+    fireEvent.click(lockZoom);
+    expect(lockZoom.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('links Close cull mode to its tooltip via aria-describedby when no save has failed', async () => {
+    const failSave = deferred<ProjectMutationResult>();
+    open(vi.fn(() => failSave.promise));
+    const user = userEvent.setup();
+    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    await user.hover(close);
+    await waitFor(() => {
+      expect(document.querySelector('[data-gimpshop-tooltip="true"]')).not.toBeNull();
+    });
+    const tooltipId = document.querySelector('[role="tooltip"]')?.id;
+    expect(tooltipId).toBeTruthy();
+    expect(close.getAttribute('aria-describedby')).toBe(tooltipId);
+
+    // When a save fails, Close switches back to the blocked description.
+    await user.unhover(close);
+    fireEvent.keyDown(window, { key: '4' });
+    await act(async () => failSave.reject(new Error('disk full')));
+    expect(close.getAttribute('aria-describedby')).toBe('cull-close-blocked');
+  });
+
+  it('exposes data-state="open" on the Keyboard shortcuts trigger while the popover is open', async () => {
+    open(vi.fn(async () => changed()));
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    await user.click(trigger);
+    expect(document.querySelector('[data-cull-key-legend="true"]')).not.toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.getAttribute('data-state')).toBe('open');
+
+    await user.keyboard('{Escape}');
+    expect(document.querySelector('[data-cull-key-legend="true"]')).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('data-state')).not.toBe('open');
+  });
+
+  it('keeps the Keyboard shortcuts tooltip quiet after dismissing the popover with ?', async () => {
+    open(vi.fn(async () => changed()));
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    await user.click(trigger);
+    expect(document.querySelector('[data-cull-key-legend="true"]')).not.toBeNull();
+    await user.keyboard('?');
+    expect(document.querySelector('[data-cull-key-legend="true"]')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
   });
 });

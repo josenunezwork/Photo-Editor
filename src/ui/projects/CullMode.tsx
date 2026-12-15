@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { ChevronLeft, ChevronRight, Columns2, Flag, Lock, Pin, Star, X } from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
+import { Check, ChevronLeft, ChevronRight, Columns2, Flag, Keyboard, Lock, Pin, Star, X } from 'lucide-react';
 
 import { cullActionAdvances, cullKeyAction, type CullAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { IconButton } from '@/ui/primitives/IconButton';
+import { Tooltip } from '@/ui/primitives/Tooltip';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile, DialogStatRow } from '@/ui/primitives/dialogParts';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
@@ -14,15 +19,12 @@ import { readProjectGridView, writeProjectGridView } from './projectGridViewStat
 import { useCullPreviewCache, useCullPreviewPrefetch, useCullPreviewWorkflow } from './useCullPreviewWorkflow';
 import { CullPreviewPane } from './CullPreviewPane';
 import { CullFilmstrip } from './CullFilmstrip';
-import { PRIMARY, SECONDARY } from './projectButtonStyles';
 import { useCullPaneZoom } from './useCullPaneZoom';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import {
-  CULL_COMPACT_KEY_LEGEND,
   CULL_COMPARE,
   CULL_COMPARE_CHALLENGER,
   CULL_COMPARE_HINT,
-  CULL_COMPARE_KEY_LEGEND,
   CULL_COMPARE_NEXT,
   CULL_FLAG_GROUP,
   CULL_NAVIGATE_GROUP,
@@ -34,7 +36,6 @@ import {
   CULL_COMPARE_PREVIOUS,
   CULL_COMPARE_REFERENCE,
   CULL_DONE_LABEL,
-  CULL_KEY_LEGEND,
   CULL_LOCK_ZOOM,
   CULL_LOCK_ZOOM_HINT,
   CULL_REENTER_LABEL,
@@ -124,9 +125,49 @@ function resolveCullSelection(selection: CullSelection, documents: readonly Libr
 const CULL_INTERACTIVE_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]';
 const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [data-gimpshop-focus-layer="true"][data-state="open"]';
 const CULL_DESKTOP_QUERY = '(min-width: 1024px)';
-const CULL_VIEW_CONTROL = 'focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2.5 text-[12px] aria-disabled:opacity-60';
-const CULL_VIEW_PRESSED = 'border-accent bg-accent-surface text-primary';
-const CULL_VIEW_RELEASED = 'border-border bg-input text-secondary hover:bg-hover hover:text-primary';
+const CULL_SHORTCUTS_LABEL = 'Keyboard shortcuts';
+const CULL_SHORTCUTS_TIP = 'Keyboard shortcuts (?)';
+const CULL_CLOSE_TIP = 'Close (Esc)';
+const CULL_ICON_BUTTON_CLASS =
+  'hover:bg-control-fill-hover aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
+const CULL_TOGGLE_ACTIVE_CLASS =
+  'bg-accent-surface-strong text-accent hover:bg-accent-surface-strong hover:text-accent';
+
+function cullShortcutRows(comparison: boolean, desktop: boolean): readonly (readonly [string, string])[] {
+  if (comparison) {
+    return [
+      ['← →', 'Browse candidates'],
+      ['1–5', 'Rate focused photo'],
+      ['0', 'Clear rating'],
+      ['P', 'Pick focused photo'],
+      ['X', 'Reject focused photo'],
+      ['U', 'Clear flag'],
+      ['Z', 'Toggle 100% zoom'],
+      ['C', 'Exit compare'],
+      ['L', 'Lock zoom while browsing'],
+      ['?', CULL_SHORTCUTS_LABEL],
+      ['Esc', 'Close cull mode'],
+    ];
+  }
+  return [
+    ['← →', 'Previous or next photo'],
+    ['Space', 'Next photo'],
+    ['1–5', 'Rate & next'],
+    ['0', 'Clear rating'],
+    ['P', 'Pick & next'],
+    ['X', 'Reject & next'],
+    ['U', 'Clear flag'],
+    ['Z', 'Toggle 100% zoom'],
+    ...(desktop
+      ? ([
+        ['C', 'Compare side by side'],
+        ['L', 'Lock zoom while browsing'],
+      ] as const)
+      : []),
+    ['?', CULL_SHORTCUTS_LABEL],
+    ['Esc', 'Close cull mode'],
+  ];
+}
 
 function useCullDesktop(): boolean {
   const [desktop, setDesktop] = useState(() => window.matchMedia?.(CULL_DESKTOP_QUERY).matches ?? window.innerWidth >= 1024);
@@ -149,7 +190,9 @@ function isCullInteractiveTarget(target: EventTarget | null, root: HTMLElement |
 }
 
 function hasOpenModalAboveCull(root: HTMLElement | null): boolean {
-  return Array.from(document.querySelectorAll<HTMLElement>(OPEN_MODAL_SELECTOR)).some((modal) => modal !== root);
+  return Array.from(document.querySelectorAll<HTMLElement>(OPEN_MODAL_SELECTOR)).some(
+    (modal) => modal !== root && modal.getAttribute('data-cull-key-legend') !== 'true',
+  );
 }
 
 /**
@@ -203,6 +246,9 @@ export function CullMode() {
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
   const retrySaveRef = useRef<HTMLButtonElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
+  const shortcutsTriggerRef = useRef<HTMLButtonElement>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [shortcutsTipQuiet, setShortcutsTipQuiet] = useState(false);
   const hasDocuments = count > 0;
   useDialogFocusRestore(hasDocuments);
 
@@ -352,6 +398,7 @@ export function CullMode() {
     queuedCloseRef.current = null;
     setQueuedClose(null);
     focusQueuedFailureRef.current = false;
+    setShortcutsOpen(false);
   }, [cullRequest]);
 
   const commitSelection = useCallback((next: CullSelection) => {
@@ -667,15 +714,15 @@ export function CullMode() {
   // The listener reads the latest render through refs updated at commit. Re-binding it in a passive effect left a
   // window after a save advanced to the next photo where a fast key still ran the previous render's action and wrote
   // its rating or flag to the photo just left.
-  const keyHandlersRef = useRef({ executeKeyboardAction, isComplete, onClose });
+  const keyHandlersRef = useRef({ executeKeyboardAction, isComplete, onClose, shortcutsOpen });
   useLayoutEffect(() => {
-    keyHandlersRef.current = { executeKeyboardAction, isComplete, onClose };
+    keyHandlersRef.current = { executeKeyboardAction, isComplete, onClose, shortcutsOpen };
   });
 
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const { executeKeyboardAction, isComplete, onClose } = keyHandlersRef.current;
+      const { executeKeyboardAction, isComplete, onClose, shortcutsOpen } = keyHandlersRef.current;
       // Never swallow keys typed into an input / textarea / select / contenteditable
       // (a rename field, a notes box a Radix dialog floats above cull, …). The whole
       // cull key model is single-character shortcuts, none of which should fire while
@@ -687,6 +734,24 @@ export function CullMode() {
         return;
       }
       if (event.key !== 'Escape' && (event.metaKey || event.ctrlKey || event.altKey)) return;
+      if (event.key === '?') {
+        if (hasOpenModalAboveCull(rootRef.current)) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) {
+          if (shortcutsOpen) {
+            // Controlled close bypasses Popover.Root's onOpenChange; quiet the tooltip
+            // before Radix FocusScope returns focus to shortcutsTriggerRef.
+            setShortcutsTipQuiet(true);
+            setShortcutsOpen(false);
+          } else {
+            setShortcutsOpen(true);
+          }
+        }
+        return;
+      }
       const action = cullKeyAction(event.key);
       if (!action) {
         // Leave Enter (activate a focused button) and Tab (the focus trap) alone.
@@ -709,17 +774,24 @@ export function CullMode() {
 
       if (event.repeat && (action.type === 'compare' || action.type === 'lock-zoom')) return;
 
-      if (isComplete && action.type !== 'close') {
+      if (action.type === 'close') {
+        if (shortcutsOpen) {
+          setShortcutsTipQuiet(true);
+          setShortcutsOpen(false);
+          shortcutsTriggerRef.current?.focus();
+          return;
+        }
+        onClose();
+        return;
+      }
+
+      if (isComplete) {
         return;
       }
 
       if (action.type === 'consume') {
         // Digits 6–9: already prevented / stopped above; swallow so the global
         // keymap can't set background layer opacity mid-cull. No state change.
-        return;
-      }
-      if (action.type === 'close') {
-        onClose();
         return;
       }
       if (persistenceFailureRef.current !== null || queuedCloseRef.current !== null) {
@@ -813,10 +885,11 @@ export function CullMode() {
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
     const activeElement = document.activeElement as HTMLElement | null;
-    if (event.shiftKey && (activeElement === first || activeElement === root)) {
+    const onNonTabbableInterior = activeElement !== null && root.contains(activeElement) && !focusables.includes(activeElement);
+    if (event.shiftKey && (activeElement === first || onNonTabbableInterior)) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && activeElement === last) {
+    } else if (!event.shiftKey && (activeElement === last || (onNonTabbableInterior && activeElement !== root))) {
       event.preventDefault();
       first.focus();
     }
@@ -843,7 +916,7 @@ export function CullMode() {
     return null;
   }
 
-  const keyLegend = comparison ? CULL_COMPARE_KEY_LEGEND : desktop ? CULL_KEY_LEGEND : CULL_COMPACT_KEY_LEGEND;
+  const shortcutRows = cullShortcutRows(comparison !== null, desktop);
   const renderPane = (side: CullSide, photo: LibraryDocumentRef) => {
     const isReference = side === 'reference';
     const sideLabel = isReference ? CULL_COMPARE_REFERENCE : CULL_COMPARE_CHALLENGER;
@@ -851,12 +924,12 @@ export function CullMode() {
     const focusLabel = cullFocusPhoto(sideLabel, photo.title);
     const zoom = isReference ? referenceZoom : challengerZoom;
     const heading = comparison ? (
-      <div className="flex min-w-0 items-center gap-1.5 rounded bg-panel">
+      <div className="flex min-w-0 items-center gap-1.5 rounded bg-elevated px-1 py-0.5">
         <button
           aria-disabled={interactionBlocked}
           aria-label={focusLabel}
           aria-pressed={focused}
-          className="focus-ring flex h-7 min-w-0 flex-1 items-center gap-2 rounded px-2 text-left text-[12px] text-secondary hover:bg-hover aria-pressed:text-primary"
+          className="focus-ring flex h-7 min-w-0 flex-1 items-center gap-2 rounded px-2 text-left text-[12px] text-secondary hover:bg-control-fill-hover aria-pressed:text-primary"
           data-cull-focus-side={side}
           onClick={() => selectSide(side)}
           onFocus={() => selectSide(side)}
@@ -869,7 +942,7 @@ export function CullMode() {
         {isReference ? null : (
           <button
             aria-disabled={interactionBlocked}
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:opacity-60"
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary aria-disabled:opacity-60"
             onClick={pinChallenger}
             type="button"
           >
@@ -913,8 +986,8 @@ export function CullMode() {
       role="dialog"
       tabIndex={-1}
     >
-      {/* Control bar: Close, project + counter, live rating / flag readout, controls */}
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:h-12 sm:flex-nowrap sm:px-4 sm:py-0">
+      {/* Quiet header: project + counter + title, rating stars, flag pair, icon controls, plain Close */}
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-panel px-2 py-2 sm:h-12 sm:flex-nowrap sm:px-4 sm:py-0">
         <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden max-[479px]:order-1">
           {project ? (
             <span
@@ -924,7 +997,7 @@ export function CullMode() {
               {project.name}
             </span>
           ) : null}
-          <span className="numeric shrink-0 text-[12px] text-secondary" data-cull-counter="true">
+          <span className="numeric shrink-0 text-[12px] tabular-nums text-muted" data-cull-counter="true">
             {counterLabel}
           </span>
           <span
@@ -934,151 +1007,243 @@ export function CullMode() {
           >
             {current.title}
           </span>
-          <span className="shrink-0 text-[12px] text-secondary" data-cull-readout="true">
+          <span className="sr-only" data-cull-readout="true">
             {ratingFlagReadout}
           </span>
         </div>
         <span aria-atomic="true" className="sr-only" data-cull-current-status="true" data-cull-status-generation={liveStatusGeneration.toString()} role="status">{liveStatus}</span>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label={CULL_RATE_GROUP} data-cull-rating="true">
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-0.5 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label={CULL_RATE_GROUP} data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
+            const starTip = `${star === 1 ? '1 star' : `${star.toString()} stars`} (${star.toString()})`;
             return (
-              <button
-                aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
-                aria-pressed={filled}
-                key={star}
-                title={`${star === 1 ? '1 star' : star.toString() + ' stars'} (${star.toString()})`}
-                className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
-                data-cull-rating-star={star.toString()}
-                aria-disabled={interactionBlocked}
-                data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
-                // Clicking the current rating clears it (matches the tile control);
-                // clicking a different star sets it. Clicks never auto-advance —
-                // only the keyboard cull keys do — so the user can keep adjusting.
-                onClick={() => { if (!selectionBlocked()) applyRating(rating === star ? null : star, false); }}
-                type="button"
-              >
-                <Star aria-hidden="true" className={'h-4 w-4 ' + (filled ? 'fill-warn text-warn' : '')} />
-              </button>
+              <Tooltip content={starTip} key={star} side="bottom">
+                <button
+                  aria-disabled={interactionBlocked}
+                  aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
+                  aria-pressed={filled}
+                  className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn active:scale-95 aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+                  data-cull-rating-star={star.toString()}
+                  // Clicking the current rating clears it (matches the tile control);
+                  // clicking a different star sets it. Clicks never auto-advance —
+                  // only the keyboard cull keys do — so the user can keep adjusting.
+                  onClick={() => { if (!selectionBlocked()) applyRating(rating === star ? null : star, false); }}
+                  type="button"
+                >
+                  <Star aria-hidden="true" className={'h-4 w-4 ' + (filled ? 'fill-warn text-warn' : '')} />
+                </button>
+              </Tooltip>
             );
           })}
         </div>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" role="group" aria-label={CULL_FLAG_GROUP} data-cull-flag="true">
-          <button
-            aria-label="Flag as pick"
-            title="Flag as pick (P)"
-            aria-pressed={flag === 'pick'}
-            className={
-              'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
-              (flag === 'pick'
-                ? 'border-accent bg-accent-surface text-primary'
-                : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
-            }
-            data-cull-flag-pick="true"
-            aria-disabled={interactionBlocked}
-            data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
-            onClick={() => { if (!selectionBlocked()) applyFlag(flag === 'pick' ? null : 'pick', false); }}
-            type="button"
-          >
-            <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'fill-accent text-accent' : '')} />
-            Pick
-          </button>
-          <button
-            aria-label="Flag as reject"
-            title="Flag as reject (X)"
-            aria-pressed={flag === 'reject'}
-            className={
-              'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
-              (flag === 'reject'
-                ? 'border-danger bg-danger-surface text-primary'
-                : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
-            }
-            data-cull-flag-reject="true"
-            aria-disabled={interactionBlocked}
-            data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
-            onClick={() => { if (!selectionBlocked()) applyFlag(flag === 'reject' ? null : 'reject', false); }}
-            type="button"
-          >
-            <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'fill-danger text-danger' : '')} />
-            Reject
-          </button>
+        <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
+
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5 max-[479px]:order-4" role="group" aria-label={CULL_FLAG_GROUP} data-cull-flag="true">
+          <Tooltip content="Flag as pick (P)" side="bottom">
+            <button
+              aria-disabled={interactionBlocked}
+              aria-label="Flag as pick"
+              aria-pressed={flag === 'pick'}
+              className={
+                'focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                (flag === 'pick'
+                  ? 'bg-accent-surface-strong text-primary'
+                  : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
+              }
+              data-cull-flag-pick="true"
+              data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+              onClick={() => { if (!selectionBlocked()) applyFlag(flag === 'pick' ? null : 'pick', false); }}
+              type="button"
+            >
+              <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'fill-accent text-accent' : '')} />
+              Pick
+            </button>
+          </Tooltip>
+          <Tooltip content="Flag as reject (X)" side="bottom">
+            <button
+              aria-disabled={interactionBlocked}
+              aria-label="Flag as reject"
+              aria-pressed={flag === 'reject'}
+              className={
+                'focus-ring inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro active:scale-[.98] aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
+                (flag === 'reject'
+                  ? 'bg-danger-surface-strong text-primary'
+                  : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
+              }
+              data-cull-flag-reject="true"
+              data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+              onClick={() => { if (!selectionBlocked()) applyFlag(flag === 'reject' ? null : 'reject', false); }}
+              type="button"
+            >
+              <Flag aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'fill-danger text-danger' : '')} />
+              Reject
+            </button>
+          </Tooltip>
         </div>
 
-        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" aria-label={CULL_NAVIGATE_GROUP} role="group">
-          <button aria-disabled={interactionBlocked} aria-keyshortcuts="ArrowLeft" aria-label={comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} title={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`} className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => { if (!selectionBlocked()) navigate(-1); }} type="button">
-            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-          </button>
-          <button aria-disabled={interactionBlocked} aria-keyshortcuts="ArrowRight" aria-label={comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} title={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`} className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-60" data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined} onClick={() => { if (!selectionBlocked()) navigate(1); }} type="button">
-            <ChevronRight aria-hidden="true" className="h-4 w-4" />
-          </button>
-        </div>
+        <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
 
-        {desktop && count > 1 ? (
-          <button
-            aria-disabled={interactionBlocked}
-            aria-keyshortcuts="C"
-            aria-pressed={comparison !== null}
-            className={`${CULL_VIEW_CONTROL} ${comparison ? CULL_VIEW_PRESSED : CULL_VIEW_RELEASED}`}
-            onClick={() => { if (!selectionBlocked()) toggleCompare(); }}
-            title={CULL_COMPARE_HINT}
-            type="button"
-          >
-            <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
-            {CULL_COMPARE}
-          </button>
-        ) : null}
+        <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-0.5 max-[479px]:order-4" aria-label={CULL_NAVIGATE_GROUP} role="group">
+          <Tooltip content={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`} side="bottom">
+            <IconButton
+              aria-disabled={interactionBlocked}
+              aria-keyshortcuts="ArrowLeft"
+              className={CULL_ICON_BUTTON_CLASS}
+              data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+              label={comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO}
+              onClick={() => { if (!selectionBlocked()) navigate(-1); }}
+              size="sm"
+              title={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`}
+            >
+              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip content={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`} side="bottom">
+            <IconButton
+              aria-disabled={interactionBlocked}
+              aria-keyshortcuts="ArrowRight"
+              className={CULL_ICON_BUTTON_CLASS}
+              data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+              label={comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO}
+              onClick={() => { if (!selectionBlocked()) navigate(1); }}
+              size="sm"
+              title={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`}
+            >
+              <ChevronRight aria-hidden="true" className="h-4 w-4" />
+            </IconButton>
+          </Tooltip>
+        </div>
 
         {desktop ? (
-          <button
-            aria-disabled={interactionBlocked}
-            aria-keyshortcuts="L"
-            aria-pressed={zoomLocked}
-            className={`${CULL_VIEW_CONTROL} ${zoomLocked ? CULL_VIEW_PRESSED : CULL_VIEW_RELEASED}`}
-            onClick={() => { if (!selectionBlocked()) toggleZoomLock(); }}
-            title={CULL_LOCK_ZOOM_HINT}
-            type="button"
-          >
-            <Lock aria-hidden="true" className="h-3.5 w-3.5" />
-            {CULL_LOCK_ZOOM}
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {count > 1 ? (
+              <Tooltip content={CULL_COMPARE_HINT} side="bottom">
+                <IconButton
+                  active={comparison !== null}
+                  activeMarkOutside
+                  aria-disabled={interactionBlocked}
+                  aria-keyshortcuts="C"
+                  className={`${CULL_ICON_BUTTON_CLASS} ${comparison !== null ? CULL_TOGGLE_ACTIVE_CLASS : ''}`}
+                  data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+                  label={CULL_COMPARE}
+                  onClick={() => { if (!selectionBlocked()) toggleCompare(); }}
+                  size="sm"
+                >
+                  <Columns2 aria-hidden="true" className="h-4 w-4" />
+                </IconButton>
+              </Tooltip>
+            ) : null}
+
+            <Tooltip content={CULL_LOCK_ZOOM_HINT} side="bottom">
+              <IconButton
+                active={zoomLocked}
+                activeMarkOutside
+                aria-disabled={interactionBlocked}
+                aria-keyshortcuts="L"
+                className={`${CULL_ICON_BUTTON_CLASS} ${zoomLocked ? CULL_TOGGLE_ACTIVE_CLASS : ''}`}
+                data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+                label={CULL_LOCK_ZOOM}
+                onClick={() => { if (!selectionBlocked()) toggleZoomLock(); }}
+                size="sm"
+              >
+                <Lock aria-hidden="true" className="h-4 w-4" />
+              </IconButton>
+            </Tooltip>
+          </div>
         ) : null}
 
-        <button
-          aria-describedby={persistenceFailure !== null ? 'cull-close-blocked' : undefined}
-          aria-disabled={persistenceFailure !== null}
-          aria-label="Close cull mode"
-          title={persistenceFailure !== null ? CULL_CLOSE_BLOCKED : undefined}
-          className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2"
-          data-cull-close="true"
-          onClick={onClose}
-          type="button"
+        <Popover.Root
+          onOpenChange={(next) => {
+            if (!next) setShortcutsTipQuiet(true);
+            setShortcutsOpen(next);
+          }}
+          open={shortcutsOpen}
         >
-          <X aria-hidden="true" className="h-3.5 w-3.5" />
-          Close
-        </button>
+          <Tooltip content={CULL_SHORTCUTS_TIP} open={shortcutsOpen || shortcutsTipQuiet ? false : undefined} side="bottom">
+            <Popover.Trigger asChild>
+              {/* Outer Tooltip forces data-state="closed" through Popover.Trigger while open;
+                  pass data-state from shortcutsOpen so data-[state=open]:* reflects the popover. */}
+              <IconButton
+                aria-keyshortcuts="?"
+                className="hover:bg-control-fill-hover aria-expanded:bg-control-fill-hover aria-expanded:text-primary data-[state=open]:bg-control-fill-hover data-[state=open]:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                data-cull-shortcuts-trigger="true"
+                data-state={shortcutsOpen ? 'open' : 'closed'}
+                label={CULL_SHORTCUTS_LABEL}
+                onBlur={() => setShortcutsTipQuiet(false)}
+                onPointerEnter={() => setShortcutsTipQuiet(false)}
+                ref={shortcutsTriggerRef}
+                size="sm"
+              >
+                <Keyboard aria-hidden="true" className="h-4 w-4" />
+              </IconButton>
+            </Popover.Trigger>
+          </Tooltip>
+          <Popover.Portal container={rootRef.current ?? undefined}>
+            <Popover.Content
+              align="end"
+              aria-label={CULL_SHORTCUTS_LABEL}
+              className="z-50 w-[min(300px,calc(100vw-24px))] rounded-floating bg-elevated p-3.5 text-primary [box-shadow:var(--shadow-dialog)] focus:outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+              data-cull-key-legend="true"
+              onPointerDown={(event) => event.stopPropagation()}
+              sideOffset={8}
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <span className={DIALOG_SECTION_LABEL_CLASS}>{CULL_SHORTCUTS_LABEL}</span>
+                {comparison ? (
+                  <span className="rounded-full bg-accent-surface px-2 py-0.5 text-[11px] font-medium text-primary">
+                    {CULL_COMPARE}
+                  </span>
+                ) : null}
+              </div>
+              <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5">
+                {shortcutRows.map(([key, action]) => (
+                  <div className="contents" key={key}>
+                    <dt>
+                      <kbd className="inline-flex min-w-6 justify-center rounded bg-control-fill px-1.5 py-0.5 font-sans text-[11px] font-medium tabular-nums text-primary shadow-[inset_0_0_0_1px_var(--hairline)]">
+                        {key}
+                      </kbd>
+                    </dt>
+                    <dd className="text-[12px] text-secondary">{action}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+
+        <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
+
+        <Tooltip content={persistenceFailure !== null ? CULL_CLOSE_BLOCKED : CULL_CLOSE_TIP} side="bottom">
+          {/* Omit aria-describedby when no save failed: an explicit undefined prop
+              overwrites Tooltip's aria-describedby during Radix Slot prop merging. */}
+          <IconButton
+            {...(persistenceFailure !== null ? { 'aria-describedby': 'cull-close-blocked' } : {})}
+            aria-disabled={persistenceFailure !== null}
+            className="hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+            data-cull-close="true"
+            label="Close cull mode"
+            onClick={onClose}
+            size="sm"
+            title={persistenceFailure !== null ? CULL_CLOSE_BLOCKED : undefined}
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
         {persistenceFailure !== null ? <span className="sr-only" id="cull-close-blocked">{CULL_CLOSE_BLOCKED}</span> : null}
       </header>
 
-      {/* Secondary bar: save recovery, active save status, or the desktop key legend.
+      {/* Secondary bar: save recovery or active save status only (shortcuts live in the header popover).
           Keeping save feedback out of the primary header prevents long filenames from
           compressing and overlapping the photo title, rating stars, and flag buttons. */}
       {persistenceFailure ? (
-        <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b border-danger bg-danger-surface px-2 py-1 sm:px-4" data-cull-persistence-error="true" role="alert">
-          <span className="min-w-0 flex-1 break-words text-[11px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
-          <button
-            aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
-            className="focus-ring shrink-0 rounded border border-danger px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
-            onClick={() => void persistMutation(persistenceFailure)}
-            ref={retrySaveRef}
-            type="button"
-          >
-            Retry
-          </button>
+        <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-danger-surface px-3 py-1.5 sm:px-4" data-cull-persistence-error="true" role="alert">
+          <span className="min-w-0 flex-1 break-words text-[12px] leading-4 text-primary">{cullPersistenceFailure(persistenceFailure.action, persistenceFailure.documentTitle)}</span>
           <button
             aria-label={cullPersistenceContinueLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
-            className="focus-ring shrink-0 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-10"
+            className="focus-ring inline-flex h-7 shrink-0 items-center rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-10"
             data-cull-persistence-continue="true"
             onClick={continueWithoutSaving}
             ref={continueWithoutSavingRef}
@@ -1086,12 +1251,21 @@ export function CullMode() {
           >
             {CULL_PERSISTENCE_CONTINUE_LABEL}
           </button>
+          <button
+            aria-label={cullPersistenceRetryLabel(persistenceFailure.action, persistenceFailure.documentTitle)}
+            className="focus-ring inline-flex h-7 shrink-0 items-center rounded bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10"
+            onClick={() => void persistMutation(persistenceFailure)}
+            ref={retrySaveRef}
+            type="button"
+          >
+            Retry
+          </button>
         </div>
       ) : currentPending ? (
-        <div className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-panel px-2 py-1 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
+        <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-elevated px-3 py-1.5 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
           <span
             aria-live={queuedClose === currentPending ? 'polite' : 'off'}
-            className="min-w-0 shrink truncate text-[11px] leading-4 text-secondary"
+            className="min-w-0 shrink truncate text-[12px] leading-4 text-secondary"
             role={queuedClose === currentPending ? 'status' : undefined}
           >
             {queuedClose === currentPending
@@ -1100,7 +1274,7 @@ export function CullMode() {
           </span>
           <button
             aria-label={cullPersistenceCloseNowLabel(currentPending.action, currentPending.documentTitle)}
-            className="focus-ring inline-flex h-6 shrink-0 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            className="focus-ring inline-flex h-7 shrink-0 items-center rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
             data-cull-close-now="true"
             onClick={closeNow}
             type="button"
@@ -1111,35 +1285,40 @@ export function CullMode() {
             {CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
           </span>
         </div>
-      ) : (
-        <div className="hidden h-6 shrink-0 items-center border-b border-border bg-panel px-4 sm:flex">
-          <span
-            className="min-w-0 truncate text-[11px] text-muted"
-            data-cull-key-legend="true"
-            title={keyLegend}
-          >
-            {keyLegend}
-          </span>
-        </div>
-      )}
+      ) : null}
 
       <div className={`flex min-h-0 flex-1 gap-3 overflow-hidden bg-canvas ${comparison ? 'p-3' : 'p-6'}`} data-cull-preview="true">
         {reference ? renderPane('reference', reference) : null}
         {challenger ? renderPane('challenger', challenger) : null}
       </div>
 
-      {isComplete ? (
-        <section className="flex shrink-0 items-center justify-center gap-3 border-t border-success-border bg-success-surface px-4 py-2" data-cull-complete="true">
-          <div className="min-w-0 text-center">
-            <h2 className="text-[12px] font-semibold text-primary">{completeCounts ? cullCompleteHeading(count, completeCounts) : null}</h2>
-            {completeTally ? <p className="text-[11px] text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}
+      {isComplete && completeCounts ? (
+        <section className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-t border-hairline bg-elevated px-4 py-3" data-cull-complete="true">
+          <div className="flex min-w-0 items-center gap-3">
+            <DialogIconTile icon={Check} tone="success" />
+            <div className="min-w-0">
+              <h2 className="text-[14px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, completeCounts)}</h2>
+              {completeTally ? <p className="sr-only" data-cull-complete-tally="true">{completeTally}</p> : null}
+            </div>
           </div>
-          <button className={SECONDARY} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
-            {CULL_REENTER_LABEL}
-          </button>
-          <button className={PRIMARY} data-cull-done="true" onClick={onClose} ref={doneRef} type="button">
-            {CULL_DONE_LABEL}
-          </button>
+          <div className="min-w-[240px] flex-1 max-w-[360px]">
+            <DialogStatRow
+              label="Cull summary"
+              stats={[
+                { label: 'Picked', value: completeCounts.picks.toString() },
+                { label: 'Rejected', value: completeCounts.rejects.toString() },
+                { label: 'Unflagged', value: completeCounts.unflagged.toString() },
+              ]}
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
+              {CULL_REENTER_LABEL}
+            </button>
+            <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-cull-done="true" onClick={onClose} ref={doneRef} type="button">
+              {CULL_DONE_LABEL}
+            </button>
+          </div>
         </section>
       ) : null}
 

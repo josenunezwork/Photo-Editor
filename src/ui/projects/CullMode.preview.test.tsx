@@ -15,7 +15,6 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission }));
 
 import { CullMode } from './CullMode';
 import { CullPreviewCache } from './cullPreviewCache';
-import { CULL_KEY_LEGEND } from './cullModeCopy';
 import { CULL_PREVIEW_LOAD_LABEL, CULL_PREVIEW_PERMISSION_DENIED, CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
@@ -454,7 +453,7 @@ describe('automatic linked-photo previews', () => {
     expect(viewport.scrollTop).toBe(Math.round(expectedNormY * 3456 - 250));
   });
 
-  it('prioritizes the current photo title in the Cull header and keeps the key legend on its own row at every desktop width', () => {
+  it('prioritizes the current photo title in the Cull header and folds the key legend into the Keyboard shortcuts popover', () => {
     loadComposite.mockResolvedValue(pixels());
     useLibraryStore.setState({
       projects: [{
@@ -474,14 +473,16 @@ describe('automatic linked-photo previews', () => {
     render(<CullMode />);
 
     const photoTitle = document.querySelector<HTMLElement>('[data-cull-photo-title]');
-    const legend = document.querySelector<HTMLElement>('[data-cull-key-legend]');
     expect(photoTitle?.textContent).toBe('food-on-a-plate-at-restaurant-unsplash');
     expect(photoTitle?.className).toContain('flex-1');
     expect(photoTitle?.className).toContain('sm:min-w-[8rem]');
-    expect(legend?.textContent).toBe(CULL_KEY_LEGEND);
+    // No permanent shortcut legend strip at rest; opening the popover reveals it outside the header.
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+    const legend = document.querySelector<HTMLElement>('[data-cull-key-legend]');
+    expect(legend).not.toBeNull();
     expect(legend?.closest('header')).toBeNull();
-    const legendRow = legend?.parentElement;
-    expect(legendRow?.className).toContain('sm:flex');
-    expect(legendRow?.className ?? '').not.toMatch(/\b(?:md|lg|xl|2xl|min-\[\d+px\]):(?:flex|block|inline)/);
+    expect(legend?.textContent).toContain('Compare side by side');
+    expect(legend?.textContent).toContain('Lock zoom while browsing');
   });
 });

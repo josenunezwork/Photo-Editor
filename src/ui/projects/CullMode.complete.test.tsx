@@ -86,6 +86,10 @@ describe('CullMode end band', () => {
     expect(band?.querySelector('h2')?.textContent).toBe('End of 5 photos');
     // The final pick is counted: the tally reads the store after the write.
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('2 picks · 2 rejects · 1 unflagged');
+    const summary = band?.querySelector<HTMLElement>('dl[aria-label="Cull summary"]');
+    expect(summary?.textContent).toContain('Picked');
+    expect(summary?.textContent).toContain('Rejected');
+    expect(summary?.textContent).toContain('Unflagged');
   });
 
   it('says all photos are sorted only when every photo is flagged', async () => {
