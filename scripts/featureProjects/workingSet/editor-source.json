@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "decb1be558e9ed3f1162cc5f65000140c948b38f",
-  "editorRevision": "decb1be558e9ed3f1162cc5f65000140c948b38f",
+  "qualifiedBase": "81a0d276c5846794d8d559f2edac083ef04f3e68",
+  "editorRevision": "81a0d276c5846794d8d559f2edac083ef04f3e68",
   "files": [
     {
       "path": "index.html",
@@ -14986,8 +14986,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx",
-      "sha256": "c43209041f835b90fed56b25656ef46cd5f891f6ea8f5c1a8f564b4b7bb4f00d",
-      "bytes": 22851
+      "sha256": "db578e257c88ab874ddefda1cad59f1cd942cde2cd9248f2f722a111986815b4",
+      "bytes": 29672
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/w03-sneaker.jpg",
