@@ -791,8 +791,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     return historyCommand;
   }
 
-  // Keep, the native Keep and its ports are Keep-only, so they load with the lazy `agent-ask-draft` chunk
-  // (`creativePartnerKeepCommits.ts`). They read the adapter through this object; what a Keep rebases is read and
+  // Keep, the native Keep and its ports are in `creativePartnerKeepCommits.ts`, in Ask's own chunk. They read the adapter through this object; what a Keep rebases is read and
   // written through its accessors.
   const keepAdapter: CreativePartnerAdapterKeepV1 = { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear,
     localMaskedCrop, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, singleLayerCutoutCandidate,
@@ -1400,8 +1399,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       return review;
     },
     async keep(review, signal) {
-      // Keep-only code (this Keep, the native Keep and its ports) loads with the lazy `agent-ask-draft` chunk, before
-      // the review is consumed or anything claimed, released or written. A failed fetch refuses with the draft and
+      // Keep-only code (this Keep, the native Keep and its ports) is evaluated here, from Ask's own chunk, before
+      // the review is consumed or anything claimed, released or written. A failed load refuses with the draft and
       // document untouched, and drops this review's ticket and claim as any refused Keep does.
       let keepCommits: typeof import('./creativePartnerKeepCommits');
       try { keepCommits = await import('./creativePartnerKeepCommits'); }

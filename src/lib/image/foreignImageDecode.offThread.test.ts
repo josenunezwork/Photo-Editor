@@ -98,7 +98,7 @@ describe('opening a HEIC on the page', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const decoderLoadedOnPage = vi.fn();
     vi.resetModules();
-    vi.doMock('libheif-js/libheif-wasm/libheif-bundle.mjs', () => ({ default: () => { decoderLoadedOnPage(); throw new Error('decoded on the page'); } }));
+    vi.doMock('libheif-js/libheif-wasm/libheif.js', () => ({ default: () => { decoderLoadedOnPage(); throw new Error('decoded on the page'); } }));
     try {
       const { openImageFile } = await import('./open');
       const opened = await openImageFile(file);
@@ -122,7 +122,7 @@ describe('opening a HEIC on the page', () => {
         expect(opened.bitmap).toEqual({ converted: true });
       }
     } finally {
-      vi.doUnmock('libheif-js/libheif-wasm/libheif-bundle.mjs');
+      vi.doUnmock('libheif-js/libheif-wasm/libheif.js');
       vi.useRealTimers();
     }
   });

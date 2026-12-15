@@ -153,13 +153,9 @@ export function chunkName(file: string): string {
  * in one component, so a cycle that gains or loses a chunk fails again. Add one only with that evidence.
  */
 export const EVALUATION_SAFE_IMPORT_CYCLES: readonly (readonly string[])[] = [
-  ['agent-ask-draft', 'agent-run'],
-  // Desktop (VITE_AGENTIC_BUILD) build only, 2026-12-12 (fix-chunkcycle2): agent-run's satellites read the
-  // creative-partner contracts (assignmentValidation, providerTypes, replyLine, ...) back from agent-run, and
-  // project-method-engine reads the method protocol cluster (~80 modules) back from agent-image-task. Breaking either
-  // means moving most of the host chunk. Evidence: the load-time proof below (0 load-time reads) and the full mode
-  // green on that desktop build.
-  ['agent-ask-draft', 'agent-project', 'agent-provider', 'agent-run'],
+  // Desktop (VITE_AGENTIC_BUILD) build only, 2026-12-12 (fix-chunkcycle2): project-method-engine reads the method
+  // protocol cluster (~80 modules) back from agent-image-task, so breaking it means moving most of the host chunk.
+  // Evidence: the load-time proof below (0 load-time reads) and the full mode green on that desktop build.
   ['agent-image-task', 'project-method-engine'],
   ['decodeWorkerClient', 'image-open'],
   ['selectionMask8', 'worker-codec-core'],
