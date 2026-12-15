@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -2090,4 +2090,23 @@ describe('the offline worker of a finished build', () => {
       rmSync(dist, { recursive: true, force: true });
     }
   });
+
+  it('is part of the check that a release runs', () => {
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-stamp-cli-'));
+    try {
+      mkdirSync(resolve(dist, 'assets'));
+      writeFileSync(resolve(dist, 'index.html'), `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('standalone')}" /><script type="module" src="./assets/index-a.js"></script>`);
+      writeFileSync(resolve(dist, 'assets/index-a.js'), 'app');
+      writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
+      writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./', './index.html', './assets/index-a.js']));
+      writeFileSync(resolve(dist, 'sw.js'), readFileSync(resolve(import.meta.dirname, '..', 'public', 'sw.js')));
+      const run = spawnSync(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/check-bundle-budget.ts', dist], {
+        encoding: 'utf8', env: { ...process.env, VITEST: '' },
+      });
+      expect(run.status).toBe(1);
+      expect(run.stdout + run.stderr).toContain('sw.js was never stamped');
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

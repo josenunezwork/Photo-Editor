@@ -7,7 +7,7 @@
  * download all fail that one test, whatever status or type they arrive with. The page alone is checked by the files
  * it names, because some hosts add a script of their own to it.
  *
- * A stored file is therefore never refreshed. A new deploy ships a different worker, which fills its own cache
+ * A stored file is therefore never refreshed, except a page that is not exactly this build's. A new deploy ships a different worker, which fills its own cache
  * completely or does not install; until then the old worker keeps serving the old build whole.
  */
 // Both declarations are placeholders: the build replaces their values in the emitted worker.
@@ -156,11 +156,28 @@ self.addEventListener('message', (event) => {
 
 const offline = () => new Response('Offline', { status: 503, statusText: 'Offline' });
 
+/**
+ * The page rule also lets in a page the host altered for an hour, down to one that does not start. Once the host sends
+ * the exact page, it takes the altered one's place in this worker's own cache, for the next visit. On a host that
+ * always edits the page this costs one request a visit, and nothing is reported: the page in use is accepted.
+ */
+async function restorePage(cache) {
+  const page = await cache.match(SCOPE, MATCH);
+  if (!page) return;
+  const integrity = INTEGRITY.get(SCOPE);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await page.arrayBuffer()));
+  if (`sha256-${btoa(String.fromCharCode(...digest))}` === integrity) return;
+  await cache.put(SCOPE, await fetch(SCOPE, { integrity, redirect: 'error', cache: 'reload' }));
+}
+
 /** A file of this build: the stored copy, else a proven download, which is then kept. */
 async function serveBuildFile(event, url) {
   const cache = await caches.open(CACHE_NAME).catch(() => undefined);
   const kept = await (url === SCOPE ? storedPage() : cache?.match(url, MATCH))?.catch(() => undefined);
-  if (kept) return kept;
+  if (kept) {
+    if (cache && url === SCOPE && event.request.mode === 'navigate') event.waitUntil(restorePage(cache).catch(() => {}));
+    return kept;
+  }
   try {
     const response = await fetchBuildFile(url);
     // A full disk must not cost the person the file that has just arrived.

@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 
 interface WorkflowStep {
+  if?: string;
+  'continue-on-error'?: unknown;
   name?: string;
   run?: string;
   uses?: string;
@@ -83,6 +85,15 @@ describe('automatic verification workflows', () => {
     expect(order[0]).toBeGreaterThanOrEqual(0);
     for (let index = 1; index < order.length; index++) expect(order[index]).toBeGreaterThan(order[index - 1]);
     expect(deploy.steps.filter(step => step.run === 'npm run build')).toHaveLength(1);
+    // A step that may fail quietly or be skipped is not a check.
+    expect(deploy).not.toHaveProperty('continue-on-error');
+    for (const index of order) {
+      expect(deploy.steps[index]).not.toHaveProperty('continue-on-error');
+      expect(deploy.steps[index]).not.toHaveProperty('if');
+    }
+    const live = deploy.steps[order.at(-1)!];
+    expect(live.run).toBe('npx vite-node scripts/smoke-static-deployment.ts');
+    expect(live.env?.DEPLOYMENT_URL).toBe('${{ steps.deploy.outputs.deployment-url }}');
     expect(workflow('deploy').jobs).toHaveProperty('deploy');
   });
 });

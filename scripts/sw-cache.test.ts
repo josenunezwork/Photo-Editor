@@ -157,7 +157,7 @@ function makeBrowser() {
         return fetch(url, init);
       },
       Date: class extends Date { static now() { return Date.now() + browser.clockOffset; } },
-      URL, Response,
+      URL, Response, crypto, btoa,
     });
     return handlers;
   }
@@ -380,6 +380,65 @@ describe('a host that edits the page', () => {
       expect(await browser.text('./', 'navigate')).toBe(edited);
       browser.online = true;
     }
+  });
+
+  it.each<[string, (page: string) => string]>([
+    ['carried a notice', (page) => page.replace('<body>', '<body><p>Maintenance tonight</p>')],
+    ['could not start the app', (page) => page.replace('<script', '<script type="text/held-back"')],
+    ['was an error page quoting ours', (page) => `<h1>Host error</h1><!-- ${page} -->`],
+  ])('gets the exact page back by itself after one that %s', async (_name, alter) => {
+    deployed = makeBuild('A');
+    intercept = answerPage(alter(pageOf('A')));
+    const browser = makeBrowser();
+    expect(await browser.update()).toBe(true);
+    const order = await browser.text('.build-order');
+    intercept = null;
+    expect(await browser.text('./', 'navigate')).toBe(alter(pageOf('A')));
+    await expectWholeBuildOffline(browser, 'A');
+    requested = [];
+    await browser.get('./', 'navigate');
+    expect(requested).toEqual([]);
+    expect(await browser.text('.build-order')).toBe(order);
+  });
+
+  it('is asked for the exact page once a visit, and never sets off an update or replaces the page it edits', async () => {
+    deployed = makeBuild('A');
+    const edited = pageOf('A').replace('</body>', '<script src="/analytics.js"></script></body>');
+    intercept = answerPage(edited);
+    const browser = makeBrowser();
+    await browser.update();
+    browser.log.length = 0;
+    requested = [];
+    for (let visit = 1; visit <= 3; visit++) {
+      expect(await browser.text('./', 'navigate')).toBe(edited);
+      await browser.get('./');
+      await browser.get('assets/app-A.js');
+      expect(requested).toHaveLength(visit);
+    }
+    expect(browser.log).toEqual([]);
+    browser.online = false;
+    expect(await browser.text('./', 'navigate')).toBe(edited);
+  });
+
+  it('cannot slip another build’s page in, nor disturb a newer build that is waiting', async () => {
+    deployed = makeBuild('A');
+    const alteredA = pageOf('A').replace('<body>', '<body><p>Notice</p>');
+    intercept = answerPage(alteredA);
+    const browser = makeBrowser();
+    await browser.update();
+    deployed = makeBuild('B');
+    intercept = null;
+    expect(await browser.text('./', 'navigate')).toBe(alteredA);
+    expect(await browser.text('./', 'navigate')).toBe(alteredA);
+
+    const alteredB = pageOf('B').replace('<body>', '<body><p>Notice</p>');
+    intercept = answerPage(alteredB);
+    expect(await browser.update({ activate: false })).toBe(true);
+    intercept = answerPage(pageOf('A'));
+    expect(await browser.text('./', 'navigate')).toBe(alteredB);
+    expect(await browser.text('./', 'navigate')).toBe(alteredB);
+    const pages = [...browser.storage.values()].map((entries) => entries.get(scope)?.body);
+    expect(pages).toEqual([pageOf('A'), alteredB]);
   });
 
   it.each<[string, () => string]>([

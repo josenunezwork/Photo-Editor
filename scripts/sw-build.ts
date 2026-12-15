@@ -78,7 +78,7 @@ export function describeBuildFiles(files: ReadonlyMap<string, Uint8Array>, insta
   for (const [path, bytes] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
     if (isUnservedBuildFile(path)) continue;
     const url = path === 'index.html' ? './' : `./${path}`;
-    build[install.delete(url) ? 'install' : 'onDemand'][url] = `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
+    build[install.delete(url) ? 'install' : 'onDemand'][url] = integrityOf(bytes);
   }
   if (install.size > 0) throw new Error(`describeBuildFiles: install list names files the build did not emit: ${[...install].join(', ')}`);
   return build;
@@ -98,6 +98,16 @@ export function stampServiceWorker(
   const stamped = source.replace(BUILD_FILES_DECL, () => `const BUILD_FILES = ${JSON.stringify(describeBuildFiles(files, installUrls))};`);
   return rewriteServiceWorkerVersion(stamped, `${version}-${createHash('sha256').update(stamped).digest('hex').slice(0, 12)}`);
 }
+
+/** The `integrity` value of some bytes, as the worker lists it. */
+export const integrityOf = (bytes: Uint8Array) => `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
+
+/** The app's root element in a page. public/sw.js holds the same expression; a test keeps the two equal. */
+export const PAGE_ROOT = /\bid=["']?root\b/;
+
+/** The worker's rule for a page the host may have edited (`fetchPage` in public/sw.js). */
+export const isPageOfBuild = (text: string, build: ServiceWorkerBuildFiles) =>
+  build.page.every((name) => text.includes(name)) && PAGE_ROOT.test(text);
 
 /** Reads the build's files back out of a worker; null when it was never stamped. */
 export function readStampedBuildFiles(source: string): ServiceWorkerBuildFiles | null {
