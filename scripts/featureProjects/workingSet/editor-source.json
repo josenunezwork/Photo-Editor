@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a20223b5c3c9732e37a5dbd8302d54f159ee730c",
-  "editorRevision": "a20223b5c3c9732e37a5dbd8302d54f159ee730c",
+  "qualifiedBase": "6e3a41f65cfba46ca23a0df4aeb3c9f35c4622c3",
+  "editorRevision": "6e3a41f65cfba46ca23a0df4aeb3c9f35c4622c3",
   "files": [
     {
       "path": "index.html",
@@ -18146,13 +18146,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/CatalogueCheckDialog.tsx",
-      "sha256": "edc6fe0d009d620ce2e5e845a7ae5c1622b3aad2ca10c25159c11557ffaaa088",
-      "bytes": 9862
+      "sha256": "395a331b0085abccec7677c7b077a4b5c400600bc3ffbf06423cab8bd00900e6",
+      "bytes": 11607
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/CatalogueTile.tsx",
-      "sha256": "48a716eab63077b9916fda8ff54d5edbc182986419cc9f764205c9c1197e0e98",
-      "bytes": 4865
+      "sha256": "34015c15e6d5f055d008eba2b13342f984be5b454eb1b70d948d689b20a8376b",
+      "bytes": 6058
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueAnalysis.ts",
