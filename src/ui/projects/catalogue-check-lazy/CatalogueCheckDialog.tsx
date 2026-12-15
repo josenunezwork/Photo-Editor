@@ -83,7 +83,7 @@ export default function CatalogueCheckDialog({ project, onClose, onSelect, onMak
       }
     });
     return () => controller.abort();
-  }, [attempt, project]);
+  }, [attempt, initialFocus, project]);
 
   useEffect(() => {
     // Store updates refresh newly prepared results while the dialog remains open.
