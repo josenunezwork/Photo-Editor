@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "67364db5c52f95354bca1b8c59a1cba70a56afb3",
-  "editorRevision": "67364db5c52f95354bca1b8c59a1cba70a56afb3",
+  "qualifiedBase": "b6eb0fc7c95b66aa62f4b326e6ebf8ee243b0773",
+  "editorRevision": "b6eb0fc7c95b66aa62f4b326e6ebf8ee243b0773",
   "files": [
     {
       "path": "index.html",
@@ -16496,8 +16496,8 @@
     },
     {
       "path": "src/ui/panels/HistoryRecipeRecorderDialog.tsx",
-      "sha256": "dea68ad0da41642b625f2b6181ad21343327aea906a90b758e3780c2d7849bf7",
-      "bytes": 10573
+      "sha256": "3b4bbbcb807448376393240b66fe5233b3d02d12a8cbf44f491c9220a47b74ca",
+      "bytes": 16111
     },
     {
       "path": "src/ui/panels/HistoryTimelineReturnNotice.tsx",
@@ -16776,8 +16776,8 @@
     },
     {
       "path": "src/ui/panels/history-recorder-lazy/HistoryRecorderDetails.tsx",
-      "sha256": "dd48b70052f3f1281e081c510f5ed6a46d5b43aea06100dd87615623ccc19263",
-      "bytes": 2914
+      "sha256": "5d45bcc38f53405a5720741824154fa7f4a707310c48fd3358dd60b9029bbe2a",
+      "bytes": 4565
     },
     {
       "path": "src/ui/panels/history-recorder-lazy/historyRecorderCopy.ts",
