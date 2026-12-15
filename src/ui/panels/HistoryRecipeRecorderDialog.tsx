@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { Check, ListChecks, TriangleAlert } from 'lucide-react';
 
@@ -49,8 +49,6 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   const [description, setDescription] = useState('');
   const [presentedVisit, setPresentedVisit] = useState<object | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const fromTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const throughTriggerRef = useRef<HTMLButtonElement | null>(null);
   const review = workflow.review;
   const admitPresentation = workflow.admitPresentation;
   useLayoutEffect(() => {
@@ -60,23 +58,6 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   const save = useHistoryRecorderSave(range.admittedRecipe);
   const fromTitle = endpointTitle(range.rows, range.from);
   const throughTitle = endpointTitle(range.rows, range.through);
-  const fromTitleRef = useRef(fromTitle);
-  fromTitleRef.current = fromTitle;
-  const throughTitleRef = useRef(throughTitle);
-  throughTitleRef.current = throughTitle;
-  // Select does not forward a native title prop; sync the full chosen step on attach (after Dialog's portal mounts) and on updates.
-  const bindFromTrigger = useCallback((node: HTMLButtonElement | null) => {
-    fromTriggerRef.current = node;
-    if (node) node.title = fromTitleRef.current;
-  }, []);
-  const bindThroughTrigger = useCallback((node: HTMLButtonElement | null) => {
-    throughTriggerRef.current = node;
-    if (node) node.title = throughTitleRef.current;
-  }, []);
-  useLayoutEffect(() => {
-    if (fromTriggerRef.current) fromTriggerRef.current.title = fromTitle;
-    if (throughTriggerRef.current) throughTriggerRef.current.title = throughTitle;
-  }, [fromTitle, throughTitle]);
   if (!review || presentedVisit !== review.visit) return null;
   const close = () => workflow.close(review.visit);
   const stale = review.phase !== 'reviewed';
@@ -180,7 +161,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
                 label={HISTORY_RECORDER_COPY.fromLabel}
                 onChange={(value) => chooseEndpoint('from', value)}
                 options={endpointOptions(range.from, () => false)}
-                triggerRef={bindFromTrigger}
+                triggerTitle={fromTitle}
                 value={endpointValue(range.from)}
               />
             </label>
@@ -192,7 +173,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
                 label={HISTORY_RECORDER_COPY.throughLabel}
                 onChange={(value) => chooseEndpoint('through', value)}
                 options={endpointOptions(range.through, (index) => range.from !== null && index < range.from)}
-                triggerRef={bindThroughTrigger}
+                triggerTitle={throughTitle}
                 value={endpointValue(range.through)}
               />
             </label>
