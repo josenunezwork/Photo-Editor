@@ -4,6 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGeneralImageFollowupController } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY } from '@/lib/automation/generalImage/upscale';
@@ -15,6 +16,7 @@ import { completeAskAreaMarkedGesture, cancelAskAreaPendingRequest, resetAskArea
 import { requestProjectMethods, takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { GeneralImageTaskPanel, type GeneralImageTaskPanelProps } from './GeneralImageTaskPanel';
+import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
@@ -233,6 +235,136 @@ it('Feasibility override: disposed controller does not lock out replacement, and
   expect(second.controller.correct).toHaveBeenCalledTimes(1);
 
   // Once the new controller's own override settles, its latch releases.
+  await act(async () => { settleSecond(); await Promise.resolve(); });
+  fireEvent.click(secondOverride);
+  expect(second.controller.correct).toHaveBeenCalledTimes(2);
+});
+
+it('Feasibility override: Stop then Continue to a new taskId on the same controller is not locked out, and late settlement cannot unlatch the new task', async () => {
+  const needsClean: GeneralImageTaskView = {
+    ...idle, taskId: 'task-1', assignmentId: 'a-1', source, phase: 'partial', goal: 'Remove the sticker.',
+    notice: { kind: 'needs-clean-source', text: GENERAL_IMAGE_FEASIBILITY_COPY.cleanSource, imageBoundMicros: 150_000 },
+    candidates: [candidate], selectedCandidateId: candidate.id,
+  };
+  let settleFirst = () => {};
+  let settleSecond = () => {};
+  const task = liveController(needsClean);
+  vi.mocked(task.controller.correct)
+    .mockImplementationOnce(() => {
+      task.setView({ ...needsClean, intentRevision: 1, phase: 'planning', notice: null });
+      return new Promise<void>(resolve => { settleFirst = resolve; });
+    })
+    .mockImplementationOnce(() => new Promise<void>(resolve => { settleSecond = resolve; }))
+    .mockImplementation(async () => {});
+  vi.mocked(task.controller.stop).mockImplementation(() => {
+    task.setView({ ...needsClean, intentRevision: 1, phase: 'stopped', canContinue: true, notice: null });
+  });
+  vi.mocked(task.controller.continueAssignment).mockImplementation(async () => {
+    task.setView({ ...needsClean, taskId: 'task-2', step: 2, intentRevision: 0 });
+  });
+
+  panel({ initialGoal: needsClean.goal, pairWorker: vi.fn(async () => ({ controller: task.controller, status: serviceWorker })) });
+  await pair();
+
+  const firstOverride = await screen.findByRole('button', { name: GENERAL_IMAGE_FEASIBILITY_COPY.override });
+  fireEvent.click(firstOverride);
+  expect(task.controller.correct).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(await screen.findByRole('button', { name: COPY.stop }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.continueAssignment }));
+  expect(task.controller.continueAssignment).toHaveBeenCalledTimes(1);
+
+  const secondOverride = await screen.findByRole('button', { name: GENERAL_IMAGE_FEASIBILITY_COPY.override });
+  expect((secondOverride as HTMLButtonElement).disabled).toBe(false);
+  expect(secondOverride.hasAttribute('aria-disabled')).toBe(false);
+  fireEvent.click(secondOverride);
+  expect(task.controller.correct).toHaveBeenCalledTimes(2);
+
+  // Late settlement of task-1 on the same controller must not unlatch task-2's active paid override.
+  await act(async () => { settleFirst(); await Promise.resolve(); });
+  await pressBurst(secondOverride);
+  expect(task.controller.correct).toHaveBeenCalledTimes(2);
+
+  // Once task-2's own override settles, its latch releases.
+  await act(async () => { settleSecond(); await Promise.resolve(); });
+  fireEvent.click(secondOverride);
+  expect(task.controller.correct).toHaveBeenCalledTimes(3);
+});
+
+it('Feasibility override: Try Again under createGeneralImageFollowupController disposes inner controller without locking out replacement task', async () => {
+  usePaidImageGenerationPreference.setState({ choice: true });
+  act(() => useEditorStore.setState({ document: createBlankDocument(1, 1, 'Photo') }));
+
+  const needsClean = (taskId: string): GeneralImageTaskView => ({
+    ...idle, taskId, assignmentId: 'a-1', source, phase: 'partial', goal: 'Remove the sticker.',
+    notice: { kind: 'needs-clean-source', text: GENERAL_IMAGE_FEASIBILITY_COPY.cleanSource, imageBoundMicros: 150_000 },
+    candidates: [], selectedCandidateId: null,
+  });
+
+  let settleFirst = () => {};
+  let settleSecond = () => {};
+  const boot = liveController(idle);
+  const first = liveController(idle);
+  vi.mocked(first.controller.start).mockImplementation(async () => {
+    first.setView(needsClean('task-1'));
+  });
+  vi.mocked(first.controller.correct).mockImplementation(() => {
+    first.setView({
+      ...needsClean('task-1'),
+      intentRevision: 1,
+      phase: 'failed',
+      terminalReason: 'provider-unavailable',
+      error: 'The worker timed out.',
+      notice: null,
+    });
+    return new Promise<void>(resolve => { settleFirst = resolve; });
+  });
+
+  const second = liveController(idle);
+  vi.mocked(second.controller.start).mockImplementation(async () => {
+    second.setView(needsClean('task-2'));
+  });
+  vi.mocked(second.controller.correct)
+    .mockImplementationOnce(() => new Promise<void>(resolve => { settleSecond = resolve; }))
+    .mockImplementation(async () => {});
+
+  const queue = [boot.controller, first.controller, second.controller];
+  const followupController = createGeneralImageFollowupController(
+    () => queue.shift() ?? liveController(idle).controller,
+    { capture: vi.fn(), publish: vi.fn() },
+  );
+  const pairWorker = vi.fn(async () => ({ controller: followupController, status: serviceWorker }));
+
+  panel({ initialGoal: 'Remove the sticker.', pairWorker });
+  await pair();
+  await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(1));
+
+  fireEvent.click(await screen.findByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+  const start = await screen.findByRole('button', { name: COPY.start });
+  await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(start);
+
+  const firstOverride = await screen.findByRole('button', { name: GENERAL_IMAGE_FEASIBILITY_COPY.override });
+  fireEvent.click(firstOverride);
+  expect(first.controller.correct).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(await screen.findByRole('button', { name: ACTION_COPY.tryAgain }));
+  await waitFor(() => expect(second.controller.start).toHaveBeenCalledTimes(1));
+  expect(first.controller.dispose).toHaveBeenCalledTimes(1);
+  expect(pairWorker).toHaveBeenCalledTimes(1);
+
+  const secondOverride = await screen.findByRole('button', { name: GENERAL_IMAGE_FEASIBILITY_COPY.override });
+  expect((secondOverride as HTMLButtonElement).disabled).toBe(false);
+  expect(secondOverride.hasAttribute('aria-disabled')).toBe(false);
+  fireEvent.click(secondOverride);
+  expect(second.controller.correct).toHaveBeenCalledTimes(1);
+
+  // Late settlement of the disposed inner controller must not unlatch the replacement inner task.
+  await act(async () => { settleFirst(); await Promise.resolve(); });
+  await pressBurst(secondOverride);
+  expect(second.controller.correct).toHaveBeenCalledTimes(1);
+
+  // Once the replacement task's own override settles, its latch releases.
   await act(async () => { settleSecond(); await Promise.resolve(); });
   fireEvent.click(secondOverride);
   expect(second.controller.correct).toHaveBeenCalledTimes(2);

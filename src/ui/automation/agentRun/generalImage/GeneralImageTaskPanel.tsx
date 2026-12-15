@@ -368,9 +368,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const [launching, setLaunching] = useState(false);
   const launchStep = useRef<'capture' | 'start' | null>(null);
   const addingReplacementRef = useRef(false);
-  // The paid clean-source override: one call at a time per controller, checked by request identity so a disposed
-  // controller cannot lock out its replacement or unlatch a new override when it settles late.
-  const overrideRequest = useRef<{ controller: GeneralImageTaskController } | null>(null);
+  // The paid clean-source override: one call at a time per controller and task, checked by request identity so a
+  // disposed or superseded task cannot lock out a replacement or unlatch an active override when it settles late.
+  const overrideRequest = useRef<{ controller: GeneralImageTaskController; taskId: string | null } | null>(null);
   const launchImageService = useRef<GeneralImageWorkerStatus['imageService']>(null);
   const keptUndo = useGeneralImageKeptUndo();
   const initialCapture = sourceSeed?.capture ?? null;
@@ -759,6 +759,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (!controller) return;
     const update = () => {
       const view = controller.getSnapshot();
+      if (overrideRequest.current?.controller === controller && overrideRequest.current.taskId !== view.taskId) {
+        overrideRequest.current = null;
+      }
       const request = startingRef.current;
       if (request?.controller === controller && view.taskId !== null && view.taskId !== request.previousTaskId && view.phase !== 'idle') {
         startingRef.current = null;
@@ -2588,8 +2591,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       aria-disabled={loadingAsset || pairing || undefined}
                       onClick={() => {
                         const controller = state.controller;
-                        if (!controller || overrideRequest.current?.controller === controller || loadingAsset || pairing || view.transitionPending || ledgerBlockedReason !== null) return;
-                        const request = { controller };
+                        const taskId = view.taskId;
+                        if (!controller || (overrideRequest.current?.controller === controller && overrideRequest.current.taskId === taskId) || loadingAsset || pairing || view.transitionPending || ledgerBlockedReason !== null) return;
+                        const request = { controller, taskId };
                         overrideRequest.current = request;
                         void controller.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override).finally(() => {
                           if (overrideRequest.current === request) overrideRequest.current = null;
