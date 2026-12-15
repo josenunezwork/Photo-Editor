@@ -8,7 +8,7 @@ export const EFFECT_COLOR_EDITOR_COPY = {
   sources: 'Reuse a Color',
   sourceHelp: 'These are the colors you had when this opened. Picked colors are not read again from your photo.',
   groups: { working: 'Working Colors', saved: 'Saved Colors', captured: 'Picked Colors' },
-  empty: 'No colors here yet.',
+  empty: 'No other colors to reuse yet.',
   sourceChoiceLabel: (name: string, hex: string) => `Use “${name}” (${hex.toUpperCase()})`,
   original: 'Original',
   candidate: 'New',
