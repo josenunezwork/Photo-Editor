@@ -1,8 +1,0 @@
-{
-  "lane": "mb-matteshadow",
-  "files": [
-    "src/lib/marketplace/plainBackgroundCutout.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Comments only: a section map and eight section banners. No code line changed, so every mask and saved Look stays the same."
-}
