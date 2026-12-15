@@ -550,10 +550,9 @@ export function CullMode() {
         }
       }
     } catch {
-      // After Escape the waiting presses are kept: they go on once the person retries or skips this photo.
+      // The waiting presses are kept: they go on once the person retries or skips this photo.
       const wasClosing = closingRef.current;
       if (wasClosing) closeAfterSaves(false);
-      else actionQueueRef.current = [];
       if (
         mountedRef.current
         && cullRequestRef.current === request

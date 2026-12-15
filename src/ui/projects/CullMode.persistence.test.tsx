@@ -613,30 +613,36 @@ describe('CullMode persistence', () => {
     expect(setDocumentFlag).not.toHaveBeenCalled();
   });
 
-  it('clears queued follow-up keys if an in-flight save fails so Retry applies only the failed write', async () => {
+  it.each(['Retry', 'Continue'] as const)('keeps the waiting presses when a save fails, and gives each to its own photo after %s', async (choice) => {
     const first = deferred<ProjectMutationResult>();
-    const retry = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn()
       .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(retry.promise);
+      .mockImplementation(async () => changed());
     const setDocumentFlag = vi.fn(async () => changed());
     open(setDocumentRating, setDocumentFlag, [
       documentRef('first'),
       documentRef('second'),
       documentRef('third'),
+      documentRef('fourth'),
     ]);
 
     fireEvent.keyDown(window, { key: '3' });
     fireEvent.keyDown(window, { key: 'p' });
+    fireEvent.keyDown(window, { key: '4' });
     await act(async () => first.reject(new Error('offline')));
 
     expect(currentId()).toBe('first');
     expect(setDocumentFlag).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: cullPersistenceRetryLabel('rating', 'First photo') }));
-    await act(async () => retry.resolve(changed()));
+    const name = choice === 'Retry' ? cullPersistenceRetryLabel('rating', 'First photo') : /^Continue without saving/i;
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(currentId()).toBe('fourth'));
 
-    expect(currentId()).toBe('second');
-    expect(setDocumentFlag).not.toHaveBeenCalled();
+    expect(setDocumentFlag).toHaveBeenCalledExactlyOnceWith('project', 'second', 'pick');
+    expect(setDocumentRating.mock.calls).toEqual([
+      ['project', 'first', 3],
+      ...(choice === 'Retry' ? [['project', 'first', 3]] : []),
+      ['project', 'third', 4],
+    ]);
   });
 
   it('opens the Keyboard shortcuts popover on ? and dismisses only the popover on Escape', async () => {
