@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { listBackgroundColourWords, resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import {
   describeColorFillLabelV1,
+  describeRequestedFillV1,
   readBackgroundReplacementRequestV1,
   readFloorShadowRequestV1,
   readProductFramingRequestV1,
@@ -38,6 +40,36 @@ describe('backgroundReplacement', () => {
     expect(describeColorFillLabelV1(255, 255, 255, 0)).toBe('White');
     expect(describeColorFillLabelV1(226, 228, 231, 0)).toBe('Light grey');
     expect(describeColorFillLabelV1(0, 0, 0, 1000)).toBe('Transparent');
+  });
+
+  // Every word and shade the request parser accepts, so a new colour word is covered without editing this list.
+  const colourWords = listBackgroundColourWords();
+  const shades = ['light', 'pale', 'pastel', 'soft', 'dark', 'deep'].flatMap(shade => colourWords.map(word => `${shade} ${word}`))
+    .filter(words => resolveBackgroundColourName(words) !== null);
+
+  it('covers the words people use', () => {
+    expect(colourWords).toEqual(expect.arrayContaining(['white', 'grey', 'navy', 'sky blue', 'pink', 'beige']));
+    expect(shades).toEqual(expect.arrayContaining(['light pink', 'light blue', 'pale yellow', 'dark green', 'deep red']));
+  });
+
+  it.each([...new Set([...colourWords, ...shades])])('names the background as the person did: %s', words => {
+    const { rgb, label, isWhiteStudio } = resolveBackgroundColourName(words)!;
+    const expected = isWhiteStudio ? 'white' : words;
+    expect(describeRequestedFillV1(`make the background ${words}`, ...rgb, 0).toLowerCase()).toBe(expected);
+    // Without the words (an earlier request, a saved chip) the colour itself still gets a name that means the same colour.
+    expect(describeColorFillLabelV1(...rgb, 0)).toBe(label.replace('Pastel', 'Light'));
+  });
+
+  it('names the colour on the photo when the words name another one or none', () => {
+    expect(describeRequestedFillV1('make the background blue', 245, 195, 216, 0)).toBe('Light pink');
+    expect(describeRequestedFillV1('a bit more', 245, 195, 216, 0)).toBe('Light pink');
+    expect(describeRequestedFillV1('put the mug on a pale pink background', 245, 195, 216, 0)).toBe('Pale pink');
+    expect(describeRequestedFillV1('remove the background', 0, 0, 0, 1000)).toBe('Transparent');
+  });
+
+  it.each([[[240, 240, 240], 'Light grey'], [[236, 236, 236], 'Light grey'], [[90, 90, 92], 'Grey'], [[252, 252, 252], 'White'],
+    [[244, 190, 212], 'Light pink'], [[20, 90, 50], 'Dark green']] as const)('gives %j the plain name %s', (rgb, label) => {
+    expect(describeColorFillLabelV1(...rgb, 0)).toBe(label);
   });
 
   it('parses product framing, square extension, and grounded floor shadow requests', () => {

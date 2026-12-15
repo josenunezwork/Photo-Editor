@@ -3,7 +3,7 @@ import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, readColourCastRequest, type Co
 import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment, type ColorRange } from './colorTreatments';
-import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { describeColorFillLabelV1, describeRequestedFillV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -465,7 +465,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       return changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region' && change.scope.regionId === regionId);
     });
     if (fillOp && fillOp.kind === 'color-fill') {
-      const label = describeColorFillLabelV1(fillOp.redByte, fillOp.greenByte, fillOp.blueByte, fillOp.transparentPermille);
+      const label = describeRequestedFillV1(input.text, fillOp.redByte, fillOp.greenByte, fillOp.blueByte, fillOp.transparentPermille);
       const pct = Math.round(fillOp.opacityPermille / 10);
       return reply(copy.backgroundReplaced(label, pct, backdropSide), false);
     }
