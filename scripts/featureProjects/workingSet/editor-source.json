@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c95c2af6ca3ced5dc94c6e2c058632b70279fb92",
-  "editorRevision": "c95c2af6ca3ced5dc94c6e2c058632b70279fb92",
+  "qualifiedBase": "decb1be558e9ed3f1162cc5f65000140c948b38f",
+  "editorRevision": "decb1be558e9ed3f1162cc5f65000140c948b38f",
   "files": [
     {
       "path": "index.html",
@@ -15911,8 +15911,8 @@
     },
     {
       "path": "src/ui/hosted/HostedAccessGateImpl.tsx",
-      "sha256": "51977714d6622425e1982dfd46786574b2d238928253e79f8274eb4e209f2aed",
-      "bytes": 55070
+      "sha256": "40005c890e53c5cadc2452725db4fe39836aabdc24204eb8142532ccae3dfe29",
+      "bytes": 58336
     },
     {
       "path": "src/ui/hosted/HostedAccountButton.tsx",
