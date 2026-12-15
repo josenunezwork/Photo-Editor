@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "46e1f708882b8e4bc04a93018a69c53a603215dd",
-  "editorRevision": "46e1f708882b8e4bc04a93018a69c53a603215dd",
+  "qualifiedBase": "f25d97204f3ba5b69460f2eb05037e6ce2d9aa6b",
+  "editorRevision": "f25d97204f3ba5b69460f2eb05037e6ce2d9aa6b",
   "files": [
     {
       "path": "index.html",
@@ -16566,8 +16566,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "add9f36620de9fee76b6634029b41aedc0aa56d3df7c03a2e23484a65ceffa0e",
-      "bytes": 182182
+      "sha256": "14fcaec87867f672f7d9a91b0b9ca191f8c278c3cb12e79d4fba0cf7671b682f",
+      "bytes": 183591
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
