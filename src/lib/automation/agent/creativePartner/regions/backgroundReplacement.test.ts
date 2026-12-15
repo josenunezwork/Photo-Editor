@@ -57,7 +57,7 @@ describe('backgroundReplacement', () => {
     const expected = isWhiteStudio ? 'white' : words;
     expect(describeRequestedFillV1(`make the background ${words}`, ...rgb, 0).toLowerCase()).toBe(expected);
     // Without the words (an earlier request, a saved chip) the colour itself still gets a name that means the same colour.
-    expect(describeColorFillLabelV1(...rgb, 0)).toBe(label.replace('Pastel', 'Light'));
+    expect(describeColorFillLabelV1(rgb[0], rgb[1], rgb[2], 0)).toBe(label.replace('Pastel', 'Light'));
   });
 
   it('names the colour on the photo when the words name another one or none', () => {
@@ -69,7 +69,7 @@ describe('backgroundReplacement', () => {
 
   it.each([[[240, 240, 240], 'Light grey'], [[236, 236, 236], 'Light grey'], [[90, 90, 92], 'Grey'], [[252, 252, 252], 'White'],
     [[244, 190, 212], 'Light pink'], [[20, 90, 50], 'Dark green']] as const)('gives %j the plain name %s', (rgb, label) => {
-    expect(describeColorFillLabelV1(...rgb, 0)).toBe(label);
+    expect(describeColorFillLabelV1(rgb[0], rgb[1], rgb[2], 0)).toBe(label);
   });
 
   it('parses product framing, square extension, and grounded floor shadow requests', () => {
