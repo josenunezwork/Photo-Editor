@@ -2848,7 +2848,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
 function partialFallbackSentence(view: GeneralImageTaskView): string {
   const verdict = view.layerProgramVerdict;
   if (!view.layerProgram) return FAILURE_COPY.partial;
-  if (verdict === null) return view.unmet.length > 0 ? FAILURE_COPY.partial : FAILURE_COPY.checkingResult;
+  if (!verdict) return view.unmet.length > 0 ? FAILURE_COPY.partial : FAILURE_COPY.checkingResult;
   return verdict.state === 'partial' && verdict.doubts.length === 0 && view.unmet.length === 0 ? FAILURE_COPY.checkUnfinished : FAILURE_COPY.partial;
 }
 
