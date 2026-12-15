@@ -1,9 +1,9 @@
-import { Archive, TriangleAlert } from 'lucide-react';
+import { Archive, CircleCheck, TriangleAlert } from 'lucide-react';
 import { useRef } from 'react';
 
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
-import { DialogChecklist, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogStatRow } from '@/ui/primitives/dialogParts';
 
 import { archiveCountLabel, archiveResultSummary, type ArchiveResultItem } from './projectArchiveResultModel';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
@@ -21,18 +21,6 @@ interface ProjectArchiveResultDialogProps {
   open: boolean;
   requestStatus?: 'ready' | 'requested' | 'failed';
   title: string;
-}
-
-function receiptFacts(receipt: ProjectArchiveReceipt): DialogFact[] {
-  const facts: DialogFact[] = receipt.detailsAvailable ? [] : [{ label: COPY.unavailableDetails, tone: 'warn' }];
-  facts.push(
-    { label: receipt.projectName ?? COPY.unavailableName, tone: 'muted' },
-    { label: receipt.filename, tone: 'muted' },
-    { label: projectArchiveSourceCounts(receipt), tone: 'muted' },
-    { label: COPY.scope, tone: 'muted' },
-    { label: COPY.prepared, tone: 'success' },
-  );
-  return facts;
 }
 
 /** Accessible, bounded detail surface for an incomplete backup. */
@@ -62,7 +50,7 @@ export function ProjectArchiveResultDialog({
           : projectArchiveCountSummary(archiveCountLabel(includedCount, 'photo'), archiveCountLabel(excluded.length, 'photo'), excluded.length)
       }
       descriptionClassName="text-[12px] leading-5 text-secondary"
-      icon={isEmpty || shownExcluded.length > 0 ? TriangleAlert : Archive}
+      icon={isEmpty ? Archive : CircleCheck}
       initialFocusRef={cancelRef}
       onOpenChange={onOpenChange}
       open={open}
@@ -70,7 +58,7 @@ export function ProjectArchiveResultDialog({
       showCloseButton={false}
       surfaceWidthClass="w-[min(32rem,calc(100vw-2rem))]"
       title={title}
-      tone={isEmpty || shownExcluded.length > 0 ? 'warn' : 'success'}
+      tone={isEmpty ? 'tool' : 'success'}
     >
       {receipt ? <div className="mt-3 space-y-3 break-words">
         <DialogStatRow
@@ -81,7 +69,16 @@ export function ProjectArchiveResultDialog({
             { label: 'Size', value: projectArchiveByteCount(receipt.byteCount) },
           ]}
         />
-        <DialogChecklist label="Backup details" facts={receiptFacts(receipt)} />
+        <ul aria-label="Backup details" className="space-y-1 px-1 text-[12px] text-secondary">
+          <li className="text-primary">{receipt.projectName ?? COPY.unavailableName}</li>
+          <li>{receipt.filename}</li>
+          <li>{projectArchiveSourceCounts(receipt)}</li>
+          {!receipt.detailsAvailable ? <li className="flex items-start gap-1.5 text-primary"><TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />{COPY.unavailableDetails}</li> : null}
+        </ul>
+        <DialogDetails summary="How it works">
+          <p className="mb-2 leading-5">{COPY.scope}</p>
+          <p className="leading-5">{COPY.prepared}</p>
+        </DialogDetails>
       </div> : null}
       {included.length > 0 ? (
         <section className="mt-3" aria-label={COPY.addedPhotos}>
@@ -98,7 +95,7 @@ export function ProjectArchiveResultDialog({
       ) : null}
       {shownExcluded.length > 0 ? (
         <section className="mt-3" aria-label={COPY.skippedPhotos}>
-          <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Skipped</p>
+          <p className={`${DIALOG_SECTION_LABEL_CLASS} mb-1 flex items-center gap-1.5`}><TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 text-warn" />Skipped</p>
           <ul className="max-h-40 space-y-1.5 overflow-y-auto rounded border border-border bg-panel p-2">
           {shownExcluded.map((item, index) => (
             <li className="rounded bg-input px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>

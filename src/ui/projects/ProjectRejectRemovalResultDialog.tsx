@@ -40,7 +40,7 @@ export function ProjectRejectRemovalResultDialog({ onOpenChange, open, result }:
         {hasFailures ? <p className="text-[11px] leading-4 text-secondary">{PROJECT_DOCUMENT_SELECTION_COPY.rejectFailureNotice}</p> : null}
         {hasFailures ? (
           <DialogChecklist
-            facts={result.failed.map((failure) => ({ label: `\u201C${failure.title}\u201D: ${failure.message}`, tone: 'danger' as const }))}
+            facts={result.failed.map((failure) => ({ label: `\u201C${failure.title}\u201D: ${failure.message}`, tone: 'warn' as const }))}
             label="Documents that could not be removed"
           />
         ) : null}

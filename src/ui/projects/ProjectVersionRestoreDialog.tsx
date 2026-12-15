@@ -2,7 +2,7 @@ import { RotateCcw } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
-import { DialogPreviewStrip } from '@/ui/primitives/dialogParts';
+import { DialogPreviewStrip, DialogStatRow } from '@/ui/primitives/dialogParts';
 import { PROJECT_DETAIL_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 
@@ -72,7 +72,9 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
     dismissable={false} escapeDismissable={!pending} initialFocusRef={cancel}
     onOpenChange={open => { if (!open && !pending) close(target, document.activeElement); }} open role="alertdialog" showCloseButton={false} title={COPY.restoreVersionTitle}>
     <div aria-busy={pending} className="mt-3 space-y-2 text-[12px] leading-5 text-secondary">
-      {target.thumbnailSrc ? <DialogPreviewStrip images={[{ alt: '', src: target.thumbnailSrc }]} label="Version to restore" /> : null}
+      {target.thumbnailSrc ? <DialogPreviewStrip images={[{ alt: '', src: target.thumbnailSrc }]} label="Version to restore" /> : (
+        <DialogStatRow label="Version to restore" stats={[{ label: 'Photo', value: target.ref.title }, { label: 'Restores', value: target.description }]} />
+      )}
       <p aria-live="polite" aria-atomic="true">{pending ? COPY.restoreVersionWorking : null}</p>
       {!review && !pending ? <div className="rounded border border-danger bg-danger-surface p-2 text-primary" role="alert">
         <p>{otherTabNotice ?? (presentation.phase === 'not-restored' ? COPY.restoreVersionNotRestored
