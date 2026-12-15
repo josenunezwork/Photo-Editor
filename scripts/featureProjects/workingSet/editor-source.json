@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f9233c66d22dd38a47bdb392734565206a77ae8d",
-  "editorRevision": "f9233c66d22dd38a47bdb392734565206a77ae8d",
+  "qualifiedBase": "d04befc2f14dbad97282d2ca36315e3384b94bcd",
+  "editorRevision": "d04befc2f14dbad97282d2ca36315e3384b94bcd",
   "files": [
     {
       "path": "index.html",
@@ -17821,8 +17821,8 @@
     },
     {
       "path": "src/ui/projects/ProjectArchiveResultDialog.tsx",
-      "sha256": "2902f9dc124a3c620c0d58c23c4246cc6414474a38162a31daa728c930dad17f",
-      "bytes": 5738
+      "sha256": "9fd80e7eb036bbd9c8240583295f2eca19f52f73a7dabce089fc67c8c01518a5",
+      "bytes": 7020
     },
     {
       "path": "src/ui/projects/ProjectBatchExportStatus.tsx",
@@ -17856,8 +17856,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "7342bcd3e03cbd437394b363dd9279092eb3d0c21bfa9e6a5e9d70382f2e97ec",
-      "bytes": 235150
+      "sha256": "c9e9ab7efc559179deed75aa0830faf78ff673d5fe0e3ad0db0e2f27684c3815",
+      "bytes": 235206
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17966,8 +17966,8 @@
     },
     {
       "path": "src/ui/projects/ProjectRejectRemovalResultDialog.tsx",
-      "sha256": "9ac587076238f55da62c63ef36e22c22f7ebed2b62ae56cc3619dedfb7060e01",
-      "bytes": 1882
+      "sha256": "34c34ff7c6c8aa84c96a5c44f539fe8de1b6c09e0736ad57660b158164379a9b",
+      "bytes": 2160
     },
     {
       "path": "src/ui/projects/ProjectRenameDialog.tsx",
@@ -17996,13 +17996,13 @@
     },
     {
       "path": "src/ui/projects/ProjectVersionEvictionDialog.tsx",
-      "sha256": "5a31f25e55f748818dfc3a5280bee323cd65cd48bc995ebc6365563a81d58cd9",
-      "bytes": 2608
+      "sha256": "85055c62ad91c4e28f6b92f39e2c2d73e751c49a6d5c6e1714c3389ce644c419",
+      "bytes": 3283
     },
     {
       "path": "src/ui/projects/ProjectVersionRestoreDialog.tsx",
-      "sha256": "eb7c858a04432e2293a04e85525df5fa266dec495dbaeebcd88e9279aa4ab774",
-      "bytes": 5675
+      "sha256": "bf4df815b6e88b5b5dd342ba84eb9d7cf6ed29fe327c4115781eded2efdb17f1",
+      "bytes": 6761
     },
     {
       "path": "src/ui/projects/ProjectVersionSaveNotice.tsx",
@@ -18456,8 +18456,8 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectCollectionAppendDialog.tsx",
-      "sha256": "1c3afaa523efabd9820c8266a1e1925e701d789db6aad9dc53fe36297413636c",
-      "bytes": 8588
+      "sha256": "aa407a0310c4a4e416c29a9d7df25236710d35d3d615b236113388dcaf004278",
+      "bytes": 9798
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectImportResultDialog.tsx",
@@ -18466,13 +18466,13 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectImportUpgradeDialog.tsx",
-      "sha256": "d5f2c25e32da3050da5428e83ea8b008c0f6b75d265495b4424f8c10a5c9ded0",
-      "bytes": 15659
+      "sha256": "0d8834c0d5ec9c81a3fd19d3ac1b7da06c98796fbe59ba90bb00f962795cba86",
+      "bytes": 15920
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectProductListDialog.tsx",
-      "sha256": "9c1a5e11a3fe231b07b0398a7334ecae47c00499651ed9c71dcba5efc2e871c9",
-      "bytes": 31423
+      "sha256": "fc74e222f8a2d92c646d3ad86d0f3a443d0788a51d000e450dc2839614d87406",
+      "bytes": 31827
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectSubsetDialog.tsx",
