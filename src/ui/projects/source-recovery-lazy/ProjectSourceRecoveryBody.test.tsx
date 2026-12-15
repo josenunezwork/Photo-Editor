@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LifeBuoy } from 'lucide-react';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectSourceRecoveryBody } from './ProjectSourceRecoveryBody';
 import { SOURCE_RECOVERY_COPY as COPY } from './sourceRecoveryCopy';
 import type { SourceRecoveryController } from './sourceRecoveryCoordinator';
@@ -95,5 +99,24 @@ describe('ProjectSourceRecoveryBody', () => {
     expect(screen.getByRole('status').textContent).toContain(COPY.empty);
     expect(screen.queryByText(COPY.sourcesLabel)).toBeNull();
     expect(screen.getByRole('button', { name: COPY.review }).className).toContain('bg-action');
+  });
+
+  it('leaves the host Dialog footer as the only tinted band and pads nothing below the row', () => {
+    const view = review([row('a', 'ready', true)]);
+    const controller = { getSnapshot: () => view, subscribe: () => () => {}, toggle: vi.fn(), run: vi.fn(), review: vi.fn(), stop: vi.fn(), open: vi.fn(), dispose: vi.fn() };
+    render(<TooltipProvider><Dialog open icon={LifeBuoy} title="Recover" subtitle="x"
+      footer={<button className={DIALOG_CANCEL_BUTTON_CLASS} type="button">Close</button>} onOpenChange={() => {}}>
+      <ProjectSourceRecoveryBody controller={controller as unknown as SourceRecoveryController} />
+    </Dialog></TooltipProvider>);
+    expect(screen.getByRole('dialog').querySelectorAll('.bg-dialog-footer').length).toBe(1);
+    const footer = screen.getByTestId('source-recovery-footer');
+    expect(footer.className).not.toContain('bg-dialog-footer');
+    expect(footer.className).toContain('justify-between');
+    expect(footer.parentElement?.className.split(/\s+/)).not.toContain('py-3');
+  });
+
+  it('keeps the running Stop button at the 44px dialog action height', () => {
+    mount({ phase: 'running', rows: [row('a', 'running', true)], message: COPY.running, stopping: false });
+    expect(screen.getByRole('button', { name: COPY.stop }).className).toContain('min-h-11');
   });
 });
