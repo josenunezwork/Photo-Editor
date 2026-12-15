@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 
+import { numberText } from '@/lib/shell/copyFormat';
 import { scrubValue, isScrubGesture } from '@/lib/shell/scrub';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
@@ -266,14 +267,17 @@ export function ScalarSliderControl({ createGesture, spec, value, onSet }: Scala
       </div>
       <EffectDraftSlider createGesture={createGesture} label={spec.label} max={spec.max} min={spec.min} step={spec.step} value={value}
         origin={sliderOrigin(spec)} trackSpan={sliderUiSpan(spec)}
-        valueText={formatNumber(value) + (suffix ? ' ' + suffix : '')}
+        valueText={formatNumber(value, spec.step) + (suffix ? ' ' + suffix : '')}
         onThumbDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)} />
       <ClampNotice text={clampNotice} />
     </div>
   );
 }
 
-export function formatNumber(value: number): string {
+export function formatNumber(value: number, step?: number): string {
+  if (step !== undefined && Number.isInteger(step) && step > 0) {
+    return numberText(value, 0);
+  }
   if (Math.abs(value) >= 10) {
     return value.toFixed(1);
   }
