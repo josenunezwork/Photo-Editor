@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 
 import { useHostedAccess } from './HostedAccessContext';
@@ -130,16 +131,14 @@ export function HostedAccountButton() {
           type="email"
           value={confirmationEmail}
         />
-        <label className="mt-3 flex cursor-pointer items-start gap-2 text-[10px] leading-4 text-secondary">
-          <input
-            checked={understandsLocalFiles}
-            className="mt-0.5"
-            disabled={hosted.deleteBusy}
-            onChange={(event) => setUnderstandsLocalFiles(event.target.checked)}
-            type="checkbox"
-          />
-          I understand local-only documents are not deleted automatically and will remain on this browser.
-        </label>
+        <Checkbox
+          checked={understandsLocalFiles}
+          className="mt-3 w-full"
+          disabled={hosted.deleteBusy}
+          label="I understand local-only documents are not deleted automatically and will remain on this browser."
+          onChange={(event) => setUnderstandsLocalFiles(event.target.checked)}
+          rowClassName="items-start text-[10px] leading-4 text-secondary [&>input]:mt-0.5"
+        />
         {deleteError ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{deleteError}</p> : null}
         <button
           className="focus-ring-danger mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-danger-action ring-1 ring-inset ring-danger px-3 text-[11px] font-semibold text-white hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-50"
