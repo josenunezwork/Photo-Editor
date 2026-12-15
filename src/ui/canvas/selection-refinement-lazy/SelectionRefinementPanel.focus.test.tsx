@@ -76,6 +76,8 @@ it('uses one filled primary action on the right, a quiet secondary Save, and bor
   renderLive({});
   const apply = screen.getByRole('button', { name: COPY.apply });
   const save = screen.getByRole('button', { name: COPY.save });
+  expect(save.textContent).toBe('Save Selection\u2026');
+  expect(save.textContent).not.toContain('...');
   expect(apply.className).toContain('bg-action');
   expect(save.className).not.toContain('bg-action');
   expect(save.className).not.toContain('border-border');
@@ -83,5 +85,17 @@ it('uses one filled primary action on the right, a quiet secondary Save, and bor
   for (const btn of group.querySelectorAll('button')) {
     expect(btn.className).not.toContain('bg-input');
     expect(btn.className).toContain('border-transparent');
+  }
+});
+
+it('keeps strictly one primary button and no legacy bg-input buttons in Refine Edge mode', () => {
+  renderLive({ kind: 'edge', area: { x: 1, y: 1, w: 4, h: 4 } });
+  const buttons = screen.getAllByRole('button');
+  const primaries = buttons.filter((btn) => btn.className.includes('bg-action'));
+  expect(primaries).toHaveLength(1);
+  expect(primaries[0]?.textContent).toBe(COPY.apply);
+  for (const btn of buttons) {
+    expect(btn.className).not.toContain('bg-input');
+    expect(btn.className).not.toContain('border-border');
   }
 });

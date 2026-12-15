@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
@@ -178,6 +179,30 @@ describe('ScheduleRunDialog', () => {
     const loginSwitch = screen.getByRole('switch', { name: COPY.openAtLogin });
     await act(async () => { fireEvent.click(loginSwitch); });
     expect(fake.login.set).toHaveBeenCalledWith({ openAtLogin: true });
+  });
+
+  it('applies async openAtLogin results under React StrictMode remounts', async () => {
+    fake.login = {
+      get: vi.fn(async () => ({ ok: true, value: { openAtLogin: false } })),
+      set: vi.fn()
+        .mockResolvedValueOnce({ ok: true, value: { openAtLogin: true } })
+        .mockResolvedValueOnce({ ok: false }),
+    };
+    render(<StrictMode><ScheduleRunDialog project={project} /></StrictMode>);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Schedule…|Scheduled/u })); });
+    await act(async () => { await Promise.resolve(); });
+    const loginSwitch = screen.getByRole('switch', { name: COPY.openAtLogin }) as HTMLInputElement;
+    expect(loginSwitch.checked).toBe(false);
+
+    await act(async () => { fireEvent.click(loginSwitch); });
+    expect(fake.login.set).toHaveBeenCalledWith({ openAtLogin: true });
+    expect(loginSwitch.checked).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await act(async () => { fireEvent.click(loginSwitch); });
+    expect(fake.login.set).toHaveBeenLastCalledWith({ openAtLogin: false });
+    expect(loginSwitch.checked).toBe(true);
+    expect(screen.getByRole('alert').textContent).toContain(COPY.openAtLoginFailed);
   });
 
   it('keeps Tonight preset strictly in the future even late at night', () => {

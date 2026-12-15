@@ -17,6 +17,8 @@ export interface ExportWidthSetContext {
   readonly height: number | null;
   readonly fileName: string;
   readonly format: ExportFormat;
+  /** The largest scale that can be saved in every chosen format. */
+  readonly maxScale: number;
   readonly unavailableReason: string | null;
   readonly isLive: () => boolean;
 }
@@ -27,7 +29,7 @@ export function sameExportWidthSetContext(expected: ExportWidthSetContext, curre
     && expected.review?.generation === current.review?.generation
     && expected.queue === current.queue && expected.scope === current.scope
     && expected.width === current.width && expected.height === current.height
-    && expected.fileName === current.fileName && expected.format === current.format
+    && expected.fileName === current.fileName && expected.format === current.format && expected.maxScale === current.maxScale
     && current.unavailableReason === null;
 }
 

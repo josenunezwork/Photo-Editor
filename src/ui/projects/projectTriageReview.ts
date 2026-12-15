@@ -5,6 +5,8 @@ import { readProjectPhotoEvidence } from './projectPhotoSubjectEvidence';
 import { PHOTO_TRIAGE_COPY, triageProjectPhotos, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { applyTriageFlagChange, captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { projectChangeHeld, recordProjectChange } from '@/state/projectChangeOrder';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -51,13 +53,13 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   finally { finishTriageReview(abort); }
 }
 
-export async function flagProjectTriage(undo = false): Promise<void> {
+/** The caller holds the page reservation, so no Undo starts before these flags are in the order. */
+export async function flagProjectTriage(): Promise<void> {
   const view = useProjectTriageStore.getState().view;
-  if (!view || view.busy || !view.result || (!undo && view.undo) || view.result.photos.length === 0) return;
+  if (!view || view.busy || !view.result || (view.undo && projectChangeHeld(view.undo)) || view.result.photos.length === 0) return;
   const project = await loadProjectStrict(view.projectId);
   if (!project || project.createdAt !== view.createdAt || useProjectTriageStore.getState().view !== view) return;
-  const change = undo ? view.undo : view.offer;
-  if (undo && !change) return;
+  const change = view.offer;
   useProjectTriageStore.setState({ view: { ...view, busy: true } });
   try {
     if (!change) throw new Error('Flag targets unavailable.');
@@ -73,11 +75,17 @@ export async function flagProjectTriage(undo = false): Promise<void> {
       if (photoMeasurementFileKey(read.file) !== target.fileKey) throw new Error('Photo changed.');
     }
     if (useProjectTriageStore.getState().view?.token !== view.token) return;
-    const result = await mutateProject(view.projectId, current => applyTriageFlagChange(current, change, undo));
+    const result = await mutateProject(view.projectId, current => applyTriageFlagChange(current, change));
     if (result.status !== 'changed') throw new Error('Flag targets changed.');
     refreshProject(result.project);
-    useProjectTriageStore.setState(state => state.view?.token === view.token ? { view: { ...state.view, busy: false, undo: undo ? null : change,
-      message: undo ? PHOTO_TRIAGE_COPY.flagsUndone : PHOTO_TRIAGE_COPY.flagsSaved } } : {});
+    // The write refuses unless every flag still is `previous`, so these are the replaced values.
+    const changes = change.targets.filter(target => target.previous !== change.flag)
+      .map(target => ({ id: target.id, before: target.previous ?? null, after: change.flag }));
+    const saved: ProjectChange | null = changes.length > 0
+      ? { projectId: view.projectId, createdAt: view.createdAt, field: 'flag', changes } : null;
+    recordProjectChange(saved);
+    useProjectTriageStore.setState(state => state.view?.token === view.token ? { view: { ...state.view, busy: false, undo: saved,
+      message: saved ? PHOTO_TRIAGE_COPY.flagsSaved : PHOTO_TRIAGE_COPY.flagsUnchanged } } : {});
   } catch { useProjectTriageStore.setState(state => state.view?.token === view.token ? { view: { ...state.view, busy: false,
-    message: undo ? PHOTO_TRIAGE_COPY.undoFailed : PHOTO_TRIAGE_COPY.flagFailed } } : {}); }
+    message: PHOTO_TRIAGE_COPY.flagFailed } } : {}); }
 }

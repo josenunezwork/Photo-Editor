@@ -1,9 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, FileText, TriangleAlert } from 'lucide-react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { downloadBlob } from '@/lib/export/encode';
 import type { LibraryProject } from '@/lib/library/types';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { Dialog } from '@/ui/primitives/Dialog';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogDetails,
+  DialogEmptyState,
+} from '@/ui/primitives/dialogParts';
 import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import {
@@ -24,13 +36,18 @@ import {
   type ProofSheetSource,
 } from './projectMethodProofSheet';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as COPY } from './projectMethodProofSheetCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
 export interface ProjectMethodProofSheetDialogProps {
   readonly project: LibraryProject;
   readonly source: ProofSheetSource;
   readonly onClose: () => void;
 }
+
+const PAGER_BUTTON_CLASS =
+  `focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center gap-1 whitespace-nowrap rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+
+const RETRY_BUTTON_CLASS =
+  `focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center rounded bg-control-fill-hover px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98]`;
 
 export function ProjectMethodProofSheetDialog({
   project,
@@ -54,6 +71,9 @@ export function ProjectMethodProofSheetDialog({
   const [dateText] = useState(() => formatProofSheetDate());
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const saveAbortRef = useRef<AbortController | null>(null);
+  const contentFocusRef = useRef<HTMLDivElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const promotedInitialFocusRef = useRef(false);
 
   useEffect(() => () => {
     saveAbortRef.current?.abort();
@@ -88,6 +108,18 @@ export function ProjectMethodProofSheetDialog({
     () => (dataset ? planProofSheetPages(dataset, scope, pairsPerPage, dateText) : null),
     [dataset, dateText, pairsPerPage, scope],
   );
+
+  // Move focus from the temporary body container to the primary Save button once the dataset resolves,
+  // unless the person has already moved focus elsewhere; this keeps initial focus off the header × button.
+  useEffect(() => {
+    if (promotedInitialFocusRef.current) return;
+    if (!plan || plan.pages.length === 0) return;
+    const active = document.activeElement;
+    if (active === contentFocusRef.current || active === document.body) {
+      saveButtonRef.current?.focus();
+    }
+    promotedInitialFocusRef.current = true;
+  }, [plan]);
 
   const clampedPageIndex = plan && plan.pages.length > 0
     ? Math.min(previewPageIndex, plan.pages.length - 1)
@@ -189,6 +221,20 @@ export function ProjectMethodProofSheetDialog({
   const keptAndReadyTotal = keptTotal + (dataset?.readyTotal ?? 0);
   const allTotal = dataset?.entries.length ?? 0;
   const controlsDisabled = saving !== null || dataset === null;
+  const selectedPhotoCount = plan ? plan.keptCount + plan.readyCount + plan.checkCount : 0;
+
+  const subtitle = dataset && plan && plan.pages.length > 0
+    ? `${dataset.lookName} · ${countNoun(selectedPhotoCount, 'photo')}`
+    : dataset
+      ? `${dataset.lookName} · ${project.name}`
+      : `${project.name} · Before and after pages`;
+
+  const saveLabel = !plan || plan.pages.length === 0
+    ? COPY.save
+    : format === 'pdf'
+      ? `Save ${plan.pages.length}-Page ${COPY.formatPdf}`
+      : `Save ${selectedPhotoCount}-Photo ${format === 'png' ? COPY.formatPng : COPY.formatJpeg}`;
+
   const retryLoad = () => {
     setDataset(null);
     setLoadFailed(false);
@@ -200,10 +246,10 @@ export function ProjectMethodProofSheetDialog({
   };
 
   const footer = (
-    <div className="flex w-full flex-wrap items-center justify-between gap-3" data-proof-sheet-footer="true">
-      <div className="min-w-0">
+    <div className="flex w-full items-center justify-between gap-3" data-proof-sheet-footer="true">
+      <div className="min-w-0 flex-1">
         {saving ? (
-          <p className="text-[12px] tabular-nums text-primary" data-proof-sheet-progress="true" role="status">
+          <p className="truncate text-[12px] tabular-nums text-primary" data-proof-sheet-progress="true" role="status">
             {COPY.preparingPage(saving.page, saving.total)}
           </p>
         ) : statusMessage ? (
@@ -212,49 +258,59 @@ export function ProjectMethodProofSheetDialog({
           </p>
         ) : null}
       </div>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         {saving ? (
-          <button className={BUTTON} onClick={cancelSave} type="button">
+          <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} onClick={cancelSave} type="button">
             {COPY.cancel}
           </button>
         ) : (
-          <button className={BUTTON} onClick={closeDialog} type="button">
+          <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} onClick={closeDialog} type="button">
             {COPY.close}
           </button>
         )}
         <button
-          className={PRIMARY}
+          className={`${DIALOG_SUBMIT_BUTTON_CLASS} inline-flex items-center gap-1.5 whitespace-nowrap`}
           disabled={saving !== null || !plan || plan.pages.length === 0}
-          title={loadFailed ? COPY.loadFailed : undefined}
           onClick={() => void handleSave()}
+          ref={saveButtonRef}
+          title={loadFailed ? COPY.loadFailed : undefined}
           type="button"
         >
-          {COPY.save}
+          <Download aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
+          {saveLabel}
         </button>
       </div>
     </div>
   );
 
   return (
-      <Dialog
-        description={COPY.description}
-        dismissable={saving === null}
-        footer={footer}
-        onOpenChange={(open) => {
-          if (!open && saving === null) closeDialog();
-        }}
-        open
-        showCloseButton={saving === null}
-        surfaceWidthClass="w-[min(860px,calc(100vw-32px))]"
-        title={COPY.title}
+    <Dialog
+      dismissable={saving === null}
+      footer={footer}
+      icon={FileText}
+      initialFocusRef={contentFocusRef}
+      onOpenChange={(open) => {
+        if (!open && saving === null) closeDialog();
+      }}
+      open
+      showCloseButton={saving === null}
+      subtitle={subtitle}
+      surfaceWidthClass="w-[min(860px,calc(100vw-32px))]"
+      title={COPY.title}
+      tone="tool"
+    >
+      <div
+        className="grid gap-4 outline-none md:grid-cols-[224px_minmax(0,1fr)]"
+        data-project-method-proof-sheet="true"
+        ref={contentFocusRef}
+        tabIndex={-1}
       >
-        <div
-          className="grid gap-4 py-1 md:grid-cols-[220px_minmax(0,1fr)]"
-          data-project-method-proof-sheet="true"
-        >
-          <div className="grid content-start gap-4">
+        <div className="grid content-start gap-4">
+          <div className="grid gap-1.5">
+            <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.photosLabel}</span>
             <RadioGroup
               disabled={controlsDisabled}
+              hideLabel
               label={COPY.photosLabel}
               name="proof-sheet-photos"
               onValueChange={(next) => {
@@ -272,125 +328,135 @@ export function ProjectMethodProofSheetDialog({
               ]}
               value={scope}
             />
+          </div>
 
-            <div className="grid gap-1.5">
-              <span className="text-[11px] text-secondary">{COPY.pairsPerPageLabel}</span>
-              <div className="w-fit">
-                <ToggleGroup
-                  items={([6, 12] as const).map((count) => ({
-                    value: String(count),
-                    label: COPY.pairsOption(count),
-                    disabled: controlsDisabled,
-                  }))}
-                  label={COPY.pairsPerPageLabel}
-                  onValueChange={(next) => {
-                    const count = next === '12' ? 12 : next === '6' ? 6 : null;
-                    if (count === null) return;
-                    setPairsPerPage(count);
-                    setPreviewPageIndex(0);
+          <div className="grid gap-1.5">
+            <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.pairsPerPageLabel}</span>
+            <div className="w-fit">
+              <ToggleGroup
+                items={([6, 12] as const).map((count) => ({
+                  value: String(count),
+                  label: COPY.pairsOption(count),
+                  disabled: controlsDisabled,
+                }))}
+                label={COPY.pairsPerPageLabel}
+                onValueChange={(next) => {
+                  const count = next === '12' ? 12 : next === '6' ? 6 : null;
+                  if (count === null) return;
+                  setPairsPerPage(count);
+                  setPreviewPageIndex(0);
+                  setStatusMessage(null);
+                }}
+                value={String(pairsPerPage)}
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-1.5">
+            <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.formatLabel}</span>
+            <div className="w-fit">
+              <ToggleGroup
+                items={[
+                  { value: 'pdf', label: COPY.formatPdf, disabled: controlsDisabled },
+                  { value: 'png', label: COPY.formatPng, disabled: controlsDisabled },
+                  { value: 'jpeg', label: COPY.formatJpeg, disabled: controlsDisabled },
+                ]}
+                label={COPY.formatLabel}
+                onValueChange={(next) => {
+                  if (next === 'pdf' || next === 'png' || next === 'jpeg') {
+                    setFormat(next);
                     setStatusMessage(null);
-                  }}
-                  value={String(pairsPerPage)}
-                />
-              </div>
+                  }
+                }}
+                value={format}
+              />
             </div>
-
-            <div className="grid gap-1.5">
-              <span className="text-[11px] text-secondary">{COPY.formatLabel}</span>
-              <div className="w-fit">
-                <ToggleGroup
-                  items={[
-                    { value: 'pdf', label: COPY.formatPdf, disabled: controlsDisabled },
-                    { value: 'png', label: COPY.formatPng, disabled: controlsDisabled },
-                    { value: 'jpeg', label: COPY.formatJpeg, disabled: controlsDisabled },
-                  ]}
-                  label={COPY.formatLabel}
-                  onValueChange={(next) => {
-                    if (next === 'pdf' || next === 'png' || next === 'jpeg') {
-                      setFormat(next);
-                      setStatusMessage(null);
-                    }
-                  }}
-                  value={format}
-                />
-              </div>
-            </div>
-
-            {plan && plan.pages.length > 0 ? (
-              <p className="text-[11px] tabular-nums text-secondary" data-proof-sheet-summary="true">
-                {format === 'pdf'
-                  ? COPY.summaryPdf(plan.pages.length)
-                  : COPY.summaryContactSheet(plan.tallDimensions.width, plan.tallDimensions.height)}
-              </p>
-            ) : null}
           </div>
 
-          <div className="grid min-w-0 content-start gap-2">
-            <div className="flex h-[min(430px,calc(100vh-250px))] items-center justify-center overflow-hidden rounded border border-border bg-canvas p-3">
-              {loadFailed ? (
-                <div className="grid justify-items-center gap-2" data-project-proof-sheet-load-failed="true">
-                  <p className="text-[12px] text-on-canvas" role="alert">
-                    {COPY.loadFailed}
-                  </p>
-                  <button className={BUTTON} onClick={retryLoad} type="button">
-                    {COPY.tryAgain}
-                  </button>
-                </div>
-              ) : !dataset ? (
-                <p className="text-[12px] text-on-canvas" role="status">
-                  {COPY.loadingResults}
-                </p>
-              ) : !currentPage ? (
-                <p className="text-[12px] text-on-canvas" role="status">
-                  {COPY.emptyScope}
-                </p>
-              ) : pageFailed ? (
-                <div className="grid justify-items-center gap-2" data-project-proof-sheet-page-failed="true">
-                  <p className="text-[12px] text-on-canvas" role="alert">
-                    {COPY.pageFailed}
-                  </p>
-                  <button className={BUTTON} onClick={retryPage} type="button">
-                    {COPY.tryAgain}
-                  </button>
-                </div>
-              ) : (
-                <canvas
-                  aria-label={COPY.previewLabel(currentPage.header.pageNumber, currentPage.header.totalPages)}
-                  className="max-h-full max-w-full rounded object-contain shadow-sm"
-                  data-proof-sheet-preview-kind={currentPage.kind}
-                  data-proof-sheet-preview-page={currentPage.header.pageNumber}
-                  data-proof-sheet-preview-ready={previewReady ? 'true' : undefined}
-                  ref={previewCanvasRef}
-                  role="img"
-                />
-              )}
-            </div>
+          {plan && plan.pages.length > 0 ? (
+            <p
+              className="rounded-floating bg-control-fill px-3 py-2 text-[12px] tabular-nums text-secondary"
+              data-proof-sheet-summary="true"
+            >
+              {format === 'pdf'
+                ? COPY.summaryPdf(plan.pages.length)
+                : COPY.summaryContactSheet(plan.tallDimensions.width, plan.tallDimensions.height)}
+            </p>
+          ) : null}
 
-            {plan && plan.pages.length > 1 ? (
-              <div className="flex items-center justify-between gap-2 text-[12px]">
-                <button
-                  className={BUTTON}
-                  disabled={clampedPageIndex <= 0}
-                  onClick={() => setPreviewPageIndex(clampedPageIndex - 1)}
-                  type="button"
-                >
-                  {COPY.previousPage}
-                </button>
-                <span className="tabular-nums text-secondary">
-                  {COPY.sheetPage(clampedPageIndex + 1, plan.pages.length)}
-                </span>
-                <button
-                  className={BUTTON}
-                  disabled={clampedPageIndex >= plan.pages.length - 1}
-                  onClick={() => setPreviewPageIndex(clampedPageIndex + 1)}
-                  type="button"
-                >
-                  {COPY.nextPage}
-                </button>
-              </div>
-            ) : null}
-          </div>
+          <DialogDetails summary="About proof sheets">
+            <p className="text-[12px] leading-5 text-secondary">{COPY.description}</p>
+          </DialogDetails>
         </div>
-      </Dialog>
+
+        <div className="grid min-w-0 content-start gap-2.5">
+          <div className="flex h-[min(430px,calc(100vh-250px))] items-center justify-center overflow-hidden rounded-floating bg-control-fill p-4">
+            {loadFailed ? (
+              <div className="grid justify-items-center gap-2.5 px-4 text-center" data-project-proof-sheet-load-failed="true">
+                <TriangleAlert aria-hidden="true" className="h-5 w-5 text-warn" strokeWidth={2} />
+                <p className="text-[12px] text-primary" role="alert">
+                  {COPY.loadFailed}
+                </p>
+                <button className={RETRY_BUTTON_CLASS} onClick={retryLoad} type="button">
+                  {COPY.tryAgain}
+                </button>
+              </div>
+            ) : !dataset ? (
+              <p className="text-[12px] text-secondary" role="status">
+                {COPY.loadingResults}
+              </p>
+            ) : !currentPage ? (
+              <DialogEmptyState icon={FileText} message={COPY.emptyScope} />
+            ) : pageFailed ? (
+              <div className="grid justify-items-center gap-2.5 px-4 text-center" data-project-proof-sheet-page-failed="true">
+                <TriangleAlert aria-hidden="true" className="h-5 w-5 text-warn" strokeWidth={2} />
+                <p className="text-[12px] text-primary" role="alert">
+                  {COPY.pageFailed}
+                </p>
+                <button className={RETRY_BUTTON_CLASS} onClick={retryPage} type="button">
+                  {COPY.tryAgain}
+                </button>
+              </div>
+            ) : (
+              <canvas
+                aria-label={COPY.previewLabel(currentPage.header.pageNumber, currentPage.header.totalPages)}
+                className="max-h-full max-w-full rounded object-contain shadow-md ring-1 ring-black/10"
+                data-proof-sheet-preview-kind={currentPage.kind}
+                data-proof-sheet-preview-page={currentPage.header.pageNumber}
+                data-proof-sheet-preview-ready={previewReady ? 'true' : undefined}
+                ref={previewCanvasRef}
+                role="img"
+              />
+            )}
+          </div>
+
+          {plan && plan.pages.length > 1 ? (
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <button
+                className={PAGER_BUTTON_CLASS}
+                disabled={clampedPageIndex <= 0}
+                onClick={() => setPreviewPageIndex(clampedPageIndex - 1)}
+                type="button"
+              >
+                <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
+                {COPY.previousPage}
+              </button>
+              <span className="tabular-nums text-secondary">
+                {COPY.sheetPage(clampedPageIndex + 1, plan.pages.length)}
+              </span>
+              <button
+                className={PAGER_BUTTON_CLASS}
+                disabled={clampedPageIndex >= plan.pages.length - 1}
+                onClick={() => setPreviewPageIndex(clampedPageIndex + 1)}
+                type="button"
+              >
+                {COPY.nextPage}
+                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </Dialog>
   );
 }

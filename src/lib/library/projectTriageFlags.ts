@@ -23,22 +23,18 @@ export function captureTriageFlagChange(project: LibraryProject, ids: readonly s
   return { createdAt: project.createdAt, flag, targets };
 }
 
-/** A whole-set compare-and-swap preserves every prior flag, or refuses without publishing a partial set. */
-export function applyTriageFlagChange(project: LibraryProject, change: TriageFlagChange, undo = false): LibraryProject | null {
+/** A whole-set compare-and-swap: flags every target, or refuses without publishing a partial set. */
+export function applyTriageFlagChange(project: LibraryProject, change: TriageFlagChange): LibraryProject | null {
   if (project.createdAt !== change.createdAt || change.targets.length === 0
     || new Set(change.targets.map(target => target.id)).size !== change.targets.length) return null;
   const byId = uniquePhotosById(project.documents);
   if (change.targets.some(target => {
     const photo = byId.get(target.id);
     return !photo || photoMeasurementSourceKey(photo) !== target.sourceKey || (photo.photoMeasurements?.fileKey ?? null) !== target.fileKey
-      || photo.flag !== (undo ? change.flag : target.previous);
+      || photo.flag !== target.previous;
   })) return null;
-  const targets = new Map(change.targets.map(target => [target.id, target]));
+  const targets = new Set(change.targets.map(target => target.id));
   return { ...project, updatedAt: Math.max(Date.now(), project.updatedAt + 1), documents: project.documents.map(photo => {
-    const target = targets.get(photo.id);
-    if (!target) return photo;
-    const next = { ...photo }, flag = undo ? target.previous : change.flag;
-    if (flag === undefined) delete next.flag; else next.flag = flag;
-    return next;
+    return targets.has(photo.id) ? { ...photo, flag: change.flag } : photo;
   }) };
 }

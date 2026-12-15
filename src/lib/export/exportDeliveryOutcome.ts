@@ -18,6 +18,11 @@ export interface ExportDeliveryOutcome {
 /** Created by local export checks with authored recovery text. */
 export class ExportRefusal extends Error {}
 
+/** The encoder refuses in its worker, which passes back only the sentence, so the sentence identifies it. */
+export function isWebpSizeRefusal(error: unknown): error is Error {
+  return error instanceof Error && error.message === EXPORT_DELIVERY_COPY.webpTooLarge;
+}
+
 export function validateExportMaxBytes(maxBytes: number | undefined): void {
   if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) {
     throw new ExportRefusal(EXPORT_DELIVERY_COPY.invalidMaximum);
@@ -34,7 +39,7 @@ export function exportDeliveryReason(error: unknown, status?: ExportDeliveryOutc
   if (status === 'download-requested') return EXPORT_DELIVERY_COPY.publicationWarning;
   if (status === 'request-unconfirmed') return EXPORT_DELIVERY_COPY.unconfirmed;
   if (error instanceof ExportEncodeStalledError) return EXPORT_DELIVERY_COPY.stalled;
-  if (error instanceof ExportRefusal || error instanceof StorageFullError) return error.message;
+  if (error instanceof ExportRefusal || error instanceof StorageFullError || isWebpSizeRefusal(error)) return error.message;
   if (error instanceof ExportSourceChangedError) return EXPORT_DELIVERY_COPY.sourceChanged;
   return status === 'not-requested' ? EXPORT_DELIVERY_COPY.beforeDownload : EXPORT_DELIVERY_COPY.failed;
 }

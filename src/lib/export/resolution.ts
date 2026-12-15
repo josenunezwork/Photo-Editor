@@ -102,6 +102,9 @@ function roundDensity(dpi: number): number {
   return Math.round(dpi * RATIONAL_SCALE) / RATIONAL_SCALE;
 }
 
+/** At every quality: lossy encoders crop past it without saying so, and lossless files past it do not open everywhere. */
+export const MAX_WEBP_DIMENSION = 16_383;
+
 /** Accepted export scale bounds shared by quick presets and the export dialog workspace. */
 export const MIN_EXPORT_SCALE = 0.01;
 export const MAX_EXPORT_SCALE = 8;

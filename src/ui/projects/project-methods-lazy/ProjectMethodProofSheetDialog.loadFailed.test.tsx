@@ -64,6 +64,8 @@ describe('Proof Sheet load failures', () => {
     expect(document.querySelector('[data-project-proof-sheet-load-failed]')).not.toBeNull();
     expect(screen.queryByText(COPY.emptyScope)).toBeNull();
     expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.activeElement?.getAttribute('aria-label') ?? '').not.toContain('Close Proof Sheet');
+    expect(document.activeElement).toBe(document.querySelector('div[data-project-method-proof-sheet="true"]'));
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(mocks.loadDataset).toHaveBeenCalledTimes(1);
 

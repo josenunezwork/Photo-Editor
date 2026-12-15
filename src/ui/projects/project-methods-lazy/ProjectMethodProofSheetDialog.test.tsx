@@ -239,8 +239,15 @@ describe('ProjectMethodProofSheetDialog', () => {
     fireEvent.click(launch);
 
     const dialog = await screen.findByRole('dialog', { name: COPY.title });
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
     // Default "All" has 7 pairs (2 pages at 6/page) + 1 check page = 3 pages
     await within(dialog).findByText(COPY.summaryPdf(3));
+    expect(within(dialog).getByText('Mailbox Square · 8 photos')).toBeTruthy();
+    const initialSave = within(dialog).getByRole('button', { name: 'Save 3-Page PDF' });
+    const closeBtn = within(dialog).getByRole('button', { name: COPY.close });
+    const proofFooter = dialog.querySelector('[data-proof-sheet-footer="true"]') as HTMLElement;
+    expect(within(proofFooter).getAllByRole('button')).toEqual([closeBtn, initialSave]);
+    expect(document.activeElement).toBe(initialSave);
     const preview = within(dialog).getByRole('img', { name: COPY.previewLabel(1, 3) });
     expect(preview.getAttribute('data-proof-sheet-preview-kind')).toBe('pairs');
 
@@ -259,7 +266,7 @@ describe('ProjectMethodProofSheetDialog', () => {
     await within(dialog).findByText(COPY.summaryPdf(1));
 
     // Save PDF
-    fireEvent.click(within(dialog).getByRole('button', { name: COPY.save }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save 1-Page PDF' }));
     await waitFor(() => expect(mocks.downloadBlob).toHaveBeenCalledTimes(1));
     const [pdfBlob, pdfName] = mocks.downloadBlob.mock.calls[0] as [Blob, string];
     expect(pdfBlob.type).toBe('application/pdf');
@@ -267,7 +274,7 @@ describe('ProjectMethodProofSheetDialog', () => {
 
     // Switch to PNG contact sheet and save
     fireEvent.click(within(dialog).getByRole('radio', { name: COPY.formatPng }));
-    fireEvent.click(within(dialog).getByRole('button', { name: COPY.save }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save 4-Photo PNG' }));
     await waitFor(() => expect(mocks.downloadBlob).toHaveBeenCalledTimes(2));
     const [pngBlob, pngName] = mocks.downloadBlob.mock.calls[1] as [Blob, string];
     expect(pngBlob.type).toBe('image/png');
@@ -321,7 +328,7 @@ describe('ProjectMethodProofSheetDialog', () => {
     const dialog = await screen.findByRole('dialog', { name: COPY.title });
     await within(dialog).findByText(COPY.summaryPdf(4));
 
-    fireEvent.click(within(dialog).getByRole('button', { name: COPY.save }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save 4-Page PDF' }));
     const cancel = await within(dialog).findByRole('button', { name: COPY.cancel });
     expect(within(dialog).getByRole('status').textContent).toContain('Preparing page');
 

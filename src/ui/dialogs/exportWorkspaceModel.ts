@@ -10,6 +10,7 @@ import {
   MAX_EXPORT_QUEUE_ITEMS, suggestedExportSuffix, withExportSizeScale,
   type ExportSizeTarget,
 } from '@/lib/export/workspace';
+import type { ExportSizeLimits } from '@/lib/export/exportSizeLimits';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
 import type { ExportRemainingRevisionPlan } from './exportRemainingRevisionModel';
 import { EXPORT_WORKSPACE_COPY } from './exportWorkspaceCopy';
@@ -157,6 +158,26 @@ export function editExportQueue(draft: ExportQueueDraft, action: ExportQueueActi
   const remaining = draft.items.filter((item) => item.id !== action.id);
   const items = remaining.length === 1 ? [{ ...remaining[0]!, suffix: '' }] : remaining;
   return { ...draft, items, activeId: draft.activeId === action.id ? items[Math.min(index, items.length - 1)]!.id : draft.activeId };
+}
+
+/**
+ * The same draft when every size can be saved. Otherwise the sizes past the limit move to it, sizes that then match
+ * become one, and a moved size forgets the long edge it was typed as, so the size that cannot be saved is not kept.
+ */
+export function fitExportQueue(draft: ExportQueueDraft, { minScale, maxScale }: ExportSizeLimits): ExportQueueDraft {
+  if (draft.items.every(({ scale }) => scale >= minScale && scale <= maxScale)) return draft;
+  const items: ExportQueueItem[] = [];
+  let activeId = draft.activeId;
+  for (const item of draft.items) {
+    const scale = Math.min(maxScale, Math.max(minScale, item.scale));
+    const fitted = scale === item.scale ? item
+      : { ...item, ...withExportSizeScale(item, scale, draft.items.length > 1), repeatLongEdge: undefined };
+    const at = items.findIndex((other) => Math.abs(other.scale - scale) < 0.0001);
+    if (at < 0) { items.push(fitted); continue; }
+    items[at] = { ...items[at]!, included: items[at]!.included || item.included };
+    if (activeId === item.id) activeId = items[at]!.id;
+  }
+  return { ...draft, activeId, items };
 }
 
 export function projectExportQueue(

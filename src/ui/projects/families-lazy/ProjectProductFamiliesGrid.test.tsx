@@ -4,7 +4,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
+import { recordProjectChange } from '@/state/projectChangeOrder';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
@@ -29,16 +32,28 @@ vi.mock('./projectFamilyScan', () => ({
 
 const setDocumentProductFamilyMock = vi.fn();
 const setDocumentsProductFamilyMock = vi.fn();
+const undoProjectChangeMock = vi.fn();
+type Grouping = LibraryDocumentRef['productFamily'] | null;
+/** Records the change, as the store does when a grouping lands. */
+function grouped(updates: readonly { refId: string; productFamily: Grouping }[]) {
+  const receipt: ProjectChange = { projectId: 'proj', createdAt: 1, field: 'productFamily',
+    changes: updates.map(({ refId, productFamily }) => ({ id: refId, before: null, after: productFamily ?? null })) };
+  recordProjectChange(receipt);
+  return { status: 'changed', receipt };
+}
 
 beforeEach(() => {
   setDocumentProductFamilyMock.mockReset();
-  setDocumentProductFamilyMock.mockResolvedValue({ status: 'changed' });
+  setDocumentProductFamilyMock.mockImplementation(async (_id: string, refId: string, productFamily: Grouping) => grouped([{ refId, productFamily }]));
   setDocumentsProductFamilyMock.mockReset();
-  setDocumentsProductFamilyMock.mockResolvedValue({ status: 'changed' });
+  setDocumentsProductFamilyMock.mockImplementation(async (_id: string, updates: Parameters<typeof grouped>[0]) => grouped(updates));
+  undoProjectChangeMock.mockReset();
+  undoProjectChangeMock.mockImplementation(async (change: ProjectChange) => ({ status: 'done', restored: change.changes.length, changedSince: 0, missing: 0 }));
   useLibraryStore.setState({
     hubSearchHitRefId: null,
     setDocumentProductFamily: setDocumentProductFamilyMock,
     setDocumentsProductFamily: setDocumentsProductFamilyMock,
+    undoProjectChange: undoProjectChangeMock,
   });
 });
 
@@ -500,7 +515,7 @@ it('pairs two ungrouped photos in one all-or-nothing batch write and surfaces fa
   expect((await screen.findByRole('alert')).textContent).toBe(COPY.failedCorrection);
 });
 
-it('shows a toast line with Undo after family overrides and restores exact prior overrides on click or Cmd+Z', async () => {
+it('shows a toast line with Undo after family overrides and takes back exactly the change it saved', async () => {
   const doorSilver = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
   const doorBlack: LibraryDocumentRef = {
     ...makePhoto('d2', '31-custom-door-engraving-black.jpg'),
@@ -539,17 +554,17 @@ it('shows a toast line with Undo after family overrides and restores exact prior
     />,
   );
 
-  // Pull out a photo with no prior override -> Undo restores `null` via the single-photo guarded write.
+  // Pull out one photo.
   await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(doorSilver.title) }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.notThisProduct }));
   expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', { kind: 'loose' });
   expect(screen.getByText(COPY.savedCorrection)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: COPY.undo }));
-  expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', null);
-  expect(screen.getByText(COPY.undoneCorrection)).toBeTruthy();
+  expect(undoProjectChangeMock).toHaveBeenLastCalledWith(expect.objectContaining({ changes: [{ id: 'd1', before: null, after: { kind: 'loose' } }] }));
+  expect(await screen.findByText(PROJECT_DOCUMENT_SELECTION_COPY.groupingUndone)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.undo })).toBeNull();
 
-  // Pair a photo that had `{ kind: 'loose' }` with one that had no override -> Cmd+Z restores both in one batch write.
+  // Pair two photos -> Undo takes both back in one write.
   screen.getByRole('button', { name: PROJECT_GRID_COPY.details(loosePriorOverride.title) }).focus();
   await user.keyboard('{Enter}');
   (await screen.findByRole('menuitem', { name: COPY.moveTo })).focus();
@@ -558,14 +573,11 @@ it('shows a toast line with Undo after family overrides and restores exact prior
   expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: COPY.undo })).toBeTruthy();
 
-  fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+  await user.click(screen.getByRole('button', { name: COPY.undo }));
   await waitFor(() => {
-    expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(2);
+    expect(undoProjectChangeMock).toHaveBeenCalledTimes(2);
   });
-  expect(setDocumentsProductFamilyMock).toHaveBeenLastCalledWith('proj', [
-    { refId: 'u2', productFamily: null },
-    { refId: 'u1', productFamily: { kind: 'loose' } },
-  ]);
+  expect((undoProjectChangeMock.mock.lastCall![0] as ProjectChange).changes.map(change => change.id)).toEqual(['u2', 'u1']);
 });
 
 it('shows Group Automatically only for overridden photos and custom families, clearing back to null', async () => {
@@ -918,9 +930,10 @@ describe('famwindow', () => {
     expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', { kind: 'family', id: 'destination', label: 'Destination' });
     await waitFor(() => expect(fixture.container.querySelector('[data-product-family-undo]')).toBeTruthy());
     fireEvent.click(fixture.container.querySelector('[data-product-family-undo]')!);
-    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(2));
-    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', { kind: 'family', id: 'window', label: 'Window' });
-    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(undoProjectChangeMock).toHaveBeenCalledTimes(1));
+    expect(undoProjectChangeMock).toHaveBeenLastCalledWith(expect.objectContaining({ changes: [{ id: 'w0', before: null,
+      after: { kind: 'family', id: 'destination', label: 'Destination' } }] }));
+    expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(fixture.photos)).toBe(before);
   });
 
@@ -1046,8 +1059,9 @@ describe('famwindow', () => {
     f.reveal('w0');
     expect(f.container.querySelector('[data-product-family-tile="w0"]')!.closest('[data-product-family-body]')).not.toBe(f.body);
     fireEvent.click(f.container.querySelector('[data-product-family-undo]')!);
-    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(2));
-    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', null);
+    await waitFor(() => expect(undoProjectChangeMock).toHaveBeenCalledTimes(1));
+    expect(undoProjectChangeMock).toHaveBeenLastCalledWith(expect.objectContaining({ changes: [{ id: 'w0', before: null,
+      after: { kind: 'family', id: 'destination', label: 'Destination' } }] }));
   });
 
   it.each(['pointermove', 'drop', 'dragend'])('j3 flushes from window %s when the source dragend is missing', async kind => {

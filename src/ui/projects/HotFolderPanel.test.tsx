@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
@@ -136,5 +137,89 @@ describe('HotFolderPanel', () => {
     runAs({ kind: 'watching', ...counts });
     await openRunningPanel(COPY.launchWatching);
     expect(screen.getByRole('dialog').textContent).toContain(COPY.watching('Old', 'Clean White'));
+  });
+
+  it('renders DialogIconTile header with subtitle and × close, avoids legacy popover chrome, and focuses Choose Folder', async () => {
+    await openPanel();
+    const dialog = screen.getByRole('dialog', { name: COPY.title });
+    expect(document.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+    expect(dialog.className).toContain('bg-elevated');
+    expect(dialog.className).not.toContain('bg-panel-raised');
+    expect(screen.getByLabelText(COPY.outputFolder).className).not.toContain('bg-input');
+    const closeButton = screen.getByRole('button', { name: 'Close watch folder dialog' });
+    expect(document.activeElement).not.toBe(closeButton);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.chooseFolder }));
+  });
+
+  it('shows one empty state instead of a disabled form when no Looks are saved and focuses Done', async () => {
+    fake.read.mockResolvedValueOnce({ methods: [] });
+    await openPanel();
+    expect(screen.getByText(COPY.noLooks)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.start })).toBeNull();
+    expect(screen.queryByLabelText(COPY.outputFolder)).toBeNull();
+    const closeButton = screen.getByRole('button', { name: 'Close watch folder dialog' });
+    expect(document.activeElement).not.toBe(closeButton);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }));
+  });
+
+  it('retries reading saved Looks from the read-error empty state', async () => {
+    fake.read.mockRejectedValueOnce(new Error('read failed'));
+    await openPanel();
+    expect(screen.getByRole('alert').textContent).toContain(COPY.looksUnavailable);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try Again' })); });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByText(COPY.looksUnavailable)).toBeNull();
+    expect(screen.getByText('Clean White')).toBeTruthy();
+  });
+
+  it('renders the Activity stat row and warn header tile when paused', async () => {
+    runAs({ kind: 'paused', reason: 'too-many', queued: 3, done: 12, failed: 1 });
+    await openRunningPanel(COPY.launch);
+    expect(document.querySelector('[data-dialog-icon-tile="warn"]')).toBeTruthy();
+    const activity = screen.getByRole('region', { name: 'Activity' });
+    expect(activity.textContent).toContain('3');
+    expect(activity.textContent).toContain('12');
+    expect(activity.textContent).toContain('1');
+  });
+
+  it('enables Start Watching once a folder is chosen and starts watching on click', async () => {
+    fake.pick.mockResolvedValueOnce({ ok: true, value: { id: 'g9', name: 'Drop In' } });
+    await openPanel();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
+    const startButton = screen.getByRole('button', { name: COPY.start });
+    expect(startButton.getAttribute('aria-disabled')).toBeNull();
+    expect(startButton.getAttribute('aria-describedby')).toBeNull();
+    await act(async () => { fireEvent.click(startButton); });
+    expect(fake.switchOn).toHaveBeenCalledTimes(1);
+    expect(fake.switchOn.mock.calls[0]?.[0]).toMatchObject({
+      grantId: 'g9',
+      grantName: 'Drop In',
+      projectId: 'p1',
+      methodId: 'look-1',
+    });
+  });
+
+  it('keeps useSyncExternalStore stable when status() allocates a fresh object per call', async () => {
+    fake.running = {
+      config: runningConfig,
+      status: () => ({ kind: 'watching', queued: 2, done: 5, failed: 0 }),
+      start: async () => undefined,
+      pause: async () => undefined,
+    };
+    await openRunningPanel(COPY.launchWatching);
+    expect(screen.getByText('Watching')).toBeTruthy();
+    const activity = screen.getByRole('region', { name: 'Activity' });
+    expect(activity.textContent).toContain('2');
+    expect(activity.textContent).toContain('5');
+  });
+
+  it('keeps folder picking working under React StrictMode remounts', async () => {
+    localStorage.clear();
+    fake.pick.mockResolvedValueOnce({ ok: true, value: { id: 'g10', name: 'Incoming Shoot' } });
+    render(<StrictMode><HotFolderPanel project={project} /></StrictMode>);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
+    expect(screen.getByText('Incoming Shoot')).toBeTruthy();
   });
 });

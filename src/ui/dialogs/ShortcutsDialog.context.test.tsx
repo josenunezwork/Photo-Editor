@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { renderHook } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { shortcutGlyphLabel, useGlobalKeymap } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel, shortcutSectionsForContext, useGlobalKeymap } from '@/lib/shell/keymap';
 import { detectShortcutContext, type ShortcutContext } from '@/lib/shell/shortcutContexts';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { ShortcutsDialog } from './ShortcutsDialog';
+import { ShortcutsDialog, formatShortcutChip } from './ShortcutsDialog';
 
 afterEach(cleanup);
 
@@ -41,8 +42,26 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
 
   it('names the screen and searches only its keys', () => {
     render(<TooltipProvider><ShortcutsDialog context="quicklook" onOpenChange={vi.fn()} open /></TooltipProvider>);
-    expect(screen.getByText('Showing the keys for Quick Look.')).toBeTruthy();
+    expect(screen.getByText('Showing the keys for Quick Look · 5 shortcuts')).toBeTruthy();
     expect(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Shortcut context' })).toBeNull();
+  });
+
+  it('lets unpinned opens switch between Editor, Ask and Projects contexts', async () => {
+    const user = userEvent.setup();
+    render(<TooltipProvider><ShortcutsDialog onOpenChange={vi.fn()} open /></TooltipProvider>);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('project');
+
+    await user.click(screen.getByRole('radio', { name: 'Ask' }));
+    expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('ask');
+    expect(dialog.textContent).toContain('Showing the keys for Ask ·');
+    expect(dialog.textContent).toContain('Send the request');
+
+    await user.click(screen.getByRole('radio', { name: 'Editor' }));
+    expect(dialog.querySelector('[data-shortcuts-context]')?.getAttribute('data-shortcuts-context')).toBe('editor');
+    expect(dialog.textContent).toContain('Showing the keys for Editor ·');
+    expect(dialog.textContent).toContain('New document');
   });
 
   it('reads the screen from the markers the screens carry', () => {
@@ -69,6 +88,59 @@ describe('key caps', () => {
     expect(shortcutGlyphLabel('Alt+Shift+Cmd+E', 'Win32')).toBe('Ctrl+Alt+Shift+E');
     expect(shortcutGlyphLabel('Cmd+Home / Cmd+End', 'MacIntel')).toBe('⌘Home / ⌘End');
     expect(shortcutGlyphLabel('Alt+click mask', 'MacIntel')).toBe('Alt+click mask');
+  });
+
+  it('keeps one convention across arrow and pointer chords on Mac and non-Mac', () => {
+    expect(formatShortcutChip('Shift+Arrows', 'MacIntel')).toBe('⇧Arrows');
+    expect(formatShortcutChip('Shift+Arrows', 'Win32')).toBe('Shift+Arrows');
+    expect(formatShortcutChip('Space+drag', 'MacIntel')).toBe('Space-drag');
+    expect(formatShortcutChip('Space+drag', 'Win32')).toBe('Space+drag');
+    expect(formatShortcutChip('Cmd++', 'MacIntel')).toBe('⌘+');
+    expect(formatShortcutChip('Cmd++', 'Win32')).toBe('Ctrl++');
+    expect(formatShortcutChip('Cmd+click', 'MacIntel')).toBe('⌘-click');
+    expect(formatShortcutChip('Cmd+click', 'Win32')).toBe('Ctrl+click');
+  });
+
+  it('renders a Shift+Arrows row with a Mac glyph chip and non-Mac words', () => {
+    const platformSpy = vi.spyOn(window.navigator, 'platform', 'get');
+    try {
+      platformSpy.mockReturnValue('MacIntel');
+      render(<TooltipProvider><ShortcutsDialog context="editor" onOpenChange={vi.fn()} open /></TooltipProvider>);
+      const macEditorRow = screen.getByText('Nudge by 10 px');
+      expect(macEditorRow.nextElementSibling?.tagName).toBe('KBD');
+      expect(macEditorRow.nextElementSibling?.textContent).toBe('⇧Arrows');
+      cleanup();
+
+      render(<TooltipProvider><ShortcutsDialog context="project" onOpenChange={vi.fn()} open /></TooltipProvider>);
+      const macProjectRow = screen.getByText('Add photos to the selection while moving');
+      expect(macProjectRow.nextElementSibling?.tagName).toBe('KBD');
+      expect(macProjectRow.nextElementSibling?.textContent).toBe('⇧Arrows');
+      cleanup();
+
+      platformSpy.mockReturnValue('Win32');
+      render(<TooltipProvider><ShortcutsDialog context="editor" onOpenChange={vi.fn()} open /></TooltipProvider>);
+      const winEditorRow = screen.getByText('Nudge by 10 px');
+      expect(winEditorRow.nextElementSibling?.tagName).toBe('KBD');
+      expect(winEditorRow.nextElementSibling?.textContent).toBe('Shift+Arrows');
+      cleanup();
+
+      render(<TooltipProvider><ShortcutsDialog context="project" onOpenChange={vi.fn()} open /></TooltipProvider>);
+      const winProjectRow = screen.getByText('Add photos to the selection while moving');
+      expect(winProjectRow.nextElementSibling?.tagName).toBe('KBD');
+      expect(winProjectRow.nextElementSibling?.textContent).toBe('Shift+Arrows');
+
+      const allContexts: readonly ShortcutContext[] = ['editor', 'project', 'quicklook', 'checking', 'review', 'ask'];
+      for (const context of allContexts) {
+        for (const section of shortcutSectionsForContext(context)) {
+          for (const row of section.rows) {
+            expect(formatShortcutChip(row.shortcut, 'MacIntel'), `${context}: ${row.shortcut}`)
+              .not.toMatch(/\b(?:Ctrl|Alt|Option|Shift|Cmd)\+/);
+          }
+        }
+      }
+    } finally {
+      platformSpy.mockRestore();
+    }
   });
 });
 
@@ -106,6 +178,10 @@ describe('mouse gestures on a Mac', () => {
     const text = screen.getByRole('dialog').textContent ?? '';
     expect(text).not.toMatch(/Alt\+(click|drag)/);
     expect(text).not.toMatch(/Cmd\+(Shift\+|Alt\+)*click/);
+    expect(text).not.toContain('Shift+Arrows');
+    expect(text).not.toContain('Space+drag');
+    expect(text).toContain('⇧Arrows');
+    expect(text).toContain('Space-drag');
     expect(text).toContain('⌥-click');
     expect(text).toContain('⌥-drag mask');
     vi.restoreAllMocks();

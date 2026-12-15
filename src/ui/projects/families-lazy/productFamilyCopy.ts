@@ -32,7 +32,6 @@ export const PRODUCT_FAMILY_COPY = {
   framingPosition: 'Product position shifts',
   framingProportions: 'Photo proportions differ',
   savedCorrection: 'Product grouping updated.',
-  undoneCorrection: 'Product grouping undone.',
   failedCorrection: 'Couldn’t save the grouping. Try again.',
   undo: 'Undo',
 } as const;

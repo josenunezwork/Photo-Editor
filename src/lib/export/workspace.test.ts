@@ -4,8 +4,6 @@ import {
   clampExportScale,
   createExportWorkspacePreset,
   exportEstimateEligibility,
-  exportScaleFromHeight,
-  exportScaleFromWidth,
   exportScaleLabel,
   exportTargetDimensions,
   exportTargetValidationError,
@@ -13,7 +11,6 @@ import {
   nextFreeExportScale,
   suggestedExportSuffix,
   withExportSizeScale,
-  MAX_EXPORT_SQUARE_EDGE,
 } from './workspace';
 
 describe('export workspace dimensions', () => {
@@ -22,12 +19,6 @@ describe('export workspace dimensions', () => {
     expect(clampExportScale(99)).toBe(8);
     expect(exportTargetDimensions(1600, 1000, 0.5)).toEqual({ width: 800, height: 500 });
     expect(exportTargetDimensions(null, 1000, 1)).toEqual({ width: null, height: null });
-  });
-
-  it('derives a uniform export scale from either custom dimension', () => {
-    expect(exportScaleFromWidth(1600, 1200)).toBe(0.75);
-    expect(exportScaleFromHeight(1000, 250)).toBe(0.25);
-    expect(exportScaleFromWidth(null, 1200)).toBe(1);
   });
 
   it('formats compact scale labels and deterministic suffixes', () => {
@@ -56,7 +47,9 @@ describe('export workspace dimensions', () => {
 
   it('rejects targets that exceed the safe RGBA allocation contract', () => {
     expect(exportTargetValidationError(1600, 1000, 2)).toBeNull();
-    expect(exportTargetValidationError(16_384, 16_384, 8)).toContain('maximum supported size');
+    expect(exportTargetValidationError(16_384, 2000, 8)).toContain('maximum supported size');
+    // The photo is read at its own size first, so a smaller export of it cannot be saved either.
+    expect(exportTargetValidationError(16_384, 16_384, 0.5)).toContain('Photo dimensions');
   });
 });
 
@@ -86,6 +79,7 @@ describe('multi-size export queue', () => {
 
     const fullLadder = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4].map((scale) => ({ scale, suffix: '' }));
     expect(nextFreeExportScale(fullLadder)).toBe(0.125);
+    expect(nextFreeExportScale(fullLadder.filter(({ scale }) => scale < 3), 2.5)).toBe(0.125);
     expect(nextFreeExportScale([...fullLadder, { scale: 0.125, suffix: '' }])).toBe(0.0625);
   });
 });
@@ -139,8 +133,8 @@ describe('named export workspace presets', () => {
   });
 
   it('judges a square export by its square, not by the photo inside it', () => {
-    expect(exportTargetValidationError(600, 200, 1, MAX_EXPORT_SQUARE_EDGE)).toBeNull();
-    expect(exportTargetValidationError(600, 200, 1, MAX_EXPORT_SQUARE_EDGE + 1)).toContain('Maximum supported');
+    expect(exportTargetValidationError(600, 200, 1, 11_585)).toBeNull();
+    expect(exportTargetValidationError(600, 200, 1, 11_586)).toContain('Maximum supported');
     expect(exportEstimateEligibility(600, 200, 1, 2000).eligible).toBe(true);
     expect(exportEstimateEligibility(600, 200, 1, 10_000).eligible).toBe(false);
   });
