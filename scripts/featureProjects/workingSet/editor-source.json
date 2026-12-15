@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2041780964850d7cc32ce07b8b463c8ee2f61647",
-  "editorRevision": "2041780964850d7cc32ce07b8b463c8ee2f61647",
+  "qualifiedBase": "9f5a17c1f81073a0940ff6436772b55035131dfd",
+  "editorRevision": "9f5a17c1f81073a0940ff6436772b55035131dfd",
   "files": [
     {
       "path": "index.html",
@@ -10536,8 +10536,8 @@
     },
     {
       "path": "src/lib/selection/selectionAdjust.ts",
-      "sha256": "6e4ac232e25ecb5b7086ec2151e59d34707912a12ac8c7e7cf28efe79212e879",
-      "bytes": 3802
+      "sha256": "3f4adc01d30986d3b6cac7dbc25d38e68211a1c49d57bfc0cf4e36c71c31c0e2",
+      "bytes": 6268
     },
     {
       "path": "src/lib/selection/selectionGeometry.ts",
@@ -11111,8 +11111,8 @@
     },
     {
       "path": "src/lib/text/textStylePresets.ts",
-      "sha256": "3ba072ae4ac89d4c341c5137a537e4782b6b2118bce5e88f76c8febc6fff392c",
-      "bytes": 9863
+      "sha256": "fb14a331cfda36ee37bdfee46e733edd6dad1275ce9cd73ccd89914f3f91036e",
+      "bytes": 10732
     },
     {
       "path": "src/lib/vector/vector.ts",
