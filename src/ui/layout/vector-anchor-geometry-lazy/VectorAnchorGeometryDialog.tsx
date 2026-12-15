@@ -1,11 +1,15 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { Spline } from 'lucide-react';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import type { VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import { useEditorStore } from '@/state/editorStore';
 import type { VectorGeometrySnapshot, VectorGeometryVisit } from '@/ui/layout/useVectorAnchorGeometryWorkflow';
 import { VECTOR_ANCHOR_GEOMETRY_COPY as COPY, shownGeometryCoordinate as shown } from '@/ui/layout/vectorAnchorGeometryCopy';
+import { Checkbox, ChoiceControl } from '@/ui/primitives/Checkbox';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { parseGeometryCoordinate, type VectorGeometryDraft } from './vectorAnchorGeometryModel';
@@ -21,9 +25,23 @@ interface Props {
   readonly apply: (draft: VectorGeometryDraft) => VectorGeometrySnapshot | null;
 }
 
-const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded border border-control bg-input px-2 text-[12px] text-primary disabled:opacity-40';
-const BUTTON_CLASS = 'focus-ring rounded border border-control bg-input px-3 py-1.5 text-[12px] text-primary hover:bg-hover disabled:opacity-40';
-const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action';
+const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded border border-control bg-control-fill px-2 text-[12px] text-primary disabled:opacity-40';
+const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+
+/** A 40 x 28 diagram of the point being edited: a curve with its anchor and two handles, the chosen one in accent. */
+function TargetDiagram({ kind }: { kind: VectorHandleKind }) {
+  const on = 'var(--accent)';
+  const off = 'var(--text-muted)';
+  return (
+    <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28">
+      <path d="M4 20 Q 20 2 36 20" fill="none" stroke={off} strokeWidth="1.2" />
+      <path d="M8 8 L20 14 L32 8" fill="none" stroke={off} strokeDasharray="2 2" strokeWidth="1" />
+      <circle cx="8" cy="8" fill={kind === 'hIn' ? on : off} r="2.5" />
+      <circle cx="32" cy="8" fill={kind === 'hOut' ? on : off} r="2.5" />
+      <rect fill={kind === 'anchor' ? on : off} height="6" width="6" x="17" y="11" />
+    </svg>
+  );
+}
 
 function targetPoint(source: VectorGeometrySnapshot, kind: VectorHandleKind) {
   return kind === 'anchor' ? source.anchor : source[kind];
@@ -89,7 +107,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
       <DialogPrimitive.Content id={visit.token} data-gimpshop-focus-layer="true"
-        className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-24px)] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded border border-border bg-panel p-4 text-primary shadow-2xl shadow-black/50"
+        className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-24px)] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog bg-elevated p-4 text-primary shadow-dialog"
         onOpenAutoFocus={event => {
           event.preventDefault();
           if (present(visit)) { xRef.current?.focus(); xRef.current?.select(); }
@@ -112,19 +130,23 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
         onEscapeKeyDown={event => {
           if (event.isComposing || event.keyCode === 229 || composingRef.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
         }}>
-        <DialogPrimitive.Title className="text-[14px] font-semibold">{COPY.title}</DialogPrimitive.Title>
-        <DialogPrimitive.Description className="mt-2 text-[12px] leading-5 text-secondary">{COPY.explanation}</DialogPrimitive.Description>
+        <div className="flex items-center gap-3">
+          <DialogIconTile icon={Spline} />
+          <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+        </div>
+        <DialogPrimitive.Description className="mt-3 text-[12px] leading-5 text-secondary">{COPY.explanation}</DialogPrimitive.Description>
         <p className="mt-3 break-words text-[12px] text-primary">{COPY.source(source.name)}</p>
         <p className="mt-1 text-[11px] text-secondary">{COPY.address(source.ref.shapeIndex, source.ref.subpathIndex, source.ref.anchorIndex)}</p>
         <p className="mt-1 text-[11px] leading-4 text-secondary" id={id + '-bounds'}>{COPY.bounds}</p>
         <fieldset className="mt-4 space-y-3" disabled={!editable}>
-          <legend className="mb-2 text-[12px] text-secondary">{COPY.target}</legend>
-          <div className="flex flex-wrap gap-2">
-            {(['anchor', 'hIn', 'hOut'] as const).map(kind => <label key={kind} className="flex min-h-8 items-center gap-1.5 text-[12px] text-primary">
-              <input type="radio" name={id + '-target'} value={kind} checked={draft.kind === kind}
-                disabled={!targetPoint(source, kind)} onChange={() => choose(kind)} className="focus-ring accent-[var(--accent)]" />
-              {kind === 'anchor' ? COPY.anchor : kind === 'hIn' ? COPY.incoming : COPY.outgoing}
-            </label>)}
+          <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.target}</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {(['anchor', 'hIn', 'hOut'] as const).map(kind => <ChoiceControl key={kind} type="radio" name={id + '-target'} value={kind} checked={draft.kind === kind}
+              disabled={!targetPoint(source, kind)} onChange={() => choose(kind)}
+              className={'focus-ring-within !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ' + (draft.kind === kind
+                ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')}
+              rowClassName="min-h-8 w-full items-start"
+              label={<span className="flex min-w-0 flex-col items-start gap-1"><TargetDiagram kind={kind} /><span>{kind === 'anchor' ? COPY.anchor : kind === 'hIn' ? COPY.incoming : COPY.outgoing}</span></span>} />)}
           </div>
           {!source.hIn || !source.hOut ? <p className="text-[11px] leading-4 text-secondary">{COPY.absent}</p> : null}
           <div className="grid grid-cols-2 gap-3">
@@ -141,21 +163,19 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
           </div>
           {valid ? null : <p id={id + '-invalid'} className="text-[11px] leading-4 text-secondary">{COPY.invalid}</p>}
           {draft.kind !== 'anchor' ? <div className="space-y-1">
-            <label className="flex min-h-8 items-center gap-2 text-[12px] text-primary">
-              <input type="checkbox" className="focus-ring accent-[var(--accent)]" checked={draft.aligned} onChange={event => {
-                if (!visit.retired && !visit.busy && !composingRef.current) updateDraft({ ...draftRef.current, aligned: event.currentTarget.checked, decision: draftRef.current.decision + 1 });
-              }} />{COPY.aligned}
-            </label>
+            <Checkbox checked={draft.aligned} label={COPY.aligned} onChange={event => {
+              if (!visit.retired && !visit.busy && !composingRef.current) updateDraft({ ...draftRef.current, aligned: event.currentTarget.checked, decision: draftRef.current.decision + 1 });
+            }} />
             <p className="text-[11px] leading-4 text-secondary">{COPY.tangent}</p>
           </div> : null}
         </fieldset>
         {message ? <p className="mt-3 text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button type="button" className={BUTTON_CLASS} disabled={!editable} onClick={reset}>{COPY.reset}</button>
-          <button type="button" className={BUTTON_CLASS + ' border-action-border bg-action hover:bg-action-hover' + APPLY_REFUSED_CLASS} disabled={!editable}
+        <div className="mt-4 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-hairline bg-dialog-footer px-4 py-3">
+          <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!editable} onClick={reset}>{COPY.reset}</button>
+          <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS + APPLY_REFUSED_CLASS} disabled={!editable}
             aria-disabled={editable && !valid ? 'true' : undefined} aria-describedby={editable && !valid ? id + '-invalid' : undefined}
             title={editable && !valid ? COPY.invalid : undefined} onClick={applyDraft}>{COPY.apply}</button>
-          <button type="button" className={BUTTON_CLASS} aria-label={COPY.close} onClick={() => { if (!visit.busy && !composingRef.current) close(visit); }}>{COPY.done}</button>
+          <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} aria-label={COPY.close} onClick={() => { if (!visit.busy && !composingRef.current) close(visit); }}>{COPY.done}</button>
         </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

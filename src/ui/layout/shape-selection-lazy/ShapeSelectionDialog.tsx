@@ -1,12 +1,16 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { Shapes } from 'lucide-react';
 import { selectionModeToggleItems } from '@/lib/shell/toolStatus';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { SHAPE_SELECTION_COPY as COPY } from '@/ui/layout/shapeSelectionCopy';
 import type { ShapeSelectionSource, ShapeSelectionVisit } from '@/ui/layout/useShapeSelectionWorkflow';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { parseShapeDraft, parseShapeNumber, type ShapeSelectionDraft } from './shapeSelectionModel';
@@ -22,9 +26,25 @@ interface Props {
   readonly apply: (draft: ShapeSelectionDraft) => void;
 }
 
-const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded border border-control bg-input px-2 text-[12px] text-primary disabled:opacity-40 [@media(pointer:coarse)]:h-11';
-const BUTTON_CLASS = 'focus-ring min-h-8 rounded border border-control bg-input px-3 py-1.5 text-[12px] text-primary hover:bg-hover disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
-const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action';
+const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded border border-control bg-control-fill px-2 text-[12px] text-primary disabled:opacity-40 [@media(pointer:coarse)]:h-11';
+const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+
+const CARD_CLASS = 'focus-ring-within !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ';
+const cardTone = (selected: boolean) => selected
+  ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]'
+  : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover';
+
+/** A 40 x 28 diagram: the shape, or how a new shape combines with the existing selection (accent = new, grey = existing). */
+function ShapeDiagram({ kind }: { kind: 'rectangle' | 'ellipse' | ShapeSelectionDraft['mode'] }) {
+  const neu = 'var(--accent)';
+  const old = 'var(--text-muted)';
+  if (kind === 'rectangle') return <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28"><rect fill={neu} height="20" rx="2" width="30" x="5" y="4" /></svg>;
+  if (kind === 'ellipse') return <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28"><ellipse cx="20" cy="14" fill={neu} rx="15" ry="10" /></svg>;
+  return <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28">
+    <rect fill={kind === 'replace' ? 'none' : old} height="18" opacity={kind === 'replace' ? 1 : .7} rx="2" stroke={old} strokeDasharray={kind === 'replace' ? '2 2' : undefined} strokeWidth="1.2" width="22" x="4" y="5" />
+    <rect fill={kind === 'subtract' ? 'var(--bg-elevated)' : kind === 'intersect' ? 'none' : neu} height="18" opacity={kind === 'add' || kind === 'replace' ? .85 : 1} rx="2" stroke={neu} strokeWidth="1.5" width="22" x="14" y="7" />
+  </svg>;
+}
 const NUMERIC_FIELDS = ['x', 'y', 'w', 'h', 'feather'] as const;
 type NumericField = typeof NUMERIC_FIELDS[number];
 
@@ -67,7 +87,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
       <DialogPrimitive.Content id={visit.token} data-gimpshop-focus-layer="true"
-        className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-24px)] w-[min(460px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded border border-border bg-panel p-4 text-primary shadow-2xl shadow-black/50"
+        className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-24px)] w-[min(460px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog bg-elevated p-4 text-primary shadow-dialog"
         onOpenAutoFocus={event => {
           event.preventDefault();
           if (present(visit)) { xRef.current?.focus(); xRef.current?.select(); }
@@ -92,26 +112,29 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
         onEscapeKeyDown={event => {
           if (event.isComposing || event.keyCode === 229 || composingRef.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
         }}>
-        <DialogPrimitive.Title className="text-[14px] font-semibold">{COPY.title}</DialogPrimitive.Title>
-        <DialogPrimitive.Description className="mt-2 text-[12px] leading-5 text-secondary">{COPY.explanation}</DialogPrimitive.Description>
+        <div className="flex items-center gap-3">
+          <DialogIconTile icon={Shapes} />
+          <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+        </div>
+        <DialogPrimitive.Description className="mt-3 text-[12px] leading-5 text-secondary">{COPY.explanation}</DialogPrimitive.Description>
         <p className="mt-3 break-words text-[12px] text-primary">{COPY.source(source.name, source.width, source.height)}</p>
         <p className="mt-1 text-[11px] text-secondary">{source.fromBounds ? COPY.boundsSeed : COPY.originSeed}</p>
         <fieldset className="mt-4" disabled={!editable}>
-          <legend className="mb-2 text-[12px] text-secondary">{COPY.shape}</legend>
-          <div className="flex flex-wrap gap-4">
-            {(['rectangle', 'ellipse'] as const).map(shape => <label key={shape} className="flex min-h-8 items-center gap-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11">
-              <input type="radio" name={id + '-shape'} checked={draft.shape === shape} value={shape} className="focus-ring accent-[var(--accent)]"
-                onChange={() => { if (editable && !composingRef.current) updateDraft({ ...draftRef.current, shape }); }} />{COPY[shape]}
-            </label>)}
+          <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.shape}</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {(['rectangle', 'ellipse'] as const).map(shape => <ChoiceControl key={shape} type="radio" name={id + '-shape'} checked={draft.shape === shape} value={shape}
+              disabled={!editable} className={CARD_CLASS + cardTone(draft.shape === shape)} rowClassName="min-h-8 w-full items-start [@media(pointer:coarse)]:min-h-11"
+              label={<span className="flex min-w-0 flex-col items-start gap-1"><ShapeDiagram kind={shape} /><span>{COPY[shape]}</span></span>}
+              onChange={() => { if (editable && !composingRef.current) updateDraft({ ...draftRef.current, shape }); }} />)}
           </div>
         </fieldset>
         <fieldset className="mt-3" disabled={!editable}>
-          <legend className="mb-2 text-[12px] text-secondary">{COPY.mode}</legend>
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {selectionModeToggleItems().map(item => { const mode = item.value as ShapeSelectionDraft['mode']; return <label key={mode} title={item.tooltip} className="flex min-h-8 items-center gap-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11">
-              <input type="radio" name={id + '-mode'} checked={draft.mode === mode} value={mode} className="focus-ring accent-[var(--accent)]"
-                onChange={() => { if (editable && !composingRef.current) updateDraft({ ...draftRef.current, mode }); }} />{item.label}
-            </label>; })}
+          <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.mode}</legend>
+          <div className="grid grid-cols-4 gap-2">
+            {selectionModeToggleItems().map(item => { const mode = item.value as ShapeSelectionDraft['mode']; return <ChoiceControl key={mode} type="radio" title={item.tooltip} name={id + '-mode'} checked={draft.mode === mode} value={mode}
+              disabled={!editable} className={CARD_CLASS + cardTone(draft.mode === mode)} rowClassName="min-h-8 w-full items-start [@media(pointer:coarse)]:min-h-11"
+              label={<span className="flex min-w-0 flex-col items-start gap-1"><ShapeDiagram kind={mode} /><span>{item.label}</span></span>}
+              onChange={() => { if (editable && !composingRef.current) updateDraft({ ...draftRef.current, mode }); }} />; })}
           </div>
         </fieldset>
         <fieldset className="mt-3 grid grid-cols-2 gap-3" disabled={!editable}>
@@ -126,7 +149,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
               }} />
           </label>)}
         </fieldset>
-        <div className="mt-4 rounded border border-border bg-input p-3">
+        <div className="mt-4 rounded-floating bg-control-fill p-3">
           <p className="text-[12px] font-medium">{COPY.summaryLabel}</p>
           {geometry ? <p className="mt-1 text-[12px] leading-5 text-secondary">{COPY.summary(COPY[geometry.shape], geometry.rect.x, geometry.rect.y,
             geometry.rect.w, geometry.rect.h, geometry.feather, COPY[geometry.mode])}</p>
@@ -134,11 +157,11 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
           <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.noPreview}</p>
         </div>
         {message ? <p className="mt-3 text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button type="button" className={BUTTON_CLASS}
+        <div className="mt-4 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-hairline bg-dialog-footer px-4 py-3">
+          <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => { if (!visit.busy && !composingRef.current) close(visit); }}>{visit.retired || visit.consumed ? COPY.dismiss : COPY.cancel}</button>
           {/* Invalid numbers keep Apply focusable with its reason; a finished or busy visit says why in the status line. */}
-          <button type="button" className={BUTTON_CLASS + ' border-action-border bg-action hover:bg-action-hover' + APPLY_REFUSED_CLASS} disabled={!editable}
+          <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS + APPLY_REFUSED_CLASS} disabled={!editable}
             aria-disabled={editable && !geometry ? 'true' : undefined} aria-describedby={editable && !geometry ? id + '-limits' : undefined}
             title={editable && !geometry ? COPY.invalid : undefined} onClick={applyDraft}>{COPY.apply}</button>
         </div>
