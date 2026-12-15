@@ -393,7 +393,7 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
           align="end"
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
-          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             focusInitialTarget();
