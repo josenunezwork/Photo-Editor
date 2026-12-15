@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c82a7505a1a08ef6013b075a615a6092c0a7e242",
-  "editorRevision": "c82a7505a1a08ef6013b075a615a6092c0a7e242",
+  "qualifiedBase": "1037439246f28e2a0e455c6d53d29b7b2d2602d4",
+  "editorRevision": "1037439246f28e2a0e455c6d53d29b7b2d2602d4",
   "files": [
     {
       "path": "index.html",
@@ -14566,8 +14566,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/BackgroundReplacementDialog.tsx",
-      "sha256": "f90b4d61dd80320d7bbcf9ed56fcf2b37883b9c7f8a6da084fc834f2fc3f6f9b",
-      "bytes": 2196
+      "sha256": "d1321b34f46716160b23243a24037cb9ec78f428e27d666a484e1a7079144a69",
+      "bytes": 7640
     },
     {
       "path": "src/ui/canvas/overlay/CanvasGuideWorkflowLauncher.tsx",
@@ -14626,8 +14626,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/MatchColorDialog.tsx",
-      "sha256": "1acb55f156c93025bf82d7163dcf4ef22d28d364aae5f1f92e6f48ea3ad662a7",
-      "bytes": 6946
+      "sha256": "441b02792d9c4ce7f2dbd9004f3f0fe54b93e69b922a07c3aa5615f83e292f29",
+      "bytes": 13187
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
