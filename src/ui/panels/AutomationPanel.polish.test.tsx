@@ -79,17 +79,18 @@ describe('AutomationPanel polish', () => {
     expect(screen.getByLabelText('Automation agent command')).toBeTruthy();
   });
 
-  it('gives the four recipe file buttons visible labels and keeps their accessible names', () => {
-    const expected = [
-      ['Copy recipe JSON', 'Copy JSON'],
-      ['Download recipe JSON', 'Recipe file'],
-      ['Download LLM tool manifest', 'Tool manifest'],
-      ['Download agent playbook', 'Playbook'],
-    ] as const;
-    for (const [name, visible] of expected) {
-      const button = screen.getByRole('button', { name });
+  it('gives the four recipe file buttons visible labels that start their accessible names', () => {
+    // WCAG 2.5.3 Label in Name: the name a voice-control user says is the text they see.
+    for (const visible of ['Copy JSON', 'Download JSON', 'Download manifest', 'Download playbook']) {
+      const button = screen.getByRole('button', { name: new RegExp('^' + visible) });
       expect(button.textContent).toBe(visible);
+      expect((button.getAttribute('aria-label') ?? visible).startsWith(visible)).toBe(true);
     }
-    expect(document.querySelectorAll('[data-automation-recipe-file]').length).toBe(4);
+    const buttons = [...document.querySelectorAll<HTMLElement>('[data-automation-recipe-file]')];
+    expect(buttons.length).toBe(4);
+    for (const button of buttons) {
+      const name = button.getAttribute('aria-label') ?? button.textContent ?? '';
+      expect(name.startsWith(button.textContent ?? '')).toBe(true);
+    }
   });
 });
