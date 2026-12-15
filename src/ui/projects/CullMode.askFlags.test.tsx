@@ -84,14 +84,27 @@ it('gives up with nothing flagged when a linked photo never answers, so Undo is 
   expect((await marks('cull-stuck')).every(([, flag]) => flag === null)).toBe(true);
 });
 
-it('limits the whole check, not each photo, so many slow files do not hold Undo back', async () => {
+it.each([
+  ['finishes on a slow drive, however many files it reads', Infinity, PHOTO_TRIAGE_COPY.flagsSaved],
+  ['gives up once a drive stops answering part way', 20, PHOTO_TRIAGE_COPY.flagUnread],
+])('%s', async (_name, answers, message) => {
   await open('cull-slow', Array.from({ length: 40 }, (_, index) => `p${index}`));
-  files.read = () => new Promise(resolve => setTimeout(() => resolve({ ok: true, file: FILE }), 60));
+  let asked = 0;
+  files.read = () => new Promise(resolve => { asked += 1; if (asked <= answers) setTimeout(() => resolve({ ok: true, file: FILE }), 60); });
   const realSetTimeout = globalThis.setTimeout;
-  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => realSetTimeout(run, ms && ms >= 1_000 ? 150 : ms)) as never);
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => realSetTimeout(run, ms === 10_000 ? 150 : ms)) as never);
   await act(async () => { await flagProjectTriage(); });
   spy.mockRestore();
-  expect(useProjectTriageStore.getState().view).toMatchObject({ busy: false, message: PHOTO_TRIAGE_COPY.flagUnread });
+  expect(useProjectTriageStore.getState().view).toMatchObject({ busy: false, message });
+});
+
+it('stops Review again, rather than review the whole project, when the reviewed photos have all left', async () => {
+  await open('cull-left');
+  act(() => useProjectTriageStore.setState(({ view }) => ({ view: { ...view!, scope: ['gone-1', 'gone-2'] } })));
+  evidence.read.mockClear();
+  await act(async () => { await reviewProjectPhotosAgain(); });
+  expect(evidence.read).not.toHaveBeenCalled();
+  expect(useProjectTriageStore.getState().view).toMatchObject({ phase: 'error', result: null, message: PHOTO_TRIAGE_COPY.photosLeft });
 });
 
 it('flags nothing when a photo was flagged by hand, then reviews the same photos again and flags them', async () => {

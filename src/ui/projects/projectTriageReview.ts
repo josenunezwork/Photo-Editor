@@ -16,12 +16,12 @@ function refreshProject(project: NonNullable<Awaited<ReturnType<typeof loadProje
   useLibraryStore.setState(state => ({ projects: state.projects.map(item => item.id === project.id && item.createdAt === project.createdAt ? project : item) }));
 }
 
-export async function reviewProjectPhotos(projectId: string, request: PhotoTriageRequest, scope = projectPhotoSelection(projectId)): Promise<void> {
+export async function reviewProjectPhotos(projectId: string, request: PhotoTriageRequest, again: readonly string[] = []): Promise<void> {
   const abort = startTriageReview();
   const project = await loadProjectStrict(projectId);
   if (abort.signal.aborted || !project) return;
   const available = new Set(project.documents.map(ref => ref.id));
-  const token = {}, selected = scope.filter(id => available.has(id));
+  const token = {}, selected = (again.length ? again : projectPhotoSelection(projectId)).filter(id => available.has(id));
   useProjectTriageStore.setState({ view: { projectId, createdAt: project.createdAt, token, phase: 'measuring', done: 0,
     total: selected.length || project.documents.length, result: null, offer: null, undo: null, message: null, scope: selected, busy: false } });
   useLibraryStore.getState().setHubSection('projects');
@@ -30,6 +30,12 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   const patch = (values: Partial<NonNullable<ReturnType<typeof useProjectTriageStore.getState>['view']>>) => {
     useProjectTriageStore.setState(state => state.view?.token === token ? { view: { ...state.view, ...values } } : {});
   };
+  if (again.length > 0 && selected.length === 0) {
+    // An empty selection means the whole project, which is not what the person asked to review again.
+    patch({ phase: 'error', message: PHOTO_TRIAGE_COPY.photosLeft });
+    finishTriageReview(abort);
+    return;
+  }
   try {
     const photos = request.kind === 'eyes' ? [] : await readProjectPhotoEvidence(projectId, {
       ...(selected.length ? { ids: selected } : {}), signal: abort.signal, progress: (done, total) => patch({ done, total }),
@@ -51,20 +57,26 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   finally { finishTriageReview(abort); }
 }
 
-/** Undo waits for the flags to be decided, so the whole check gets this long, however many files it reads. */
-const LONGEST_CHECK_MS = 10_000;
+/** Undo waits for the flags to be decided, so the check ends once storage has not answered for this long. A slow drive that still answers may finish. */
+const LONGEST_SILENCE_MS = 10_000;
 const PARALLEL_READS = 8;
 
 /** Why the photos cannot be flagged, or null when every one still is the photo that was reviewed. */
 export async function checkTriageFlags(view: ProjectTriageView): Promise<TriageFlagRefusal | null> {
-  let limit!: ReturnType<typeof setTimeout>;
+  let limit: ReturnType<typeof setTimeout> | undefined, giveUp!: () => void;
   const stop = new AbortController();
-  const stalled = new Promise<TriageFlagRefusal>(resolve => { limit = setTimeout(() => resolve('unread'), LONGEST_CHECK_MS); });
-  try { return await Promise.race([compareReviewedPhotos(view, stop), stalled]); } finally { clearTimeout(limit); stop.abort(); }
+  const stalled = new Promise<TriageFlagRefusal>(resolve => { giveUp = () => resolve('unread'); });
+  const answered = () => {
+    clearTimeout(limit);
+    if (!stop.signal.aborted) limit = setTimeout(giveUp, LONGEST_SILENCE_MS);
+  };
+  answered();
+  try { return await Promise.race([compareReviewedPhotos(view, stop, answered), stalled]); } finally { stop.abort(); clearTimeout(limit); }
 }
 
-async function compareReviewedPhotos(view: ProjectTriageView, stop: AbortController): Promise<TriageFlagRefusal | null> {
+async function compareReviewedPhotos(view: ProjectTriageView, stop: AbortController, answered: () => void): Promise<TriageFlagRefusal | null> {
   const project = await loadProjectStrict(view.projectId);
+  answered();
   if (!view.offer || !project || project.createdAt !== view.createdAt) return 'changed';
   const refsById = new Map<string, (typeof project.documents)[number] | null>();
   for (const photo of project.documents) refsById.set(photo.id, refsById.has(photo.id) ? null : photo);
@@ -82,6 +94,7 @@ async function compareReviewedPhotos(view: ProjectTriageView, stop: AbortControl
       if (stop.signal.aborted) return;
       // No read check here: the photo's file is compared, never shown, and a failed read refuses the change.
       const read = await readLinkedFile(source, { prompt: false, permission: null }).catch(() => null);
+      answered();
       if (read?.ok && photoMeasurementFileKey(read.file) === fileKey) continue;
       refused ??= read?.ok ? 'changed' : 'unread';
       stop.abort();

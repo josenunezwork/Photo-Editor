@@ -14,6 +14,7 @@ export const PHOTO_TRIAGE_COPY = {
   flagFailed: 'Nothing was flagged: these photos changed since the review.',
   flagUnread: 'Nothing was flagged: some photos could not be read, or took too long. Check that their folder or drive is connected, then try again.',
   flagUnsaved: 'Nothing was flagged: the flags could not be saved. Try again.',
+  photosLeft: 'Nothing was reviewed or flagged: these photos are no longer in this project.',
   flagsSaved: 'Flags saved together.',
   flagsUnchanged: 'These photos already have this flag.',
   noProject: 'Open Ask from a project to compare its photos on this device.',
