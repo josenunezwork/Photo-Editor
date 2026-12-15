@@ -312,10 +312,12 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     const key = (event: KeyboardEvent) => { if (event.key === ',' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) arm(); };
     const focusIn = (event: FocusEvent) => {
       const root = sheetRoot.current;
-      if (setUp.current !== 'armed' || !root || !(event.target instanceof Node) || root.contains(event.target)) return;
-      // A kit Select opened from this sheet portals its list to the body; focus in that list is still inside the sheet.
-      const list = event.target instanceof Element ? event.target.closest('[role="listbox"]') : null;
-      if (list?.id && Array.from(root.querySelectorAll('[aria-controls]')).some((owner) => owner.getAttribute('aria-controls') === list.id)) return;
+      if (setUp.current !== 'armed' || !root || !(event.target instanceof Node)) return;
+      const target = event.target;
+      // "Away" means focus went to a different surface (Accounts, Settings). It is not away when focus lands inside the sheet,
+      // on an ancestor of it (the dialog wrapper that Radix refocuses), on the body, or in a Select popup opened from the sheet.
+      if (root.contains(target) || target.contains(root) || target === document.body) return;
+      if (target instanceof Element && target.closest('[data-radix-popper-content-wrapper], [role="listbox"]')) return;
       setUp.current = 'away';
     };
     window.addEventListener(OPEN_SETTINGS_EVENT, arm);
