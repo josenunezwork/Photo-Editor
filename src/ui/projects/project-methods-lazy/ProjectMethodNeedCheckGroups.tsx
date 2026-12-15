@@ -1330,35 +1330,35 @@ export function ProjectMethodNeedCheckGroups({
                               data-project-method-margin-mark={option.id}
                               key={option.id}
                             >
-                              <label className="flex cursor-pointer items-center gap-2 text-[12px] text-primary">
-                                <input
-                                  aria-label={COPY.marginMarkCheckboxLabel(index, option.photoCount)}
-                                  checked={checked}
-                                  className="focus-ring accent-accent"
-                                  disabled={busy}
-                                  onChange={event => {
-                                    const isChecked = event.currentTarget.checked;
-                                    setTickedMarginMarks(current => {
-                                      const next = new Set(current);
-                                      if (isChecked) next.add(option.id);
-                                      else next.delete(option.id);
-                                      return next;
-                                    });
-                                  }}
-                                  type="checkbox"
-                                />
-                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
-                                  <img
-                                    alt={COPY.marginMarkCropAlt(index, option.photoCount)}
-                                    className="max-h-full max-w-full object-contain"
-                                    src={`data:image/png;base64,${option.mark.pngBase64}`}
-                                    style={marginMarkPreviewStyle(option.mark.width, option.mark.height, 200, 56)}
-                                  />
-                                </span>
-                                <span className="whitespace-nowrap text-[11px] text-secondary">
-                                  {COPY.marginMarkOnPhotos(option.photoCount)}
-                                </span>
-                              </label>
+                              <Checkbox
+                                aria-label={COPY.marginMarkCheckboxLabel(index, option.photoCount)}
+                                checked={checked}
+                                disabled={busy}
+                                label={
+                                  <span className="flex items-center gap-2">
+                                    <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
+                                      <img
+                                        alt={COPY.marginMarkCropAlt(index, option.photoCount)}
+                                        className="max-h-full max-w-full object-contain"
+                                        src={`data:image/png;base64,${option.mark.pngBase64}`}
+                                        style={marginMarkPreviewStyle(option.mark.width, option.mark.height, 200, 56)}
+                                      />
+                                    </span>
+                                    <span className="whitespace-nowrap text-[11px] text-secondary">
+                                      {COPY.marginMarkOnPhotos(option.photoCount)}
+                                    </span>
+                                  </span>
+                                }
+                                onChange={event => {
+                                  const isChecked = event.currentTarget.checked;
+                                  setTickedMarginMarks(current => {
+                                    const next = new Set(current);
+                                    if (isChecked) next.add(option.id);
+                                    else next.delete(option.id);
+                                    return next;
+                                  });
+                                }}
+                              />
                             </li>
                           );
                         })}
