@@ -200,4 +200,18 @@ describe('AutomationPanel busy latches', () => {
     expect(running.disabled).toBe(false);
     expect(window.document.activeElement).toBe(running);
   });
+
+  it('(e) the panel uses the dialog language: one filled primary, no bordered input boxes, recipe steps in Details', () => {
+    renderPanel();
+    const run = screen.getAllByRole('button', { name: 'Run' })[0] as HTMLButtonElement;
+    expect(run.className).toContain('bg-action');
+    // Run is the only filled primary on the surface.
+    expect(document.querySelectorAll('button[class*="bg-action "]').length).toBe(1);
+    expect(document.querySelector('[class*="bg-input"]')).toBeNull();
+    expect(document.querySelector('[class*="border-border"]')).toBeNull();
+    expect(document.querySelector('[class*="text-[10px]"]')).toBeNull();
+    const steps = screen.getByText('Review Recipe Steps').closest('details');
+    expect(steps).not.toBeNull();
+    expect(steps?.querySelector('ul[aria-label="Recipe steps"]')).not.toBeNull();
+  });
 });

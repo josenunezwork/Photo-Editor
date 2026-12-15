@@ -2,7 +2,9 @@ import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { PHOTO_TRIAGE_COPY, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { useLibraryStore } from '@/state/libraryStore';
 import { projectChangeUndone, recordedWrite } from '@/state/projectChangeOrder';
-import { useProjectTriageStore } from '@/state/projectTriageStore';
+import { useProjectTriageStore, type TriageFlagRefusal } from '@/state/projectTriageStore';
+
+const REFUSED = { changed: PHOTO_TRIAGE_COPY.flagFailed, unread: PHOTO_TRIAGE_COPY.flagUnread, unsaved: PHOTO_TRIAGE_COPY.flagUnsaved } as const;
 
 // The installed project grid keeps Clear and the order of its flags; measuring, ranking and writing flags load at first use.
 let activeReview: AbortController | null = null;
@@ -20,6 +22,15 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   return (await import('./projectTriageReview')).reviewProjectPhotos(projectId, request);
 }
 
+/** Runs the shown review's request again on the same photos. Like the first run it measures on this device only. */
+export async function reviewProjectPhotosAgain(): Promise<void> {
+  const view = useProjectTriageStore.getState().view;
+  if (!view?.result || view.busy) return;
+  try { await (await import('./projectTriageReview')).reviewProjectPhotos(view.projectId, view.result.request, view.scope); } catch {
+    useProjectTriageStore.setState(state => state.view?.token === view.token ? { view: { ...state.view, message: PHOTO_TRIAGE_COPY.failed } } : {});
+  }
+}
+
 /** Whether Ask is checking or writing flags for this project. Until they are in the order, an Undo would take back the change before them. */
 export function projectTriageFlagging(projectId: string): boolean {
   const view = useProjectTriageStore.getState().view;
@@ -33,10 +44,12 @@ export async function flagProjectTriage(): Promise<void> {
   const patch = (values: Partial<typeof view>) =>
     useProjectTriageStore.setState(state => state.view?.token === view.token ? { view: { ...state.view, ...values } } : {});
   // Flags undone earlier are no longer what this review saved: kept here, they would hide the outcome below.
-  patch({ busy: true, undo: null, message: null });
+  patch({ busy: true, undo: null, message: null, refused: null });
+  const refuse = (refused: TriageFlagRefusal) => patch({ busy: false, refused, message: REFUSED[refused] });
   try {
     const { checkTriageFlags, writeTriageFlags } = await import('./projectTriageReview');
-    await checkTriageFlags(view);
+    const refused = await checkTriageFlags(view);
+    if (refused) { refuse(refused); return; }
     const { result, change } = await recordedWrite(view.projectId, () => writeTriageFlags(view), (written): ProjectChange | null => {
       // The write refuses unless every flag still is `previous`, so these are the replaced values.
       const changes = written?.status === 'changed' && view.offer ? view.offer.targets.filter(target => target.previous !== view.offer!.flag)
@@ -44,8 +57,8 @@ export async function flagProjectTriage(): Promise<void> {
       return changes.length > 0 ? { projectId: view.projectId, createdAt: view.createdAt, field: 'flag', changes } : null;
     });
     if (!result) return;
-    if (result.status !== 'changed') throw new Error('Flag targets changed.');
+    if (result.status !== 'changed') { refuse('changed'); return; }
     patch({ busy: false, undo: change, message: change ? PHOTO_TRIAGE_COPY.flagsSaved : PHOTO_TRIAGE_COPY.flagsUnchanged });
     try { useLibraryStore.getState().applySyncProjectPostimage(result.project); } catch { /* The flags are saved; the page catches up on its next store read. */ }
-  } catch { patch({ busy: false, message: PHOTO_TRIAGE_COPY.flagFailed }); }
+  } catch { refuse('unsaved'); }
 }

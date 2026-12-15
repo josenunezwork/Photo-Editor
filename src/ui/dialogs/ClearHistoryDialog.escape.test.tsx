@@ -33,4 +33,20 @@ describe('Clear History dialog Escape', () => {
     expect(workflow.close).toHaveBeenCalledWith(visit);
     expect(workflow.confirm).not.toHaveBeenCalled();
   });
+
+  it('draws the shared borderless danger primary in a pinned footer, with the document as subtitle', () => {
+    const { workflow } = stubWorkflow('reviewed');
+    render(<ClearHistoryDialog workflow={workflow as unknown as ReturnType<typeof useHistoryClearWorkflow>} />);
+    const confirm = screen.getByRole('button', { name: 'Clear History' });
+    expect(confirm.className).toContain('bg-danger-action');
+    expect(confirm.className).not.toContain('border');
+    expect(confirm.className).toContain('md:min-h-8');
+    const footer = confirm.parentElement;
+    expect(footer?.className).toContain('bg-dialog-footer');
+    expect(footer?.parentElement?.getAttribute('role')).toBe('alertdialog');
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).not.toContain('border');
+    expect(screen.getByRole('alertdialog').textContent).toContain('a');
+    fireEvent.click(confirm);
+    expect(workflow.confirm).toHaveBeenCalledTimes(1);
+  });
 });

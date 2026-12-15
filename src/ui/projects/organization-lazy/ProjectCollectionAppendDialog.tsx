@@ -7,7 +7,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { SearchInput } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import {
   DIALOG_SECTION_LABEL_CLASS,
   DialogDetails,
@@ -421,7 +421,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
       ) : null}
 
       <div
-        className="flex items-center justify-between gap-2 border-t border-hairline pt-3"
+        className={`${DIALOG_SPLIT_FOOTER_CLASS} items-center`}
         data-collection-append-actions="true"
       >
         <div>
@@ -454,6 +454,17 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
             </button>
           ) : null}
         </div>
+        <div className="flex items-center gap-2">
+        {shown.phase !== 'settled' ? (
+          <button
+            className={DIALOG_CANCEL_BUTTON_CLASS}
+            disabled={pending}
+            onClick={() => workflow.close(shown)}
+            type="button"
+          >
+            {COPY.cancel}
+          </button>
+        ) : null}
         <button
           className={DIALOG_SUBMIT_BUTTON_CLASS}
           disabled={pending || shown.phase === 'loading' || (drafting && !shown.destination)}
@@ -479,6 +490,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
         >
           {primaryLabel}
         </button>
+        </div>
       </div>
     </form>
   );

@@ -47,7 +47,7 @@ describe('NotificationCenter bell', () => {
 
 describe('NotificationCenter history row', () => {
   it('keeps the age line readable on the surfaces the panel actually paints', () => {
-    // The panel is `bg-panel-raised` and each row washes to `bg-hover`, where
+    // The panel is `bg-elevated` and each row washes to a control fill, where
     // `src/theme/proseAdmission.ts` measures dark `--text-muted` at 4.27 and
     // 3.91 — both under the 4.5 AA floor. 9px was also the smallest type in the
     // product, on the one line that says how old a message is.

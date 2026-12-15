@@ -106,9 +106,9 @@ describe('the HEX row fits the dock it is drawn in', () => {
 
 describe('the Saved palette header fits its card', () => {
   const CONTENT = PANEL_CONTENT - CARD_INSET; // 246
-  const EYEBROW_AND_BADGE = 80; // "SAVED" at 10px plus the bordered 0/24 capacity badge
+  const EYEBROW_AND_BADGE = 80; // "SAVED" at 11px plus the borderless 0/24 capacity badge
   const header = capture(
-    /<div className="([^"]*)">\s*<div className="flex min-w-0 items-center gap-1\.5">\s*<div className="text-\[11px\] text-secondary">Saved<\/div>/,
+    /<div className="([^"]*)">\s*<div className="flex min-w-0 items-center gap-1\.5">\s*<div className=\{DIALOG_SECTION_LABEL_CLASS\}>Saved<\/div>/,
     "the Saved header's row",
   );
   const group = capture(

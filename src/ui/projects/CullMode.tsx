@@ -57,6 +57,7 @@ import {
   cullPersistenceFailure,
   cullPersistenceRetryLabel,
   cullPersistenceSaving,
+  cullPersistenceWaitingLost,
 } from './cullPersistenceCopy';
 
 /** Stable empty ref list so an absent project never churns the preview effect. */
@@ -89,11 +90,6 @@ type CullFlagMutation = {
 
 type CullPersistenceMutation = CullRatingMutation | CullFlagMutation;
 
-type QueuedCullAction = {
-  readonly request: CullRequest;
-  readonly action: Exclude<CullAction, { type: 'consume' | 'close' }>;
-};
-
 type CullSide = 'reference' | 'challenger';
 
 type CullSelection = {
@@ -122,6 +118,58 @@ function resolveCullSelection(selection: CullSelection, documents: readonly Libr
     ? Math.max(referenceIndex, challengerIndex) : Math.max(0, Math.min(selection.index, documents.length - 1));
   return { comparison: null, referenceIndex: singleIndex, challengerIndex: -1, focusedIndex: singleIndex };
 }
+
+/** The neighbouring photo, or in Compare the next candidate. Null past either end. */
+function neighbouringSelection(selection: CullSelection, delta: number, documents: readonly LibraryDocumentRef[]): CullSelection | null {
+  const { comparison, challengerIndex, focusedIndex } = resolveCullSelection(selection, documents);
+  let index = (comparison ? challengerIndex : focusedIndex) + delta;
+  if (comparison && documents[index]?.id === comparison.referenceId) index += delta;
+  const next = documents[index];
+  if (!next) return null;
+  return comparison ? { ...selection, comparison: { ...comparison, challengerId: next.id } } : { index, comparison: null };
+}
+
+function comparisonToggled(selection: CullSelection, documents: readonly LibraryDocumentRef[]): CullSelection {
+  const { comparison, focusedIndex: index } = resolveCullSelection(selection, documents);
+  const current = documents[index];
+  const next = documents[index + 1] ?? documents[index - 1];
+  if (comparison) return { index, comparison: null };
+  return current && next ? { index, comparison: { referenceId: current.id, challengerId: next.id, side: 'reference' } } : selection;
+}
+
+type CullQueueableAction = Exclude<CullAction, { type: 'consume' | 'close' }>;
+
+/** A selection, the photo it focuses and the photos as they were, so it can be found again after some have left the set. */
+type CullPlace = { readonly selection: CullSelection; readonly photoId: string; readonly documents: readonly LibraryDocumentRef[] };
+
+/**
+ * A key pressed while an earlier one is still being saved. It belongs to the photo the person had reached by then, not
+ * to whichever photo is on screen when its turn comes. `at` is null for a press made after the last photo was marked.
+ */
+type QueuedCullAction = {
+  readonly request: CullRequest;
+  readonly action: CullQueueableAction;
+  readonly at: CullPlace | null;
+};
+
+function cullPlace(selection: CullSelection | null, documents: readonly LibraryDocumentRef[]): CullPlace | null {
+  const photo = selection && documents[resolveCullSelection(selection, documents).focusedIndex];
+  return photo ? { selection, photoId: photo.id, documents } : null;
+}
+
+/** The selection that focuses the place's photo now or, if it has left, the next one that has not. Null when none follows. */
+function selectionAt(place: CullPlace | null, documents: readonly LibraryDocumentRef[]): CullSelection | null {
+  if (!place || place.documents === documents) return place?.selection ?? null;
+  const indexes = new Map(documents.map(({ id }, index) => [id, index]));
+  const following = place.documents.slice(place.documents.findIndex(({ id }) => id === place.photoId)).find(({ id }) => indexes.has(id));
+  if (!following) return null;
+  const index = indexes.get(following.id)!;
+  return resolveCullSelection(place.selection, documents).focusedIndex === index ? place.selection : { index, comparison: null };
+}
+
+/** Marks that can still be lost: moves and zooms save nothing, and presses after the last photo are ignored. */
+const countWaitingMarks = (queue: readonly QueuedCullAction[]) =>
+  queue.filter(({ action, at }) => at !== null && !['navigate', 'zoom', 'compare', 'lock-zoom'].includes(action.type)).length;
 
 const CULL_INTERACTIVE_SELECTOR = 'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]';
 const OPEN_MODAL_SELECTOR = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [data-gimpshop-focus-layer="true"][data-state="open"]';
@@ -318,6 +366,8 @@ export function CullMode() {
   const closingRef = useRef(false);
   const focusQueuedFailureRef = useRef(false);
   const actionQueueRef = useRef<QueuedCullAction[]>([]);
+  /** Where the presses so far leave the person, ahead of the screen while saves run. Null is past the last photo; undefined is the photo on screen. */
+  const reachedRef = useRef<CullPlace | null | undefined>(undefined);
   const selectionCommitRef = useRef<CullCommit | null>(null);
   const [zoomCommit, setZoomCommit] = useState<object | null>(null);
   const [, setQueueRevision] = useState(0);
@@ -335,8 +385,21 @@ export function CullMode() {
   const isComplete = completedDocumentId === current?.id;
   const currentPending = persistencePending?.request === cullRequest ? persistencePending : null;
   const hasQueuedActions = actionQueueRef.current.length > 0;
-  const waitingMarks = actionQueueRef.current.filter(({ action }) => action.type !== 'navigate' && action.type !== 'zoom' && action.type !== 'compare' && action.type !== 'lock-zoom').length;
+  const waitingMarks = countWaitingMarks(actionQueueRef.current);
   const interactionBlocked = persistencePending !== null || hasQueuedActions || persistenceFailure !== null || isComplete;
+
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  /** Empties the queue, except for `kept`, when its presses can no longer reach their photos, and says how many marks that loses. */
+  const dropWaiting = useCallback((failed: CullPersistenceMutation | null = null, kept: QueuedCullAction[] = []) => {
+    const lost = countWaitingMarks(actionQueueRef.current) - countWaitingMarks(kept);
+    actionQueueRef.current = kept;
+    const message = [
+      ...(failed ? [cullPersistenceFailure(failed.action, failed.documentTitle)] : []),
+      ...(lost > 0 ? [cullPersistenceWaitingLost(lost)] : []),
+    ].join(' ');
+    if (message) actionsRef.current?.showToast(message, 'error');
+  }, []);
 
   const closeAfterSaves = useCallback((wanted: boolean) => {
     closingRef.current = wanted;
@@ -385,24 +448,26 @@ export function CullMode() {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      actionQueueRef.current = [];
+      dropWaiting(persistenceFailureRef.current);
+      persistenceFailureRef.current = null;
       selectionCommitRef.current = null;
       closingRef.current = false;
       focusQueuedFailureRef.current = false;
     };
-  }, []);
+  }, [dropWaiting]);
 
   useEffect(() => {
     // A new overlay request owns a different selection and cannot retry the
     // previous request's failed write or drain its queued keys.
-    actionQueueRef.current = [];
+    dropWaiting(persistenceFailureRef.current);
+    reachedRef.current = undefined;
     selectionCommitRef.current = null;
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
     closeAfterSaves(false);
     focusQueuedFailureRef.current = false;
     setShortcutsOpen(false);
-  }, [closeAfterSaves, cullRequest]);
+  }, [closeAfterSaves, cullRequest, dropWaiting]);
 
   const commitSelection = useCallback((next: CullSelection) => {
     const visibleDocuments = documentsRef.current;
@@ -440,16 +505,9 @@ export function CullMode() {
 
   const navigate = useCallback((delta: number, allowPending = false) => {
     if (selectionCommitRef.current || ((persistencePendingRef.current || persistenceFailureRef.current) && !allowPending) || completedDocumentId !== null) return;
-    const visibleDocuments = documentsRef.current;
-    const start = comparison ? challengerIndex : safeIndex;
-    let nextIndex = start + delta;
-    if (comparison && visibleDocuments[nextIndex]?.id === comparison.referenceId) nextIndex += delta;
-    const next = visibleDocuments[nextIndex];
-    if (!next) return;
-    commitSelection(comparison
-      ? { ...selection, comparison: { ...comparison, challengerId: next.id } }
-      : { index: nextIndex, comparison: null });
-  }, [challengerIndex, commitSelection, comparison, completedDocumentId, safeIndex, selection]);
+    const next = neighbouringSelection(selection, delta, documentsRef.current);
+    if (next) commitSelection(next);
+  }, [commitSelection, completedDocumentId, selection]);
 
   const selectIndex = useCallback((nextIndex: number) => {
     if (selectionBlocked()) return;
@@ -481,18 +539,9 @@ export function CullMode() {
 
   const toggleCompare = useCallback(() => {
     if (!desktop || !current) return;
-    if (comparison) {
-      commitSelection({ index: safeIndex, comparison: null });
-      return;
-    }
-    const next = documentsRef.current[safeIndex + 1] ?? documentsRef.current[safeIndex - 1];
-    if (next) {
-      commitSelection({
-        index: safeIndex,
-        comparison: { referenceId: current.id, challengerId: next.id, side: 'reference' },
-      });
-    }
-  }, [commitSelection, comparison, current, desktop, safeIndex]);
+    const next = comparisonToggled(selection, documentsRef.current);
+    if (next !== selection) commitSelection(next);
+  }, [commitSelection, current, desktop, selection]);
 
   const commitZoom = useCallback((change: () => void) => {
     const zoom = {};
@@ -514,6 +563,10 @@ export function CullMode() {
     const selectionEpoch = selectionEpochRef.current;
     persistencePendingRef.current = true;
     pendingMutationRef.current = { mutation, selectionEpoch };
+    if (mutation.advance && reachedRef.current === undefined) {
+      const index = documentsRef.current.findIndex(({ id }) => id === mutation.documentId);
+      reachedRef.current = cullPlace(neighbouringSelection({ index, comparison: null }, 1, documentsRef.current), documentsRef.current);
+    }
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
     setPersistencePending(mutation);
@@ -530,29 +583,25 @@ export function CullMode() {
         && useLibraryStore.getState().cullRequest === request
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch;
-      if (!currentMutation) {
-        actionQueueRef.current = [];
-      }
       if (closingRef.current && currentMutation && actionQueueRef.current.length === 0) {
         closeAfterSaves(false);
         closeCull();
         return;
       }
       if (mutation.advance && currentMutation) {
-        if (documentsRef.current.at(-1)?.id === mutation.documentId) {
+        if (documentsRef.current.at(-1)?.id !== mutation.documentId) {
+          navigate(1, true);
+        } else if (!actionQueueRef.current[0]?.at) {
+          // Marks still waiting here mean the photos after this one have left the set since; those marks go first.
           actionQueueRef.current = [];
           selectionCommitRef.current = { completion: mutation.documentId };
           setCompletedDocumentId(mutation.documentId);
           setLiveStatus(cullCompleteStatus(mutation.documentTitle));
           setLiveStatusGeneration((generation) => generation + 1);
-        } else {
-          navigate(1, true);
         }
       }
     } catch {
       // The waiting presses are kept: they go on once the person retries or skips this photo.
-      const wasClosing = closingRef.current;
-      if (wasClosing) closeAfterSaves(false);
       if (
         mountedRef.current
         && cullRequestRef.current === request
@@ -560,24 +609,24 @@ export function CullMode() {
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch
       ) {
-        focusQueuedFailureRef.current = wasClosing;
+        focusQueuedFailureRef.current = closingRef.current;
+        closeAfterSaves(false);
         persistenceFailureRef.current = mutation;
         setPersistenceFailure(mutation);
       } else {
-        actionQueueRef.current = [];
-        actions?.showToast(cullPersistenceFailure(mutation.action, mutation.documentTitle), 'error');
+        actionsRef.current?.showToast(cullPersistenceFailure(mutation.action, mutation.documentTitle), 'error');
       }
     } finally {
       if (pendingMutationRef.current?.mutation === mutation) pendingMutationRef.current = null;
       persistencePendingRef.current = false;
-      if (mountedRef.current && cullRequestRef.current === request) {
+      if (mountedRef.current) {
         setPersistencePending(null);
         if (actionQueueRef.current.length > 0) {
           setQueueRevision((revision) => revision + 1);
         }
       }
     }
-  }, [actions, closeAfterSaves, closeCull, navigate, setDocumentFlag, setDocumentRating]);
+  }, [closeAfterSaves, closeCull, navigate, setDocumentFlag, setDocumentRating]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
     const request = cullRequestRef.current;
@@ -625,7 +674,7 @@ export function CullMode() {
     rootRef.current?.focus();
   }, [navigate]);
 
-  const executeKeyboardAction = useCallback((action: Exclude<CullAction, { type: 'consume' | 'close' }>) => {
+  const executeKeyboardAction = useCallback((action: CullQueueableAction) => {
     const advance = cullActionAdvances(action, comparison !== null);
     switch (action.type) {
       case 'zoom':
@@ -655,6 +704,21 @@ export function CullMode() {
     }
   }, [activeZoom.toggle, applyFlag, applyRating, commitZoom, comparison, navigate, toggleCompare, toggleZoomLock]);
 
+  const queueAction = (request: CullRequest, action: CullQueueableAction) => {
+    const commit = selectionCommitRef.current;
+    let from: CullSelection | null = selection;
+    if (reachedRef.current !== undefined) from = selectionAt(reachedRef.current, documents);
+    else if (commit && 'selection' in commit) from = commit.selection;
+    else if (commit && 'completion' in commit) from = null;
+    let after = from;
+    if (from && action.type === 'navigate') after = neighbouringSelection(from, action.delta, documents) ?? from;
+    else if (from && action.type === 'compare') after = desktop ? comparisonToggled(from, documents) : from;
+    else if (from && cullActionAdvances(action, resolveCullSelection(from, documents).comparison !== null)) after = neighbouringSelection(from, 1, documents);
+    reachedRef.current = cullPlace(after, documents);
+    actionQueueRef.current.push({ request, action, at: cullPlace(from, documents) });
+    setQueueRevision((revision) => revision + 1);
+  };
+
   // Navigation from an async save may commit after a discrete key or a store update.
   // Only the intended selection's commit releases queued keys; an unrelated commit
   // must not apply them to the photo the preceding key just marked.
@@ -666,9 +730,6 @@ export function CullMode() {
     if (destination) {
       if ('selection' in destination) {
         if (destination.selection !== selection) return;
-        if (destination.focusedId !== (current?.id ?? null) || selection.comparison !== comparison) {
-          actionQueueRef.current = [];
-        }
       } else if ('completion' in destination) {
         if (destination.completion !== completedDocumentId) return;
       } else if (destination.zoom !== zoomCommit) {
@@ -677,13 +738,19 @@ export function CullMode() {
       selectionCommitRef.current = null;
     }
     if (selection.comparison && (!desktop || !comparison)) {
-      actionQueueRef.current = [];
       commitSelection({ index: safeIndex, comparison: null });
       return;
     }
+    const reachable = actionQueueRef.current.filter(({ at, request }) =>
+      at === null || request !== cullRequest || documents.some(({ id }) => id === at.photoId));
+    if (reachable.length < actionQueueRef.current.length) {
+      dropWaiting(null, reachable);
+      setQueueRevision((revision) => revision + 1);
+    }
     if (persistencePendingRef.current || persistenceFailureRef.current !== null) return;
-    if (completedDocumentId !== null) actionQueueRef.current = [];
+    if (completedDocumentId !== null || actionQueueRef.current[0]?.at === null) dropWaiting();
     if (actionQueueRef.current.length === 0) {
+      reachedRef.current = undefined;
       // The last waiting press was a move or a zoom, or its photo has left the project.
       if (closingRef.current) {
         closeAfterSaves(false);
@@ -691,16 +758,20 @@ export function CullMode() {
       }
       return;
     }
-    const next = actionQueueRef.current.shift();
-    if (!next) {
-      return;
-    }
+    const next = actionQueueRef.current[0]!;
     if (next.request !== cullRequestRef.current || useLibraryStore.getState().cullRequest !== next.request) {
-      actionQueueRef.current = [];
+      dropWaiting();
       return;
     }
+    const own = next.at?.photoId === current?.id ? null : selectionAt(next.at, documents);
+    if (own) {
+      commitSelection(own);
+      return;
+    }
+    actionQueueRef.current.shift();
     executeKeyboardAction(next.action);
-    if (!persistencePendingRef.current && actionQueueRef.current.length > 0) {
+    // Always redraw: a move that goes nowhere changes nothing by itself, and where the person stands would go stale.
+    if (!persistencePendingRef.current) {
       setQueueRevision((revision) => revision + 1);
     }
   });
@@ -708,15 +779,15 @@ export function CullMode() {
   // The listener reads the latest render through refs updated at commit. Re-binding it in a passive effect left a
   // window after a save advanced to the next photo where a fast key still ran the previous render's action and wrote
   // its rating or flag to the photo just left.
-  const keyHandlersRef = useRef({ executeKeyboardAction, isComplete, onClose, shortcutsOpen });
+  const keyHandlersRef = useRef({ executeKeyboardAction, isComplete, onClose, queueAction, shortcutsOpen });
   useLayoutEffect(() => {
-    keyHandlersRef.current = { executeKeyboardAction, isComplete, onClose, shortcutsOpen };
+    keyHandlersRef.current = { executeKeyboardAction, isComplete, onClose, queueAction, shortcutsOpen };
   });
 
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const { executeKeyboardAction, isComplete, onClose, shortcutsOpen } = keyHandlersRef.current;
+      const { executeKeyboardAction, isComplete, onClose, queueAction, shortcutsOpen } = keyHandlersRef.current;
       // Never swallow keys typed into an input / textarea / select / contenteditable
       // (a rename field, a notes box a Radix dialog floats above cull, …). The whole
       // cull key model is single-character shortcuts, none of which should fire while
@@ -796,8 +867,7 @@ export function CullMode() {
         return;
       }
       if (selectionCommitRef.current || persistencePendingRef.current || actionQueueRef.current.length > 0) {
-        actionQueueRef.current.push({ request, action });
-        setQueueRevision((revision) => revision + 1);
+        queueAction(request, action);
         return;
       }
       executeKeyboardAction(action);
@@ -1275,7 +1345,7 @@ export function CullMode() {
           >
             {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
           </button>
-          <span className="min-w-0 truncate text-[11px] leading-4 text-muted">
+          <span className={`${waitingMarks > 0 ? 'max-w-full shrink-0 break-words' : 'min-w-0 truncate'} text-[11px] leading-4 text-muted`}>
             {waitingMarks > 0 ? cullPersistenceCloseNowDrops(waitingMarks) : CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
           </span>
         </div>

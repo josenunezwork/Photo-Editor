@@ -11,6 +11,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
+import { replayAskPhotoRequests } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import {
   createCreativePartnerCanvasSessionV1,
@@ -451,6 +452,39 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().document).toBe(document);
     expect(h.layerStore.get('base')?.data).toEqual(pixels);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(before.history.undoStack.length);
+  });
+
+  it('previews, keeps and replays the same square crop at half strength', async () => {
+    const start = async () => {
+      const h = createRealSessionHarness({ width: 400, height: 300 });
+      expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+      return h;
+    };
+    const words = 'Crop to square and brighten it';
+    const h = await start();
+    expect(h.session.client.dispatch({ type: 'submit', text: words, context: h.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    expect(h.session.client.dispatch({ type: 'set-strength', percent: 50, context: h.session.client.getView().inputContext! }).code).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView()).toMatchObject({ strength: { percent: 50 }, publicationReview: expect.anything() }));
+    const half = h.session.client.getView().currentDraft!.graph.operations;
+    expect(half.find(operation => operation.kind === 'crop')).toMatchObject({ leftPixels: 50, rightPixels: 50, topPixels: 0, bottomPixels: 0 });
+    expect(h.shownPreview()).toMatchObject({ width: 300, height: 300 });
+    expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().document).toMatchObject({ width: 300, height: 300 });
+
+    const again = await start();
+    expect(await replayAskPhotoRequests(again.session, [words], new AbortController().signal, () => true, undefined, 50)).toBe(true);
+    expect(again.session.client.getView().currentDraft!.graph.operations).toEqual(half);
+  });
+
+  it('offers no strength for a straighten alone, which has no look to scale', async () => {
+    const width = 400, height = 300;
+    const h = createRealSessionHarness({ width, height, pixels: createTiltedHorizonPixels(width, height, 2) });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    expect(h.session.client.dispatch({ type: 'submit', text: 'straighten it', context: h.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    expect(h.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'straighten' }]);
+    expect(h.session.client.getView().strength).toBeNull();
   });
 
   it('keeps the unserved step eligible for review after a compound crop changes the live pixel source', async () => {

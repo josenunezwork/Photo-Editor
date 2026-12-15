@@ -83,6 +83,7 @@ import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { ColorSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
@@ -108,6 +109,12 @@ import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Option Vocabularies ────────────────────────────────────────────────────
+
+
+/** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
+const POPOVER_SURFACE_CLASS = 'z-50 rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
+const POPOVER_QUIET_BUTTON_CLASS = 'focus-ring inline-flex items-center rounded bg-control-fill text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
+const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary [box-shadow:inset_0_0_0_1px_var(--accent)]';
 
 const criteria = toolOptionsBarCopy.selectCriteria.map((criterion) => ({ ...criterion }));
 
@@ -1464,7 +1471,7 @@ function GradientRampEditor({
       <Popover.Portal>
         <Popover.Content
           align="start"
-          className="z-50 w-[330px] rounded border border-border bg-panel p-3 shadow-2xl shadow-black/40"
+          className={POPOVER_SURFACE_CLASS + ' w-[330px]'}
           onEscapeKeyDown={(event) => {
             if (escapeBelongsToActiveDraft(event.target)) {
               event.preventDefault();
@@ -1474,7 +1481,7 @@ function GradientRampEditor({
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <div>
-              <div className="text-[12px] font-semibold text-primary">Custom gradient</div>
+              <div className={DIALOG_SECTION_LABEL_CLASS}>Custom gradient</div>
               <div className="text-[11px] text-muted">Color, opacity, and exact stop position</div>
             </div>
             <TooltipIconButton
@@ -1494,7 +1501,7 @@ function GradientRampEditor({
 
               return (
                 <button
-                  className="focus-ring flex items-center gap-2 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary hover:bg-hover hover:text-primary"
+                  className={POPOVER_QUIET_BUTTON_CLASS + ' gap-2 px-2 py-1'}
                   key={preset.id}
                   onClick={() => onChange(instantiateGradientPreset(preset))}
                   type="button"
@@ -1568,13 +1575,12 @@ function GradientRampEditor({
             ))}
           </div>
           <button
-            className="focus-ring mt-3 inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary"
+            className={POPOVER_QUIET_BUTTON_CLASS + ' mt-3 h-7 gap-1 px-2'}
             onClick={addStop}
             type="button"
           >
             <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Add stop
           </button>
-          <Popover.Arrow className="fill-border" />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -1967,37 +1973,36 @@ function BrushTipPicker({
           </button>
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content align="start" className="z-50 w-[286px] rounded border border-border bg-panel p-2 shadow-xl shadow-black/30" sideOffset={6}>
+          <Popover.Content align="start" className={POPOVER_SURFACE_CLASS + ' w-[286px]'} sideOffset={6}>
             <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-[11px] font-medium text-primary">{toolOptionsBarCopy.brushTipsHeading}</span>
+              <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
               <span className="text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto">
-              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? 'bg-active text-primary' : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
-                <span className="h-8 w-8 rounded-full border border-border bg-white" /> Round (default)
+              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
+                <span className="grid h-8 w-8 place-items-center rounded bg-[#3a3a40] [box-shadow:inset_0_0_0_1px_var(--hairline)]"><span className="h-6 w-6 rounded-full bg-white" /></span> Round (default)
               </button>
               {starters.map((tip) => (
-                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === tip.id ? 'bg-active text-primary' : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
-                  <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><BrushTipThumbnail tip={tip} /></span>
+                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
+                  <span className="grid h-8 w-8 place-items-center rounded bg-[#3a3a40] [box-shadow:inset_0_0_0_1px_var(--hairline)]"><BrushTipThumbnail tip={tip} /></span>
                   {tip.name}
                 </button>
               ))}
               {customTips.map((stored) => (
-                <div className={clsx('flex items-center rounded pr-1 hover:bg-hover', activeId === stored.id && 'bg-active')} key={stored.id}>
+                <div className={clsx('flex items-center rounded pr-1 hover:bg-hover', activeId === stored.id && POPOVER_ACTIVE_ROW_CLASS)} key={stored.id}>
                   <button aria-pressed={activeId === stored.id} className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary" onClick={() => void selectTip(stored.id)} type="button">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-[#3a3a40] [box-shadow:inset_0_0_0_1px_var(--hairline)]"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
                     <span className="truncate">{stored.name}</span>
                   </button>
                   <button aria-label={'Delete brush tip “' + stored.name + '”'} className="focus-ring rounded p-1 text-muted hover:bg-danger-surface hover:text-danger" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
                 </div>
               ))}
             </div>
-            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className="focus-ring mt-2 flex h-7 w-full items-center justify-center gap-2 rounded border border-border bg-input text-[11px] text-secondary hover:bg-hover hover:text-primary" disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
+            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-40'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
             {brushTipLibraryFull ? <p className="mt-1 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
             <input accept="image/png,.png" aria-label="Import brush tip PNG" className="hidden" onChange={(event) => void importTip(event)} ref={fileInput} type="file" />
-            <Popover.Arrow className="fill-border" />
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
@@ -2009,7 +2014,7 @@ function BrushTipPicker({
       ) : null}
       {pendingDeleteId !== null ? (
         <ConfirmDialog body={pendingDelete ? 'Delete the custom brush tip “' + pendingDelete.name + '”? This removes its locally stored image.' : 'Delete this custom brush tip?'}
-          confirmLabel="Delete Tip" failureMessage={toolOptionsBarCopy.brushTipDeleteFailed} onConfirm={confirmDelete}
+          confirmLabel="Delete Tip" facts={[{ label: 'Removes the stored image from this browser', tone: 'danger' }, { label: 'Strokes already painted are not changed', tone: 'muted' }]} icon={Trash2} subtitle="Custom brush tip" tone="danger" failureMessage={toolOptionsBarCopy.brushTipDeleteFailed} onConfirm={confirmDelete}
           onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }} open returnFocusFallback={tipDeleteFocusFallback} title="Delete Custom Brush Tip" />
       ) : null}
     </>

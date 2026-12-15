@@ -530,6 +530,19 @@ describe('mounted model route capture and evidence seams', () => {
     expect(f.allowance()).toMatchObject({ status: 'revoked', requestsSpent: 1 });
   });
 
+  it('withdraws the permission when the provider is switched, and switching back does not return it', async () => {
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request));
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await f.settled('proposal,review');
+    f.session.provider.setProvider('gemini');
+    f.session.provider.setProvider('openai');
+    expect(f.allowance()).toMatchObject({ status: 'revoked', requestsSpent: 2 });
+    await f.submit('Make it warmer');
+    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    expect(f.purposes()).toBe('proposal,review');
+  });
+
   it('keeps a paid draft on the photo when Stop cut its check short and a question follows', async () => {
     const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request),
       { before: async request => { if (request.purpose === 'review') await new Promise(() => undefined); } });
