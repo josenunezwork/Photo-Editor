@@ -46,7 +46,7 @@ it('Brand Kits: header tile, icon empty state, filled fields and a live swatch p
 it('Activity, Looks and Accounts keep the redesigned header and controls', () => {
   const jobs = source('src/ui/automation/jobs/AutomationJobsDialog.tsx');
   expect(jobs).toContain('<DialogIconTile icon={ListChecks} tone="tool" />');
-  expect(jobs).toContain('bg-elevated text-primary shadow-dialog');
+  expect(jobs).toContain('bg-elevated text-primary [box-shadow:var(--shadow-dialog)]');
   expect(jobs).not.toMatch(/bg-input|bg-panel-raised/u);
 
   const looks = source('src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx');
