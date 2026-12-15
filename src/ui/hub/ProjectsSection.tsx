@@ -189,6 +189,7 @@ interface CardIngestRequest {
   phase: CardIngestPhase;
   resultTicket: ProjectImportResultTicket | null;
   scanLimitReached: boolean;
+  detached?: boolean;
 }
 
 interface CardIngestState {
@@ -463,6 +464,13 @@ export function ProjectsSection() {
   // period without interaction. `persistOutcome` carries only the transition.
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [persistOutcome, setPersistOutcome] = useState('');
+  const persistRequestInFlightRef = useRef(false);
+  const focusAfterPersistGrantRef = useRef(false);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
   // Keep the grid entry that opened the detail view so returning with the Back
   // button (or Esc) resumes the user's keyboard position rather than restarting
   // at the hub rail. Search jumps use the same selected id, so they get the same
@@ -526,7 +534,10 @@ export function ProjectsSection() {
   }, [projects]);
 
   useLayoutEffect(() => () => {
-    for (const request of ingestOwnersRef.current.values()) request.controller.abort();
+    for (const request of ingestOwnersRef.current.values()) {
+      request.detached = true;
+      request.controller.abort();
+    }
     ingestOwnersRef.current.clear();
   }, []);
 
@@ -625,20 +636,40 @@ export function ProjectsSection() {
   ): Promise<void> => {
     const sources: IngestSource[] = [];
     const handledNames = new Set<string>();
+    const written: { id: string; fileName?: string }[] = [];
     let scanned = 0;
     let skippedDirectoriesAtMaxDepth = 0;
     let resolvingSources = true;
+    let detachedReported = false;
+    // Unmount detaches an in-flight card drop before aborting it, so the person still learns where it stopped.
+    const reportDetached = (added: number) => {
+      if (!request.detached || detachedReported) return;
+      detachedReported = true;
+      const projectName = request.resultTicket?.projectName.text
+        ?? useLibraryStore.getState().projects.find((candidate) => candidate.id === request.projectId)?.name;
+      projectImportFeedback(() => actions?.showToast(
+        PROJECTS_SECTION_COPY.importStoppedOnLeave(projectName, added),
+        'info',
+      ));
+    };
+    const abortIfStale = () => {
+      if (!isCurrentIngest(request) || request.controller.signal.aborted) {
+        reportDetached(0);
+        return true;
+      }
+      return false;
+    };
     try {
       if (handlePromises.length > 0) {
         const handles = await Promise.all(handlePromises);
-        if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+        if (abortIfStale()) return;
         for (const handle of handles) {
-          if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+          if (abortIfStale()) return;
           if (!handle) continue;
           if (handle.kind === 'file') {
             try {
               const file = await handle.getFile();
-              if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+              if (abortIfStale()) return;
               sources.push({ file, handle });
               handledNames.add(handle.name);
             } catch {
@@ -656,7 +687,7 @@ export function ProjectsSection() {
                   : current);
               },
             }).catch(() => null);
-            if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+            if (abortIfStale()) return;
             if (scan === null) {
               const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
                 reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: request.scanLimitReached });
@@ -687,7 +718,7 @@ export function ProjectsSection() {
         }
       }
 
-      if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+      if (abortIfStale()) return;
       if (skippedDirectoriesAtMaxDepth > 0) {
         projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
       }
@@ -700,12 +731,11 @@ export function ProjectsSection() {
 
       resolvingSources = false;
       const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
-      if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+      if (abortIfStale()) return;
       request.phase = 'adding';
       setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
         ? { ...current, [request.projectId]: { phase: 'adding', progress: { done: 0, total: sources.length } } }
         : current);
-      const written: { id: string; fileName?: string }[] = [];
       const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === request.projectId)?.documents;
       const summary = await ingestFilesToProject(
         sources,
@@ -739,6 +769,8 @@ export function ProjectsSection() {
             summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error',
           ));
         }
+      } else if (request.detached) {
+        reportDetached(summary.added);
       }
     } catch {
       if (isCurrentIngest(request)) {
@@ -746,6 +778,8 @@ export function ProjectsSection() {
           stopped: request.controller.signal.aborted, reason: resolvingSources ? PROJECT_IMPORT_RESULT_COPY.preparationFailed : PROJECT_IMPORT_RESULT_COPY.importFailed,
           scanLimitReached: request.scanLimitReached });
         if (!request.controller.signal.aborted && !published) projectImportFeedback(() => actions?.showToast(resolvingSources ? DROP_SOURCE_READ_FAILED : PROJECT_CARD_COPY.importFailed, 'error'));
+      } else if (request.detached) {
+        reportDetached(written.length);
       }
     } finally {
       releaseIngest(request);
@@ -1221,11 +1255,37 @@ export function ProjectsSection() {
     onClick: event => creation.begin(event.currentTarget),
     title: creation.busy ? PROJECT_CREATE_COPY.creating : undefined,
   });
+  // Granting persistence unmounts the Keep button; hand focus to New Project once it commits,
+  // unless the person moved focus elsewhere while the browser decided.
+  useLayoutEffect(() => {
+    if (!focusAfterPersistGrantRef.current || persisted !== true) return;
+    focusAfterPersistGrantRef.current = false;
+    const sectionRoot = sectionRootRef.current;
+    if (!sectionRoot?.isConnected) return;
+    const ownerDocument = sectionRoot.ownerDocument;
+    const activeElement = ownerDocument.activeElement;
+    if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
+    sectionRoot.querySelector<HTMLButtonElement>('[data-project-create]:not(:disabled)')?.focus();
+  }, [persisted]);
   const keepOnDevice = () => {
-    void requestBrowserStoragePersistence().then((granted) => {
-      setPersisted(granted ? true : false);
-      setPersistOutcome(granted ? LIBRARY_STORAGE_COPY.keepGranted : LIBRARY_STORAGE_COPY.keepRefused);
-    });
+    if (persistRequestInFlightRef.current) return;
+    persistRequestInFlightRef.current = true;
+    setPersistOutcome('');
+    void requestBrowserStoragePersistence()
+      .then((granted) => {
+        if (!isMountedRef.current) return;
+        if (granted) focusAfterPersistGrantRef.current = true;
+        setPersisted(granted);
+        setPersistOutcome(granted ? LIBRARY_STORAGE_COPY.keepGranted : LIBRARY_STORAGE_COPY.keepRefused);
+      })
+      .catch(() => {
+        if (!isMountedRef.current) return;
+        setPersisted(false);
+        setPersistOutcome(LIBRARY_STORAGE_COPY.keepRefused);
+      })
+      .finally(() => {
+        persistRequestInFlightRef.current = false;
+      });
   };
   // One header row for the whole Projects page: title, count, scope, then the actions. The
   // actions belong to the Active grid, so Archived and Recently deleted keep only the scope.
@@ -1286,12 +1346,18 @@ export function ProjectsSection() {
             </Tooltip>
           ) : null}
           <BrowserRefreshButton />
-          {/* Mounted at rest and empty: it carries the transition, never the
-              ambient persisted figure (that lives in the empty-state prose). */}
-          <span aria-live="polite" className="sr-only" data-project-storage-announcement role="status">
-            {persistOutcome}
-          </span>
         </div>
+      ) : null}
+      {/* Mounted at rest and empty (`sr-only`); becomes visible in the header wrap row once an outcome arrives. */}
+      {showProjectActions ? (
+        <span
+          aria-live="polite"
+          className={persistOutcome ? 'basis-full text-[11px] text-secondary' : 'sr-only'}
+          data-project-storage-announcement
+          role="status"
+        >
+          {persistOutcome}
+        </span>
       ) : null}
     </header>
   );

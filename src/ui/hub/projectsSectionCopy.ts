@@ -43,6 +43,12 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   importFolderUnavailable: 'This browser can’t open a folder. Create a project and choose Add Photos to import files.',
   importFolderEmpty: 'No supported photos or documents were found in that folder.',
   importFolderFailed: 'Could not read the selected folder. Try again.',
+  importStoppedOnLeave: (projectName: string | undefined, added: number): string => {
+    const target = projectName ? ` into “${projectName}”` : '';
+    return added > 0
+      ? `Import${target} stopped when you left Projects: ${countNoun(added, 'photo')} added.`
+      : `Import${target} stopped when you left Projects, before any photos were added.`;
+  },
   dropHint: 'Or drop photos here.',
   sortNeedsYou: 'Needs you first',
   sortUpdated: 'Updated',
