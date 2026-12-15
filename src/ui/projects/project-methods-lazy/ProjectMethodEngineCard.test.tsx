@@ -22,6 +22,11 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PRIMARY } from './projectMethodsStyles';
 
 const mocks = vi.hoisted(() => ({ author: vi.fn(), ready: vi.fn(), prepare: vi.fn(), receipt: vi.fn(), discover: vi.fn(), connect: vi.fn(), readSaved: vi.fn(), trySamples: vi.fn() }));
+/** The shared Slider is a Radix thumb: step it with arrow keys from its current value to the target. */
+function keySliderTo(thumb: HTMLElement, target: number, step = 0.5) {
+  const steps = Math.round((target - Number(thumb.getAttribute('aria-valuenow'))) / step);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(thumb, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
+}
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => connection,
   subscribe: (listener: () => void) => { connectionListeners.add(listener); return () => connectionListeners.delete(listener); },
@@ -105,7 +110,7 @@ it('opens mapped controls for an unsupported stale engine look without contactin
   const setup = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.retrySetUp });
   await waitFor(() => expect(setup.disabled).toBe(false));
   fireEvent.click(setup);
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '15');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('15');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
@@ -221,7 +226,7 @@ it('leads with on-device settings and lets the person try without a name when th
   expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 2, 2))).toBeTruthy();
   expect(trySamples).toHaveProperty('disabled', false);
-  fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
+  keySliderTo(screen.getByRole('slider', { name: COPY.margin }), 11.5);
   fireEvent.click(screen.getByRole('radio', { name: COPY.lightGrey }));
   fireEvent.click(screen.getByRole('radio', { name: COPY.removeShadow }));
   const flush = screen.getByRole('checkbox', { name: COPY.anchorClipped });
@@ -586,12 +591,12 @@ it('prefills default settings after authoring and preserves accepted results thr
   expect(screen.getByText(COPY.engineLastRun)).toBeTruthy();
   expect(await screen.findByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', request);
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '13.4');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('13.4');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   mocks.author.mockResolvedValueOnce({ status: 'provider-failed', spend });
   await reviewAndConfirm();
   fireEvent.click(await screen.findByRole('button', { name: COPY.engineOnDevice }));
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '13.4');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('13.4');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
@@ -608,18 +613,18 @@ it('keeps edited controls after authoring until the person chooses to use the au
   await openRequest();
   await screen.findByRole('textbox', { name: COPY.requestLabel });
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
-  fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11' } });
+  keySliderTo(screen.getByRole('slider', { name: COPY.margin }), 11);
   await reviewAndConfirm();
   expect(await screen.findByRole('heading', { name: COPY.proofTitle })).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: COPY.back }));
   await screen.findByRole('textbox', { name: COPY.requestLabel });
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '11');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('11');
   expect(screen.getByRole('radio', { name: COPY.white }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.keepShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', false);
   fireEvent.click(screen.getByRole('button', { name: COPY.engineUseAuthoredSettings }));
-  expect((screen.getByRole<HTMLInputElement>('slider', { name: COPY.margin })).valueAsNumber).toBeCloseTo(14);
+  expect(Number(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow'))).toBeCloseTo(14);
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);

@@ -544,9 +544,8 @@ it('offers the next distinct square preset, distinguishes exact vs majority vs f
   expect(options[1]).toBe(COPY.squareSize(1200));
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
-  // The choice controls come from the shared kit now; the control baseline in index.css draws the native inputs.
-  // Only the margin range is still native (it needs a ref and aria-describedby the shared Slider does not take).
-  expect(view.container.querySelectorAll('input[type="range"]')).toHaveLength(1);
+  // Every choice and range control now comes from the shared kit (no raw native range inputs remain).
+  expect(view.container.querySelectorAll('input[type="range"]')).toHaveLength(0);
 
   view.rerender(
     <ProjectMethodRequest

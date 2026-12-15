@@ -26,6 +26,9 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { RadioGroup } from '@/ui/primitives/RadioGroup';
+import { Select } from '@/ui/primitives/Select';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { isProjectMethodFixGroup } from './projectMethodFixGroups';
@@ -75,6 +78,16 @@ const VERDICT_REASON_OPTIONS: readonly { readonly code: number; readonly label: 
   { code: 14, label: 'Placeholder or blank image.' },
   { code: 15, label: 'Needs manual review before applying the look.' },
 ]);
+
+const NO_VERDICT_REASON = '__unset__';
+const VERDICT_REASON_SELECT_OPTIONS = [
+  { value: NO_VERDICT_REASON, label: COPY.verdictReasonPlaceholder },
+  ...VERDICT_REASON_OPTIONS.map(option => ({
+    value: String(option.code),
+    label: option.label,
+    title: option.label,
+  })),
+];
 
 export interface ProjectMethodTeachStepProps {
   readonly project: LibraryProject;
@@ -677,7 +690,7 @@ function ProjectMethodTeachStepBody({
         <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.replacementPhotoLabel}</legend>
         <input
           aria-label={COPY.filterReplacementPhotos}
-          className="focus-ring mb-1 h-8 w-full max-w-72 rounded border border-border bg-input px-2 text-[12px] text-primary"
+          className="control-field focus-ring mb-1 h-8 w-full max-w-72 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           onChange={event => {
             setReplacementFilter(event.currentTarget.value);
             setReplacementId('');
@@ -787,24 +800,23 @@ function ProjectMethodTeachStepBody({
           </button>
         </div>
         {kind === 'verdict' && example.positive ? (
-          <label className="grid min-w-0 gap-0.5 text-[11px] text-secondary">
+          <div className="grid min-w-0 gap-0.5 text-[11px] text-secondary">
             <span>{COPY.verdictReasonLabel}</span>
-            <select
-              className="focus-ring h-7 w-full min-w-0 rounded border border-border bg-input px-1.5 text-[11px] text-primary"
+            <Select
+              className="w-full text-[11px] [&>span:first-child]:truncate"
               disabled={editingLocked}
-              onChange={event => {
-                const raw = event.currentTarget.value;
-                const code = raw ? Number(raw) : null;
-                updateExample(example, item => ({ ...item, verdictReasonCode: code }));
+              label={COPY.verdictReasonLabel}
+              onChange={raw => {
+                const code = raw === NO_VERDICT_REASON ? null : Number(raw);
+                updateExample(example, item => ({
+                  ...item,
+                  verdictReasonCode: code !== null && Number.isInteger(code) ? code : null,
+                }));
               }}
-              value={example.verdictReasonCode ?? ''}
-            >
-              <option value="">{COPY.verdictReasonPlaceholder}</option>
-              {VERDICT_REASON_OPTIONS.map(option => (
-                <option key={option.code} value={option.code}>{option.label}</option>
-              ))}
-            </select>
-          </label>
+              options={VERDICT_REASON_SELECT_OPTIONS}
+              value={example.verdictReasonCode ? String(example.verdictReasonCode) : NO_VERDICT_REASON}
+            />
+          </div>
         ) : null}
         {kind !== 'verdict' && example.positive ? (
           <div className="grid gap-1 text-[11px] text-secondary">
@@ -1038,29 +1050,29 @@ function ProjectMethodTeachStepBody({
       {/* Stages 1 & 2: Describe, label examples ($0), and explicit sharing/spend card */}
       {!outcome ? (
         <>
-          <fieldset className="grid gap-1.5">
-            <legend className="text-[12px] font-medium text-primary">{COPY.kindHeading}</legend>
-            <div className="flex flex-wrap gap-3 text-[12px] text-primary">
-              {(['verdict', 'exclusion-mask', 'subject-mask'] as const).map(option => (
-                <label className="flex cursor-pointer items-center gap-1.5" key={option}>
-                  <input
-                    checked={kind === option}
-                    disabled={working}
-                    name="teach-step-kind"
-                    onChange={() => { setConsentedRecipient(null); setKind(option); }}
-                    type="radio"
-                  />
-                  <span>{COPY.kindOptions[option]}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <RadioGroup
+            disabled={working}
+            label={COPY.kindHeading}
+            name="teach-step-kind"
+            onValueChange={next => {
+              if (next === 'verdict' || next === 'exclusion-mask' || next === 'subject-mask') {
+                setConsentedRecipient(null);
+                setKind(next);
+              }
+            }}
+            options={(['verdict', 'exclusion-mask', 'subject-mask'] as const).map(option => ({
+              value: option,
+              label: COPY.kindOptions[option],
+            }))}
+            orientation="horizontal"
+            value={kind}
+          />
 
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.stepNameLabel}</span>
               <input
-                className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+                className="control-field focus-ring h-8 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={working}
                 maxLength={60}
                 onChange={event => { setConsentedRecipient(null); setStepName(event.currentTarget.value); }}
@@ -1071,7 +1083,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.sentenceLabel}</span>
               <input
-                className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+                className="control-field focus-ring h-8 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={working}
                 maxLength={160}
                 onChange={event => { setConsentedRecipient(null); setSentence(event.currentTarget.value); }}
@@ -1082,21 +1094,16 @@ function ProjectMethodTeachStepBody({
           </div>
 
           {needsReplaceChoice ? (
-            <fieldset className="grid gap-1 rounded border border-border bg-panel p-2.5 text-[12px] text-primary">
-              <legend className="font-medium">{COPY.replaceStepHeading}</legend>
-              {existingCapabilities.map(cap => (
-                <label className="flex cursor-pointer items-center gap-1.5" key={cap.capabilityId}>
-                  <input
-                    checked={replaceCapabilityId === cap.capabilityId}
-                    disabled={working}
-                    name="teach-step-replace"
-                    onChange={() => setReplaceCapabilityId(cap.capabilityId)}
-                    type="radio"
-                  />
-                  <span>{cap.name}</span>
-                </label>
-              ))}
-            </fieldset>
+            <div className="rounded border border-border bg-panel p-2.5">
+              <RadioGroup
+                disabled={working}
+                label={COPY.replaceStepHeading}
+                name="teach-step-replace"
+                onValueChange={setReplaceCapabilityId}
+                options={existingCapabilities.map(cap => ({ value: cap.capabilityId, label: cap.name }))}
+                value={replaceCapabilityId}
+              />
+            </div>
           ) : null}
 
           {loadingExamples ? (
@@ -1166,33 +1173,27 @@ function ProjectMethodTeachStepBody({
                   ) : null}
 
               {/* Explicit share confirmation checkbox (UNCHECKED by default) */}
-              <label className="flex cursor-pointer items-start gap-2 text-[12px] text-primary">
-                <input
-                  checked={shareConfirmed}
-                  data-teach-step-share-checkbox="true"
-                  disabled={working || !canReserve}
-                  onChange={event => setConsentedRecipient(event.currentTarget.checked ? actualRecipient : null)}
-                  type="checkbox"
-                />
-                <span>{recipientName ? COPY.shareConsentLabel(recipientName) : COPY.recipientUnknown}</span>
-              </label>
+              <Checkbox
+                checked={shareConfirmed}
+                data-teach-step-share-checkbox="true"
+                disabled={working || !canReserve}
+                label={recipientName ? COPY.shareConsentLabel(recipientName) : COPY.recipientUnknown}
+                onChange={event => setConsentedRecipient(event.currentTarget.checked ? actualRecipient : null)}
+              />
 
               {/* Opt-in sample previews checkbox (UNCHECKED by default — ADR 0161) */}
               <div className="grid gap-1.5">
-                <label className="flex cursor-pointer items-start gap-2 text-[12px] text-secondary">
-                  <input
-                    checked={shareThumbnails}
-                    data-teach-step-previews-checkbox="true"
-                    disabled={working}
-                    onChange={event => {
-                      const checked = event.currentTarget.checked;
-                      setPreviewRecipient(checked ? actualRecipient : null);
-                      if (!checked) setShowSamplePreviews(false);
-                    }}
-                    type="checkbox"
-                  />
-                  <span>{COPY.teachStepShareSamplesLabel(sampleExamples.length)}</span>
-                </label>
+                <Checkbox
+                  checked={shareThumbnails}
+                  data-teach-step-previews-checkbox="true"
+                  disabled={working}
+                  label={<span className="text-secondary">{COPY.teachStepShareSamplesLabel(sampleExamples.length)}</span>}
+                  onChange={event => {
+                    const checked = event.currentTarget.checked;
+                    setPreviewRecipient(checked ? actualRecipient : null);
+                    if (!checked) setShowSamplePreviews(false);
+                  }}
+                />
                 {shareThumbnails ? (
                   <div className="grid gap-2 pl-5">
                     <button
