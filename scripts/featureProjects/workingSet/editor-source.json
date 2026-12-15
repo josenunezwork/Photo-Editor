@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f670639e177008bdc8db9f69944bc77480274e04",
-  "editorRevision": "f670639e177008bdc8db9f69944bc77480274e04",
+  "qualifiedBase": "9edf7bcd306f33c4dad3a5a4dda5999c044dddcd",
+  "editorRevision": "9edf7bcd306f33c4dad3a5a4dda5999c044dddcd",
   "files": [
     {
       "path": "index.html",
@@ -8921,8 +8921,8 @@
     },
     {
       "path": "src/lib/hosted/sessionState.ts",
-      "sha256": "5f9c68dc5a1a739752aa973fe3c22a3f8c3957ca92cf1d5b9dac496f165edc3b",
-      "bytes": 2645
+      "sha256": "c8b68a8f5b35d4d1325fc51ce6e790459e957305b1fd64d85e911f8436ee2cf9",
+      "bytes": 2668
     },
     {
       "path": "src/lib/hosted/syncEngine.ts",
