@@ -10,18 +10,20 @@ import {
 
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import {
-  Box,
-  Check,
   CircleAlert,
   Clock3,
   CreditCard,
+  HardDrive,
   LoaderCircle,
   LockKeyhole,
   LogOut,
   Mail,
   RefreshCw,
   ShieldCheck,
+  Trash2,
+  TriangleAlert,
   Users,
+  type LucideIcon,
 } from 'lucide-react';
 
 import {
@@ -52,6 +54,20 @@ import {
   type HostedCapacityResponse,
 } from '@/lib/hosted/types';
 import { Dialog } from '@/ui/primitives/Dialog';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_PRIMARY_LIFT_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogChecklist,
+  DialogChoiceCards,
+  DialogDetails,
+  DialogIconTile,
+  type DialogTone,
+} from '@/ui/primitives/dialogParts';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentContext } from '@/ui/layout/EditorNoticeSeat';
 
@@ -836,67 +852,145 @@ function HostedBlockingOverlay({ announcement, children }: { announcement: strin
   );
 }
 
+type SignOutWorkspaceChoice = 'keep' | 'erase';
+
+const SIGN_OUT_CHOICES = [
+  {
+    value: 'keep' as const,
+    label: 'Keep local workspace',
+    hint: 'Documents and recovery stay in this browser.',
+    icon: HardDrive,
+  },
+  {
+    value: 'erase' as const,
+    label: 'Erase local workspace',
+    hint: 'Clears session data and recovery on sign-out.',
+    icon: Trash2,
+  },
+] as const;
+
+const SIGN_OUT_DANGER_BUTTON_CLASS =
+  `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center justify-center rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
+
+const HOSTED_PRIMARY_BUTTON_CLASS =
+  `focus-ring inline-flex h-10 w-full items-center justify-center gap-2 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] hover:bg-action-hover disabled:cursor-wait disabled:opacity-40 disabled:active:scale-100`;
+
+const PRO_ACCESS_FACTS = [
+  { label: 'Guaranteed access when free seats are full', tone: 'success' as const },
+  { label: 'Secure Stripe checkout and self-service billing', tone: 'success' as const },
+  { label: 'The same private, local-only image processing', tone: 'success' as const },
+] as const;
+
 function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
   busy: boolean;
   onCancel: () => void;
   onConfirm: (eraseLocalData: boolean) => void;
   open: boolean;
 }) {
+  const [choice, setChoice] = useState<SignOutWorkspaceChoice>('keep');
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setChoice('keep');
+  }
+  const erasing = choice === 'erase';
+
   return (
     <Dialog
-      description="Choose what happens to the workspace data that exists only in this browser."
       dismissable={!busy}
+      footer={(
+        <>
+          <button
+            className={DIALOG_CANCEL_BUTTON_CLASS}
+            disabled={busy}
+            onClick={onCancel}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className={erasing ? SIGN_OUT_DANGER_BUTTON_CLASS : DIALOG_SUBMIT_BUTTON_CLASS}
+            disabled={busy}
+            onClick={() => onConfirm(erasing)}
+            type="button"
+          >
+            {busy
+              ? 'Signing out…'
+              : erasing
+                ? 'Erase local workspace and sign out'
+                : 'Keep local workspace and sign out'}
+          </button>
+        </>
+      )}
+      icon={LogOut}
       onOpenChange={(next) => {
         if (!next && !busy) onCancel();
       }}
       open={open}
       role="alertdialog"
       showCloseButton={!busy}
+      subtitle="Choose what happens to local workspace data."
+      surfaceWidthClass="w-[min(460px,calc(100vw-24px))]"
       title="Sign Out of This Browser?"
+      tone="warn"
     >
-      <div className="mt-3 rounded border border-border bg-input p-3 text-[11px] leading-5 text-secondary">
-        <strong className="text-primary">Shared-browser warning:</strong> keeping the local workspace means the next person who signs in on this browser can see open documents and crash-recovery snapshots.
+      <div className="flex flex-col gap-4">
+        <DialogChoiceCards
+          choices={SIGN_OUT_CHOICES}
+          label="Local workspace"
+          onChange={setChoice}
+          value={choice}
+        />
+        <div className="flex items-start gap-2.5 rounded-floating border border-warn-border bg-warn-surface px-3 py-2.5 text-[12px] leading-5 text-primary">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warn" strokeWidth={2} />
+          <p>
+            <strong className="font-semibold text-primary">Shared-browser warning:</strong> keeping the local workspace means the next person who signs in on this browser can see open documents and crash-recovery snapshots.
+          </p>
+        </div>
+        <DialogDetails summary="What gets erased">
+          <p className="rounded-floating bg-control-fill px-3 py-2.5 text-[11px] leading-5 text-secondary">
+            Erase removes the in-memory editor, recovery snapshots, automation history, presets, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
+          </p>
+        </DialogDetails>
       </div>
-      <div className="mt-4 grid gap-2">
-        <button
-          className="focus-ring inline-flex min-h-10 items-center justify-center rounded border border-border bg-panel-raised px-3 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-60"
-          disabled={busy}
-          onClick={() => onConfirm(false)}
-          type="button"
-        >
-          {busy ? 'Signing out…' : 'Keep local workspace and sign out'}
-        </button>
-        <button
-          className="focus-ring inline-flex min-h-10 items-center justify-center rounded border border-danger bg-panel px-3 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-60"
-          disabled={busy}
-          onClick={() => onConfirm(true)}
-          type="button"
-        >
-          Erase local workspace and sign out
-        </button>
-      </div>
-      <p className="mt-3 text-[10px] leading-4 text-muted">
-        Erase removes the in-memory editor, recovery snapshots, automation history, presets, recents (including their thumbnails and remembered file access), and GIMPshop preferences from this browser. Saved Library projects are kept — delete those from the Library if you also want them gone. Export anything you need first; this cannot be undone.
-      </p>
     </Dialog>
   );
 }
 
-function HostedFrame({ children }: { children: ReactNode }) {
+function HostedFrame({
+  children,
+  footer,
+  icon,
+  subtitle,
+  title,
+  tone = 'tool',
+}: {
+  children: ReactNode;
+  footer?: ReactNode;
+  icon?: LucideIcon;
+  subtitle?: string;
+  title?: string;
+  tone?: DialogTone;
+}) {
   return (
     <main className="relative flex h-full min-h-[540px] w-full items-center justify-center overflow-auto bg-app px-4 py-8 text-primary">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-60 [background-image:radial-gradient(circle_at_50%_0%,color-mix(in_srgb,var(--accent)_24%,transparent),transparent_42%)]" />
-      <div className="relative w-full max-w-[470px] overflow-hidden rounded-lg border border-border bg-panel shadow-2xl shadow-black/40">
-        <header className="flex items-center gap-3 border-b border-border bg-panel-raised px-5 py-4">
-          <div className="grid h-9 w-9 place-items-center rounded-lg border border-accent-muted bg-accent-muted text-accent-hover">
-            <Box aria-hidden="true" className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="text-[15px] font-semibold">GIMPshop Web</div>
-            <div className="text-[11px] text-secondary">Private pixels · hosted access</div>
-          </div>
-        </header>
-        <div className="p-5 sm:p-6">{children}</div>
+      <div className="relative flex w-full max-w-[460px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)]">
+        {title ? (
+          <header className="flex items-start gap-3 px-6 pb-0 pt-5">
+            {icon ? <DialogIconTile icon={icon} tone={tone} /> : null}
+            <div className="min-w-0 flex-1">
+              <h1 className="text-[17px] font-semibold leading-6 text-primary">{title}</h1>
+              {subtitle ? <p className="mt-0.5 text-[12px] leading-4 text-secondary">{subtitle}</p> : null}
+            </div>
+          </header>
+        ) : null}
+        <div className="px-6 py-5">{children}</div>
+        {footer ? (
+          <footer className="flex items-center justify-between gap-2 border-t border-hairline bg-dialog-footer px-6 py-3">
+            {footer}
+          </footer>
+        ) : null}
       </div>
     </main>
   );
@@ -904,10 +998,20 @@ function HostedFrame({ children }: { children: ReactNode }) {
 
 function HostedLoadingScreen({ checking }: { checking: boolean }) {
   return (
-    <HostedFrame>
-      <div aria-live="polite" className="flex flex-col items-center py-8 text-center" role="status">
-        <LoaderCircle aria-hidden="true" className="h-8 w-8 animate-spin text-accent" />
-        <h1 className="mt-4 text-[19px] font-semibold">{checking ? 'Finding an available workspace' : 'Securing your workspace'}</h1>
+    <HostedFrame
+      footer={(
+        <p className="w-full text-center text-[11px] leading-4 text-muted">
+          GIMPshop Web · Private pixels, hosted access
+        </p>
+      )}
+    >
+      <div aria-live="polite" className="flex flex-col items-center py-6 text-center" role="status">
+        <span aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-full bg-accent-surface text-accent">
+          <LoaderCircle className="h-6 w-6 animate-spin" strokeWidth={2} />
+        </span>
+        <h1 className="mt-4 text-[17px] font-semibold leading-6 text-primary">
+          {checking ? 'Finding an available workspace' : 'Securing your workspace'}
+        </h1>
         <p className="mt-2 max-w-[330px] text-[12px] leading-5 text-secondary">
           Your images stay in this browser. We only check sign-in, capacity, and subscription status.
         </p>
@@ -953,72 +1057,104 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
     }
   };
 
-  return (
-    <HostedFrame>
-      {sentTo ? (
-        <div aria-live="polite" className="text-center">
-          <div className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-accent-muted text-accent-hover">
-            <Mail aria-hidden="true" className="h-5 w-5" />
+  if (sentTo) {
+    return (
+      <HostedFrame
+        footer={(
+          <div className="flex w-full justify-end">
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setSentTo(null)} type="button">
+              Use a different email
+            </button>
           </div>
-          <h1 className="mt-4 text-[19px] font-semibold">Check your email</h1>
-          <p className="mt-2 text-[12px] leading-5 text-secondary">
-            We sent a secure sign-in link to <strong className="text-primary">{sentTo}</strong>.
+        )}
+        icon={Mail}
+        subtitle="GIMPshop Web · Sign-in link sent"
+        title="Check your email"
+        tone="success"
+      >
+        <div aria-live="polite" className="flex flex-col gap-3">
+          <p className="text-[13px] leading-5 text-secondary">
+            We sent a secure sign-in link to <strong className="font-medium text-primary">{sentTo}</strong>.
           </p>
-          <p className="mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] leading-4 text-muted">
+          <p className="rounded-floating bg-control-fill px-3 py-2.5 text-[12px] leading-5 text-secondary">
             You can close this tab after opening the link. The link expires automatically.
           </p>
-          <button className="focus-ring mt-5 rounded px-3 py-2 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => setSentTo(null)} type="button">
-            Use a different email
-          </button>
         </div>
-      ) : (
-        <>
-          {notice ? <p aria-live="polite" className="mb-4 rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
-          <div className="flex items-start gap-3">
-            <LockKeyhole aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
-            <div>
-              <h1 className="text-[19px] font-semibold">Open your editing workspace</h1>
-              <p className="mt-1 text-[12px] leading-5 text-secondary">
-                Sign in by email. The first 10 active users edit free; a subscription guarantees access when those seats are full.
-              </p>
-            </div>
-          </div>
-          <form className="mt-5" onSubmit={submit}>
-            <label className="block text-[11px] font-medium text-secondary" htmlFor="hosted-sign-in-email">Email address</label>
-            <input
-              autoComplete="email"
-              autoFocus
-              className="focus-ring mt-1.5 h-10 w-full rounded border border-border bg-input px-3 text-[13px] text-primary placeholder:text-muted hover:border-accent-muted"
-              id="hosted-sign-in-email"
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              required
-              type="email"
-              value={email}
-            />
-            {error ? <p className="mt-2 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
-            <div className="mt-3 min-h-[65px] overflow-hidden rounded border border-border bg-input p-2">
-              <TurnstileChallenge key={captchaReset} onTokenChange={setCaptchaToken} siteKey={turnstileSiteKey} />
-            </div>
-            <button
-              className="focus-ring mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-semibold text-white hover:bg-action-hover disabled:cursor-wait disabled:opacity-60"
-              disabled={submitting || !captchaToken}
-              type="submit"
-            >
-              {submitting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Mail aria-hidden="true" className="h-4 w-4" />}
-              {submitting ? 'Sending secure link…' : captchaToken ? 'Continue with email' : 'Complete the security check'}
-            </button>
-          </form>
-          <p className="mt-3 text-center text-[10px] leading-4 text-muted">
-            By continuing, you agree to the <a className="text-accent-hover hover:underline" href={termsUrl} rel="noreferrer" target="_blank">Terms</a> and acknowledge the <a className="text-accent-hover hover:underline" href={privacyUrl} rel="noreferrer" target="_blank">Privacy Notice</a>.
+      </HostedFrame>
+    );
+  }
+
+  return (
+    <HostedFrame
+      footer={supportEmail ? (
+        <p className="w-full text-center text-[11px] leading-4 text-muted">
+          Need help?{' '}
+          <a className="focus-ring rounded text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>
+            {supportEmail}
+          </a>
+        </p>
+      ) : undefined}
+      icon={LockKeyhole}
+      subtitle="GIMPshop Web · Private pixels, hosted access"
+      title="Open your editing workspace"
+      tone="tool"
+    >
+      {notice ? (
+        <p aria-live="polite" className="mb-4 rounded-floating border border-accent-muted bg-accent-surface px-3 py-2 text-[12px] leading-5 text-primary" role="status">
+          {notice}
+        </p>
+      ) : null}
+      <p className="text-[12px] leading-5 text-secondary">
+        Sign in by email. The first 10 active users edit free; a subscription guarantees access when those seats are full.
+      </p>
+      <form className="mt-4" onSubmit={submit}>
+        <label className={`block ${DIALOG_SECTION_LABEL_CLASS}`} htmlFor="hosted-sign-in-email">
+          Email address
+        </label>
+        <input
+          autoComplete="email"
+          autoFocus
+          className="focus-ring mt-1.5 h-10 w-full rounded bg-control-fill px-3 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          id="hosted-sign-in-email"
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="you@example.com"
+          required
+          type="email"
+          value={email}
+        />
+        {error ? (
+          <p className="mt-2 rounded-floating border border-danger bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary" role="alert">
+            {error}
           </p>
-          <div className="mt-5 grid grid-cols-2 gap-2 text-[10px] leading-4 text-muted">
-            <div className="flex gap-1.5 rounded border border-border bg-input p-2.5"><ShieldCheck aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />Images stay local</div>
-            <div className="flex gap-1.5 rounded border border-border bg-input p-2.5"><Clock3 aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />Seats release automatically</div>
-          </div>
-          {supportEmail ? <p className="mt-4 text-center text-[10px] text-muted">Need help? <a className="text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>{supportEmail}</a></p> : null}
-        </>
-      )}
+        ) : null}
+        <div className="mt-3 min-h-[65px] overflow-hidden rounded-floating bg-control-fill p-2 shadow-[inset_0_0_0_1px_var(--hairline)]">
+          <TurnstileChallenge key={captchaReset} onTokenChange={setCaptchaToken} siteKey={turnstileSiteKey} />
+        </div>
+        <button
+          className={`mt-3 ${HOSTED_PRIMARY_BUTTON_CLASS}`}
+          disabled={submitting || !captchaToken}
+          type="submit"
+        >
+          {submitting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Mail aria-hidden="true" className="h-4 w-4" />}
+          {submitting ? 'Sending secure link…' : captchaToken ? 'Continue with email' : 'Complete the security check'}
+        </button>
+      </form>
+      <p className="mt-3 text-center text-[11px] leading-4 text-muted">
+        By continuing, you agree to the{' '}
+        <a className="focus-ring rounded text-accent-hover hover:underline" href={termsUrl} rel="noreferrer" target="_blank">Terms</a>
+        {' '}and acknowledge the{' '}
+        <a className="focus-ring rounded text-accent-hover hover:underline" href={privacyUrl} rel="noreferrer" target="_blank">Privacy Notice</a>.
+      </p>
+      <div className="mt-4 grid grid-cols-2 gap-2 text-[11px] leading-4 text-secondary">
+        <div className="flex items-center gap-2 rounded-floating bg-control-fill px-3 py-2.5">
+          <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
+          <span>Images stay local</span>
+        </div>
+        <div className="flex items-center gap-2 rounded-floating bg-control-fill px-3 py-2.5">
+          <Clock3 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
+          <span>Seats release automatically</span>
+        </div>
+      </div>
     </HostedFrame>
   );
 }
@@ -1047,32 +1183,54 @@ function HostedCapacityScreen({
   userEmail: string | null;
 }) {
   return (
-    <HostedFrame>
-      <div className="flex items-start gap-3">
-        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent-muted text-accent-hover"><Users aria-hidden="true" className="h-5 w-5" /></div>
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent-hover">Free capacity reached</p>
-          <h1 className="mt-1 text-[19px] font-semibold">All {capacity.freeSeatLimit} free workspaces are active</h1>
-        </div>
-      </div>
-      <p className="mt-4 text-[12px] leading-5 text-secondary">
+    <HostedFrame
+      footer={(
+        <>
+          <button
+            className={`${DIALOG_CANCEL_BUTTON_CLASS} inline-flex items-center gap-1.5`}
+            onClick={() => void onRetry()}
+            type="button"
+          >
+            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+            Try a free seat again
+          </button>
+          <button
+            className={`${DIALOG_CANCEL_BUTTON_CLASS} inline-flex items-center gap-1.5`}
+            onClick={() => void onSignOut()}
+            type="button"
+          >
+            <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
+            Sign out
+          </button>
+        </>
+      )}
+      icon={Users}
+      subtitle="Free capacity reached · GIMPshop Web"
+      title={`All ${capacity.freeSeatLimit} free workspaces are active`}
+      tone="warn"
+    >
+      <p className="text-[12px] leading-5 text-secondary">
         Free seats reopen automatically when someone leaves. Upgrade now for guaranteed access without waiting.
       </p>
-      <div className="mt-4 rounded-lg border border-accent-muted bg-accent-surface p-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-[14px] font-semibold">Pro access</span>
-          <span className="text-[11px] font-semibold text-accent-hover">Current price in checkout</span>
+      <div className="mt-4">
+        <div className="mb-2 flex items-baseline justify-between gap-3">
+          <span className={DIALOG_SECTION_LABEL_CLASS}>Pro access</span>
+          <span className="text-[11px] font-medium text-accent-hover">Current price in checkout</span>
         </div>
-        <ul className="mt-3 space-y-2 text-[11px] text-secondary">
-          {['Guaranteed access when free seats are full', 'Secure Stripe checkout and self-service billing', 'The same private, local-only image processing'].map((item) => (
-            <li className="flex gap-2" key={item}><Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />{item}</li>
-          ))}
-        </ul>
+        <DialogChecklist facts={PRO_ACCESS_FACTS} label="Pro access benefits" />
       </div>
-      {notice ? <p aria-live="polite" className="mt-3 rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
-      {error ? <p className="mt-3 rounded border border-danger bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
+      {notice ? (
+        <p aria-live="polite" className="mt-3 rounded-floating border border-accent-muted bg-accent-surface px-3 py-2 text-[12px] leading-5 text-primary" role="status">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="mt-3 rounded-floating border border-danger bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary" role="alert">
+          {error}
+        </p>
+      ) : null}
       <button
-        className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-semibold text-white hover:bg-action-hover disabled:cursor-wait disabled:opacity-60"
+        className={`mt-4 ${HOSTED_PRIMARY_BUTTON_CLASS}`}
         disabled={billingBusy}
         onClick={() => void onSubscribe()}
         type="button"
@@ -1080,14 +1238,20 @@ function HostedCapacityScreen({
         {billingBusy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
         {billingBusy ? 'Opening secure checkout…' : 'Get guaranteed access'}
       </button>
-      <p className="mt-2 text-center text-[10px] leading-4 text-muted">
-        Review the current price, taxes, and renewal terms in secure Stripe Checkout before paying. See the <a className="text-accent-hover hover:underline" href={termsUrl} rel="noreferrer" target="_blank">Terms</a> and <a className="text-accent-hover hover:underline" href={privacyUrl} rel="noreferrer" target="_blank">Privacy Notice</a>.
+      <p className="mt-2.5 text-center text-[11px] leading-4 text-muted">
+        Review the current price, taxes, and renewal terms in secure Stripe Checkout before paying. See the{' '}
+        <a className="focus-ring rounded text-accent-hover hover:underline" href={termsUrl} rel="noreferrer" target="_blank">Terms</a>
+        {' '}and{' '}
+        <a className="focus-ring rounded text-accent-hover hover:underline" href={privacyUrl} rel="noreferrer" target="_blank">Privacy Notice</a>.
       </p>
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <button className="focus-ring inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-[11px] text-secondary hover:bg-hover hover:text-primary" onClick={() => void onRetry()} type="button"><RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />Try a free seat again</button>
-        <button className="focus-ring inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-[11px] text-muted hover:bg-hover hover:text-primary" onClick={() => void onSignOut()} type="button"><LogOut aria-hidden="true" className="h-3.5 w-3.5" />Sign out</button>
+      <div className="mt-3">
+        <DialogDetails summary="Account & support details">
+          <div className="space-y-1 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary">
+            <p className="truncate">Signed in as <span className="text-primary">{userEmail ?? 'your account'}</span></p>
+            <p className="break-all font-mono text-muted">Request {capacity.requestId}</p>
+          </div>
+        </DialogDetails>
       </div>
-      <p className="mt-4 truncate text-center text-[10px] text-muted">Signed in as {userEmail ?? 'your account'} · Request {capacity.requestId}</p>
     </HostedFrame>
   );
 }
@@ -1101,45 +1265,87 @@ function HostedErrorScreen({ message, notice, onRetry, onSignOut, requestId, sup
   supportEmail: string | null;
 }) {
   return (
-    <HostedFrame>
-      <div className="text-center">
-        <CircleAlert aria-hidden="true" className="mx-auto h-9 w-9 text-danger" />
-        <h1 className="mt-3 text-[19px] font-semibold">Workspace access needs attention</h1>
-        {/*
-         * A checkout return that fails its admission claim lands here, and the
-         * billing notice is the only sentence that tells a user who has just
-         * paid that the payment arrived — the deadline wording even names the
-         * Try again button that exists on this screen alone. The two sibling
-         * blocking screens already receive it; this one used to drop it.
-         */}
-        {notice ? <p aria-live="polite" className="mt-3 rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
-        <p className="mt-2 text-[12px] leading-5 text-secondary">{message}</p>
-        <button className="focus-ring mt-5 inline-flex h-9 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-semibold text-white hover:bg-action-hover" onClick={() => void onRetry()} type="button"><RefreshCw aria-hidden="true" className="h-4 w-4" />Try again</button>
-        <button className="focus-ring ml-2 inline-flex h-9 items-center justify-center gap-2 rounded border border-border bg-input px-4 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => void onSignOut()} type="button"><LogOut aria-hidden="true" className="h-4 w-4" />Sign out</button>
-        {requestId ? <p className="mt-4 text-[10px] text-muted">Support request ID: {requestId}</p> : null}
-        {supportEmail ? <p className="mt-1 text-[10px] text-muted"><a className="text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>Contact support</a></p> : null}
-      </div>
+    <HostedFrame
+      footer={(
+        <>
+          {supportEmail ? (
+            <a className="focus-ring mr-auto rounded px-1 py-0.5 text-[12px] text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>
+              Contact support
+            </a>
+          ) : null}
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              className={`${DIALOG_CANCEL_BUTTON_CLASS} inline-flex items-center justify-center gap-1.5`}
+              onClick={() => void onSignOut()}
+              type="button"
+            >
+              <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
+              Sign out
+            </button>
+            <button
+              className={`${DIALOG_SUBMIT_BUTTON_CLASS} inline-flex items-center justify-center gap-1.5`}
+              onClick={() => void onRetry()}
+              type="button"
+            >
+              <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+              Try again
+            </button>
+          </div>
+        </>
+      )}
+      icon={CircleAlert}
+      subtitle="GIMPshop Web · Hosted access"
+      title="Workspace access needs attention"
+      tone="danger"
+    >
+      {/*
+       * A checkout return that fails its admission claim lands here, and the
+       * billing notice is the only sentence that tells a user who has just
+       * paid that the payment arrived — the deadline wording even names the
+       * Try again button that exists on this screen alone. The two sibling
+       * blocking screens already receive it; this one used to drop it.
+       */}
+      {notice ? (
+        <p aria-live="polite" className="mb-3 rounded-floating border border-accent-muted bg-accent-surface px-3 py-2 text-[12px] leading-5 text-primary" role="status">
+          {notice}
+        </p>
+      ) : null}
+      <p className="text-[13px] leading-5 text-secondary">{message}</p>
+      {requestId ? (
+        <div className="mt-4">
+          <DialogDetails summary="Support details">
+            <p className="break-all rounded-floating bg-control-fill px-3 py-2 font-mono text-[11px] leading-4 text-secondary">
+              Support request ID: {requestId}
+            </p>
+          </DialogDetails>
+        </div>
+      ) : null}
     </HostedFrame>
   );
 }
 
 function HostedConfigurationError({ errors, supportEmail }: { errors: string[]; supportEmail: string | null }) {
   return (
-    <HostedFrame>
-      <div>
-        <div className="flex items-start gap-3">
-          <CircleAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
-          <div>
-            <h1 className="text-[19px] font-semibold">Hosted access is not configured</h1>
-            <p className="mt-1 text-[12px] leading-5 text-secondary">This production build is intentionally failing closed.</p>
-          </div>
-        </div>
-        <ul className="mt-4 space-y-2 rounded border border-danger bg-danger-surface p-3 text-[11px] text-secondary">
-          {errors.map((error) => <li key={error}>• {error}</li>)}
-        </ul>
-        <p className="mt-4 text-[11px] leading-5 text-muted">Follow <code className="rounded bg-input px-1.5 py-0.5 text-secondary">docs/HOSTED_DEPLOYMENT.md</code>, then rebuild. Never put the service-role or Stripe secret in a VITE_ variable.</p>
-        {supportEmail ? <p className="mt-2 text-[11px]"><a className="text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>Contact {supportEmail}</a></p> : null}
-      </div>
+    <HostedFrame
+      footer={supportEmail ? (
+        <p className="w-full text-center text-[11px] leading-4 text-muted">
+          <a className="focus-ring rounded text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>
+            Contact {supportEmail}
+          </a>
+        </p>
+      ) : undefined}
+      icon={CircleAlert}
+      subtitle="This production build is intentionally failing closed."
+      title="Hosted access is not configured"
+      tone="danger"
+    >
+      <DialogChecklist
+        facts={errors.map((error) => ({ glyph: CircleAlert, label: error, tone: 'danger' as const }))}
+        label="Hosted configuration issues"
+      />
+      <p className="mt-4 text-[11px] leading-5 text-muted">
+        Follow <code className="rounded bg-control-fill px-1.5 py-0.5 text-secondary">docs/HOSTED_DEPLOYMENT.md</code>, then rebuild. Never put the service-role or Stripe secret in a VITE_ variable.
+      </p>
     </HostedFrame>
   );
 }
@@ -1249,8 +1455,8 @@ function TurnstileChallenge({ onTokenChange, siteKey }: {
       <div aria-label="Security verification" ref={containerRef} role="group" />
       {loadError ? (
         <div className="px-1 py-2 text-center">
-          <p className="rounded border border-danger bg-danger-surface px-2 py-1 text-[10px] leading-4 text-primary" role="alert">{loadError}</p>
-          <button className="focus-ring mt-1 rounded px-2 py-1 text-[10px] text-accent-hover hover:bg-hover" onClick={() => setRetryGeneration((value) => value + 1)} type="button">Retry security check</button>
+          <p className="rounded border border-danger bg-danger-surface px-2.5 py-1.5 text-[11px] leading-4 text-primary" role="alert">{loadError}</p>
+          <button className="focus-ring mt-1.5 rounded px-2.5 py-1 text-[11px] font-medium text-accent-hover transition-colors duration-150 ease-pro hover:bg-control-fill-hover" onClick={() => setRetryGeneration((value) => value + 1)} type="button">Retry security check</button>
         </div>
       ) : null}
     </div>
