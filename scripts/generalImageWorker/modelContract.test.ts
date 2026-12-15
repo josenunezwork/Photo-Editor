@@ -62,7 +62,17 @@ describe('provider-neutral admitted model contract', () => {
       .properties.proposal.anyOf[0]!.properties.declined });
     const withoutDeclined = JSON.stringify(match.schema).replace(`,${declinedSchema.slice(1, -1)}`, '');
     expect(withoutDeclined.length).toBe(JSON.stringify(match.schema).length - declinedSchema.length + 1);
-    expect(createHash('sha256').update(withoutDeclined).digest('hex')).toBe('d481ca06a93849505212ce2dc565a94f824f2d10a2024d82c53e9fc150cec8f1');
+    // ag-mirrorplan: both frame reframes gained the optional mirror and keepReadable keys, pinned in
+    // layerProgramContract.mirrorPlan.test.ts; without them the schema is unchanged.
+    let mirrorFrames = 0;
+    const withoutMirror = JSON.stringify(JSON.parse(withoutDeclined, (_key, value: unknown) => {
+      if (!value || typeof value !== 'object' || !('mirror' in value) || !('keepReadable' in value)) return value;
+      mirrorFrames += 1;
+      const { mirror: _mirror, keepReadable: _keepReadable, ...frame } = value;
+      return frame;
+    }));
+    expect(mirrorFrames).toBe(2);
+    expect(createHash('sha256').update(withoutMirror).digest('hex')).toBe('d481ca06a93849505212ce2dc565a94f824f2d10a2024d82c53e9fc150cec8f1');
     // repair-compression and repair-glare left the schema (no compression or glare wording), as they had already left the menu.
     // tl2-harmonizewire: adjust-tone-colour left the patch menu (adjust nodes keep it editable), -582 B.
     // tl5-vocabtraps: capability-mask left the query menu (-182 B) and corner-inset became its own logo variant (+148 B).
@@ -70,7 +80,8 @@ describe('provider-neutral admitted model contract', () => {
     // tl10-offertrim (2026-12-08): blend left the patch layer schema, -347 B.
     // tl11-personselgate (2026-12-08): person-selection left the unmarked query menu, -177 B.
     // ag-partialdecline (2026-12-11): the plan's optional declined list, +332 B.
-    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(8654 + 332);
+    // ag-mirrorplan (2026-12-11): mirror and keepReadable on the two frame reframes, +392 B each.
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(8654 + 332 + 2 * 392);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
     const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);
