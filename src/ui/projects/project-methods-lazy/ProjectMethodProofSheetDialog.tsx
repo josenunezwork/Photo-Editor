@@ -4,6 +4,8 @@ import { downloadBlob } from '@/lib/export/encode';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { RadioGroup } from '@/ui/primitives/RadioGroup';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import {
   defaultProofSheetScope,
   exportProofSheetBlob,
@@ -251,79 +253,68 @@ export function ProjectMethodProofSheetDialog({
           data-project-method-proof-sheet="true"
         >
           <div className="grid content-start gap-4">
-            <fieldset className="grid gap-1.5 text-[12px] text-primary" disabled={controlsDisabled}>
-              <legend className="mb-1 font-medium text-primary">{COPY.photosLabel}</legend>
-              {(
-                [
-                  ['kept', COPY.photosKept(keptTotal), keptTotal === 0],
-                  ['kept-and-ready', COPY.photosKeptAndReady(keptAndReadyTotal), keptAndReadyTotal === 0],
-                  ['all', COPY.photosAll(allTotal), allTotal === 0],
-                ] as const
-              ).map(([value, label, unavailable]) => (
-                <label className="flex items-center gap-1.5 disabled:opacity-50" key={value}>
-                  <input
-                    checked={scope === value}
-                    disabled={unavailable}
-                    name="proof-sheet-photos"
-                    onChange={() => {
-                      setScopeChosen(true);
-                      setScope(value);
-                      setPreviewPageIndex(0);
+            <RadioGroup
+              disabled={controlsDisabled}
+              label={COPY.photosLabel}
+              name="proof-sheet-photos"
+              onValueChange={(next) => {
+                if (next === 'kept' || next === 'kept-and-ready' || next === 'all') {
+                  setScopeChosen(true);
+                  setScope(next);
+                  setPreviewPageIndex(0);
+                  setStatusMessage(null);
+                }
+              }}
+              options={[
+                { value: 'kept', label: COPY.photosKept(keptTotal), disabled: keptTotal === 0 },
+                { value: 'kept-and-ready', label: COPY.photosKeptAndReady(keptAndReadyTotal), disabled: keptAndReadyTotal === 0 },
+                { value: 'all', label: COPY.photosAll(allTotal), disabled: allTotal === 0 },
+              ]}
+              value={scope}
+            />
+
+            <div className="grid gap-1.5">
+              <span className="text-[11px] text-secondary">{COPY.pairsPerPageLabel}</span>
+              <div className="w-fit">
+                <ToggleGroup
+                  items={([6, 12] as const).map((count) => ({
+                    value: String(count),
+                    label: COPY.pairsOption(count),
+                    disabled: controlsDisabled,
+                  }))}
+                  label={COPY.pairsPerPageLabel}
+                  onValueChange={(next) => {
+                    const count = next === '12' ? 12 : next === '6' ? 6 : null;
+                    if (count === null) return;
+                    setPairsPerPage(count);
+                    setPreviewPageIndex(0);
+                    setStatusMessage(null);
+                  }}
+                  value={String(pairsPerPage)}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-1.5">
+              <span className="text-[11px] text-secondary">{COPY.formatLabel}</span>
+              <div className="w-fit">
+                <ToggleGroup
+                  items={[
+                    { value: 'pdf', label: COPY.formatPdf, disabled: controlsDisabled },
+                    { value: 'png', label: COPY.formatPng, disabled: controlsDisabled },
+                    { value: 'jpeg', label: COPY.formatJpeg, disabled: controlsDisabled },
+                  ]}
+                  label={COPY.formatLabel}
+                  onValueChange={(next) => {
+                    if (next === 'pdf' || next === 'png' || next === 'jpeg') {
+                      setFormat(next);
                       setStatusMessage(null);
-                    }}
-                    type="radio"
-                  />
-                  <span className={unavailable ? 'text-secondary' : 'text-primary'}>{label}</span>
-                </label>
-              ))}
-            </fieldset>
-
-            <fieldset className="grid gap-1.5 text-[12px] text-primary" disabled={controlsDisabled}>
-              <legend className="mb-1 font-medium text-primary">{COPY.pairsPerPageLabel}</legend>
-              <div className="flex flex-wrap items-center gap-4">
-                {([6, 12] as const).map((count) => (
-                  <label className="flex items-center gap-1.5" key={count}>
-                    <input
-                      checked={pairsPerPage === count}
-                      name="proof-sheet-pairs"
-                      onChange={() => {
-                        setPairsPerPage(count);
-                        setPreviewPageIndex(0);
-                        setStatusMessage(null);
-                      }}
-                      type="radio"
-                    />
-                    <span>{COPY.pairsOption(count)}</span>
-                  </label>
-                ))}
+                    }
+                  }}
+                  value={format}
+                />
               </div>
-            </fieldset>
-
-            <fieldset className="grid gap-1.5 text-[12px] text-primary" disabled={controlsDisabled}>
-              <legend className="mb-1 font-medium text-primary">{COPY.formatLabel}</legend>
-              <div className="grid gap-1.5">
-                {(
-                  [
-                    ['pdf', COPY.formatPdf],
-                    ['png', COPY.formatPng],
-                    ['jpeg', COPY.formatJpeg],
-                  ] as const
-                ).map(([value, label]) => (
-                  <label className="flex items-center gap-1.5" key={value}>
-                    <input
-                      checked={format === value}
-                      name="proof-sheet-format"
-                      onChange={() => {
-                        setFormat(value);
-                        setStatusMessage(null);
-                      }}
-                      type="radio"
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            </div>
 
             {plan && plan.pages.length > 0 ? (
               <p className="text-[11px] tabular-nums text-secondary" data-proof-sheet-summary="true">
