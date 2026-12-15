@@ -18,6 +18,7 @@ export const LAYER_MOVE_COPY = {
   above: 'Above',
   below: 'Below',
   inside: 'Inside Group',
+  cancel: 'Cancel',
   submit: 'Move',
   noResults: 'No destinations match this search.',
   movingDestination: 'A moving layer or its descendant cannot be the destination',
@@ -48,6 +49,13 @@ export function layerMoveTitle(count: number): string {
 
 export function layerMoveSelectionText(count: number): string {
   return 'Moving ' + countNoun(count, 'selected layer');
+}
+
+export function layerMoveSubtitle(count: number, layerName?: string | null, documentName?: string | null): string {
+  const effectiveCount = Math.max(count, 1);
+  const base = layerMoveSelectionText(effectiveCount);
+  const subject = effectiveCount === 1 ? layerName?.trim() : documentName?.trim();
+  return subject ? `${base} · ${subject}` : base;
 }
 
 export function layerMovePathPart(name: string, ordinal: number): string {
