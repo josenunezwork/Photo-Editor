@@ -191,6 +191,53 @@ it('Feasibility override: one paid correction for a burst of presses while it is
   expect(task.controller.correct).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_FEASIBILITY_COPY.override);
 });
 
+it('Feasibility override: disposed controller does not lock out replacement, and late settlement cannot unlatch it', async () => {
+  const needsClean: GeneralImageTaskView = {
+    ...idle, taskId: 'task-1', source, phase: 'partial', goal: 'Remove the sticker.',
+    notice: { kind: 'needs-clean-source', text: GENERAL_IMAGE_FEASIBILITY_COPY.cleanSource, imageBoundMicros: 150_000 },
+    candidates: [candidate], selectedCandidateId: candidate.id,
+  };
+  let settleFirst = () => {};
+  let settleSecond = () => {};
+  const first = liveController(needsClean);
+  vi.mocked(first.controller.correct).mockImplementation(() => new Promise<void>(resolve => { settleFirst = resolve; }));
+  const second = liveController({ ...needsClean, taskId: 'task-2' });
+  vi.mocked(second.controller.correct).mockImplementation(() => new Promise<void>(resolve => { settleSecond = resolve; }));
+  const pairWorker = vi.fn()
+    .mockResolvedValueOnce({ controller: first.controller, status: serviceWorker })
+    .mockResolvedValueOnce({ controller: second.controller, status: serviceWorker });
+
+  panel({ initialGoal: needsClean.goal, pairWorker });
+  await pair();
+
+  const firstOverride = await screen.findByRole('button', { name: GENERAL_IMAGE_FEASIBILITY_COPY.override });
+  fireEvent.click(firstOverride);
+  expect(first.controller.correct).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_FEASIBILITY_COPY.override);
+
+  // Dispose controller1 via New Request while its override is unsettled, then pair controller2.
+  fireEvent.click(screen.getByRole('button', { name: COPY.newTask }));
+  const confirm = screen.queryByRole('button', { name: COPY.newAssignmentConfirm });
+  if (confirm) fireEvent.click(confirm);
+  await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
+  expect(first.controller.dispose).toHaveBeenCalled();
+
+  const secondOverride = await screen.findByRole('button', { name: GENERAL_IMAGE_FEASIBILITY_COPY.override });
+  expect((secondOverride as HTMLButtonElement).disabled).toBe(false);
+  expect(secondOverride.hasAttribute('aria-disabled')).toBe(false);
+  fireEvent.click(secondOverride);
+  expect(second.controller.correct).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_FEASIBILITY_COPY.override);
+
+  // Late settlement of the disposed controller must not clear the new controller's active paid override latch.
+  await act(async () => { settleFirst(); await Promise.resolve(); });
+  await pressBurst(secondOverride);
+  expect(second.controller.correct).toHaveBeenCalledTimes(1);
+
+  // Once the new controller's own override settles, its latch releases.
+  await act(async () => { settleSecond(); await Promise.resolve(); });
+  fireEvent.click(secondOverride);
+  expect(second.controller.correct).toHaveBeenCalledTimes(2);
+});
+
 it('Repeat in project: starts no run itself; a burst of presses opens one project flow', async () => {
   // Repeat hands the words to the project page (one pending slot that a repeat press overwrites); the run starts there.
   const onRepeatInProject = vi.fn((projectId: string, goal: string) => requestProjectMethods(projectId, goal));

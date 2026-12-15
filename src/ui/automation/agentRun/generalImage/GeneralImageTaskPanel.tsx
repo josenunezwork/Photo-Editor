@@ -368,8 +368,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const [launching, setLaunching] = useState(false);
   const launchStep = useRef<'capture' | 'start' | null>(null);
   const addingReplacementRef = useRef(false);
-  // The paid clean-source override: one call at a time, refused again until the controller settles it.
-  const overrideRequest = useRef(false);
+  // The paid clean-source override: one call at a time per controller, checked by request identity so a disposed
+  // controller cannot lock out its replacement or unlatch a new override when it settles late.
+  const overrideRequest = useRef<{ controller: GeneralImageTaskController } | null>(null);
   const launchImageService = useRef<GeneralImageWorkerStatus['imageService']>(null);
   const keptUndo = useGeneralImageKeptUndo();
   const initialCapture = sourceSeed?.capture ?? null;
@@ -754,6 +755,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   useEffect(() => {
     const controller = state.controller;
     currentController.current = controller;
+    if (overrideRequest.current && overrideRequest.current.controller !== controller) overrideRequest.current = null;
     if (!controller) return;
     const update = () => {
       const view = controller.getSnapshot();
@@ -766,7 +768,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     };
     update();
     void controller.refreshSpendLedger?.();
-    return controller.subscribe(update);
+    const unsubscribe = controller.subscribe(update);
+    return () => {
+      unsubscribe();
+      if (overrideRequest.current?.controller === controller) overrideRequest.current = null;
+    };
   }, [state.controller]);
   // A pending discard still stops its request when the panel goes; declared before dispose so it runs first.
   useEffect(() => () => { const stop = discardStop.current; discardStop.current = null; stop?.(); }, []);
@@ -2582,9 +2588,12 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       aria-disabled={loadingAsset || pairing || undefined}
                       onClick={() => {
                         const controller = state.controller;
-                        if (!controller || overrideRequest.current || loadingAsset || pairing || view.transitionPending || ledgerBlockedReason !== null) return;
-                        overrideRequest.current = true;
-                        void controller.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override).finally(() => { overrideRequest.current = false; });
+                        if (!controller || overrideRequest.current?.controller === controller || loadingAsset || pairing || view.transitionPending || ledgerBlockedReason !== null) return;
+                        const request = { controller };
+                        overrideRequest.current = request;
+                        void controller.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override).finally(() => {
+                          if (overrideRequest.current === request) overrideRequest.current = null;
+                        });
                       }}>
                       {GENERAL_IMAGE_FEASIBILITY_COPY.override}
                     </button>
