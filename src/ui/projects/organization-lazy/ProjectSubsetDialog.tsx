@@ -1,57 +1,243 @@
-import { useId, useLayoutEffect, useRef } from 'react';
-import { Dialog } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import type { ProjectSubsetWorkflow } from '@/ui/projects/useProjectSubsetWorkflow';
-import { PROJECT_SUBSET_COPY as COPY } from '@/ui/projects/projectSubsetCopy';
+import { useId, useLayoutEffect, useMemo, useRef } from 'react';
 
-export interface ProjectSubsetDialogProps { workflow: ProjectSubsetWorkflow; }
+import { CheckCircle2, FolderPlus, TriangleAlert } from 'lucide-react';
+
+import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
+import { Dialog } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogChecklist,
+  DialogDetails,
+  DialogPreviewStrip,
+  type DialogFact,
+  type DialogPreviewImage,
+  type DialogTone,
+} from '@/ui/primitives/dialogParts';
+import { readProjectGridView } from '@/ui/projects/projectGridViewState';
+import { PROJECT_SUBSET_COPY as COPY } from '@/ui/projects/projectSubsetCopy';
+import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
+import type { ProjectSubsetWorkflow } from '@/ui/projects/useProjectSubsetWorkflow';
+
+export interface ProjectSubsetDialogProps {
+  workflow: ProjectSubsetWorkflow;
+}
+
+const SUBSET_FACTS: readonly DialogFact[] = [
+  { label: COPY.factShared, tone: 'success' },
+  { label: COPY.factNotCopied, tone: 'muted' },
+  { label: COPY.factNotBackup, tone: 'warn' },
+];
+
+function SelectedPhotosStrip({
+  docs,
+  total,
+  hidden,
+}: {
+  docs: readonly LibraryDocumentRef[];
+  total: number;
+  hidden: number;
+}) {
+  const src0 = useLibraryThumbnailSource(docs[0]?.thumbnail);
+  const src1 = useLibraryThumbnailSource(docs[1]?.thumbnail);
+  const src2 = useLibraryThumbnailSource(docs[2]?.thumbnail);
+  const src3 = useLibraryThumbnailSource(docs[3]?.thumbnail);
+  const src4 = useLibraryThumbnailSource(docs[4]?.thumbnail);
+
+  const sources = [src0, src1, src2, src3, src4];
+  const images: DialogPreviewImage[] = [];
+  for (let i = 0; i < Math.min(docs.length, 5); i += 1) {
+    const src = sources[i];
+    const doc = docs[i];
+    if (src && doc) {
+      images.push({ src, alt: doc.title });
+    }
+  }
+
+  return (
+    <div className="space-y-1.5" data-project-subset-preview="true">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.selectedPhotos}</span>
+        <span className="text-[11px] tabular-nums text-muted">{COPY.scope(total, hidden)}</span>
+      </div>
+      {images.length > 0 ? (
+        <DialogPreviewStrip images={images} label={COPY.selectedPhotos} max={5} total={total} />
+      ) : null}
+    </div>
+  );
+}
+
 export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
   const nameId = useId();
+  const formId = useId();
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const primary = useRef<HTMLButtonElement>(null);
   const submittedWithPrimaryFocus = useRef(false);
   const shown = workflow.view;
+
+  const sourceProject = useLibraryStore((state) => {
+    if (!state.hubProjectId) return null;
+    return state.projects.find((project) => project.id === state.hubProjectId) ?? null;
+  });
+
+  const selectedDocs = useMemo(() => {
+    if (!sourceProject || !shown) return [];
+    const memoryIds = projectPhotoSelection(sourceProject.id);
+    const ids = memoryIds.length > 0 ? memoryIds : readProjectGridView(sourceProject.id).selected;
+    if (ids.length === 0) return [];
+    const byId = new Map(sourceProject.documents.map((doc) => [doc.id, doc]));
+    const picked: LibraryDocumentRef[] = [];
+    for (const id of ids) {
+      const doc = byId.get(id);
+      if (doc) picked.push(doc);
+      if (picked.length >= 5) break;
+    }
+    return picked;
+  }, [sourceProject, shown]);
+
   useLayoutEffect(() => {
     if (shown?.phase !== 'settled' || !submittedWithPrimaryFocus.current) return;
     submittedWithPrimaryFocus.current = false;
     const button = primary.current;
-    if (button && (button.ownerDocument.activeElement === button || button.ownerDocument.activeElement === button.ownerDocument.body)) button.focus();
+    if (
+      button &&
+      (button.ownerDocument.activeElement === button ||
+        button.ownerDocument.activeElement === button.ownerDocument.body)
+    ) {
+      button.focus();
+    }
   }, [shown?.phase]);
+
   if (!shown) return null;
+
   const pending = shown.phase === 'pending';
-  return <Dialog open title={COPY.title} description={COPY.description} initialFocusRef={input}
-    dismissable={!pending} showCloseButton={!pending} onOpenChange={open => { if (!open) workflow.close(shown); }}>
-    <form className="mt-3 space-y-3" aria-busy={pending} onSubmit={event => {
-      event.preventDefault();
-      if (!composing.current && shown.phase === 'draft') {
-        submittedWithPrimaryFocus.current = primary.current?.ownerDocument.activeElement === primary.current;
-        void workflow.submit(shown);
-      }
-    }}>
-      <p className="text-[12px] text-secondary">{COPY.scope(shown.count, shown.hidden)}</p>
-      <label className="block text-[12px] text-secondary" htmlFor={nameId}>{COPY.name}</label>
-      <input id={nameId} ref={input} maxLength={256} value={shown.name} readOnly={shown.phase !== 'draft'}
-        className="focus-ring h-9 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
-        onChange={event => workflow.changeName(shown, event.currentTarget.value)}
-        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
-        onKeyDown={event => { if (event.key === 'Enter' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }} />
-      <div role="status" aria-live="polite" aria-atomic="true" className="[overflow-wrap:anywhere] text-[12px] leading-5 text-primary">
-        {shown.message}
-        {shown.outcome?.status === 'created' && !shown.outcome.cached ? <p>{COPY.cacheFailed}</p> : null}
-      </div>
-      <div className={DIALOG_FOOTER_CLASS}>
-        <button type="button" disabled={pending} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => workflow.close(shown)}>
-          {COPY.close}</button>
-        <button ref={primary} className={DIALOG_SUBMIT_BUTTON_CLASS}
-          type={shown.phase === 'draft' ? 'submit' : 'button'}
-          disabled={pending || shown.phase === 'loading' || (shown.phase === 'draft' && !shown.name.trim())}
-          onClick={() => {
-            if (shown.phase !== 'settled') return;
-            if (shown.outcome?.status === 'created') workflow.openProject(shown);
-            else workflow.close(shown);
-          }}>{shown.outcome?.status === 'created' ? COPY.open : shown.phase === 'settled' ? COPY.return : COPY.create}</button>
-      </div>
-    </form>
-  </Dialog>;
+  const created = shown.outcome?.status === 'created';
+  const settledError = shown.phase === 'settled' && !created;
+
+  const tone: DialogTone = created ? 'success' : settledError ? 'warn' : 'tool';
+  const HeaderIcon = created ? CheckCircle2 : settledError ? TriangleAlert : FolderPlus;
+  const title = created ? COPY.title : COPY.dialogTitle(shown.count);
+  const subtitle = COPY.subtitle(sourceProject?.name ?? null);
+  const hasMessage = Boolean(shown.message) || Boolean(created && !shown.outcome?.cached);
+
+  const footer = (
+    <>
+      <button
+        className={DIALOG_CANCEL_BUTTON_CLASS}
+        disabled={pending}
+        onClick={() => workflow.close(shown)}
+        type="button"
+      >
+        {shown.phase === 'settled' ? COPY.close : COPY.cancel}
+      </button>
+      <button
+        className={DIALOG_SUBMIT_BUTTON_CLASS}
+        disabled={pending || shown.phase === 'loading' || (shown.phase === 'draft' && !shown.name.trim())}
+        form={shown.phase === 'draft' ? formId : undefined}
+        onClick={() => {
+          if (shown.phase !== 'settled') return;
+          if (created) workflow.openProject(shown);
+          else workflow.close(shown);
+        }}
+        ref={primary}
+        type={shown.phase === 'draft' ? 'submit' : 'button'}
+      >
+        {created ? COPY.open : shown.phase === 'settled' ? COPY.return : COPY.createWithCount(shown.count)}
+      </button>
+    </>
+  );
+
+  return (
+    <Dialog
+      dismissable={!pending}
+      footer={footer}
+      icon={HeaderIcon}
+      initialFocusRef={input}
+      onOpenChange={(open) => {
+        if (!open) workflow.close(shown);
+      }}
+      open
+      showCloseButton={!pending}
+      subtitle={subtitle}
+      surfaceWidthClass="w-[min(460px,calc(100vw-24px))]"
+      title={title}
+      tone={tone}
+    >
+      <form
+        aria-busy={pending}
+        className="space-y-4"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!composing.current && shown.phase === 'draft') {
+            submittedWithPrimaryFocus.current =
+              primary.current?.ownerDocument.activeElement === primary.current;
+            void workflow.submit(shown);
+          }
+        }}
+      >
+        <SelectedPhotosStrip docs={selectedDocs} hidden={shown.hidden} total={shown.count} />
+
+        <div className="space-y-1.5">
+          <label className={`${DIALOG_SECTION_LABEL_CLASS} block`} htmlFor={nameId}>
+            {COPY.name}
+          </label>
+          <input
+            className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover read-only:opacity-70"
+            id={nameId}
+            maxLength={256}
+            onChange={(event) => workflow.changeName(shown, event.currentTarget.value)}
+            onCompositionEnd={() => {
+              composing.current = false;
+            }}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Enter' &&
+                (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)
+              ) {
+                event.preventDefault();
+              }
+            }}
+            placeholder={COPY.namePlaceholder(sourceProject?.name ?? null)}
+            readOnly={shown.phase !== 'draft'}
+            ref={input}
+            value={shown.name}
+          />
+        </div>
+
+        <div
+          aria-atomic="true"
+          aria-live="polite"
+          className={
+            hasMessage
+              ? `flex items-start gap-2.5 rounded-floating px-3 py-2.5 [overflow-wrap:anywhere] text-[12px] leading-5 text-primary ${
+                  created ? 'bg-success-surface' : settledError ? 'bg-warn-surface' : 'bg-control-fill'
+                }`
+              : 'sr-only'
+          }
+          role="status"
+        >
+          {hasMessage && created ? (
+            <CheckCircle2 aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />
+          ) : hasMessage && settledError ? (
+            <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+          ) : null}
+          <div className="min-w-0 flex-1 space-y-1">
+            {shown.message ? <p>{shown.message}</p> : null}
+            {created && !shown.outcome?.cached ? <p className="text-secondary">{COPY.cacheFailed}</p> : null}
+          </div>
+        </div>
+
+        <DialogDetails summary={COPY.detailsSummary}>
+          <DialogChecklist facts={SUBSET_FACTS} label={COPY.detailsSummary} />
+        </DialogDetails>
+      </form>
+    </Dialog>
+  );
 }
