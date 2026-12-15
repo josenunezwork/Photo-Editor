@@ -40,7 +40,7 @@ async function generate(segment: Models['segment']) {
   await user.click(screen.getByText(copy.coordinates));
   await user.click(screen.getByRole('button', { name: copy.addPoint }));
   await user.click(screen.getByRole('button', { name: copy.generate }));
-  return screen.findByRole('button', { name: copy.candidate(0) });
+  return screen.findByRole('radio', { name: new RegExp(`^${copy.candidate(0)}`) });
 }
 const description = () => document.querySelector('[role="dialog"]')?.textContent ?? '';
 
@@ -61,14 +61,15 @@ describe('SAM dialog copy on the desktop route', () => {
     expect(createSamSelectionClient).not.toHaveBeenCalled();
   });
 
-  it('gives a one-alpha reply (unscored) no title, while a four-mask reply keeps its score titles', async () => {
+  it('gives a one-alpha reply (unscored) no score hint, while a four-mask reply keeps its score hints', async () => {
     const one = await generate(vi.fn<Models['segment']>(async () => ({ ok: true, value: { width: W, height: H, alpha: new Uint8Array(W * H).fill(255) } })));
     expect(one.hasAttribute('title')).toBe(false);
+    expect(one.textContent).toBe(copy.candidate(0));
     cleanup();
     await generate(vi.fn<Models['segment']>(async () => ({ ok: true, value: { width: W, height: H, alpha: new Uint8Array(W * H), masks: [0.9, 0.6, 0.3, 0.2].map(score => ({ alpha: new Uint8Array(W * H).fill(255), score })) } })));
-    const last = await screen.findByRole('button', { name: copy.candidate(3) });
-    expect(screen.getByRole('button', { name: copy.candidate(0) }).getAttribute('title')).toBe(copy.score['predicted-iou'](0.9));
-    expect(last.getAttribute('title')).toBe(copy.score['predicted-iou'](0.2));
+    const last = await screen.findByRole('radio', { name: new RegExp(`^${copy.candidate(3)}`) });
+    expect(screen.getByRole('radio', { name: new RegExp(`^${copy.candidate(0)}`) }).textContent).toContain(copy.score['predicted-iou'](0.9));
+    expect(last.textContent).toContain(copy.score['predicted-iou'](0.2));
   });
 });
 

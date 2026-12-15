@@ -75,9 +75,10 @@ describe('SAM selection source and publication lifecycle', () => {
   });
   it('keeps alternatives inert and accepts the selected mask with its captured source', async () => {
     const host = renderHost(); const user = await connect(); await markPoint();
-    await user.click(screen.getByRole('button', { name: copy.generate })); await screen.findByRole('button', { name: copy.candidate(1) });
-    expect(screen.getByRole('button', { name: copy.candidate(1) }).getAttribute('title')).toBe(copy.score['predicted-iou'](.6));
-    await user.click(screen.getByRole('button', { name: copy.candidate(1) })); expect(host.publishAcceptedSelection).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: copy.generate }));
+    const second = await screen.findByRole('radio', { name: new RegExp(`^${copy.candidate(1)}`) });
+    expect(second.textContent).toContain(copy.score['predicted-iou'](.6));
+    await user.click(second); expect(host.publishAcceptedSelection).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: copy.use }));
     expect(host.publishAcceptedSelection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ document: host.captureSource.mock.results[0]!.value.document, documentId: 'd', revision: 1 }), new Float32Array([0, 1, 0, 0]), copy.selectionLabel, 'selection');
   });
@@ -91,12 +92,12 @@ describe('SAM selection source and publication lifecycle', () => {
     else await user.click(screen.getByRole('button', { name: copy.cancel }));
     expect(signal.aborted).toBe(true); await act(async () => inference.resolve(response(request)));
     expect(host.publishAcceptedSelection).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: copy.candidate(0) })).toBeNull();
+    expect(screen.queryByRole('radio', { name: new RegExp(`^${copy.candidate(0)}`) })).toBeNull();
   });
   it('discards a result when the publication currentness check refuses it', async () => {
     const publish = vi.fn(() => false); renderHost({ publishAcceptedSelection: publish });
     const user = await connect(); await markPoint(); await user.click(screen.getByRole('button', { name: copy.generate }));
-    await screen.findByRole('button', { name: copy.candidate(0) }); await user.click(screen.getByRole('button', { name: copy.use }));
+    await screen.findByRole('radio', { name: new RegExp(`^${copy.candidate(0)}`) }); await user.click(screen.getByRole('button', { name: copy.use }));
     expect(publish).toHaveBeenCalledOnce(); expect(screen.getByRole('status').textContent).toBe(copy.changed);
     // The refused source is gone, so the footer steps back to checking the worker again.
     expect(screen.queryByRole('button', { name: copy.use })).toBeNull();
@@ -128,9 +129,55 @@ describe('SAM selection footer', () => {
     const user = await connect(); await markPoint();
     expect(footerButtons()).toEqual([copy.cancel, copy.check, copy.generate]);
     expect(primary().textContent).toBe(copy.generate);
-    await user.click(screen.getByRole('button', { name: copy.generate })); await screen.findByRole('button', { name: copy.candidate(0) });
+    await user.click(screen.getByRole('button', { name: copy.generate })); await screen.findByRole('radio', { name: new RegExp(`^${copy.candidate(0)}`) });
     expect(footerButtons()).toEqual([copy.cancel, copy.check, copy.use]);
     expect(primary().textContent).toBe(copy.use);
+  });
+});
+
+describe('SAM selection dialogParts layout and password safety', () => {
+  it('uses an ask icon tile, one-line subtitle, collapsed How it works fold, pinned footer, and password field attributes', async () => {
+    renderHost();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('[data-dialog-icon-tile="ask"]')).not.toBeNull();
+    expect(screen.getByText('On this Mac · local image engine')).toBeTruthy();
+
+    const pairingInput = screen.getByLabelText(copy.pairing) as HTMLInputElement;
+    expect(pairingInput.type).toBe('password');
+    expect(pairingInput.getAttribute('autocomplete')).toBe('off');
+    expect(pairingInput.getAttribute('spellcheck')).toBe('false');
+    expect(pairingInput.placeholder.length).toBeGreaterThan(0);
+
+    const secret = 'http://127.0.0.1:48732#secret-token-never-shown';
+    const user = userEvent.setup();
+    await user.type(pairingInput, secret);
+    expect(dialog.textContent).not.toContain(secret);
+
+    const howDetails = screen.getByText('How local SAM 3.1 works').closest('details');
+    expect(howDetails).not.toBeNull();
+    expect(howDetails?.hasAttribute('open')).toBe(false);
+
+    // Pinned footer sits directly on the dialog surface (outside the scrolling body).
+    const cancelFooter = screen.getByRole('button', { name: copy.cancel }).parentElement!;
+    expect(cancelFooter.parentElement).toBe(dialog);
+  });
+
+  it('uses segmented Keep/Exclude/Box controls and updates the subtitle with source dimensions once connected', async () => {
+    renderHost();
+    const user = await connect();
+    await screen.findByRole('img', { name: copy.source });
+    expect(screen.getByText('On this Mac · 2 × 2 px')).toBeTruthy();
+
+    const keep = screen.getByRole('radio', { name: 'Keep' });
+    const exclude = screen.getByRole('radio', { name: 'Exclude' });
+    const box = screen.getByRole('radio', { name: 'Box' });
+    expect(keep.getAttribute('data-state')).toBe('on');
+    expect(exclude.getAttribute('data-state')).toBe('off');
+    expect(box.getAttribute('data-state')).toBe('off');
+
+    await user.click(exclude);
+    expect(exclude.getAttribute('data-state')).toBe('on');
+    expect(keep.getAttribute('data-state')).toBe('off');
   });
 });
 
@@ -159,7 +206,7 @@ describe('SAM selection coordinate fields take percentages of the photo', () => 
     const user = await openCoordinates();
     const labels = () => [...document.querySelectorAll('label')].map(label => label.textContent ?? '');
     expect(labels().filter(text => text.includes('%'))).toEqual(['Point across (%)', 'Point down (%)']);
-    await user.click(screen.getByRole('button', { name: copy.box }));
+    await user.click(screen.getByRole('radio', { name: 'Box' }));
     expect([copy.boxFields[0], copy.boxFields[1], copy.boxFields[2], copy.boxFields[3]].map(label => (screen.getByLabelText(label) as HTMLInputElement).value)).toEqual(['20', '20', '80', '80']);
     expect(labels().some(text => text.includes('0–1'))).toBe(false);
     await user.click(screen.getByRole('button', { name: copy.setBox }));
@@ -167,7 +214,7 @@ describe('SAM selection coordinate fields take percentages of the photo', () => 
   });
   it('fills the box fields in percent after a drawn box', async () => {
     const user = await openCoordinates();
-    await user.click(screen.getByRole('button', { name: copy.box }));
+    await user.click(screen.getByRole('radio', { name: 'Box' }));
     const canvas = screen.getByRole('img', { name: copy.source });
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
     fireEvent.click(canvas, { clientX: 50, clientY: 10 }); fireEvent.click(canvas, { clientX: 150, clientY: 90 });
