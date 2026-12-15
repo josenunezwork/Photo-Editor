@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4aef39fdf3a74d7076856205ff1f67a4ee891d51",
-  "editorRevision": "4aef39fdf3a74d7076856205ff1f67a4ee891d51",
+  "qualifiedBase": "5c3cdff70048e38486e835943c21daeee8c667b8",
+  "editorRevision": "5c3cdff70048e38486e835943c21daeee8c667b8",
   "files": [
     {
       "path": "index.html",
@@ -12851,8 +12851,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "0996c919a305849dab0bb30e0db25dab1723ffb4b5471a28adeb8593dec811dc",
-      "bytes": 220233
+      "sha256": "f8de21cd4c388f32ca66332d7b683b4a3356e4eb468ad892c22946a0d72c0858",
+      "bytes": 217041
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
