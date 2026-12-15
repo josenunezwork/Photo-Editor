@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { Check, ListChecks, TriangleAlert } from 'lucide-react';
 
@@ -33,12 +33,24 @@ const FIELD_CLASS =
   'focus-ring w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted ' +
   'selection:bg-action selection:text-white transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
 
+const ENDPOINT_SELECT_CLASS =
+  'w-full min-w-0 overflow-hidden [&>span:first-child]:block [&>span:first-child]:min-w-0 ' +
+  '[&>span:first-child]:flex-1 [&>span:first-child]:truncate [&>span:first-child]:text-left [&>svg]:shrink-0';
+
+function endpointTitle(rows: readonly { index: number; label: string }[], current: number | null): string {
+  if (current === null) return HISTORY_RECORDER_COPY.choose;
+  const row = rows.find((entry) => entry.index === current);
+  return row ? historyRecorderRangeRow(row.index, row.label) : HISTORY_RECORDER_COPY.choose;
+}
+
 /** Keep text fields mounted for the exact visit, including stale review and retained save feedback. */
 export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderProps) {
   const [name, setName] = useState<string>(HISTORY_RECORDER_COPY.defaultName);
   const [description, setDescription] = useState('');
   const [presentedVisit, setPresentedVisit] = useState<object | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const fromTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const throughTriggerRef = useRef<HTMLButtonElement | null>(null);
   const review = workflow.review;
   const admitPresentation = workflow.admitPresentation;
   useLayoutEffect(() => {
@@ -46,6 +58,25 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   }, [admitPresentation, review]);
   const range = useHistoryRecorderRange(workflow, name, description);
   const save = useHistoryRecorderSave(range.admittedRecipe);
+  const fromTitle = endpointTitle(range.rows, range.from);
+  const throughTitle = endpointTitle(range.rows, range.through);
+  const fromTitleRef = useRef(fromTitle);
+  fromTitleRef.current = fromTitle;
+  const throughTitleRef = useRef(throughTitle);
+  throughTitleRef.current = throughTitle;
+  // Select does not forward a native title prop; sync the full chosen step on attach (after Dialog's portal mounts) and on updates.
+  const bindFromTrigger = useCallback((node: HTMLButtonElement | null) => {
+    fromTriggerRef.current = node;
+    if (node) node.title = fromTitleRef.current;
+  }, []);
+  const bindThroughTrigger = useCallback((node: HTMLButtonElement | null) => {
+    throughTriggerRef.current = node;
+    if (node) node.title = throughTitleRef.current;
+  }, []);
+  useLayoutEffect(() => {
+    if (fromTriggerRef.current) fromTriggerRef.current.title = fromTitle;
+    if (throughTriggerRef.current) throughTriggerRef.current.title = throughTitle;
+  }, [fromTitle, throughTitle]);
   if (!review || presentedVisit !== review.visit) return null;
   const close = () => workflow.close(review.visit);
   const stale = review.phase !== 'reviewed';
@@ -62,8 +93,11 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   const chooseEndpoint = (kind: 'from' | 'through', value: string) => range.select(kind, value === NO_ENDPOINT ? null : Number(value));
   // "Choose" appears only while an endpoint is unset (a lost endpoint after renewal); the visit opens on first → last.
   const endpointOptions = (current: number | null, isDisabled: (index: number) => boolean) => [
-    ...(current === null ? [{ value: NO_ENDPOINT, label: HISTORY_RECORDER_COPY.choose }] : []),
-    ...range.rows.map((row) => ({ disabled: isDisabled(row.index), label: historyRecorderRangeRow(row.index, row.label), value: String(row.index) })),
+    ...(current === null ? [{ value: NO_ENDPOINT, label: HISTORY_RECORDER_COPY.choose, title: HISTORY_RECORDER_COPY.choose }] : []),
+    ...range.rows.map((row) => {
+      const label = historyRecorderRangeRow(row.index, row.label);
+      return { disabled: isDisabled(row.index), label, title: label, value: String(row.index) };
+    }),
   ];
 
   const blockers = range.preview?.blockers ?? [];
@@ -138,23 +172,27 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
       <div className="space-y-4">
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
-            <label className="grid gap-1 text-[11px] font-medium text-secondary">
+            <label className="grid min-w-0 grid-cols-1 gap-1 text-[11px] font-medium text-secondary">
               {HISTORY_RECORDER_COPY.from}
               <Select
+                className={ENDPOINT_SELECT_CLASS}
                 disabled={stale || save.attempted}
                 label={HISTORY_RECORDER_COPY.fromLabel}
                 onChange={(value) => chooseEndpoint('from', value)}
                 options={endpointOptions(range.from, () => false)}
+                triggerRef={bindFromTrigger}
                 value={endpointValue(range.from)}
               />
             </label>
-            <label className="grid gap-1 text-[11px] font-medium text-secondary">
+            <label className="grid min-w-0 grid-cols-1 gap-1 text-[11px] font-medium text-secondary">
               {HISTORY_RECORDER_COPY.through}
               <Select
+                className={ENDPOINT_SELECT_CLASS}
                 disabled={stale || save.attempted}
                 label={HISTORY_RECORDER_COPY.throughLabel}
                 onChange={(value) => chooseEndpoint('through', value)}
                 options={endpointOptions(range.through, (index) => range.from !== null && index < range.from)}
+                triggerRef={bindThroughTrigger}
                 value={endpointValue(range.through)}
               />
             </label>
