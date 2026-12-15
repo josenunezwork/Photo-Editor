@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import { Check, ListChecks, TriangleAlert } from 'lucide-react';
 
-import { historyRecipeMintBlockerCopy, type HistoryRecipeMintBlockerV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
+import { historyRecipeMintBlockerCopy } from '@/lib/automation/recipe/historyRecipeRecorder';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { HistoryRecorderDetails } from '@/ui/panels/history-recorder-lazy/HistoryRecorderDetails';
 import {
@@ -20,7 +20,6 @@ import {
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import {
-  DIALOG_CHECKLIST_VISIBLE_ROWS,
   DIALOG_SECTION_LABEL_CLASS,
   DialogDetails,
 } from '@/ui/primitives/dialogParts';
@@ -34,24 +33,14 @@ const FIELD_CLASS =
   'focus-ring w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted ' +
   'selection:bg-action selection:text-white transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
 
-function BlockerRows({ blockers }: { readonly blockers: readonly HistoryRecipeMintBlockerV1[] }) {
-  return (
-    <ul className="divide-y divide-hairline rounded-floating bg-warn-surface">
-      {blockers.map((blocker) => (
-        <li className="flex items-start gap-2.5 px-3 py-2 text-[12px]" key={blocker.historyIndex}>
-          <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
-          <div className="min-w-0 flex-1">
-            <p className="break-words font-medium leading-4 text-primary">
-              {historyRecorderRangeRow(blocker.historyIndex, blocker.label.slice(0, 240))}
-            </p>
-            <p className="mt-0.5 text-[11px] leading-4 text-secondary">
-              {historyRecipeMintBlockerCopy(blocker)}
-            </p>
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
+const ENDPOINT_SELECT_CLASS =
+  'w-full min-w-0 overflow-hidden [&>span:first-child]:block [&>span:first-child]:min-w-0 ' +
+  '[&>span:first-child]:flex-1 [&>span:first-child]:truncate [&>span:first-child]:text-left [&>svg]:shrink-0';
+
+function endpointTitle(rows: readonly { index: number; label: string }[], current: number | null): string {
+  if (current === null) return HISTORY_RECORDER_COPY.choose;
+  const row = rows.find((entry) => entry.index === current);
+  return row ? historyRecorderRangeRow(row.index, row.label) : HISTORY_RECORDER_COPY.choose;
 }
 
 /** Keep text fields mounted for the exact visit, including stale review and retained save feedback. */
@@ -67,6 +56,8 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   }, [admitPresentation, review]);
   const range = useHistoryRecorderRange(workflow, name, description);
   const save = useHistoryRecorderSave(range.admittedRecipe);
+  const fromTitle = endpointTitle(range.rows, range.from);
+  const throughTitle = endpointTitle(range.rows, range.through);
   if (!review || presentedVisit !== review.visit) return null;
   const close = () => workflow.close(review.visit);
   const stale = review.phase !== 'reviewed';
@@ -83,15 +74,15 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   const chooseEndpoint = (kind: 'from' | 'through', value: string) => range.select(kind, value === NO_ENDPOINT ? null : Number(value));
   // "Choose" appears only while an endpoint is unset (a lost endpoint after renewal); the visit opens on first → last.
   const endpointOptions = (current: number | null, isDisabled: (index: number) => boolean) => [
-    ...(current === null ? [{ value: NO_ENDPOINT, label: HISTORY_RECORDER_COPY.choose }] : []),
-    ...range.rows.map((row) => ({ disabled: isDisabled(row.index), label: historyRecorderRangeRow(row.index, row.label), value: String(row.index) })),
+    ...(current === null ? [{ value: NO_ENDPOINT, label: HISTORY_RECORDER_COPY.choose, title: HISTORY_RECORDER_COPY.choose }] : []),
+    ...range.rows.map((row) => {
+      const label = historyRecorderRangeRow(row.index, row.label);
+      return { disabled: isDisabled(row.index), label, title: label, value: String(row.index) };
+    }),
   ];
 
   const blockers = range.preview?.blockers ?? [];
-  const blockerIndices = new Set(blockers.map((blocker) => blocker.historyIndex));
-  const visibleBlockers = blockers.slice(0, DIALOG_CHECKLIST_VISIBLE_ROWS);
-  const overflowBlockers = blockers.slice(DIALOG_CHECKLIST_VISIBLE_ROWS);
-  const dialogTitle = HISTORY_RECORDER_COPY.title.replace(/(?:\.\.\.|…)+$/u, '');
+  const blockerByIndex = new Map(blockers.map((blocker) => [blocker.historyIndex, blocker]));
   const dialogSubtitle = `From “${review.name}” · ${countNoun(selected, 'step')} selected`;
   const showRetry = save.attempted && status !== 'saved' && status !== 'readable' && status !== 'conflict';
   const hasPrimaryAction = !save.attempted || showRetry;
@@ -156,60 +147,76 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
       scrollHint
       subtitle={dialogSubtitle}
       surfaceWidthClass="w-[min(500px,calc(100vw-24px))]"
-      title={dialogTitle}
+      title={HISTORY_RECORDER_COPY.title}
       tone={savedComplete ? 'success' : 'tool'}
     >
       <div className="space-y-4">
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
-            <label className="grid gap-1 text-[11px] font-medium text-secondary">
+            <label className="grid min-w-0 grid-cols-1 gap-1 text-[11px] font-medium text-secondary">
               {HISTORY_RECORDER_COPY.from}
               <Select
+                className={ENDPOINT_SELECT_CLASS}
                 disabled={stale || save.attempted}
                 label={HISTORY_RECORDER_COPY.fromLabel}
                 onChange={(value) => chooseEndpoint('from', value)}
                 options={endpointOptions(range.from, () => false)}
+                triggerTitle={fromTitle}
                 value={endpointValue(range.from)}
               />
             </label>
-            <label className="grid gap-1 text-[11px] font-medium text-secondary">
+            <label className="grid min-w-0 grid-cols-1 gap-1 text-[11px] font-medium text-secondary">
               {HISTORY_RECORDER_COPY.through}
               <Select
+                className={ENDPOINT_SELECT_CLASS}
                 disabled={stale || save.attempted}
                 label={HISTORY_RECORDER_COPY.throughLabel}
                 onChange={(value) => chooseEndpoint('through', value)}
                 options={endpointOptions(range.through, (index) => range.from !== null && index < range.from)}
+                triggerTitle={throughTitle}
                 value={endpointValue(range.through)}
               />
             </label>
           </div>
           <ol
             aria-label={HISTORY_RECORDER_COPY.historyList}
-            className="focus-ring max-h-40 divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill text-[12px] text-secondary"
+            className="focus-ring max-h-64 divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill text-[12px] text-secondary"
             tabIndex={0}
           >
             {range.rows.map((row) => {
               const inRange = row.index >= (range.from ?? Infinity) && row.index <= (range.through ?? -1);
-              const blocked = inRange && blockerIndices.has(row.index);
+              const blocker = inRange ? blockerByIndex.get(row.index) : undefined;
+              const blocked = blocker !== undefined;
               const repeatable = inRange && !stale && Boolean(range.preview) && !blocked;
               return (
                 <li
                   className={
-                    'flex items-center gap-2 px-3 py-1.5 ' +
+                    'flex gap-2 px-3 ' +
                     (blocked
-                      ? 'bg-warn-surface text-primary'
+                      ? 'items-start bg-warn-surface py-2 text-primary'
                       : inRange
-                        ? 'bg-accent-surface text-primary'
-                        : 'text-secondary')
+                        ? 'items-center bg-accent-surface py-1.5 text-primary'
+                        : 'items-center py-1.5 text-secondary')
                   }
                   key={row.index}
                 >
                   {blocked ? (
-                    <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                    <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
                   ) : repeatable ? (
                     <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />
                   ) : null}
-                  <span className="min-w-0 flex-1 truncate">{historyRecorderRangeRow(row.index, row.label)}</span>
+                  {blocker ? (
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words font-medium leading-4 text-primary">
+                        {historyRecorderRangeRow(row.index, row.label)}
+                      </p>
+                      <p className="mt-0.5 break-words text-[11px] leading-4 text-secondary">
+                        {historyRecipeMintBlockerCopy(blocker)}
+                      </p>
+                    </div>
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate">{historyRecorderRangeRow(row.index, row.label)}</span>
+                  )}
                 </li>
               );
             })}
@@ -278,20 +285,6 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
             </div>
           ) : null}
         </section>
-
-        {blockers.length > 0 ? (
-          <section aria-labelledby="recipe-blockers-heading" className="space-y-1.5">
-            <h3 className={DIALOG_SECTION_LABEL_CLASS} id="recipe-blockers-heading">
-              {HISTORY_RECORDER_COPY.blockers}
-            </h3>
-            <BlockerRows blockers={visibleBlockers} />
-            {overflowBlockers.length > 0 ? (
-              <DialogDetails summary={`${overflowBlockers.length.toString()} more blocking ${overflowBlockers.length === 1 ? 'step' : 'steps'}`}>
-                <BlockerRows blockers={overflowBlockers} />
-              </DialogDetails>
-            ) : null}
-          </section>
-        ) : null}
 
         <div aria-atomic="true" aria-live="polite" role="status">
           {stale ? <p className="sr-only">{HISTORY_RECORDER_COPY[review.phase === 'retired' ? 'retired' : 'stale']}</p> : null}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useProjectChanges } from '@/state/projectChangeOrder';
@@ -27,20 +27,37 @@ export function useProjectGridMetadata(projectId: string, reserve: () => Reserva
       present = Boolean(ref);
     });
   }, [failed, projectId]);
+  const shownProject = useRef<string | null>(null);
+  const run = useRef<{ writes: number; failedId: string | null }>({ writes: 0, failedId: null });
+  useEffect(() => {
+    shownProject.current = projectId;
+    run.current = { writes: 0, failedId: null };
+    return () => { shownProject.current = null; };
+  }, [projectId]);
+  /** Each press is sent at once: the project's turns save them in order, so none waits for the page or is dropped. */
   const apply = async (id: string, edit: Edit) => {
     const request = reserve();
-    if (!request) return;
+    const shown = () => request ? request.current() : shownProject.current === projectId;
+    const presses = run.current;
+    if (presses.writes === 0) presses.failedId = null;
+    presses.writes += 1;
+    const fail = () => { presses.failedId = id; setStatus({ error: true, message: COPY.metadataFailed }); setFailed({ id, edit }); };
     try {
       const store = useLibraryStore.getState();
       const result = await ('rating' in edit ? store.setDocumentRating(projectId, id, edit.rating) : store.setDocumentFlag(projectId, id, edit.flag));
       const ref = result.status === 'missing' ? undefined : result.project.documents.find(photo => photo.id === id);
       const confirmed = ref && ('rating' in edit ? ref.rating === edit.rating : ref.flag === edit.flag);
-      if (request.current()) {
-        setStatus(!confirmed ? { error: true, message: COPY.metadataFailed } : { error: false, message: COPY.metadataSaved, change: result.receipt });
-        setFailed(confirmed ? null : { id, edit });
+      if (shown()) {
+        if (!confirmed) fail();
+        // The next photo in a fast run of presses must not cover the failure of this one.
+        else if (presses.failedId === null || presses.failedId === id) {
+          presses.failedId = null;
+          setStatus({ error: false, message: COPY.metadataSaved, change: result.receipt });
+          setFailed(null);
+        }
       }
-    } catch { if (request.current()) { setStatus({ error: true, message: COPY.metadataFailed }); setFailed({ id, edit }); } }
-    finally { request.finish(); }
+    } catch { if (shown()) fail(); }
+    finally { presses.writes -= 1; request?.finish(); }
   };
   // A saved note goes once its change is undone.
   return { status: status?.change && !changes.includes(status.change) ? null : status, rate: (id: string, rating: number) => void apply(id, { rating }),

@@ -5,16 +5,17 @@ import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import { saveProjectProductListMatches } from '@/lib/library/organization-lazy/productListMatch';
 import { renameProjectPhotos } from '@/lib/library/projectPhotoNames';
 import { undoneProject, type ProjectChange } from '@/lib/library/projectChangeUndo';
+import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange, recordProjectChange } from '@/state/projectChangeOrder';
+import { newestProjectChange, recordedWrite } from '@/state/projectChangeOrder';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { clearSelectedProductDetails } from './organization-lazy/ProjectProductListDialog';
 import { captureProjectDocumentTargets } from './projectDocumentBatch';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { projectUndoMessage, undoProjectGridChange } from './projectGridUndo';
-import { flagProjectTriage } from './projectTriageReview';
+import { flagProjectTriage } from './projectTriageActions';
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 afterEach(() => { useProjectTriageStore.setState({ view: null }); vi.unstubAllGlobals(); });
@@ -42,9 +43,9 @@ it.each([1, 2, 3, 4, 5, 6])('returns to every earlier state in reverse order, se
     async ids => {
       const current = await documents();
       const request = { projectId: id, createdAt: seed, changes: ids.map(ref => ({ id: ref, before: current.find(doc => doc.id === ref)!.title, after: `N${random(99)}` })) };
-      if ((await renameProjectPhotos(request)).status === 'changed') recordProjectChange({ ...request, field: 'title' });
+      await recordedWrite(id, () => renameProjectPhotos(request), written => written.status === 'changed' ? { ...request, field: 'title' as const } : null);
     },
-    async ids => recordProjectChange((await saveProjectProductListMatches(id, seed, ids.map(photoId => ({ photoId, product: { sku: `S${random(4)}` } })))).receipt),
+    ids => recordedWrite(id, () => saveProjectProductListMatches(id, seed, ids.map(photoId => ({ photoId, product: { sku: `S${random(4)}` } }))), written => written.receipt),
     ids => clearSelectedProductDetails(id, captureProjectDocumentTargets(ids.map(photo))),
     async ids => {
       const current = await load();
@@ -71,6 +72,32 @@ it.each([1, 2, 3, 4, 5, 6])('returns to every earlier state in reverse order, se
   while (earlier.length > 0) await undo();
   expect(newestProjectChange(id, seed)).toBeNull();
   expect(await documents()).toEqual(IDS.map(photo));
+});
+
+it('reports Ask’s flags as saved, and keeps them undoable, when refreshing the page throws', async () => {
+  const project = await saveProject({ id: 'ask-refresh', name: 'Ask', createdAt: 7, updatedAt: 7, documents: [photo('a')] });
+  useLibraryStore.setState({ hydrated: true, projects: [project] });
+  useProjectTriageStore.setState({ view: { projectId: project.id, createdAt: 7, token: {}, phase: 'ready', done: 1, total: 1,
+    result: { photos: [{ id: 'a' }] } as never, offer: captureTriageFlagChange(project, ['a'], 'reject'), undo: null, message: null, busy: false } });
+  const unsubscribe = useLibraryStore.subscribe(() => { throw new Error('render failed'); });
+  await flagProjectTriage();
+  unsubscribe();
+  const saved = newestProjectChange(project.id, 7);
+  expect(saved).toMatchObject({ field: 'flag', changes: [{ id: 'a', before: null, after: 'reject' }] });
+  expect(useProjectTriageStore.getState().view).toMatchObject({ busy: false, undo: saved, message: PHOTO_TRIAGE_COPY.flagsSaved });
+});
+
+it('keeps a change that met the value of a write too slow for its turn, and says why nothing was undone', async () => {
+  const project = await saveProject({ id: 'slow', name: 'Slow', createdAt: 8, updatedAt: 8, documents: [photo('a')] });
+  useLibraryStore.setState({ hydrated: true, projects: [project] });
+  const store = useLibraryStore.getState();
+  await store.setDocumentRating(project.id, 'a', 3);
+  const own = newestProjectChange(project.id, 8)!;
+  await store.setDocumentRating(project.id, 'a', 5);
+  expect(await undoProjectGridChange(own)).toBe(COPY.undoNewerFirst);
+  await undoProjectGridChange(newestProjectChange(project.id, 8)!);
+  expect(newestProjectChange(project.id, 8)).toBe(own);
+  expect(await undoProjectGridChange(own)).toBe(COPY.marksUndone);
 });
 
 it('writes nothing to a project that replaced the changed one under the same id', () => {

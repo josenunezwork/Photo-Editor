@@ -12,7 +12,7 @@ export interface ProjectTriageView {
   readonly total: number;
   readonly result: PhotoTriageResult | null;
   readonly offer: TriageFlagChange | null;
-  /** What Flag these saved. It is undone through the project's undo order, so read it with `projectChangeHeld`. */
+  /** What Flag these saved. It is undone through the project's undo order, so read it with `projectChangeUndone`. */
   readonly undo: ProjectChange | null;
   readonly message: string | null;
   readonly busy: boolean;

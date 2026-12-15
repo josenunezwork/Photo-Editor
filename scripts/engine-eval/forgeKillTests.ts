@@ -41,6 +41,7 @@ import {
 import { cropRgba, readImageRgba, resizeRgbaBilinear } from './imageIo';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { isEntryModule } from '../lib/isEntryModule';
 
 const execFileAsync = promisify(execFile);
@@ -199,7 +200,7 @@ function percentile(values: readonly number[], p: number): number {
 async function runPythonExecutorBatch(jobs: readonly Record<string, unknown>[]): Promise<Map<string, Record<string, unknown>>> {
   if (!jobs.length) return new Map();
   const payload = JSON.stringify({ jobs });
-  const child = execFileAsync('python3', [EXECUTORS_PY], {
+  const child = execFileAsync(resolveIsolatedPython(), [EXECUTORS_PY], {
     maxBuffer: 256 * 1024 * 1024,
   });
   // Write JSON batch over stdin cleanly.

@@ -16,7 +16,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { undoneProject, type ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordProjectChange } from '@/state/projectChangeOrder';
+import { recordedWrite } from '@/state/projectChangeOrder';
 import { CanvasActionsProvider, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
@@ -101,7 +101,7 @@ describe('photo manager grid', () => {
     const setDocumentsMark = vi.fn(async (_id: string, ids: readonly string[], mark: Parameters<typeof markedProject>[2]) => {
       const marked = markedProject(useLibraryStore.getState().projects[0]!, ids, mark)!;
       useLibraryStore.setState({ projects: [marked.project] });
-      recordProjectChange(marked.receipt);
+      await recordedWrite('project-1', async () => null, () => marked.receipt);
       return { result: { status: 'changed' as const, project: marked.project }, receipt: marked.receipt };
     });
     const undoProjectChange = vi.fn(async (change: ProjectChange) => {
@@ -564,7 +564,7 @@ describe('photo manager grid', () => {
     const setDocumentsMark = vi.fn(async (_id: string, ids: readonly string[], mark: Parameters<typeof markedProject>[2]) => {
       const marked = markedProject(useLibraryStore.getState().projects[0]!, ids, mark)!;
       useLibraryStore.setState({ projects: [marked.project] });
-      recordProjectChange(marked.receipt);
+      await recordedWrite('project-1', async () => null, () => marked.receipt);
       return { result: { status: 'changed' as const, project: marked.project }, receipt: marked.receipt };
     });
     useLibraryStore.setState({ projects: [shown], cullRequest: null, setDocumentsMark });
@@ -633,7 +633,7 @@ describe('photo manager grid', () => {
     const setDocumentsMark = vi.fn(async (_id: string, ids: readonly string[], mark: Parameters<typeof markedProject>[2]) => {
       const marked = markedProject(useLibraryStore.getState().projects[0]!, ids, mark)!;
       useLibraryStore.setState({ projects: [marked.project] });
-      recordProjectChange(marked.receipt);
+      await recordedWrite('project-1', async () => null, () => marked.receipt);
       return { result: { status: 'changed' as const, project: marked.project }, receipt: marked.receipt };
     });
     const undoProjectChange = vi.fn(async (change: ProjectChange) => {
@@ -657,7 +657,7 @@ describe('photo manager grid', () => {
       useLibraryStore.setState({ projects: [updated] });
       const receipt: ProjectChange = { projectId: current.id, createdAt: current.createdAt, field: 'productFamily', changes: [{ id: refId,
         before: current.documents.find(doc => doc.id === refId)!.productFamily ?? null, after: override ?? null }] };
-      recordProjectChange(receipt);
+      await recordedWrite('project-1', async () => null, () => receipt);
       return { status: 'changed' as const, project: updated, receipt };
     });
     useLibraryStore.setState({ projects: [shown], setDocumentsMark, undoProjectChange, setDocumentProductFamily });

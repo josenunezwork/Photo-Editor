@@ -87,6 +87,13 @@ describe('project management shared runtime', () => {
     await run('undo-rename-documents', { projectId: 'p', undoToken: renamed.undoToken! }, null);
     expect(newest()).toBe(rated);
   });
+  it('keeps a saved rename undoable even when refreshing the page throws', async () => {
+    const { createdAt } = project();
+    const unsubscribe = useLibraryStore.subscribe(state => { if (state.projects[0]?.documents[0]?.title === 'Named') throw new Error('render failed'); });
+    await expect(run('rename-documents', { projectId: 'p', documentIds: ['d'], pattern: 'Named' }, null)).rejects.toThrow('render failed');
+    unsubscribe();
+    expect(newestProjectChange('p', createdAt)).toMatchObject({ field: 'title', changes: [{ id: 'd', after: 'Named' }] });
+  });
   it('refuses a stale rename Undo rather than overwriting a later rename', async () => {
     const renamed = await run('rename-documents', { projectId: 'p', documentIds: ['d'], pattern: 'First' }, null);
     await run('rename-documents', { projectId: 'p', documentIds: ['d'], pattern: 'Later' }, null);

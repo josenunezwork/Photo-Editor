@@ -25,7 +25,7 @@ const queue: ExportQueueDraft = { activeId: 1, items: [{ id: 1, included: true, 
 
 function makeContext(overrides: Partial<ExportWidthSetContext> = {}): ExportWidthSetContext {
   return {
-    visit, review: null, queue, scope: 'document', width: 1000, height: 500, fileName: 'photo', format: 'png',
+    visit, review: null, queue, scope: 'document', width: 1000, height: 500, fileName: 'photo', format: 'png', maxScale: 8,
     unavailableReason: null, isLive: () => true, ...overrides,
   };
 }

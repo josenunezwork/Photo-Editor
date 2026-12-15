@@ -79,7 +79,7 @@ function templateTokenValues(
 
 /**
  * The same confirmed review the export dialog hands back, built without the dialog from the remembered settings.
- * Null when there is nothing to export or the remembered name or subfolder template needs a value one click cannot
+ * Null when there is nothing to export, when the format cannot hold a photo at the remembered size, or when the remembered name or subfolder template needs a value one click cannot
  * fill (no Look, a photo without a stored size, an empty folder name); the caller then opens the dialog, which says why.
  */
 export function catalogueQuickExport(request: CatalogueQuickExportRequest): ConfirmedBatchExportReview | null {
@@ -87,6 +87,8 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
   const exportable = documents.filter(ref => ref.source.kind !== 'placeholder');
   if (exportable.length === 0) return null;
   const settings = request.settings ?? catalogueExportSettings();
+  // One click must not make a photo smaller than the band says; the dialog shows the size the format allows.
+  if (exportable.some(({ width, height }) => plannedBatchExportOutput(width, height, settings).formatLimited)) return null;
   // Token values go to the planner only for a template, so the fixed patterns plan exactly as before.
   const tokenValues = settings.namingPattern === 'template'
     ? templateTokenValues([...namingUniverse, ...exportable], settings)

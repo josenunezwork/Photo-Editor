@@ -1,6 +1,6 @@
 import type { ProjectChange, ProjectChangeField, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { retireProjectChange } from '@/state/projectChangeOrder';
+import { newestProjectChange, retireProjectChange } from '@/state/projectChangeOrder';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
 const MARKS = { done: COPY.marksUndone, again: COPY.marksNothingToUndo };
@@ -22,11 +22,13 @@ export function projectUndoMessage(field: ProjectChangeField, { status, restored
 }
 
 /**
- * Takes one change back and returns what to tell the person. The change stays in the order when the write fails
- * (this throws) or the project is in Recently deleted, so it can be undone later.
+ * Takes the newest change back and returns what to tell the person; the caller holds the project's turn. The change
+ * stays in the order, to be undone later, when the write fails (this throws), when the project is in Recently deleted,
+ * or when it met the values of a write too slow for its turn, which is the newest change by now.
  */
 export async function undoProjectGridChange(change: ProjectChange): Promise<string> {
   const outcome = await useLibraryStore.getState().undoProjectChange(change);
+  if (outcome.status === 'done' && outcome.restored === 0 && newestProjectChange(change.projectId, change.createdAt) !== change) return COPY.undoNewerFirst;
   if (outcome.status !== 'deleted') retireProjectChange(change);
   return projectUndoMessage(change.field, outcome);
 }

@@ -29,14 +29,16 @@ const mocks = vi.hoisted(() => ({
 
 function TestDialog({
   children,
+  footer,
   open,
   title,
 }: {
   children: ReactNode;
+  footer?: ReactNode;
   open: boolean;
   title: string;
 }) {
-  return open ? <div aria-label={title} role="dialog">{children}</div> : null;
+  return open ? <div aria-label={title} role="dialog">{children}{footer}</div> : null;
 }
 
 function TestConfirmDialog({

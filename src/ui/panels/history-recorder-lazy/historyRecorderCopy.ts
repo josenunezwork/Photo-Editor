@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const HISTORY_RECORDER_COPY = {
-  title: 'Save These Steps as a Recipe…',
+  title: 'Save These Steps as a Recipe',
   body: 'Pick the first and last step to save. Steps that can’t be repeated stop the save; none are skipped.',
   boundary: 'Layer steps repeat on each target’s active layer. Whole-image adjustments add an adjustment layer. Saving doesn’t run the recipe.',
   libraryBoundary: 'Recipes are saved on this Mac.',
@@ -29,9 +29,8 @@ export const HISTORY_RECORDER_COPY = {
   visible: 'Visible',
   hidden: 'Hidden',
   omitted: 'Settings not shown use their defaults.',
-  blockers: 'Commands Blocking This Recipe',
   chooseRange: 'Pick a first and last step to see what will be saved.',
-  blocked: 'Every selected step must be repeatable. Pick a different range to avoid the steps listed below.',
+  blocked: 'Every selected step must be repeatable. Pick a different range.',
   invalidRange: 'The last step can’t come before the first. Pick them again.',
   endpointLost: 'A step you picked is no longer in History. Pick it again.',
   stale: 'History changed, so this preview is out of date. Choose Review Current History to update it. Your name and description stay.',

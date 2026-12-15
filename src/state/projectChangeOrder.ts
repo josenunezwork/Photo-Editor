@@ -6,34 +6,93 @@ const MAX_CHANGES_PER_PROJECT = 100;
 /** Photo values held across all projects, about 9 MB: 20 changes of a whole 5,000-photo project. */
 const MAX_PHOTO_VALUES = 100_000;
 
+/** A write that has not settled after this long no longer holds back the ones behind it. */
+const LONGEST_TURN_MS = 5_000;
+
 /**
  * Every saved change to a photo's rating, flag, name, product details or grouping, newest first, for all projects.
- * Whoever writes one of those fields records it here once the write has landed, even when its page is gone by then:
- * a write that skips this makes Cmd+Z take back an older change instead. Kept in memory for this tab.
+ * `recordedWrite` is the only way in. Kept in memory for this tab.
  */
 const useOrder = create<readonly ProjectChange[]>(() => []);
+const turns = new Map<string, Promise<void>>();
+const undone = new WeakSet<ProjectChange>();
+/** Projects (id to `createdAt`) whose oldest changes were dropped since the person was last told. */
+const shortened = new Map<string, number>();
 
-export function recordProjectChange(change: ProjectChange | null | undefined): void {
-  if (!change) return;
+/**
+ * Runs one project's recorded writes and undos one at a time, in the order they were asked for. An undo therefore
+ * starts only once every earlier write is in the order. A turn holds the write alone: reading or checking files in it
+ * makes every other save in the project wait. Never ask for a turn inside a turn: it would wait for itself.
+ */
+export function inProjectTurn<T>(projectId: string, task: () => Promise<T>): Promise<T> {
+  const before = turns.get(projectId);
+  let finish!: () => void;
+  const turn = new Promise<void>(resolve => {
+    finish = () => {
+      if (turns.get(projectId) === turn) turns.delete(projectId);
+      resolve();
+    };
+  });
+  turns.set(projectId, turn);
+  const run = async () => {
+    const limit = setTimeout(finish, LONGEST_TURN_MS);
+    try { return await task(); } finally { clearTimeout(limit); finish(); }
+  };
+  return before ? before.then(run) : run();
+}
+
+/**
+ * Saves a change to one of those fields and puts it in the order as soon as it is committed, before anything else can
+ * fail. `changeOf` returns what the write replaced, or null when it changed nothing. Writing one of those fields
+ * without this makes Cmd+Z take back an older change instead.
+ */
+export function recordedWrite<R, C extends ProjectChange>(
+  projectId: string, write: () => Promise<R>, changeOf: (written: R) => C | null,
+): Promise<{ result: R; change: C | null }> {
+  return inProjectTurn(projectId, async () => {
+    const result = await write();
+    const change = changeOf(result);
+    if (change) record(change);
+    return { result, change };
+  });
+}
+
+function record(change: ProjectChange): void {
   const { projectId, createdAt } = change;
-  useOrder.setState(order => {
-    let inProject = 1, values = change.changes.length;
-    // `values` only grows, so what goes over a limit is always the oldest end and the order stays unbroken.
-    return [change, ...order.filter(entry => {
-      if (entry.projectId === projectId && (entry.createdAt !== createdAt || ++inProject > MAX_CHANGES_PER_PROJECT)) return false;
-      values += entry.changes.length;
-      return values <= MAX_PHOTO_VALUES;
-    })];
-  }, true);
+  const order = useOrder.getState().filter(entry => entry.projectId !== projectId || entry.createdAt === createdAt);
+  let own = 1 + order.filter(entry => entry.projectId === projectId).length;
+  let values = order.reduce((sum, entry) => sum + entry.changes.length, change.changes.length);
+  const dropped = new Set<ProjectChange>();
+  const oldestFirst = [...order].reverse();
+  // This project pays for its own change first; another project loses its oldest only when that is not enough.
+  for (const entry of oldestFirst.filter(entry => entry.projectId === projectId)) {
+    if (own <= MAX_CHANGES_PER_PROJECT && values <= MAX_PHOTO_VALUES) break;
+    dropped.add(entry);
+    own -= 1;
+    values -= entry.changes.length;
+  }
+  for (const entry of oldestFirst.filter(entry => entry.projectId !== projectId)) {
+    if (values <= MAX_PHOTO_VALUES) break;
+    dropped.add(entry);
+    values -= entry.changes.length;
+  }
+  for (const entry of dropped) shortened.set(entry.projectId, entry.createdAt);
+  useOrder.setState([change, ...order.filter(entry => !dropped.has(entry))], true);
 }
 
 export function retireProjectChange(change: ProjectChange): void {
+  undone.add(change);
   useOrder.setState(order => order.filter(entry => entry !== change), true);
 }
 
-/** Whether a change can still be taken back: false once it was undone. */
-export function projectChangeHeld(change: ProjectChange): boolean {
-  return useOrder.getState().includes(change);
+/** Whether a change was taken back. One dropped at the limit was not: it stays in the project for good. */
+export function projectChangeUndone(change: ProjectChange): boolean {
+  return undone.has(change);
+}
+
+/** True once after the limit dropped changes of this project, for an Undo that finds nothing left. */
+export function takeUndoLimitNotice(projectId: string, createdAt: number): boolean {
+  return shortened.get(projectId) === createdAt && shortened.delete(projectId);
 }
 
 /** The change Undo takes back next. */

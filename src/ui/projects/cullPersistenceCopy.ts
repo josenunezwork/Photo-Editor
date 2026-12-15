@@ -7,6 +7,11 @@ export const CULL_PERSISTENCE_CLOSE_NOW_LABEL = 'Close Now';
 export const CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION =
   'The save continues after Cull closes. A failed save will appear as an error toast.';
 
+/** Close Now leaves at once, so marks still waiting behind the current save never start. */
+export function cullPersistenceCloseNowDrops(waiting: number): string {
+  return `Close Now leaves without ${waiting === 1 ? '1 mark' : `${waiting} marks`} still waiting to be saved.`;
+}
+
 export function cullPersistenceFailure(action: CullPersistenceAction, title: string): string {
   return `Could not save the ${action} for “${title}”.`;
 }

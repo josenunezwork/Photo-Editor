@@ -208,7 +208,10 @@ function ScheduleRunDialogBody({ project }: { readonly project: LibraryProject }
   const subtitleId = useId();
   const reasonId = useId();
 
-  useEffect(() => () => { live.current = false; }, []);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
 
   // The scheduler starts with the first project page the app shows, so a time missed while closed is judged then.
   useEffect(() => { realScheduler(); }, []);
