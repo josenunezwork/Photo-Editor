@@ -396,6 +396,16 @@ describe('encodePixelsToBlob lossless WebP', () => {
     expect(convertCalls).toEqual([{ quality: 0.90, type: 'image/webp' }]);
   });
 
+  it.each([0.9, 1])('refuses a side WebP cannot hold at quality %s, instead of a cropped file', async (quality) => {
+    const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), nativeLossless);
+    const strip = (width: number) => ({ width, height: 1, data: new Uint8Array(width * 4).fill(255) });
+    await expect(encodePixelsToBlob(strip(16_384), { format: 'webp', quality })).rejects.toThrow(
+      'WebP can be at most 16,383 px on each side. Choose a smaller size, or save as PNG or JPEG.',
+    );
+    expect(convertCalls).toEqual([]);
+    await expect(encodePixelsToBlob(strip(16_383), { format: 'webp', quality })).resolves.toBeInstanceOf(Blob);
+  });
+
   it('keeps the browser stream for opaque lossless data and falls back from the wrong format', async () => {
     const source = { width: 2, height: 2, data: new Uint8Array(16).fill(255) };
     const options = { format: 'webp', quality: 1, omitColorProfile: true } as const;

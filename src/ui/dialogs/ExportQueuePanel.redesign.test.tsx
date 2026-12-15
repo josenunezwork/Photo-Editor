@@ -48,6 +48,7 @@ function renderQueuePanel({
           documentId="doc-1"
           error={error}
           onEdit={onEdit}
+          limits={null}
           open
           queue={queue}
           rows={rows}
@@ -73,6 +74,7 @@ function StatefulHarness({ initialQueue }: { initialQueue: ExportQueueDraft }) {
           documentId="doc-1"
           error={null}
           onEdit={(action) => setQueue((current) => editExportQueue(current, action))}
+          limits={null}
           open
           queue={queue}
           rows={rows}

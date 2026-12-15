@@ -1,5 +1,8 @@
+import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+
 export const PROJECT_RENAME_COPY = {
   title: 'Rename Project',
+  subtitle: (name: string, photoCount: number) => `${shortenName(name, 36)} · ${countNoun(photoCount, 'photo')}`,
   details: 'Details', description: 'Give this project a new name.',
   name: 'Name',
   rename: 'Rename',

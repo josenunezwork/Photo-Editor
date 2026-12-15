@@ -37,7 +37,7 @@ describe('Quick Export', () => {
     expect(open).not.toHaveBeenCalled();
     expect(actions.exportCompositeWithMetadata).toHaveBeenCalledWith(expect.objectContaining({
       format: 'jpeg', quality: .92, squareSize: 2000, scale: 1 / 3, background: 'white',
-      fileName: 'Photo-shop.jpg', metadataPolicy: 'strip-all', signal: expect.any(AbortSignal),
+      fileName: 'Photo-shop.jpg', metadataPolicy: 'strip-all', signal: expect.any(AbortSignal), reduceToFit: true,
     }));
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().document?.revision).toBe(before.document?.revision);

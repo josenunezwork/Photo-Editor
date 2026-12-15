@@ -23,16 +23,6 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/di
 
 import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
-const MAC_MODIFIER_GLYPHS: Readonly<Record<string, string>> = {
-  Ctrl: '⌃',
-  Alt: '⌥',
-  Option: '⌥',
-  Shift: '⇧',
-  Cmd: '⌘',
-};
-
-const MAC_MODIFIER_ORDER = ['Ctrl', 'Alt', 'Shift', 'Cmd'];
-
 const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
   { value: 'editor', label: 'Editor' },
   { value: 'ask', label: 'Ask' },
@@ -58,21 +48,7 @@ export function formatShortcutChip(shortcut: string, platform = currentPlatformL
     return shortcutGestureLabel(shortcut, platform).replace(/\+(click|drag|double-click)\b/gi, '-$1');
   }
 
-  const glyph = shortcutGlyphLabel(shortcut, platform);
-  if (!mac) return glyph;
-
-  // `shortcutGlyphLabel` leaves multi-key names such as `Shift+Arrows` with English modifier words;
-  // normalize any remaining modifier prefix so Mac chips never mix glyphs and words.
-  return glyph.split(' / ').map((chord) => {
-    const parts = chord.split('+');
-    if (parts.length < 2) return chord;
-    const key = parts[parts.length - 1] ?? '';
-    const mods = parts.slice(0, -1);
-    if (!key || !mods.every((mod) => mod in MAC_MODIFIER_GLYPHS)) return chord;
-    const ordered = [...new Set(mods.map((mod) => (mod === 'Option' ? 'Alt' : mod)))]
-      .sort((a, b) => MAC_MODIFIER_ORDER.indexOf(a) - MAC_MODIFIER_ORDER.indexOf(b));
-    return ordered.map((mod) => MAC_MODIFIER_GLYPHS[mod]).join('') + key;
-  }).join(' / ');
+  return shortcutGlyphLabel(shortcut, platform);
 }
 
 /**

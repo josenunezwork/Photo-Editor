@@ -38,6 +38,17 @@ describe('shortcutGlyphLabel', () => {
     expect(shortcutGlyphLabel('Shift+Cmd+[ / Cmd+]', WINDOWS)).toBe('Ctrl+Shift+[ / Ctrl+]');
   });
 
+  it('normalizes Arrows chords on Mac and non-Mac platforms', () => {
+    expect(shortcutGlyphLabel('Shift+Arrows', MAC)).toBe('⇧Arrows');
+    expect(shortcutGlyphLabel('Shift+Arrows', WINDOWS)).toBe('Shift+Arrows');
+    expect(shortcutGlyphLabel('Shift+Cmd+Arrows', MAC)).toBe('⇧⌘Arrows');
+    expect(shortcutGlyphLabel('Shift+Cmd+Arrows', WINDOWS)).toBe('Ctrl+Shift+Arrows');
+    expect(shortcutGlyphLabel('Arrows', MAC)).toBe('Arrows');
+    expect(shortcutGlyphLabel('Arrows', WINDOWS)).toBe('Arrows');
+    expect(shortcutGlyphLabel('Shift+Arrows nudge', MAC)).toBe('Shift+Arrows nudge');
+    expect(shortcutGlyphLabel('Shift+Arrows nudge', WINDOWS)).toBe('Shift+Arrows nudge');
+  });
+
   it('publishes one plain shortcut per command, never a pair of alternatives', () => {
     // The palette and its favorites read `shortcut ` + this string aloud.
     const pairs = Object.entries(SHORTCUTS).filter(([, shortcut]) => shortcut.includes(' / '));

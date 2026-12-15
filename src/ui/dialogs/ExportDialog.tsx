@@ -17,6 +17,7 @@ import {
   formatCarriesExportMetadata,
   type ExportMetadata,
 } from '@/lib/export/metadata';
+import { EXPORT_SCALE_LIMITS, exportSizeLimits, largestExportSquare } from '@/lib/export/exportSizeLimits';
 import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import {
@@ -26,7 +27,6 @@ import {
   exportTargetDimensions,
   exportTargetValidationError,
   formatExportBytes,
-  MAX_EXPORT_SQUARE_EDGE,
   type ExportPreviewBackdrop,
   type ExportSizeTarget,
 } from '@/lib/export/workspace';
@@ -60,10 +60,10 @@ import {
 import { EXPORT_FORMAT_SET_COPY, exportDeliveryFormatLabel } from './exportFormatSetCopy';
 import { INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from './exportByteLimitModel';
 import {
-  editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
+  editExportQueue, exportNeedsDecision, exportRemainingIndices, fitExportQueue, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
   type ExportQueueAction, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportRecoveryAnnouncement } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportRecoveryAnnouncement, exportSizesMerged } from './exportWorkspaceCopy';
 import { planExportRemainingRevision } from './exportRemainingRevisionModel';
 import { EXPORT_REMAINING_REVISION_COPY } from './exportRemainingRevisionCopy';
 import { useExportPresetInventory } from './useExportPresetInventory';
@@ -253,6 +253,7 @@ export function ExportDialog({
   const [presetSaveNotice, setPresetSaveNotice] = useState('');
   const [squareSize, setSquareSize] = useState<number | undefined>();
   const [squareNotice, setSquareNotice] = useState<HeldClampNotice | null>(null);
+  const [limitNotice, setLimitNotice] = useState<HeldClampNotice | null>(null);
   const sizeGuard = useDraftSubmitGuard();
   const [samplePreview, setSamplePreview] = useState<string | null>(null);
   const pixelsCacheRef = useRef<{ key: string; pixels: PixelBuffer } | null>(null);
@@ -387,12 +388,10 @@ export function ExportDialog({
       repeatLongEdge: deepColor ? undefined : activeQueueItem.repeatLongEdge,
     };
   };
-  const applyQuickPreset = (saved: QuickExportPreset) => {
+  const applyQuickPreset = (preset: QuickExportPreset) => {
     if (exportAbortRef.current || !sourceIsCurrent(review)) return;
-    // An older preset can hold a square too large to save. Show the largest one; the stored preset stays as it is.
-    const oversized = saved.size.kind === 'square' && saved.size.pixels > MAX_EXPORT_SQUARE_EDGE ? saved.size.pixels : null;
-    const preset: QuickExportPreset = oversized === null ? saved : { ...saved, size: { kind: 'square', pixels: MAX_EXPORT_SQUARE_EDGE } };
-    setSquareNotice(oversized === null ? null : heldClampNotice(EXPORT_FLOW_COPY.square, oversized, MAX_EXPORT_SQUARE_EDGE, 'px'));
+    setSquareNotice(null);
+    setLimitNotice(null);
     const { scope, notice } = availableExportScope(preset.scope ?? 'document', hasSelection, activeLayerExportable);
     const scopedScale = scope === 'document' ? undefined : preset.scopedScale;
     const { documentWidth: width, documentHeight: height } = review.summary;
@@ -498,10 +497,41 @@ export function ExportDialog({
     : previewOwnsScopedDimensions
       ? displayedPreview.sourceHeight
       : null;
+  const sizeLimits = exportSizeLimits(scopedSourceWidth, scopedSourceHeight, deliveryFormats);
+  const largestSquare = largestExportSquare(deliveryFormats);
+  const chooseSquare = (edge: number) => {
+    setSquareSize(edge);
+    setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
+  };
+  // A saved preset, another format or another area can leave a size that cannot be saved. Settle it here, before
+  // anything shows or exports it, and say so; the stored preset stays as it is.
+  if (squareSize !== undefined && squareSize > largestSquare) {
+    setSquareNotice(heldClampNotice(EXPORT_FLOW_COPY.square, squareSize, largestSquare, 'px'));
+    chooseSquare(largestSquare);
+  } else if (sizeLimits) {
+    const fitted = fitExportQueue(queue, sizeLimits);
+    if (fitted !== queue) {
+      const longEdge = Math.max(scopedSourceWidth!, scopedSourceHeight!);
+      const past = queue.items.find((item) => item.scale > sizeLimits.maxScale);
+      const kept = Math.round(longEdge * sizeLimits.maxScale);
+      const asked = past ? Math.round(longEdge * past.scale) : kept;
+      const merged = queue.items.length - fitted.items.length;
+      if (asked !== kept || merged > 0) {
+        const notice = heldClampNotice(EXPORT_FLOW_COPY.longEdge, Math.max(asked, kept + 1), kept, 'px');
+        setLimitNotice(merged > 0 ? { ...notice, text: notice.text + ' ' + exportSizesMerged(merged + 1) } : notice);
+      }
+      setQueue(fitted);
+    }
+  }
+  const limitNote = squareSize !== undefined || deepColor ? null
+    : queue.items.map((item) => heldClampText(limitNotice, {
+      [EXPORT_FLOW_COPY.longEdge]: Math.round(Math.max(scopedSourceWidth ?? 0, scopedSourceHeight ?? 0) * item.scale),
+    })).find((text) => text !== null) ?? null;
   const widthSetDimensionsSettled = exportScope === 'document' || displayedPreview.status === 'ready' && previewOwnsScopedDimensions;
+  const widthSetMaxScale = (sizeLimits ?? EXPORT_SCALE_LIMITS).maxScale;
   const widthSetContext = useMemo<ExportWidthSetContext>(() => ({
     visit, review, queue, scope: exportScope, width: scopedSourceWidth, height: scopedSourceHeight,
-    fileName: exportFileName, format: exportFormat,
+    fileName: exportFileName, format: exportFormat, maxScale: widthSetMaxScale,
     unavailableReason: !sourceCurrent ? EXPORT_WIDTH_SET_OWNER_COPY.source
       : exporting ? EXPORT_WIDTH_SET_OWNER_COPY.pending
         : deepColor ? EXPORT_WIDTH_SET_OWNER_COPY.deep
@@ -509,7 +539,7 @@ export function ExportDialog({
     isLive: () => open && visit.active && mountedRef.current && sourceIsCurrent(review)
       && !exportAbortRef.current && !exporting && !deepColor && widthSetDimensionsSettled
       && scopedSourceWidth !== null && scopedSourceHeight !== null,
-  }), [visit, review, queue, exportScope, scopedSourceWidth, scopedSourceHeight, exportFileName, exportFormat,
+  }), [visit, review, queue, exportScope, scopedSourceWidth, scopedSourceHeight, exportFileName, exportFormat, widthSetMaxScale,
     sourceCurrent, exporting, deepColor, widthSetDimensionsSettled, open, sourceIsCurrent]);
   useLayoutEffect(() => {
     widthSetCommitRef.current = widthSetContext;
@@ -835,6 +865,8 @@ export function ExportDialog({
       return;
     }
     let canceled = false;
+    // Kept when the encode then fails: a WebP too large to write is settled by fitting the size, which needs these.
+    let readSize: Pick<ExportPreviewState, 'scope' | 'sourceGeneration' | 'sourceWidth' | 'sourceHeight'> | null = null;
     const previewController = new AbortController();
     const maxSourceEdge = Math.max(documentWidth ?? 0, documentHeight ?? 0);
     const sampledDocument = exportScope === 'document' && maxSourceEdge > EXPORT_PREVIEW_DETAIL_THRESHOLD;
@@ -945,6 +977,7 @@ export function ExportDialog({
             if (canceled || !sourceIsCurrent(review)) return;
             if (!pixels) throw new Error('The compositor did not return an export preview.');
             pixelsCacheRef.current = { key: pixelsKey, pixels };
+            readSize = { scope: exportScope, sourceGeneration: review.generation, sourceWidth: pixels.width, sourceHeight: pixels.height };
             const encodedSize = exportEncodedSize(pixels.width, pixels.height, previewOptions);
             needsThumbnail = Math.max(encodedSize.width, encodedSize.height) > EXPORT_PREVIEW_DETAIL_THRESHOLD;
             const result = await encodePreviewInWorker(pixels, previewOptions, previewController.signal, needsThumbnail ? thumbnail => {
@@ -1081,6 +1114,7 @@ export function ExportDialog({
           if (!canceled && requestId === previewRequestRef.current && sourceIsCurrent(review)) {
             setPreview({
               ...INITIAL_EXPORT_PREVIEW_STATE,
+              ...readSize,
               error: EXPORT_WORKSPACE_COPY.previewFailed,
               measurementNote: EXPORT_WORKSPACE_COPY.previewFailed,
               status: 'error',
@@ -1196,6 +1230,7 @@ export function ExportDialog({
     onBackgroundChange(delivery.authoredBackground);
     onQualityChange(preset.quality);
     setPreviewBackdrop(preset.previewBackdrop);
+    setLimitNotice(null);
     setQueue((current) => seedExportQueue(preset.sizes, current.nextId, delivery.included));
     setByteLimitDraft({ enabled: delivery.maxBytes !== null, value: delivery.maxBytes?.toString() ?? '',
       unit: 'bytes', editing: false, composing: false });
@@ -1512,8 +1547,10 @@ export function ExportDialog({
   ) : null;
   const queuePanel = {
     deepColor, documentId, error: displayedQueueError, open, queue, rows: queueRows, scaleInputRef,
+    limits: sizeLimits, limitNote,
     onEdit: (action: ExportQueueAction) => {
       if (deepColor) return;
+      setLimitNotice(null);
       setSquareSize(undefined);
       setQueue((current) => editExportQueue(current,
         action.type === 'scale' && exportScope !== 'document' ? { type: 'scale', scale: action.scale } : action));
@@ -1796,13 +1833,11 @@ export function ExportDialog({
 
                 {squareSize !== undefined ? <div className="text-[11px] text-secondary">
                   <div className="w-44">
-                    <DraftNumberInput label={EXPORT_FLOW_COPY.square} max={MAX_EXPORT_SQUARE_EDGE} min={1} step={1} value={squareSize}
+                    <DraftNumberInput label={EXPORT_FLOW_COPY.square} max={largestSquare} min={1} step={1} value={squareSize}
                       onClamp={(typed, committed) => setSquareNotice(heldClampNotice(EXPORT_FLOW_COPY.square, typed, committed, 'px'))}
                       onCommit={(value) => {
-                        const edge = Math.round(value);
                         setSquareNotice(null);
-                        setSquareSize(edge);
-                        setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
+                        chooseSquare(Math.round(value));
                       }} />
                   </div>
                   <ClampNotice text={heldClampText(squareNotice, { [EXPORT_FLOW_COPY.square]: squareSize })} />
