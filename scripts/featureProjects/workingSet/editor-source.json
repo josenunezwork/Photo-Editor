@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6246ed4ab251804dfe22eace7fc9943eefe9be5f",
-  "editorRevision": "6246ed4ab251804dfe22eace7fc9943eefe9be5f",
+  "qualifiedBase": "7836f5ab0cfe7c05ab065a79e256ffc93e8d99f4",
+  "editorRevision": "7836f5ab0cfe7c05ab065a79e256ffc93e8d99f4",
   "files": [
     {
       "path": "index.html",
@@ -16246,8 +16246,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "efb8cea2ffc8c9469c283de0fec045caf2b7de63f3b05ec7dd12a907e8001303",
-      "bytes": 114535
+      "sha256": "800cdbe0b5a306f0a76a6692a4d4bb4c90f473ef1f325a1da29907fbcc1d56fa",
+      "bytes": 114572
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
