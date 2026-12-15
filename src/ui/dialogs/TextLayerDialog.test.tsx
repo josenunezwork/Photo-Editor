@@ -39,6 +39,8 @@ vi.mock('@/ui/primitives', async (importOriginal) => {
 
 import { TextLayerDialog } from './TextLayerDialog';
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
+import { createDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 type TextLayerDialogProps = ComponentProps<typeof TextLayerDialog>;
@@ -138,6 +140,7 @@ function spin(name: string): HTMLInputElement {
 
 afterEach(() => {
   cleanup();
+  useEditorStore.getState().setDocument(null);
 });
 
 describe('TextLayerDialog', () => {
@@ -150,7 +153,7 @@ describe('TextLayerDialog', () => {
 
     expectFocusableRefusal(create, TEXT_LAYER_DIALOG_COPY.missingReason(false, true)!);
     await user.click(create);
-    fireEvent.submit(create.closest('form')!);
+    fireEvent.submit(create.form!);
     expect(onSubmit).not.toHaveBeenCalled();
 
     view.rerender(
@@ -201,7 +204,7 @@ describe('TextLayerDialog', () => {
     expectFocusableRefusal(create, 'Enter some text to create the layer.');
     expect(visibleReason('Enter some text to create the layer.')).toBeTruthy();
     await user.click(create);
-    fireEvent.submit(create.closest('form')!);
+    fireEvent.submit(create.form!);
     expect(onSubmit).not.toHaveBeenCalled();
 
     view.rerender(
@@ -211,7 +214,7 @@ describe('TextLayerDialog', () => {
     );
     create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
     expectFocusableRefusal(create, 'Enter some text to create the layer.');
-    fireEvent.submit(create.closest('form')!);
+    fireEvent.submit(create.form!);
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -441,5 +444,88 @@ describe('TextLayerDialog', () => {
     onOpenChange.mockClear();
     await user.click(screen.getByRole('button', { name: 'Close Add Text Layer dialog' }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('renders a live one-line typography preview that updates font, style, size, alignment, and contrast backdrop', () => {
+    const view = renderDialog(
+      createProps({
+        align: 'left',
+        bold: false,
+        color: '#f2f2f4',
+        content: '',
+        defaultContent: 'New text',
+        fontFamily: 'Inter, system-ui, sans-serif',
+        fontSize: 6,
+        italic: false,
+        letterSpacing: 0,
+        lineHeight: 1.25,
+      }),
+    );
+
+    const preview = screen.getByRole('region', { name: TEXT_LAYER_DIALOG_COPY.previewLabel });
+    const sample = preview.querySelector<HTMLElement>('[data-text-layer-preview-sample]')!;
+    expect(preview.getAttribute('data-preview-backdrop')).toBe('dark');
+    expect(preview.getAttribute('data-preview-placeholder')).toBe('true');
+    expect(sample.textContent).toBe('New text');
+    // Visual preview stays at or above the 11 px legibility floor even when fontSize is 6 px.
+    expect(sample.style.fontSize).toBe('11px');
+    expect(sample.style.fontWeight).toBe('400');
+    expect(sample.style.fontStyle).toBe('normal');
+
+    view.rerender(
+      <TooltipProvider>
+        <TextLayerDialog
+          {...createProps({
+            align: 'center',
+            bold: true,
+            color: '#1c1c1c',
+            content: 'Studio Ceramics\nSecond line',
+            fontFamily: 'Georgia, "Times New Roman", serif',
+            fontSize: 400,
+            italic: true,
+            letterSpacing: 4,
+            lineHeight: 1.5,
+          })}
+        />
+      </TooltipProvider>,
+    );
+
+    const updatedPreview = screen.getByRole('region', { name: TEXT_LAYER_DIALOG_COPY.previewLabel });
+    const updatedSample = updatedPreview.querySelector<HTMLElement>('[data-text-layer-preview-sample]')!;
+    expect(updatedPreview.getAttribute('data-preview-backdrop')).toBe('light');
+    expect(updatedPreview.getAttribute('data-preview-placeholder')).toBeNull();
+    // Single-line preview shows the first non-empty line and clamps display height to 44 px.
+    expect(updatedSample.textContent).toBe('Studio Ceramics');
+    expect(updatedSample.style.fontFamily).toContain('Georgia');
+    expect(updatedSample.style.fontSize).toBe('44px');
+    expect(updatedSample.style.fontWeight).toBe('700');
+    expect(updatedSample.style.fontStyle).toBe('italic');
+    expect(updatedSample.style.textAlign).toBe('center');
+    expect(updatedSample.style.letterSpacing).toBe('4px');
+    expect(updatedSample.style.color).toBe('rgb(28, 28, 28)');
+  });
+
+  it('uses the dialogParts header tile, document subtitle, unified toggle chrome, and pinned footer', () => {
+    useEditorStore.getState().setDocument(createDocument({ width: 960, height: 720, name: 'studio-ceramic' }));
+    renderDialog(createProps({ bold: true, italic: false }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Add Text Layer' });
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+    expect(screen.getByText('studio-ceramic · 960 × 720 px')).toBeTruthy();
+
+    const boldButton = screen.getByRole('button', { name: 'Turn bold text off' });
+    const italicButton = screen.getByRole('button', { name: 'Turn italic text on' });
+    expect(boldButton.getAttribute('data-state')).toBe('on');
+    expect(italicButton.getAttribute('data-state')).toBe('off');
+    expect(boldButton.className).toContain('control-segment');
+
+    // Numeric fields omit a left-side unit label span inside DraftNumberInput so columns stay aligned.
+    const size = spin(TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel);
+    expect(size.closest('label')?.querySelector('span')).toBeNull();
+
+    // Submit lives in the pinned footer outside the <form>, linked via HTML `form` attribute.
+    const submit = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
+    expect(submit.closest('form')).toBeNull();
+    expect(submit.form).toBeInstanceOf(HTMLFormElement);
   });
 });
