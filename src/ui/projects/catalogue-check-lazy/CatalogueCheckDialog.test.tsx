@@ -81,3 +81,61 @@ it('names the dialog Find Outliers, shows counts as chips and selects everything
   await user.click(screen.getByRole('button', { name: COPY.selectAll(2) }));
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
 });
+
+it('uses dialogParts header tile, subtitle, content sizing, non-close initial focus, and zero bg-border bars', async () => {
+  const user = userEvent.setup();
+  vi.mocked(checkCatalogue).mockResolvedValue({
+    checked: 3,
+    different: 1,
+    findings: [{ kind: 'background', ids: ['a'] }],
+  });
+  render(<TooltipProvider><CatalogueCheckDialog project={project} onClose={vi.fn()} onSelect={vi.fn()}
+    onMakeConsistent={vi.fn()} /></TooltipProvider>);
+
+  const dialog = screen.getByRole('dialog', { name: COPY.title });
+  expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+  expect(screen.getByText('Catalogue · 3 photos')).toBeTruthy();
+  expect(dialog.className).toContain('max-h-[min(820px,calc(100vh-96px))]');
+  expect(dialog.className).not.toContain(' h-[min(820px');
+
+  // Initial focus lands on the active Storefront view radio, never on the header × close button.
+  const storefrontRadio = screen.getByRole('radio', { name: COPY.storefront });
+  expect(document.activeElement).toBe(storefrontRadio);
+  expect(document.activeElement?.getAttribute('aria-label')).not.toMatch(/Close/i);
+
+  // Storefront grid and sticky bar drop bg-border and bg-panel.
+  const storefrontList = dialog.querySelector('[data-catalogue-storefront]');
+  expect(storefrontList?.className).not.toContain('bg-border');
+  expect(dialog.querySelector('.bg-panel')).toBeNull();
+
+  // Semantic tinted status chips replace recessed bg-input chips.
+  const matchChip = await screen.findByText(COPY.matchChip(2));
+  const standOutChip = screen.getByText(COPY.standOutChip(1));
+  expect(matchChip.className).toContain('bg-success-surface');
+  expect(standOutChip.className).toContain('bg-warn-surface');
+  expect(matchChip.className).not.toContain('bg-input');
+
+  // Findings list drops bg-border and uses quiet/tinted group buttons.
+  Object.assign(screen.getByRole('region', { name: COPY.storefront }).parentElement?.parentElement ?? {}, { scrollTo: vi.fn() });
+  await user.click(screen.getByRole('radio', { name: COPY.findings }));
+  const group = screen.getByRole('region', { name: new RegExp(COPY.groups.background) });
+  expect(group.querySelector('ul')?.className).not.toContain('bg-border');
+  expect(within(group).getByRole('button', { name: COPY.select }).className).not.toContain('border-control');
+  expect(within(group).getByRole('button', { name: COPY.makeConsistent }).className).toContain('bg-accent-surface');
+});
+
+it('shows DialogEmptyState in Findings when no photos stand out', async () => {
+  const user = userEvent.setup();
+  vi.mocked(checkCatalogue).mockResolvedValue({ checked: 3, different: 0, findings: [] });
+  render(<TooltipProvider><CatalogueCheckDialog project={project} onClose={vi.fn()} onSelect={vi.fn()}
+    onMakeConsistent={vi.fn()} /></TooltipProvider>);
+
+  await screen.findByText(COPY.match);
+  Object.assign(screen.getByRole('region', { name: COPY.storefront }).parentElement?.parentElement ?? {}, { scrollTo: vi.fn() });
+  await user.click(screen.getByRole('radio', { name: COPY.findings }));
+
+  const findingsRegion = screen.getByRole('region', { name: COPY.findings });
+  expect(within(findingsRegion).getByText(COPY.noFindings)).toBeTruthy();
+  expect(findingsRegion.querySelector('.rounded-full.bg-accent-surface')).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.close }).className).toContain('bg-action');
+});
