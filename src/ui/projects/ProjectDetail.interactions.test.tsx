@@ -104,14 +104,14 @@ describe('Project Detail view controls', () => {
     const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);
     const current = renderDetail(shown);
     expect(screen.queryByRole('slider', { name: PROJECT_GRID_COPY.size })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: PROJECT_GRID_COPY.square })).toBeNull();
+    expect(screen.queryByRole('switch', { name: PROJECT_GRID_COPY.square })).toBeNull();
     const viewButton = screen.getByRole('button', { name: PROJECT_GRID_COPY.view });
     await user.click(viewButton);
     const view = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
     const size = view.getByRole('slider', { name: PROJECT_GRID_COPY.size });
     expect(size.getAttribute('aria-valuenow')).toBe('1');
     fireEvent.keyDown(size, { key: 'ArrowRight' });
-    await user.click(view.getByRole('checkbox', { name: PROJECT_GRID_COPY.square }));
+    await user.click(view.getByRole('switch', { name: PROJECT_GRID_COPY.square }));
     expect(readProjectGridView(shown.id)).toMatchObject({ size: 2, square: true });
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.view })).toBeNull();
@@ -122,7 +122,7 @@ describe('Project Detail view controls', () => {
     await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.view }));
     const restored = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
     expect(restored.getByRole('slider', { name: PROJECT_GRID_COPY.size }).getAttribute('aria-valuenow')).toBe('2');
-    expect((restored.getByRole('checkbox', { name: PROJECT_GRID_COPY.square }) as HTMLInputElement).checked).toBe(true);
+    expect((restored.getByRole('switch', { name: PROJECT_GRID_COPY.square }) as HTMLInputElement).checked).toBe(true);
   });
 
   it('shows the shortcut hints on hover, focus and activation', async () => {
