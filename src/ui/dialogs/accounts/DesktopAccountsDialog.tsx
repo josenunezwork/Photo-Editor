@@ -12,10 +12,11 @@ import {
 } from 'react';
 import { clsx } from 'clsx';
 import {
-  CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Loader2, Lock, LogIn, SquareTerminal, WifiOff, type LucideIcon,
+  ChevronDown, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Loader2, Lock, LogIn, SquareTerminal, UserRoundCog, WifiOff, type LucideIcon,
 } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import type {
@@ -34,12 +35,13 @@ import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, ty
 const DESKTOP_KEY_PROVIDERS: typeof CONTRACT_KEY_PROVIDERS = Object.freeze(['openai', 'gemini'] as const);
 const DESKTOP_ACCOUNT_CLIS: typeof CONTRACT_ACCOUNT_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy'] as const);
 
-const BUTTON = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`;
+const BUTTON = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40`;
 const DANGER_BUTTON = `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 rounded border border-danger bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40`;
 // The Forget question's two buttons own the first Escape (Dialog lets a control marked this way keep it), so Escape
 // answers Keep instead of closing the whole dialog.
 const OWNS_ESCAPE = { [DRAFT_ACTIVE_ATTRIBUTE]: 'true' } as const;
-const FIELD = 'focus-ring h-7 min-w-0 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary placeholder:text-muted';
+// Filled, not recessed (docs/design/dialog-language.md): no border at rest, the fill lifts on hover.
+const FIELD = 'focus-ring h-8 min-w-0 flex-1 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 // Glyphs sit beside the words, never instead of them: each is hidden from screen readers and the sentence stays visible.
 function Glyph({ icon: Icon, name, className }: Readonly<{ icon: LucideIcon; name: string; className?: string }>) {
   return <Icon aria-hidden="true" focusable="false" data-accounts-icon={name} size={14} strokeWidth={2}
@@ -55,7 +57,7 @@ function cliGlyph(cli: DesktopAccountCli): readonly [LucideIcon, string] {
   return cli.signedIn === 'yes' ? [CircleCheck, 'signed-in'] : cli.signedIn === 'no' ? [LogIn, 'sign-in'] : [CircleHelp, 'cant-tell'];
 }
 
-const ROW = 'grid gap-1 border-t border-border py-2 first:border-t-0';
+const ROW = 'grid gap-1 border-t border-hairline py-2.5 first:border-t-0';
 // What the dialog focuses once its rows are in place: the first control that is there and enabled, in reading order.
 const USEFUL_CONTROL = 'button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]), select:not([disabled]), summary';
 // Beside its glyph a status shows only what the glyph does not say ("Ends in 1234" by the key, "Signed in" by the
@@ -116,7 +118,7 @@ export function DesktopAccountsDialog({
   const readiness = setup === null ? null : plannerReadiness(setup.planner, clis, keyTests);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={COPY.title} description={COPY.description}
+    <Dialog open={open} onOpenChange={onOpenChange} title={COPY.title} description={COPY.description} icon={UserRoundCog} tone="ask"
       surfaceWidthClass="w-[min(620px,calc(100vw-32px))]" initialFocusRef={bodyRef as RefObject<HTMLElement>}>
       <div ref={bodyRef} tabIndex={-1} className="grid gap-4 pt-2 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
         {readiness !== null && setup !== null ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
@@ -145,9 +147,9 @@ export function DesktopAccountsDialog({
 export default DesktopAccountsDialog;
 
 function Section({ heading, id, glyph, children }: Readonly<{ heading: string; id: string; glyph?: ReactNode; children: ReactNode }>) {
-  return <section aria-labelledby={id} className="grid gap-1" data-accounts-section={id}>
-    <h3 id={id} className="flex items-center gap-1.5 text-[11px] font-medium text-primary">{glyph}{heading}</h3>
-    <div className="grid">{children}</div>
+  return <section aria-labelledby={id} className="grid gap-1.5" data-accounts-section={id}>
+    <h3 id={id} className={clsx('flex items-center gap-1.5', DIALOG_SECTION_LABEL_CLASS)}>{glyph}{heading}</h3>
+    <div className="grid rounded-floating bg-control-fill px-3 ring-1 ring-inset ring-hairline">{children}</div>
   </section>;
 }
 
@@ -277,9 +279,9 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
     {saved && setup !== null ? <div className="flex items-start gap-2">
       <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} disabled={busy !== null}
-        className={clsx('focus-ring mt-0.5 h-3.5 w-6 shrink-0 rounded-full border border-border transition-colors duration-150 ease-pro', allowed ? 'bg-[var(--accent)]' : 'bg-input')}
+        className={clsx('focus-ring mt-px h-[18px] w-[30px] shrink-0 rounded-full p-0.5 transition-colors duration-150 ease-pro disabled:opacity-40', allowed ? 'bg-accent' : 'bg-control-track')}
         onClick={event => void toggle(event)}>
-        <span aria-hidden="true" className={clsx('block h-2.5 w-2.5 rounded-full bg-white transition-transform duration-150 ease-pro', allowed ? 'translate-x-2.5' : 'translate-x-0')} />
+        <span aria-hidden="true" className={clsx('block h-3.5 w-3.5 rounded-full bg-white shadow-thumb transition-transform duration-150 ease-pro', allowed ? 'translate-x-3' : 'translate-x-0')} />
       </button>
       <span className="leading-4">{COPY.keyUse}{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
@@ -360,11 +362,14 @@ function EngineSection({ setup, actions, onSetup, onRecheck, clis, confirmed }: 
     <div className={ROW}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <label htmlFor={selectId} className="w-28 shrink-0 text-primary">{COPY.plannerLabel}</label>
-        <select id={selectId} className={FIELD} value={setup.planner.chosen ?? ''} onChange={event => void pick(event)}
-          aria-invalid={confirmed ? undefined : true} data-planner-confirmed={confirmed ? 'true' : 'false'}>
-          {setup.planner.chosen === null ? <option value="" disabled>{COPY.plannerNone}</option> : null}
-          {setup.planner.choices.map(choice => <option key={choice} value={choice}>{plannerLabel(choice, clis)}</option>)}
-        </select>
+        <span className="relative flex min-w-0 flex-1">
+          <select id={selectId} className={clsx(FIELD, 'appearance-none pr-7')} value={setup.planner.chosen ?? ''} onChange={event => void pick(event)}
+            aria-invalid={confirmed ? undefined : true} data-planner-confirmed={confirmed ? 'true' : 'false'}>
+            {setup.planner.chosen === null ? <option value="" disabled>{COPY.plannerNone}</option> : null}
+            {setup.planner.choices.map(choice => <option key={choice} value={choice}>{plannerLabel(choice, clis)}</option>)}
+          </select>
+          <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+        </span>
       </div>
     </div>
     <div className={ROW} data-engine-sandbox={setup.sandbox}>
@@ -421,7 +426,7 @@ function PlannerNotice({ readiness, clis, canCheck, checking, actions, onCheck, 
   };
   const reason = readiness.kind === 'unconfirmed' ? readiness.reason : 'none';
   return <div role="status" data-planner-notice={reason}
-    className="grid gap-2 rounded border border-[var(--warn-border)] bg-[var(--warn-surface)] px-3 py-2 text-primary">
+    className="grid gap-2 rounded-floating bg-warn-surface px-3 py-2.5 text-primary ring-1 ring-inset ring-warn-border">
     <p className="flex items-start gap-1.5"><Glyph icon={CircleAlert} name="planner-unconfirmed" className="mt-0.5 text-[var(--warn)]" />
       <span className="min-w-0 flex-1">{line}</span></p>
     <div className="flex flex-wrap items-center gap-2">
