@@ -76,7 +76,9 @@ function TestConfirmDialog({
   );
 }
 
-vi.mock('@/ui/primitives', () => ({
+vi.mock('@/ui/primitives', async () => ({
+  Dropdown: (await import('@/ui/primitives/Dropdown')).Dropdown,
+  IconButton: (await import('@/ui/primitives/IconButton')).IconButton,
   ConfirmDialog: TestConfirmDialog,
   Dialog: TestDialog,
   DialogButtons: ({
@@ -135,6 +137,12 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
+
+/** The row's secondary actions live in its "…" menu: open it, then choose the item. */
+async function chooseFromMenu(user: ReturnType<typeof userEvent.setup>, name: string | RegExp, project = 'Campaign'): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'More actions for ' + project }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
 
 const originalLibraryActions = {
   addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -271,20 +279,19 @@ describe('ProjectPanel Delete project while busy', () => {
     useLibraryStore.setState({ projects: [campaign] });
     const user = userEvent.setup();
     render(<ProjectPanel />);
-    const remove = screen.getByRole('button', { name: 'Delete project Campaign' });
+    const trigger = screen.getByRole('button', { name: 'More actions for Campaign' });
 
-    await user.click(window.document.querySelector('[data-project-export-all="project-1"]') as HTMLButtonElement);
+    await chooseFromMenu(user, 'Export all documents in Campaign');
     await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledTimes(1));
 
-    const busyDelete = screen.getByRole('button', { name: 'Delete project Campaign — ' + PROJECT_BUSY_REFUSAL }) as HTMLButtonElement;
-    expect(busyDelete).toBe(remove);
-    expect(busyDelete.disabled).toBe(false);
+    await user.click(trigger);
+    const busyDelete = await screen.findByRole('menuitem', { name: 'Delete project Campaign, unavailable: ' + PROJECT_BUSY_REFUSAL });
     expect(busyDelete.getAttribute('aria-disabled')).toBe('true');
-    busyDelete.focus();
     await user.click(busyDelete);
-    expect(window.document.activeElement).toBe(busyDelete);
     expect(screen.queryByRole('alertdialog', { name: 'Delete Project' })).toBeNull();
     expect(deleteProject).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(window.document.activeElement).toBe(trigger));
 
     let pending = 2;
     while (pending > 0) {
@@ -294,8 +301,7 @@ describe('ProjectPanel Delete project while busy', () => {
       act(() => settle?.(new File(['x'], 'out.png', { type: 'image/png' })));
       pending -= 1;
     }
-    await waitFor(() => expect(busyDelete.getAttribute('aria-disabled')).toBeNull());
-    await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
+    await chooseFromMenu(user, 'Delete project Campaign');
     expect(screen.getByRole('alertdialog', { name: 'Delete Project' })).toBeTruthy();
   });
 
@@ -306,7 +312,7 @@ describe('ProjectPanel Delete project while busy', () => {
     useLibraryStore.setState({ projects: [campaign] });
     const user = userEvent.setup();
     render(<ProjectPanel />);
-    await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
+    await chooseFromMenu(user, 'Delete project Campaign');
     const dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
     const lease = claimProjectVersionWorkLease();
     expect(lease).not.toBeNull();

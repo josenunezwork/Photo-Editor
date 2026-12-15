@@ -73,7 +73,9 @@ function TestConfirmDialog({
   );
 }
 
-vi.mock('@/ui/primitives', () => ({
+vi.mock('@/ui/primitives', async () => ({
+  Dropdown: (await import('@/ui/primitives/Dropdown')).Dropdown,
+  IconButton: (await import('@/ui/primitives/IconButton')).IconButton,
   ConfirmDialog: TestConfirmDialog,
   Dialog: TestDialog,
   DialogButtons: ({
@@ -132,6 +134,12 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
+
+/** The row's secondary actions live in its "…" menu: open it, then choose the item. */
+async function chooseFromMenu(user: ReturnType<typeof userEvent.setup>, name: string | RegExp, project = 'Campaign'): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'More actions for ' + project }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
 
 const originalLibraryActions = {
   addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -270,7 +278,7 @@ describe('ProjectPanel Remove from project while busy', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
     const remove = screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' });
-    await user.click(screen.getByRole('button', { name: 'Add current document to Campaign' }));
+    await chooseFromMenu(user, 'Add current document to Campaign');
     await waitFor(() => expect(mocks.addCurrentDocument).toHaveBeenCalledTimes(1));
     remove.focus();
     const busyRemove = screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign — ' + PROJECT_BUSY_REFUSAL }) as HTMLButtonElement;

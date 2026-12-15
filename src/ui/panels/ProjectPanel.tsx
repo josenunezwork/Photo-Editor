@@ -3,7 +3,7 @@ import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
-import { Download, ExternalLink, FolderKanban, FolderPlus, History, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
+import { Ellipsis, ExternalLink, FolderKanban, FolderPlus, ImagePlus, StickyNote, Trash2, X } from 'lucide-react';
 
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
@@ -21,7 +21,8 @@ import { ProjectCreateDialog } from '@/ui/projects/ProjectCreateDialog';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { useProjectRenameWorkflow } from '@/ui/projects/useProjectRenameWorkflow';
 import { ProjectRenameDialog } from '@/ui/projects/ProjectRenameDialog';
-import { ConfirmDialog, Tooltip } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, IconButton, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, type DialogFact } from '@/ui/primitives/dialogParts';
 import { downloadBlob } from '@/lib/export/encode';
 import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
@@ -395,6 +396,52 @@ export function ProjectPanel() {
     }
   };
 
+  // The row's secondary actions. Each keeps the accessible name its icon button had; a
+  // refused one is a disabled item whose reason the kit appends to its name. Items that
+  // open a dialog remember the "…" trigger as the opener, so focus returns to it.
+  const overflowTrigger = (projectId: string): HTMLButtonElement | null =>
+    window.document.querySelector<HTMLButtonElement>('[data-project-overflow="' + projectId + '"]');
+  const overflowItems = (project: LibraryProject, linkedRef: LibraryDocumentRef | undefined, stale: boolean): DropdownItem[] => {
+    const empty = project.documents.length === 0;
+    const items: DropdownItem[] = [{
+      label: 'Add current document to ' + project.name,
+      disabled: !canAddCurrent,
+      disabledReason: canAddCurrent ? undefined : (working ? PROJECT_BUSY_REFUSAL : PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL),
+      onSelect: () => { if (!working) void handleAddCurrent(project); },
+    }];
+    if (linkedRef) {
+      items.push({
+        label: 'Save a new version of ' + linkedRef.title,
+        disabled: stale || working,
+        disabledReason: working ? PROJECT_BUSY_REFUSAL : undefined,
+        managesFocusOnClose: true,
+        onSelect: () => {
+          const opener = overflowTrigger(project.id);
+          rememberDialogOpener(opener);
+          if (!working && opener) versionSave.begin(project, linkedRef, opener);
+        },
+      });
+    }
+    items.push({
+      label: PROJECT_BATCH_EXPORT_COPY.label(project.name),
+      disabled: working || empty,
+      disabledReason: working ? PROJECT_BUSY_REFUSAL : (empty ? PROJECT_NO_DOCUMENTS_REFUSAL : undefined),
+      onSelect: () => { if (!working) void handleExportAll(project); },
+    }, { label: '-' }, {
+      label: 'Rename project ' + project.name,
+      disabled: rename.busy,
+      managesFocusOnClose: true,
+      onSelect: () => { rememberDialogOpener(overflowTrigger(project.id)); rename.begin(project.id, project.name); },
+    }, {
+      label: 'Delete project ' + project.name,
+      disabled: working,
+      disabledReason: working ? PROJECT_BUSY_REFUSAL : undefined,
+      managesFocusOnClose: true,
+      onSelect: () => { rememberDialogOpener(overflowTrigger(project.id)); if (!documentWorkBusy()) setDeleteTarget(project); },
+    });
+    return items;
+  };
+
   return (
     <div className="flex min-h-0 flex-col gap-3 p-3" data-project-panel="true" id="project-panel" ref={batchExport.hostRef}>
       <ProjectDeletionNotice />
@@ -494,71 +541,17 @@ export function ProjectPanel() {
                     <FolderKanban aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                 </Tooltip>
-                <Tooltip content={canAddCurrent ? 'Add the current document' : (working ? PROJECT_BUSY_REFUSAL : 'Open a document to add it')} side="left">
-                  <button
-                    aria-label={refusedProjectControlName('Add current document to ' + project.name, canAddCurrent ? null : (working ? PROJECT_BUSY_REFUSAL : PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL))}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                    data-project-add-document={project.id}
-                    aria-disabled={(hasAddableDocument && working) || undefined}
-                    disabled={!hasAddableDocument}
-                    onClick={() => { if (!working) void handleAddCurrent(project); }}
-                    type="button"
-                  >
-                    <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </Tooltip>
-                {linkedRef ? (
-                  <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Save the current document as a new version'} side="left">
-                    <button
-                      aria-label={refusedProjectControlName('Save a new version of ' + linkedRef.title, working ? PROJECT_BUSY_REFUSAL : null)}
-                      className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                      data-project-save-version={project.id}
-                      aria-disabled={(working && !stale) || undefined}
-                      disabled={stale}
-                      onClick={event => { if (!working) versionSave.begin(project, linkedRef, event.currentTarget); }}
-                      type="button"
-                    >
-                      <History aria-hidden="true" className="h-3.5 w-3.5" />
-                    </button>
-                  </Tooltip>
-                ) : null}
-                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : PROJECT_BATCH_EXPORT_COPY.tooltip)} side="left">
-                  <button
-                    aria-label={refusedProjectControlName(PROJECT_BATCH_EXPORT_COPY.label(project.name), working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : null))}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                    data-project-export-all={project.id}
-                    aria-disabled={(working && project.documents.length > 0) || undefined}
-                    disabled={project.documents.length === 0}
-                    onClick={() => { if (!working) void handleExportAll(project); }}
-                    type="button"
-                  >
-                    <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </Tooltip>
-                <Tooltip content={'Rename ' + project.name} side="left">
-                  <button
-                    aria-label={'Rename project ' + project.name}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                    data-project-rename={project.id}
-                    disabled={rename.busy}
-                    onClick={() => rename.begin(project.id, project.name)}
-                    type="button"
-                  >
-                    <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </Tooltip>
-                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Delete ' + project.name} side="left">
-                  <button
-                    aria-label={refusedProjectControlName('Delete project ' + project.name, working ? PROJECT_BUSY_REFUSAL : null)}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:border-transparent aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary"
-                    data-project-delete={project.id}
-                    aria-disabled={working || undefined}
-                    onClick={() => { if (!documentWorkBusy()) setDeleteTarget(project); }}
-                    type="button"
-                  >
-                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </Tooltip>
+                <Dropdown
+                  align="end"
+                  items={overflowItems(project, linkedRef, stale)}
+                  trigger={
+                    <IconButton data-project-overflow={project.id} label={'More actions for ' + project.name} size="sm">
+                      <Ellipsis aria-hidden="true" className="h-4 w-4" />
+                    </IconButton>
+                  }
+                  triggerTooltip="More actions"
+                  triggerTooltipSide="left"
+                />
                 </div>
               </div>
               {stale ? <div className="px-2.5"><ProjectPhotoConflictLink /></div> : null}
