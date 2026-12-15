@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6773140b44b00c28a9a9750ebb5d0a5983f52a12",
-  "editorRevision": "6773140b44b00c28a9a9750ebb5d0a5983f52a12",
+  "qualifiedBase": "9e4c7989d3f542d00b07c197cdb0928c94bf3041",
+  "editorRevision": "9e4c7989d3f542d00b07c197cdb0928c94bf3041",
   "files": [
     {
       "path": "index.html",
@@ -15501,8 +15501,8 @@
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.tsx",
-      "sha256": "c3f855a9ef17770919583d3f8ba817d36de2eb3f12dbf5fa444699c527ccf9d8",
-      "bytes": 12182
+      "sha256": "f8b32dad67722a3d4a3da28baa0ab81a2fcca046e488df985a905ad499beee6e",
+      "bytes": 11207
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
@@ -18051,8 +18051,8 @@
     },
     {
       "path": "src/ui/projects/ScheduleRunDialog.tsx",
-      "sha256": "b1d9c85a1d5ec3dcd2731c0364672eca0128da30c907f9a98e26d3142d283db3",
-      "bytes": 27699
+      "sha256": "f30be6ca5577a3f12d776fd659b637be321f383304817b571a116a3b8c55d7aa",
+      "bytes": 27742
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
