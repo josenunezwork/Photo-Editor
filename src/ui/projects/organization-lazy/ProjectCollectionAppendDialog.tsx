@@ -55,7 +55,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
     {selecting ? <>
       <label htmlFor={searchId} className="block text-[12px] text-secondary">{COPY.search}</label>
       <input id={searchId} type="search" maxLength={512} value={query} readOnly={!drafting} placeholder={COPY.searchPlaceholder}
-        className="focus-ring h-9 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
+        className="focus-ring h-9 w-full rounded-floating bg-control-fill px-2.5 text-[12px] text-primary"
         onChange={event => { setQuery(event.currentTarget.value); setPage(0); }}
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={event => {
@@ -65,7 +65,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
         <legend className="mb-2 text-[12px] text-secondary">{COPY.destinations}</legend>
         <div className="max-h-64 space-y-2 overflow-y-auto overscroll-contain">
           {visible.map(choice => <label key={choice.id}
-            className="flex items-start gap-2 rounded border border-border bg-input p-2 text-[12px] text-primary hover:bg-hover has-[:checked]:border-accent">
+            className="flex items-start gap-2 rounded-floating bg-control-fill p-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover has-[:checked]:bg-accent-surface has-[:checked]:ring-1 has-[:checked]:ring-accent">
             <input type="radio" name={searchId} value={choice.id} checked={shown.destination?.id === choice.id}
               disabled={!choice.eligible} className="focus-ring mt-1 accent-[var(--accent)]"
               onChange={event => {
@@ -91,10 +91,10 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
         <button type="button" disabled={!drafting || currentPage === pages - 1} className={SECONDARY} onClick={() => setPage(currentPage + 1)}>{COPY.next}</button>
       </div> : null}
     </> : null}
-    {shown.destination ? <div className="space-y-1 rounded border border-accent bg-accent-surface p-2 text-[12px] text-primary [overflow-wrap:anywhere]">
+    {shown.destination ? <div className="space-y-1 rounded-floating bg-accent-surface p-2.5 ring-1 ring-accent text-[12px] text-primary [overflow-wrap:anywhere]">
       <p>{COPY.review(shown.destination.name, shown.count, shown.destination.count)}</p>
       <details className="text-secondary"><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.identity(shown.destination.id)}</p></details>
-    </div> : shown.target ? <div className="space-y-1 rounded border border-border bg-input p-2 text-[12px] text-primary [overflow-wrap:anywhere]">
+    </div> : shown.target ? <div className="space-y-1 rounded-floating bg-control-fill p-2.5 text-[12px] text-primary [overflow-wrap:anywhere]">
       <p>{COPY.reviewedDestination(shown.target.name)}</p>
       <details className="text-secondary"><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.identity(shown.target.id)}</p></details>
     </div> : null}
