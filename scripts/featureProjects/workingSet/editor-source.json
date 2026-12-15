@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "65fece3b08b8a8b539da49350425e0ca7168989d",
-  "editorRevision": "65fece3b08b8a8b539da49350425e0ca7168989d",
+  "qualifiedBase": "1aa51efe1b8b35dfef3637754a23d90d9831264e",
+  "editorRevision": "1aa51efe1b8b35dfef3637754a23d90d9831264e",
   "files": [
     {
       "path": "index.html",
@@ -16591,8 +16591,8 @@
     },
     {
       "path": "src/ui/panels/channel-mixer-review-lazy/ChannelMixerReview.tsx",
-      "sha256": "4359c0cba4a94b85ef4955f9116d77040d317ceb91f40383279221ee68b8dd39",
-      "bytes": 15572
+      "sha256": "19c88132ea3f84eaecec0fa99e6cf7ef74f1cccec63927a746f6c6f88ddf4467",
+      "bytes": 20588
     },
     {
       "path": "src/ui/panels/channel-mixer-review-lazy/channelMixerReviewApply.ts",
@@ -16736,8 +16736,8 @@
     },
     {
       "path": "src/ui/panels/effect-settings-reuse-lazy/EffectSettingsReuse.tsx",
-      "sha256": "d3355a98c69f7b1437ba4b63c73cdfc084be82a9d36e5227b120874634da26f8",
-      "bytes": 19046
+      "sha256": "f15a597f47b2410fde3c4a279113388472d9b93eeb2ad6281dcc71ce32de9c65",
+      "bytes": 22808
     },
     {
       "path": "src/ui/panels/effect-settings-reuse-lazy/effectSettingsReuseApply.ts",
@@ -17486,8 +17486,8 @@
     },
     {
       "path": "src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx",
-      "sha256": "61df96e104c736012ad46e7f56943c5af584ee47ab84d7c9f9dc056d03f30452",
-      "bytes": 9354
+      "sha256": "09f2c4ee969135b5de851f26ecffd78d8bd86a92e3378e2fe6b3b46fcbcb5d35",
+      "bytes": 13865
     },
     {
       "path": "src/ui/panels/text-format-lazy/textFormatCopy.ts",
@@ -19721,8 +19721,8 @@
     },
     {
       "path": "src/ui/projects/version-review-lazy/ProjectVersionReviewDialog.tsx",
-      "sha256": "8a4eaea287fd861cae00942eeb5b5ab3fd53aa292d44d2d8286ac8485fc4b976",
-      "bytes": 19741
+      "sha256": "c0a38ac98f50b6fc7bce170aadce52e9d7403d6c495fb4ae90d2f8113b8fdbb4",
+      "bytes": 21954
     },
     {
       "path": "src/ui/projects/version-review-lazy/originalVersionPreview.ts",
