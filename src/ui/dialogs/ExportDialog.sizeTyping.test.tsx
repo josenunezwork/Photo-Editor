@@ -95,7 +95,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); localStorage.clear(); });
 
-const MAX_EXPORT_SQUARE_EDGE = largestExportSquare({ formats: ['jpeg'] });
+const MAX_EXPORT_SQUARE_EDGE = largestExportSquare(['jpeg']);
 const squareField = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: EXPORT_FLOW_COPY.square });
 const exportButton = () => screen.getByRole<HTMLButtonElement>('button', { name: exportSelectedActionLabel(1) });
 

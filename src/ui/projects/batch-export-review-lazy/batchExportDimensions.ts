@@ -18,8 +18,7 @@ interface PlannedOutput {
 
 export function plannedBatchExportOutput(width: number, height: number, settings: BatchExportSettings): PlannedOutput {
   const target = resolveBatchExportLongEdgePx(settings);
-  // A file size limit may lower the quality, so only an uncapped export is sure to be lossless.
-  const limit = longestExportSide({ formats: [settings.format], quality: settings.maxFileKb === undefined ? settings.quality / 100 : undefined });
+  const limit = longestExportSide([settings.format]);
   const longEdge = Math.max(width, height);
   const formatLimited = longEdge > limit && (target === null || target > limit);
   const cap = formatLimited ? limit : target;

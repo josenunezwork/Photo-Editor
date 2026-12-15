@@ -12,7 +12,7 @@ import {
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
-import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -197,7 +197,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         });
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const size: FittedExportSize = reduceToFit
-          ? fitExportSize(pixels.width, pixels.height, { scale, squareSize }, { formats: [format], quality }) : { scale, squareSize };
+          ? fitExportSize(pixels.width, pixels.height, { scale, squareSize }, [format]) : { scale, squareSize };
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
         const options = exportEncodeOptions({ background, format, metadata, metadataPolicy, preset, quality, resize, scale: size.scale, squareSize: size.squareSize }, currentDocument.dpi);
@@ -350,8 +350,10 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           receiptStatus: 'prepared' as const,
           width: outputWidth,
         });
-      } catch {
+      } catch (error) {
         if (unpublishedPreviewUrl) URL.revokeObjectURL(unpublishedPreviewUrl);
+        // The caller can act on this one, so it gets the reason instead of a bare "could not be prepared".
+        if (isWebpSizeRefusal(error)) throw error;
         return null;
       }
     };

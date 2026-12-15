@@ -63,7 +63,7 @@ import {
   editExportQueue, exportNeedsDecision, exportRemainingIndices, fitExportQueue, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
   type ExportQueueAction, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportRecoveryAnnouncement } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportRecoveryAnnouncement, exportSizesMerged } from './exportWorkspaceCopy';
 import { planExportRemainingRevision } from './exportRemainingRevisionModel';
 import { EXPORT_REMAINING_REVISION_COPY } from './exportRemainingRevisionCopy';
 import { useExportPresetInventory } from './useExportPresetInventory';
@@ -497,9 +497,8 @@ export function ExportDialog({
     : previewOwnsScopedDimensions
       ? displayedPreview.sourceHeight
       : null;
-  const sizeEncoding = { formats: deliveryFormats, quality: exportQuality };
-  const sizeLimits = exportSizeLimits(scopedSourceWidth, scopedSourceHeight, sizeEncoding);
-  const largestSquare = largestExportSquare(sizeEncoding);
+  const sizeLimits = exportSizeLimits(scopedSourceWidth, scopedSourceHeight, deliveryFormats);
+  const largestSquare = largestExportSquare(deliveryFormats);
   const chooseSquare = (edge: number) => {
     setSquareSize(edge);
     setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
@@ -513,10 +512,14 @@ export function ExportDialog({
     const fitted = fitExportQueue(queue, sizeLimits);
     if (fitted !== queue) {
       const longEdge = Math.max(scopedSourceWidth!, scopedSourceHeight!);
-      const past = queue.items.find((item, index) => fitted.items[index]!.scale !== item.scale)!;
-      const asked = Math.round(longEdge * past.scale);
-      const kept = Math.round(longEdge * fitted.items[queue.items.indexOf(past)]!.scale);
-      if (asked !== kept) setLimitNotice(heldClampNotice(EXPORT_FLOW_COPY.longEdge, asked, kept, 'px'));
+      const past = queue.items.find((item) => item.scale > sizeLimits.maxScale);
+      const kept = Math.round(longEdge * sizeLimits.maxScale);
+      const asked = past ? Math.round(longEdge * past.scale) : kept;
+      const merged = queue.items.length - fitted.items.length;
+      if (asked !== kept || merged > 0) {
+        const notice = heldClampNotice(EXPORT_FLOW_COPY.longEdge, Math.max(asked, kept + 1), kept, 'px');
+        setLimitNotice(merged > 0 ? { ...notice, text: notice.text + ' ' + exportSizesMerged(merged + 1) } : notice);
+      }
       setQueue(fitted);
     }
   }
@@ -862,6 +865,8 @@ export function ExportDialog({
       return;
     }
     let canceled = false;
+    // Kept when the encode then fails: a WebP too large to write is settled by fitting the size, which needs these.
+    let readSize: Pick<ExportPreviewState, 'scope' | 'sourceGeneration' | 'sourceWidth' | 'sourceHeight'> | null = null;
     const previewController = new AbortController();
     const maxSourceEdge = Math.max(documentWidth ?? 0, documentHeight ?? 0);
     const sampledDocument = exportScope === 'document' && maxSourceEdge > EXPORT_PREVIEW_DETAIL_THRESHOLD;
@@ -972,6 +977,7 @@ export function ExportDialog({
             if (canceled || !sourceIsCurrent(review)) return;
             if (!pixels) throw new Error('The compositor did not return an export preview.');
             pixelsCacheRef.current = { key: pixelsKey, pixels };
+            readSize = { scope: exportScope, sourceGeneration: review.generation, sourceWidth: pixels.width, sourceHeight: pixels.height };
             const encodedSize = exportEncodedSize(pixels.width, pixels.height, previewOptions);
             needsThumbnail = Math.max(encodedSize.width, encodedSize.height) > EXPORT_PREVIEW_DETAIL_THRESHOLD;
             const result = await encodePreviewInWorker(pixels, previewOptions, previewController.signal, needsThumbnail ? thumbnail => {
@@ -1108,6 +1114,7 @@ export function ExportDialog({
           if (!canceled && requestId === previewRequestRef.current && sourceIsCurrent(review)) {
             setPreview({
               ...INITIAL_EXPORT_PREVIEW_STATE,
+              ...readSize,
               error: EXPORT_WORKSPACE_COPY.previewFailed,
               measurementNote: EXPORT_WORKSPACE_COPY.previewFailed,
               status: 'error',

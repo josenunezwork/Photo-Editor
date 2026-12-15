@@ -147,6 +147,9 @@ export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' 
 
 export const exportUnavailableDimensionLabel = (label: string, reason: string) => label + '. ' + reason;
 
+/** Follows the note that names the new size. */
+export const exportSizesMerged = (count: number) => countNoun(count, 'size') + ' came out the same, so they are now one.';
+
 /** Why a ready-made scale is not offered: this photo would be too large to save. */
 export const exportScaleOverLimit = (percent: string) => 'This photo can be exported at up to ' + percent + '.';
 

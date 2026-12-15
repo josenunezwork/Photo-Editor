@@ -724,6 +724,47 @@ describe('ExportDialog', () => {
     expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_384, width, 'px'))).toBeTruthy();
   });
 
+  it('keeps Export ready when two sizes both shrink to what WebP can hold, and says they became one', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { onSubmit } = renderExportDialog({ documentWidth: 8_200, documentHeight: 1_000, initialFormat: 'png' });
+    await user.click(screen.getByRole('button', { name: '200%' }));
+    await user.click(screen.getByRole('button', { name: '300%' }));
+    expect(screen.getByRole('button', { name: exportSelectedActionLabel(3) })).toBeTruthy();
+    await selectValue(user, 'Export format', 'webp');
+    const kept = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value);
+    expect(kept).toBeGreaterThan(16_380);
+    expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_400, kept, 'px') + ' 2 sizes came out the same, so they are now one.')).toBeTruthy();
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('fits an area larger than the canvas whose WebP preview was refused for its size, instead of stopping at the failed preview', async () => {
+    const user = userEvent.setup({ delay: null });
+    const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() });
+    class PreviewWorker {
+      onmessage: ((event: { data: object }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage({ id, options }: { id: number; options: EncodeOptions }) {
+        queueMicrotask(() => this.onmessage?.({ data: (options.scale ?? 1) > 0.9999
+          ? { id, error: EXPORT_DELIVERY_COPY.webpTooLarge } : { id, blob: new Blob(['x'], { type: 'image/webp' }) } }));
+      }
+    }
+    vi.stubGlobal('Worker', PreviewWorker);
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(async (): Promise<PixelBuffer> => ({ width: 16_384, height: 10, data: new Uint8Array(4) }));
+    try {
+      renderExportDialog({ actions, documentWidth: 1_000, documentHeight: 10, hasSelection: true, initialFormat: 'webp' });
+      await user.click(screen.getByRole('radio', { name: 'Selection' }));
+      await waitFor(() => expect(sizeField(EXPORT_WORKSPACE_COPY.width).value).toBe('16382'));
+      expect(screen.queryByText(EXPORT_WORKSPACE_COPY.previewFailed)).toBeNull();
+    } finally {
+      cleanup(); vi.unstubAllGlobals();
+      Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
+    }
+  });
+
   it('fits a bounded whole-image preview and offers a native region without encoding the full photograph', async () => {
     const user = userEvent.setup({ delay: null });
     const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;

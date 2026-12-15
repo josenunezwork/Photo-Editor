@@ -5,11 +5,10 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { exportOutputDimensions } from './exportOptions';
 import {
   exportScaleForSide, exportSideRange, exportSizeLimits, fitExportScale, fitExportSize, largestExportSquare, longestExportSide,
-  type ExportSizeEncoding,
 } from './exportSizeLimits';
 
-const PNG: ExportSizeEncoding = { formats: ['png'] };
-const WEBP: ExportSizeEncoding = { formats: ['webp'], quality: 0.82 };
+const PNG = ['png'] as const;
+const WEBP = ['webp'] as const;
 /** The check the encoder itself makes, so this test cannot agree with the rule by sharing its code. */
 const saves = (width: number, height: number, side = 32_767) => {
   try { checkedRgba8BufferByteLength(width, height); return Math.max(width, height) <= side; } catch { return false; }
@@ -23,13 +22,13 @@ const SHAPES: Array<[string, (side: number) => number]> = [
 ];
 
 describe('the size an export can be', () => {
-  it.each(SHAPES.flatMap(([name, other]) => [PNG, WEBP].map((encoding) => [name, encoding.formats[0]!, other, encoding] as const)))(
-    'never lets a field hold a size that cannot be saved: every side from 1 to 32767, %s, %s', (_name, _format, other, encoding) => {
+  it.each(SHAPES.flatMap(([name, other]) => [PNG, WEBP].map((formats) => [name, formats[0], other, formats] as const)))(
+    'never lets a field hold a size that cannot be saved: every side from 1 to 32767, %s, %s', (_name, _format, other, formats) => {
       const problems: string[] = [];
-      const sideLimit = longestExportSide(encoding);
+      const sideLimit = longestExportSide(formats);
       for (let side = 1; side <= 32_767; side += 1) {
         const height = other(side);
-        const limits = exportSizeLimits(side, height, encoding);
+        const limits = exportSizeLimits(side, height, formats);
         if (!limits) {
           if (saves(side, height)) problems.push(`${side}: refused, but the photo can be read`);
           continue;
@@ -72,8 +71,7 @@ describe('the size an export can be', () => {
     expect(largestExportSquare(PNG)).toBe(11_585);
     expect(saves(11_585, 11_585)).toBe(true);
     expect(saves(11_586, 11_586)).toBe(false);
-    expect(longestExportSide({ formats: ['png', 'webp'], quality: 0.9 })).toBe(16_383);
-    expect(longestExportSide({ formats: ['webp'], quality: 1 })).toBe(16_384);
+    expect(longestExportSide(['png', 'webp'])).toBe(16_383);
     expect(exportSizeLimits(16_384, 16_384, PNG)).toBeNull();
     expect(exportSizeLimits(null, 10, PNG)).toBeNull();
   });

@@ -83,7 +83,7 @@ export interface BatchExportSettings {
 export const BATCH_EXPORT_SETTINGS_STORAGE_KEY = 'gimpshop.batchExportSettings.v1';
 export const MIN_BATCH_EXPORT_LONG_EDGE_PX = 64;
 export const MAX_BATCH_EXPORT_LONG_EDGE_PX = 16_384;
-export const MAX_BATCH_EXPORT_SQUARE_EDGE_PX = largestExportSquare({ formats: ['png', 'jpeg', 'webp'] });
+export const MAX_BATCH_EXPORT_SQUARE_EDGE_PX = largestExportSquare(['png', 'jpeg', 'webp']);
 export const MIN_BATCH_EXPORT_QUALITY = 10;
 export const MAX_BATCH_EXPORT_QUALITY = 100;
 

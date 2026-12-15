@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exportSizeLimits } from '@/lib/export/exportSizeLimits';
 
 import { ExportQueuePanel } from './ExportQueuePanel';
-import { editExportQueue, projectExportQueue, seedExportQueue } from './exportWorkspaceModel';
+import { editExportQueue, fitExportQueue, projectExportQueue, seedExportQueue } from './exportWorkspaceModel';
 
 afterEach(cleanup);
 
@@ -17,7 +17,7 @@ function Panel({ onEdit, edge, height }: { onEdit: () => void; edge: number; hei
   const [queue, setQueue] = useState(() => seedExportQueue([{ scale: 1, suffix: '' }]));
   return <TooltipProvider>
     <button onClick={() => setQueue(seedExportQueue([{ scale: 0.5, suffix: '' }]))} type="button">Preset</button>
-    <ExportQueuePanel deepColor={false} documentId="d" error={null} open queue={queue} rows={projectExportQueue(queue.items, 'photo', 'png', edge, height)} limits={exportSizeLimits(edge, height, { formats: ['png'] })}
+    <ExportQueuePanel deepColor={false} documentId="d" error={null} open queue={queue} rows={projectExportQueue(queue.items, 'photo', 'png', edge, height)} limits={exportSizeLimits(edge, height, ['png'])}
       onEdit={(action) => { onEdit(); setQueue((current) => editExportQueue(current, action)); }}
       scaleInputRef={createRef()} source={{ width: edge, height, unavailableReason: '' }} />
   </TooltipProvider>;
@@ -37,6 +37,20 @@ async function typeAndBlur(name: string, text: string) {
   await user.type(field, text);
   await user.tab();
 }
+
+describe('fitting a queue to what can be saved', () => {
+  it('moves only the sizes past the limit, makes matching ones one, and forgets the larger long edge', () => {
+    const draft = { activeId: 3, nextId: 4, items: [
+      { id: 1, included: true, scale: 1, suffix: '-1x', repeatLongEdge: 6000 },
+      { id: 2, included: false, scale: 3, suffix: '-3x', repeatLongEdge: 18_000 },
+      { id: 3, included: true, scale: 4, suffix: '-4x' },
+    ] };
+    expect(fitExportQueue(draft, { minScale: 0.01, maxScale: 2.7305 })).toEqual({ activeId: 2, nextId: 4, items: [
+      draft.items[0], { id: 2, included: true, scale: 2.7305, suffix: '-2.7305x', repeatLongEdge: undefined },
+    ] });
+    expect(fitExportQueue(draft, { minScale: 0.01, maxScale: 8 })).toBe(draft);
+  });
+});
 
 describe('ExportQueuePanel clamp notices', () => {
   it('long edge over the maximum', async () => {

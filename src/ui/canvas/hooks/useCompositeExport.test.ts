@@ -164,6 +164,22 @@ describe('useCompositeExport', () => {
     expect(reviewedExportsRef.current.size).toBe(0);
   });
 
+  it('passes on the encoder’s WebP size refusal in its own words, to a recipe and to an agent', async () => {
+    const source = createBlankDocument(30, 20);
+    useEditorStore.setState({ document: source });
+    const compositor = { readCompositePixelsSrgb: () => ({ width: 30, height: 20, data: new Uint8Array(2400) }) } as unknown as Compositor;
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockRejectedValue(new Error(EXPORT_DELIVERY_COPY.webpTooLarge));
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor }, showToast })));
+    try {
+      await expect(result.current.exportComposite({ format: 'webp', quality: 0.9 })).rejects.toThrow(EXPORT_DELIVERY_COPY.webpTooLarge);
+      expect(showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.webpTooLarge, 'error');
+      await expect(result.current.prepareReviewedExport({
+        expectedDocument: source, expectedRevision: source.revision, format: 'webp', quality: 0.9, maxBytes: 1_000_000, maxPixels: 1_000_000,
+      })).rejects.toThrow(EXPORT_DELIVERY_COPY.webpTooLarge);
+    } finally { encode.mockRestore(); useEditorStore.setState({ document: null }); }
+  });
+
   it('consumes a prepared handle exactly once, and reports the replay as consumed', async () => {
     const consumedReviewedExportsRef = { current: new Set<string>() };
     const reviewedExportsRef = { current: new Map<string, ReviewedExportRecord>([['handle-1', preparedRecord(null)]]) };
