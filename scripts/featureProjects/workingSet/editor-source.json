@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "132145347d82844a41cebca8bd8921467a87986d",
-  "editorRevision": "132145347d82844a41cebca8bd8921467a87986d",
+  "qualifiedBase": "eb2ac573f7b46f4bfc4b3523c0054ce6fd42c199",
+  "editorRevision": "eb2ac573f7b46f4bfc4b3523c0054ce6fd42c199",
   "files": [
     {
       "path": "index.html",
@@ -15291,8 +15291,8 @@
     },
     {
       "path": "src/ui/dialogs/EditorHandoffFallbackDialog.tsx",
-      "sha256": "ac714941f3341e5ff9e82616ef29ffda8f1fd153f1190935c9b98f6a048ac251",
-      "bytes": 2673
+      "sha256": "eaea7763f8ce0b27a4ccacf7d5d6153ff76da630828b84e8bd487993a2ed4edb",
+      "bytes": 3114
     },
     {
       "path": "src/ui/dialogs/ExportByteLimitPanel.tsx",
