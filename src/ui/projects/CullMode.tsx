@@ -57,6 +57,7 @@ import {
   cullPersistenceFailure,
   cullPersistenceRetryLabel,
   cullPersistenceSaving,
+  cullPersistenceWaitingLost,
 } from './cullPersistenceCopy';
 
 /** Stable empty ref list so an absent project never churns the preview effect. */
@@ -93,6 +94,9 @@ type QueuedCullAction = {
   readonly request: CullRequest;
   readonly action: Exclude<CullAction, { type: 'consume' | 'close' }>;
 };
+
+const countWaitingMarks = (queue: readonly QueuedCullAction[]) =>
+  queue.filter(({ action }) => !['navigate', 'zoom', 'compare', 'lock-zoom'].includes(action.type)).length;
 
 type CullSide = 'reference' | 'challenger';
 
@@ -335,8 +339,21 @@ export function CullMode() {
   const isComplete = completedDocumentId === current?.id;
   const currentPending = persistencePending?.request === cullRequest ? persistencePending : null;
   const hasQueuedActions = actionQueueRef.current.length > 0;
-  const waitingMarks = actionQueueRef.current.filter(({ action }) => action.type !== 'navigate' && action.type !== 'zoom' && action.type !== 'compare' && action.type !== 'lock-zoom').length;
+  const waitingMarks = countWaitingMarks(actionQueueRef.current);
   const interactionBlocked = persistencePending !== null || hasQueuedActions || persistenceFailure !== null || isComplete;
+
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  /** Empties the queue when its presses can no longer reach their photos, and says how many marks that loses. */
+  const dropWaiting = useCallback((failed: CullPersistenceMutation | null = null) => {
+    const lost = countWaitingMarks(actionQueueRef.current);
+    actionQueueRef.current = [];
+    const message = [
+      ...(failed ? [cullPersistenceFailure(failed.action, failed.documentTitle)] : []),
+      ...(lost > 0 ? [cullPersistenceWaitingLost(lost)] : []),
+    ].join(' ');
+    if (message) actionsRef.current?.showToast(message, 'error');
+  }, []);
 
   const closeAfterSaves = useCallback((wanted: boolean) => {
     closingRef.current = wanted;
@@ -385,24 +402,25 @@ export function CullMode() {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      actionQueueRef.current = [];
+      dropWaiting(persistenceFailureRef.current);
+      persistenceFailureRef.current = null;
       selectionCommitRef.current = null;
       closingRef.current = false;
       focusQueuedFailureRef.current = false;
     };
-  }, []);
+  }, [dropWaiting]);
 
   useEffect(() => {
     // A new overlay request owns a different selection and cannot retry the
     // previous request's failed write or drain its queued keys.
-    actionQueueRef.current = [];
+    dropWaiting(persistenceFailureRef.current);
     selectionCommitRef.current = null;
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
     closeAfterSaves(false);
     focusQueuedFailureRef.current = false;
     setShortcutsOpen(false);
-  }, [closeAfterSaves, cullRequest]);
+  }, [closeAfterSaves, cullRequest, dropWaiting]);
 
   const commitSelection = useCallback((next: CullSelection) => {
     const visibleDocuments = documentsRef.current;
@@ -530,9 +548,7 @@ export function CullMode() {
         && useLibraryStore.getState().cullRequest === request
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch;
-      if (!currentMutation) {
-        actionQueueRef.current = [];
-      }
+      if (!currentMutation) dropWaiting();
       if (closingRef.current && currentMutation && actionQueueRef.current.length === 0) {
         closeAfterSaves(false);
         closeCull();
@@ -564,8 +580,7 @@ export function CullMode() {
         persistenceFailureRef.current = mutation;
         setPersistenceFailure(mutation);
       } else {
-        actionQueueRef.current = [];
-        actions?.showToast(cullPersistenceFailure(mutation.action, mutation.documentTitle), 'error');
+        dropWaiting(mutation);
       }
     } finally {
       if (pendingMutationRef.current?.mutation === mutation) pendingMutationRef.current = null;
@@ -577,7 +592,7 @@ export function CullMode() {
         }
       }
     }
-  }, [actions, closeAfterSaves, closeCull, navigate, setDocumentFlag, setDocumentRating]);
+  }, [closeAfterSaves, closeCull, dropWaiting, navigate, setDocumentFlag, setDocumentRating]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
     const request = cullRequestRef.current;
@@ -620,7 +635,9 @@ export function CullMode() {
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
     if (canAdvance) {
-      navigate(1);
+      // Presses after the last photo are ignored, as they are when its save succeeds.
+      if (documentsRef.current.at(-1)?.id === failed.documentId) actionQueueRef.current = [];
+      else navigate(1);
     }
     rootRef.current?.focus();
   }, [navigate]);
@@ -666,9 +683,7 @@ export function CullMode() {
     if (destination) {
       if ('selection' in destination) {
         if (destination.selection !== selection) return;
-        if (destination.focusedId !== (current?.id ?? null) || selection.comparison !== comparison) {
-          actionQueueRef.current = [];
-        }
+        if (destination.focusedId !== (current?.id ?? null) || selection.comparison !== comparison) dropWaiting();
       } else if ('completion' in destination) {
         if (destination.completion !== completedDocumentId) return;
       } else if (destination.zoom !== zoomCommit) {
@@ -677,7 +692,7 @@ export function CullMode() {
       selectionCommitRef.current = null;
     }
     if (selection.comparison && (!desktop || !comparison)) {
-      actionQueueRef.current = [];
+      dropWaiting();
       commitSelection({ index: safeIndex, comparison: null });
       return;
     }
@@ -691,14 +706,12 @@ export function CullMode() {
       }
       return;
     }
-    const next = actionQueueRef.current.shift();
-    if (!next) {
-      return;
-    }
+    const next = actionQueueRef.current[0]!;
     if (next.request !== cullRequestRef.current || useLibraryStore.getState().cullRequest !== next.request) {
-      actionQueueRef.current = [];
+      dropWaiting();
       return;
     }
+    actionQueueRef.current.shift();
     executeKeyboardAction(next.action);
     if (!persistencePendingRef.current && actionQueueRef.current.length > 0) {
       setQueueRevision((revision) => revision + 1);
@@ -1275,7 +1288,7 @@ export function CullMode() {
           >
             {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
           </button>
-          <span className="min-w-0 truncate text-[11px] leading-4 text-muted">
+          <span className={`${waitingMarks > 0 ? 'max-w-full shrink-0 break-words' : 'min-w-0 truncate'} text-[11px] leading-4 text-muted`}>
             {waitingMarks > 0 ? cullPersistenceCloseNowDrops(waitingMarks) : CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
           </span>
         </div>

@@ -14,6 +14,7 @@ import {
   cullPersistenceClosingAfterSave,
   cullPersistenceContinueLabel,
   cullPersistenceRetryLabel,
+  cullPersistenceWaitingLost,
 } from './cullPersistenceCopy';
 
 const canvasActions = vi.hoisted(() => ({ current: null as { showToast: ReturnType<typeof vi.fn> } | null }));
@@ -643,6 +644,55 @@ describe('CullMode persistence', () => {
       ...(choice === 'Retry' ? [['project', 'first', 3]] : []),
       ['project', 'third', 4],
     ]);
+  });
+
+  it.each([
+    ['something else closes Cull', () => useLibraryStore.setState({ cullRequest: null })],
+    ['the project is gone', () => useLibraryStore.setState({ cullRequest: null, projects: [] })],
+    ['the photo being saved is removed', () => useLibraryStore.setState({ projects: [project(['second', 'third', 'fourth'].map(documentRef))] })],
+  ])('says how many waiting marks were not saved when %s', async (_name, interrupt) => {
+    const first = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn(() => first.promise);
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const view = open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
+    for (const key of ['5', '4', 'ArrowRight', '3']) fireEvent.keyDown(window, { key });
+    act(interrupt);
+    if (useLibraryStore.getState().cullRequest === null) view.unmount();
+    await act(async () => first.resolve(changed()));
+    expect(showToast.mock.calls).toEqual([[cullPersistenceWaitingLost(2), 'error']]);
+    expect(setDocumentRating).toHaveBeenCalledOnce();
+  });
+
+  it('names the failed photo and counts the waiting marks when something else closes Cull on a failed save', async () => {
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const view = open(vi.fn(async () => { throw new Error('offline'); }), undefined, ['first', 'second', 'third'].map(documentRef));
+    await act(async () => { for (const key of ['5', '4']) fireEvent.keyDown(window, { key }); });
+    act(() => useLibraryStore.setState({ cullRequest: null }));
+    view.unmount();
+    expect(showToast.mock.calls).toEqual([[`Could not save the rating for “First photo”. ${cullPersistenceWaitingLost(1)}`, 'error']]);
+  });
+
+  it('stays silent about waiting marks after Close Now, which already said it leaves them', async () => {
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const view = open(vi.fn(() => new Promise<ProjectMutationResult>(() => undefined)));
+    for (const key of ['5', '4']) fireEvent.keyDown(window, { key });
+    const warning = screen.getByText(cullPersistenceCloseNowDrops(1));
+    expect(warning.classList.contains('truncate')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /^Close Cull now/u }));
+    view.unmount();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it.each([['5', '4', 'Escape'], ['5', '4']])('ignores a press waiting behind the last photo when its save failed and the person continues', async (...keys) => {
+    const setDocumentRating = vi.fn(async () => { throw new Error('offline'); });
+    open(setDocumentRating, undefined, [documentRef('first')]);
+    await act(async () => { for (const key of keys) fireEvent.keyDown(window, { key }); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: cullPersistenceContinueLabel('rating', 'First photo') })); });
+    expect(setDocumentRating).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('opens the Keyboard shortcuts popover on ? and dismisses only the popover on Escape', async () => {

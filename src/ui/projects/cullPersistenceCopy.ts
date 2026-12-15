@@ -12,6 +12,10 @@ export function cullPersistenceCloseNowDrops(waiting: number): string {
   return `Close Now leaves without ${waiting === 1 ? '1 mark' : `${waiting} marks`} still waiting to be saved.`;
 }
 
+export function cullPersistenceWaitingLost(waiting: number): string {
+  return waiting === 1 ? '1 waiting mark was not saved.' : `${waiting} waiting marks were not saved.`;
+}
+
 export function cullPersistenceFailure(action: CullPersistenceAction, title: string): string {
   return `Could not save the ${action} for “${title}”.`;
 }
