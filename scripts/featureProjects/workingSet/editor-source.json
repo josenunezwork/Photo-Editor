@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1e2113f8af6789f4ce58bb7736971c463e1cbca9",
-  "editorRevision": "1e2113f8af6789f4ce58bb7736971c463e1cbca9",
+  "qualifiedBase": "a95cac3483907ee748e6e973b12388e226376410",
+  "editorRevision": "a95cac3483907ee748e6e973b12388e226376410",
   "files": [
     {
       "path": "index.html",
@@ -15291,8 +15291,8 @@
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.copy.ts",
-      "sha256": "f84977af00918a37426edd7965702c3547f1e07238edab101676090bb106ae2c",
-      "bytes": 1429
+      "sha256": "e6fbb24240b17251da2165ab1f0c000af64aefd1a61805907c0554de97f1d77d",
+      "bytes": 1427
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.tsx",
