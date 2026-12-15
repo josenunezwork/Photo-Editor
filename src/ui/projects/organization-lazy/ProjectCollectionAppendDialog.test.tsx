@@ -127,6 +127,12 @@ describe('ProjectCollectionAppendDialog', () => {
     const addBtn = within(dialog).getByRole('button', { name: 'Add 2 Photos' });
     fireEvent.click(addBtn);
     expect(workflow.submit).toHaveBeenCalledWith(view);
+
+    // A quiet Cancel sits beside the primary in the same footer row and closes the workflow.
+    const cancel = within(dialog).getByRole('button', { name: COPY.cancel });
+    expect(cancel.closest('[data-collection-append-actions]')).toBe(addBtn.closest('[data-collection-append-actions]'));
+    fireEvent.click(cancel);
+    expect(workflow.close).toHaveBeenCalledWith(view);
   });
 
   it('shows DialogEmptyState when no destination projects exist or search finds no matches', () => {

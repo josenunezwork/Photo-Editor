@@ -2074,6 +2074,8 @@ describe('a new request after Stop', () => {
     f.send('make it warmer');
     await until(f.controller, view => view.execution === 'idle' && view.refusal === 'proof-unavailable');
     expect(viewOf(f)).toMatchObject({ currentDraft: earlier, brief, reply, presentation: 'exact-draft', retainedDraftAfterRefusal: true });
+    stop(f);
+    expect(viewOf(f)).toMatchObject({ execution: 'idle', refusal: 'proof-unavailable', retainedDraftAfterRefusal: true });
   });
 
   it('waits for the stopped run to settle, and nothing that run returns late is used', async () => {
@@ -2172,6 +2174,16 @@ describe('a new request after Stop', () => {
     expect(f.coverage.revoke).toHaveBeenCalledTimes(1);
     await draft(f, 'make it warmer');
     expect(kinds(f)).toEqual(['exposure', 'temperature']);
+  });
+
+  it('keeps why the last request failed when Stop had nothing to interrupt, and still revokes the permission', async () => {
+    const f = local();
+    f.stages.render.mockResolvedValueOnce({ code: 'refused', reason: 'provider-unavailable' });
+    f.send('brighten it');
+    await until(f.controller, view => view.execution === 'idle' && view.refusal !== null);
+    expect(stop(f)).toEqual({ code: 'accepted' });
+    expect(viewOf(f)).toMatchObject({ execution: 'idle', refusal: 'provider-unavailable' });
+    expect(f.coverage.revoke).toHaveBeenCalledTimes(1);
   });
 
   it('leaves the strength of an earlier draft alone while stopped', async () => {

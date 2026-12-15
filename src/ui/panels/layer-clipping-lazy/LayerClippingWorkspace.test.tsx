@@ -74,3 +74,23 @@ it('picks the relationship with arrow keys and keeps the caveats inside one disc
   expect(details?.textContent).toContain(COPY.limits);
   expect(details?.textContent).toContain(COPY.appearance);
 });
+
+it('shows the changed layer in full and folds unchanged layers into one disclosure, without a repeated chosen-layer line', () => {
+  setup();
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.textContent).not.toContain('Chosen layer');
+  const results = within(dialog).getByRole('group', { name: COPY.title });
+  const details = within(results).getByText(COPY.unchangedLayers(1)).closest('details');
+  expect(details).toBeTruthy();
+  expect(details?.hasAttribute('open')).toBe(false);
+  const changed = within(results).getAllByRole('article').filter((article) => article.hasAttribute('data-changed'));
+  expect(changed).toHaveLength(1);
+  expect(details?.contains(changed[0] as HTMLElement)).toBe(false);
+  expect(details?.querySelectorAll('article')).toHaveLength(1);
+});
+
+it('opens the unchanged list when nothing would change yet', () => {
+  setup({ choice: null });
+  const details = screen.getByText(COPY.unchangedLayers(2)).closest('details');
+  expect(details?.hasAttribute('open')).toBe(true);
+});

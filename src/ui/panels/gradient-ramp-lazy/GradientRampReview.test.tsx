@@ -79,4 +79,28 @@ describe('GradientRampReview focus', () => {
     expect(globalThis.document.activeElement).not.toBe(globalThis.document.body);
     expect(screen.getByRole('status').textContent).toBe(OUTCOME);
   });
+
+  it('opens on the first stop, with no close tooltip over the dialog', () => {
+    render(<Harness dispatch={() => 'applied'} original={ramp(2)} />);
+    expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: new RegExp(`^${COPY.stopLabel(0)}$`) }));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('marks only the selected stop as pressed and keeps the stop rules in a disclosure', () => {
+    render(<Harness dispatch={() => 'applied'} original={ramp(3)} />);
+    const pressed = () => screen.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
+    expect(pressed()).toEqual([COPY.stopLabel(0)]);
+    fireEvent.click(screen.getByRole('button', { name: COPY.stopLabel(2) }));
+    expect(pressed()).toEqual([COPY.stopLabel(2)]);
+    const summary = screen.getByText(COPY.rules);
+    expect(summary.closest('details')?.textContent).toContain(COPY.limits);
+    expect(summary.closest('details')?.hasAttribute('open')).toBe(false);
+  });
+
+  it('puts Cancel and Apply in one footer band outside the scrolling body', () => {
+    render(<Harness dispatch={() => 'applied'} original={ramp(2)} />);
+    const cancel = screen.getByRole('button', { name: COPY.cancel });
+    expect(cancel.parentElement).toBe(screen.getByRole('button', { name: COPY.apply }).parentElement);
+    expect(cancel.closest('[data-gradient-ramp-review]')).toBeNull();
+  });
 });

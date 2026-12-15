@@ -98,6 +98,8 @@ describe('Project card menu lifecycle rows', () => {
 
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain(projectDeleteConfirmationBody(project('b')));
+    expect(within(dialog).getByRole('list', { name: COPY.deleteTitle }).textContent).toContain('Original files and Cloud backups');
+    expect(within(dialog).getByText(project('b').name)).toBeTruthy();
     expect(remove).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: COPY.deleteConfirm }));
 

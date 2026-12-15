@@ -38,7 +38,7 @@ it('surfaces By Product beside View and keeps it out of the View popover', async
   expect(screen.queryByRole('checkbox', { name: COPY.groupByProduct })).toBeNull();
 });
 
-it('View popover: the shared checkbox reports Square crop and the shared slider steps the thumbnail size', async () => {
+it('View popover: the Square crop switch reports Square crop and the shared slider steps the thumbnail size', async () => {
   const onSizeChange = vi.fn();
   const onSquareChange = vi.fn();
   const user = userEvent.setup();
@@ -50,7 +50,7 @@ it('View popover: the shared checkbox reports Square crop and the shared slider 
   );
 
   await user.click(screen.getByRole('button', { name: COPY.view }));
-  const square = screen.getByRole<HTMLInputElement>('checkbox', { name: COPY.square });
+  const square = screen.getByRole<HTMLInputElement>('switch', { name: COPY.square });
   expect(square.checked).toBe(true);
   await user.click(square);
   expect(onSquareChange).toHaveBeenCalledExactlyOnceWith(false);

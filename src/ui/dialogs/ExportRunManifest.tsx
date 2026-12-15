@@ -1,6 +1,7 @@
 import { CircleCheck, CircleMinus, Clock, LoaderCircle, TriangleAlert, type LucideIcon } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ExportRunRecord } from './exportWorkspaceModel';
 import { exportBatchSavedSummary } from './exportBatchCopy';
@@ -37,16 +38,16 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
   onDecision: (index: number, decision: 'retry' | 'omit') => void;
 }) {
   return (
-    <section aria-description={COPY.manifestDetails} aria-label={COPY.manifestTitle} className="space-y-2 rounded border border-accent-muted bg-panel p-3">
+    <section aria-description={COPY.manifestDetails} aria-label={COPY.manifestTitle} className="space-y-2 rounded-floating bg-control-fill p-3">
       {/* The selected/queued count is the footer's fact; the title does not repeat it. */}
-      <h3 className="text-[12px] font-semibold text-primary">{COPY.manifestTitle}</h3>
+      <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.manifestTitle}</h3>
       <p className="text-[11px] text-primary">{exportBatchSavedSummary(run.completed, run.total)}</p>
-      <p className="text-[10px] leading-4 text-muted" title={COPY.manifestDetails}>{COPY.manifestHint}</p>
-      <p className="break-words text-[10px] leading-4 text-secondary">{exportReviewedSourceLabel(run.source)}</p>
-      {run.metadata ? <dl className="space-y-1 break-words text-[10px] text-secondary">
+      <p className="text-[11px] leading-4 text-muted" title={COPY.manifestDetails}>{COPY.manifestHint}</p>
+      <p className="break-words text-[11px] leading-4 text-secondary">{exportReviewedSourceLabel(run.source)}</p>
+      {run.metadata ? <dl className="space-y-1 break-words text-[11px] text-secondary">
         {Object.entries(run.metadata).map(([name, value]) => value ? <div key={name}><dt className="font-medium capitalize">{name}</dt><dd className="whitespace-pre-wrap">{value}</dd></div> : null)}
-      </dl> : <p className="text-[10px] text-muted">{COPY.noMetadata}</p>}
-      {revision ? <div className="space-y-1 rounded border border-accent-muted bg-accent-surface p-2 text-[10px] leading-4 text-secondary">
+      </dl> : <p className="text-[11px] text-muted">{COPY.noMetadata}</p>}
+      {revision ? <div className="space-y-1 rounded-floating bg-accent-surface p-2.5 text-[11px] leading-4 text-secondary">
         <h4 className="font-semibold text-primary">{REVISION_COPY.title}</h4>
         <p>{exportRemainingRevisionSummary(revision.remainingCount, revision.changes.length)}</p>
         <p>{REVISION_COPY.hint}</p>
@@ -62,7 +63,7 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
             : run.outcome === 'running' && index === run.activeIndex ? [stopRequested ? COPY.stopping : COPY.encoding, 'busy']
               : file.status === 'request-unconfirmed' ? [COPY.unconfirmed, 'warn']
                 : run.outcome === 'running' && file.decision !== 'omit' ? [COPY.waiting, 'waiting'] : [COPY.notRequested, 'skipped'];
-          return <li className="rounded border border-border bg-input p-2 text-[10px] leading-4" key={index}>
+          return <li className="rounded bg-elevated p-2 text-[11px] leading-4" key={index}>
             <p className="break-all text-primary">{file.fileName}</p>
             <p className="text-secondary">{COPY.planned}: {dimensionText(target.width, target.height)}</p>
             <p className="font-medium text-secondary">{file.status === 'download-requested' || file.decision === 'omit'
@@ -83,7 +84,7 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
                     key={decision} type="button" aria-pressed={file.decision === decision}
                     aria-label={exportActionLabel(exportRecoveryChoiceLabel(label, file.fileName), recoveryDisabledReason)}
                     disabled={recoveryDisabledReason !== null}
-                    className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-panel px-2 text-[11px] text-primary transition-colors hover:bg-hover aria-pressed:border-accent aria-pressed:bg-accent-surface disabled:cursor-not-allowed disabled:opacity-40`}
+                    className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-colors hover:bg-control-fill-hover aria-pressed:bg-accent-surface aria-pressed:shadow-[inset_0_0_0_1.5px_var(--accent)] disabled:cursor-not-allowed disabled:opacity-40`}
                     onClick={() => onDecision(index, decision)}
                   >{label}</button>;
                 })}
@@ -94,7 +95,7 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
           </li>;
         })}
       </ol>
-      {run.outcome === 'source-changed' ? <p className="text-[10px] leading-4 text-primary">{EXPORT_SOURCE_REVIEW_COPY.stopped}</p> : null}
+      {run.outcome === 'source-changed' ? <p className="text-[11px] leading-4 text-primary">{EXPORT_SOURCE_REVIEW_COPY.stopped}</p> : null}
     </section>
   );
 }

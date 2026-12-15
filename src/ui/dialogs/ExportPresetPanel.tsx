@@ -3,6 +3,7 @@ import { Save, Trash2 } from 'lucide-react';
 import { exportScaleLabel } from '@/lib/export/workspace';
 import type { ExportPresetInventory } from '@/lib/export/exportPresetInventory';
 import { Select, TooltipIconButton } from '@/ui/primitives';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import type { ExportPresetReplacement, ExportQueueRow, ScopedExportWorkspacePreset } from './exportWorkspaceModel';
 import {
   EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportPresetDeleteLabel, exportSuffixSummary,
@@ -42,59 +43,59 @@ export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedR
     }
   };
   return (
-    <section className="space-y-2 rounded border border-border bg-input p-3">
+    <section className="space-y-2.5 rounded-floating bg-control-fill p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">{COPY.presetTitle}</div>
-        <button className="focus-ring min-h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+        <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.presetTitle}</div>
+        <button className="focus-ring min-h-7 rounded px-2 text-[12px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={actions.refresh} type="button">{inventory.kind === 'readable' ? INVENTORY_COPY.refresh : INVENTORY_COPY.retry}</button>
       </div>
-      {notice ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">{notice}</p> : null}
+      {notice ? <p className="rounded-floating bg-warn-surface p-2.5 text-[12px] leading-4 text-primary">{notice}</p> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_28px] gap-1">
         <Select disabled={picker.empty} disabledTooltip={notice || COPY.presetEmpty} label={INVENTORY_COPY.label} onChange={actions.apply} options={picker.options} value={picker.value} />
         <TooltipIconButton disabled={!picker.selectedName} label={deleteLabel} onClick={(event) => finishDecision(event.currentTarget, actions.delete)} side="bottom" size="sm" tooltip={deleteLabel}>
           <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>
-      {conflict ? <p className="text-[10px] leading-4 text-secondary">{INVENTORY_COPY.conflict}</p> : null}
-      {previousSelection ? <p className="text-[10px] leading-4 text-secondary">{INVENTORY_COPY.previous}</p> : null}
-      {selectedPreset ? <div className="space-y-1 rounded border border-border bg-panel p-2">
-        <p className="text-[10px] font-medium text-primary">{COPY.savedDelivery}</p>
+      {conflict ? <p className="text-[11px] leading-4 text-secondary">{INVENTORY_COPY.conflict}</p> : null}
+      {previousSelection ? <p className="text-[11px] leading-4 text-secondary">{INVENTORY_COPY.previous}</p> : null}
+      {selectedPreset ? <div className="space-y-1 rounded-floating bg-elevated p-2.5">
+        <p className="text-[11px] font-medium text-primary">{COPY.savedDelivery}</p>
         <ExportPresetDeliverySummary preset={selectedPreset} />
       </div> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1">
         {/* No form owner: composition cannot implicitly submit an export. */}
-        <input ref={nameInputRef} aria-label={COPY.presetName} className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
+        <input ref={nameInputRef} aria-label={COPY.presetName} className="focus-ring h-8 min-w-0 rounded bg-elevated px-2.5 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-11"
           form="" maxLength={40} onChange={(event) => actions.name(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             if (event.key === 'Enter') { event.preventDefault(); actions.save(); }
           }} placeholder={COPY.presetPlaceholder} value={name} />
         <button aria-describedby="export-preset-details" aria-label={saveRefusal ? exportActionLabel(COPY.save, saveRefusal) : undefined}
-          className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+          className="focus-ring inline-flex h-8 items-center gap-1 rounded bg-control-fill-hover px-2.5 text-[12px] font-medium text-primary hover:bg-control-fill disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11"
           disabled={saveRefusal !== null} onClick={actions.save} title={saveRefusal ?? COPY.presetExclusions} type="button"><Save aria-hidden="true" className="h-3.5 w-3.5" />{COPY.save}</button>
       </div>
       {/* What a preset stores is longer than one sentence, so it describes Save rather than standing beside it. */}
       <p className="sr-only" id="export-preset-details">{COPY.presetExclusions} {INVENTORY_COPY.concurrency}</p>
       {/* What Save would store is the form above it, so only what the form cannot show is restated here. */}
-      {candidate ? deepColor || retainedRows.some((row) => row.error) ? <div className="space-y-1 rounded border border-border bg-panel p-2 text-[10px] leading-4 text-secondary">
+      {candidate ? deepColor || retainedRows.some((row) => row.error) ? <div className="space-y-1 rounded-floating bg-elevated p-2.5 text-[11px] leading-4 text-secondary">
         {deepColor ? <p className="font-medium text-primary">{COPY.retainedQueue}</p> : null}
         {retainedRows.filter((row) => row.error).map((row) => <p className="break-all text-primary" key={row.id}>{row.error}</p>)}
-      </div> : null : deepColor ? <div className="space-y-1 rounded border border-border bg-panel p-2 text-[10px] leading-4 text-secondary">
+      </div> : null : deepColor ? <div className="space-y-1 rounded-floating bg-elevated p-2.5 text-[11px] leading-4 text-secondary">
         <p>{COPY.retainedQueue}</p>
         <ul>{retainedRows.map((row) => <li className="break-all" key={row.id}>{exportSuffixSummary(exportScaleLabel(row.scale), row.suffix)}{row.error ? <span className="block text-primary">{row.error}</span> : null}</li>)}</ul>
       </div> : null}
-      {dimensionsUnavailableReason ? <p className="text-[10px] leading-4 text-secondary">{dimensionsUnavailableReason}</p> : null}
-      {error ? <p className="text-[10px] leading-4 text-primary">{error} {deepColor ? COPY.retainedRepair : ''}</p> : null}
-      {replacement ? <div className="space-y-2 rounded border border-warn-border bg-warn-surface p-2 text-[11px] text-primary">
+      {dimensionsUnavailableReason ? <p className="text-[11px] leading-4 text-secondary">{dimensionsUnavailableReason}</p> : null}
+      {error ? <p className="text-[11px] leading-4 text-primary">{error} {deepColor ? COPY.retainedRepair : ''}</p> : null}
+      {replacement ? <div className="space-y-2 rounded-floating bg-warn-surface p-2.5 text-[12px] text-primary">
         <p>{exportPresetReviewPrompt(replacement.candidate.name, Boolean(replacement.stored), replacement.session !== null)}</p>
-        <p className="text-[10px] font-medium">{COPY.replacementDelivery}</p>
+        <p className="text-[11px] font-medium">{COPY.replacementDelivery}</p>
         <ExportPresetDeliverySummary preset={replacement.candidate} />
         <div className="flex flex-wrap gap-2">
-          <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.replace)} type="button">{COPY.replace}</button>
-          <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.cancel)} type="button">{COPY.cancel}</button>
+          <button className="focus-ring min-h-8 rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.replace)} type="button">{COPY.replace}</button>
+          <button className="focus-ring min-h-8 rounded px-2.5 text-[12px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.cancel)} type="button">{COPY.cancel}</button>
         </div>
       </div> : null}
-      <div aria-atomic="true" aria-live="polite" className="min-h-4 text-[10px] text-muted">{status}</div>
+      <div aria-atomic="true" aria-live="polite" className="min-h-4 text-[11px] text-muted">{status}</div>
     </section>
   );
 }

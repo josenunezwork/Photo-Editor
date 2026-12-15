@@ -61,6 +61,28 @@ it('keeps rename behaviour: numbering, blank refusal, apply and cancel', () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('shows the original name only once a draft differs, and describes the field with it then', () => {
+  setup();
+  const field = screen.getByRole('textbox', { name: COPY.field('2. Layer A', 'a') }) as HTMLInputElement;
+  expect(screen.queryByText(/Original name/)).toBeNull();
+  expect(field.getAttribute('aria-describedby')?.split(' ').length).toBe(1);
+  fireEvent.change(field, { target: { value: 'Renamed' } });
+  expect(screen.getAllByText(`${COPY.original}: Layer A`).length).toBe(1);
+  const ids = (field.getAttribute('aria-describedby') ?? '').split(' ');
+  expect(ids.length).toBe(2);
+  expect(document.getElementById(ids[1] ?? '')?.textContent).toBe(`${COPY.original}: Layer A`);
+  fireEvent.change(field, { target: { value: 'Layer A' } });
+  expect(screen.queryByText(/Original name/)).toBeNull();
+});
+
+it('renders Number from Base Name as a quiet fill, not a bordered raised button', () => {
+  setup();
+  const button = screen.getByRole('button', { name: COPY.number });
+  expect(button.className).toContain('bg-control-fill');
+  expect(button.className).not.toContain('bg-elevated');
+  expect(button.className).not.toContain('box-shadow');
+});
+
 it('uses a real ellipsis in copy', () => {
   expect(JSON.stringify(COPY)).not.toContain('...');
 });

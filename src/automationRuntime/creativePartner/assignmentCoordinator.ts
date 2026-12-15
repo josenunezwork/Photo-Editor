@@ -39,7 +39,7 @@ import { readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/a
 import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
-  creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
+  creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentStrengthChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
   creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentEarlierKeepV1, type CreativeAssignmentFieldChangeV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -292,7 +292,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   const sameAssignmentScope = (a: CreativeAssignmentFieldChangeV1['scope'], b: CreativeAssignmentFieldChangeV1['scope']): boolean =>
     a.kind === b.kind && (a.kind === 'whole-photo' || (b.kind === 'region' && a.regionId === b.regionId));
   const unkeptStep = (): DraftStep | null => steps.length > keptDepth ? steps[steps.length - 1]! : null;
-  const strengthView = () => { const step = unkeptStep(); return step && creativeAssignmentFieldChangesV1(step.before, step.reference).some(change => change.kind !== 'invert' && change.kind !== 'crop') ? Object.freeze({ percent: step.percent }) : null; };
+  const strengthView = () => { const step = unkeptStep(); return step && creativeAssignmentStrengthChangesV1(step.before, step.reference).length > 0 ? Object.freeze({ percent: step.percent }) : null; };
   function conversation(): CreativeAssignmentConversationV1 {
     const last = steps[steps.length - 1], unkept = unkeptStep();
     const first = steps.length > keptDepth ? steps[keptDepth]! : null;
@@ -329,11 +329,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     finish?.();
     return finish !== null;
   }
+  /** Only Stop's own refusal goes when nothing was cut short: why an earlier request failed is still true. */
+  const withoutCancelled = () => state.view.refusal === 'cancelled' ? { refusal: null } : {};
   /** The cut-short run has ended: stopped if Continue has something to go back to, at rest if not. */
   function settleStop(): void {
     if (state.view.execution !== 'stopping') return;
     update(interrupted ? { execution: 'stopped', announcement: announce('stopped') }
-      : { execution: 'idle', refusal: state.view.refusal === 'cancelled' ? null : state.view.refusal });
+      : { execution: 'idle', ...withoutCancelled() });
   }
   function forgetSteps(): void { steps = []; keptDepth = 0; pendingStrength = null; pendingCropReposition = null; triedDirections = []; keptIsNewest = false; }
 
@@ -1565,7 +1567,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       ...(working || state.publicationAttempt ? { ...stopped, execution: 'stopping' as const }
         // The photo changed under Ask: an edit made by hand may be being read as an example, which Stop ends too.
         : state.view.sourceStatus !== 'current' ? { ...stopped, execution: 'stopped' as const }
-          : partial ? { execution: 'awaiting-choice' as const } : { execution: 'idle' as const, refusal: null }) },
+          : { execution: partial ? 'awaiting-choice' as const : 'idle' as const, ...withoutCancelled() }) },
     { workEpoch: state.workEpoch + 1, pendingInput: null });
   }
   // ── 9. Input dispatch ──────────────────────────────────────────────

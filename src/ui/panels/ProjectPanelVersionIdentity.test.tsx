@@ -23,7 +23,9 @@ const mocks = vi.hoisted(() => ({
   projectDocumentToFile: vi.fn(),
 }));
 
-vi.mock('@/ui/primitives', () => ({
+vi.mock('@/ui/primitives', async () => ({
+  Dropdown: (await import('@/ui/primitives/Dropdown')).Dropdown,
+  IconButton: (await import('@/ui/primitives/IconButton')).IconButton,
   ConfirmDialog: ({
     body,
     confirmLabel,
@@ -109,6 +111,12 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_VERSION_SAVE_COPY } from '@/ui/projects/projectVersionSaveCopy';
 import { readProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
 import { saveCurrentDocument } from '@/ui/projects/saveLinkedProjectDocument';
+
+/** The row's secondary actions live in its "…" menu: open it, then choose the item. */
+async function chooseFromMenu(user: ReturnType<typeof userEvent.setup>, name: string | RegExp, project = 'Campaign'): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'More actions for ' + project }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
 
 const originalLibraryActions = {
   addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -255,7 +263,7 @@ describe('ProjectPanel save-version document identity', () => {
     const capture = vi.fn(async () => ({ estimatedBytes: 4096, fidelity: 'editable', tileDocumentId })) as unknown as CanvasActions['captureLibrarySnapshot'];
     mocks.actions.current = makeActions(capture);
     render(<ProjectPanel />);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await chooseFromMenu(userEvent.setup(), 'Save a new version of Hero retouch');
     await waitFor(() => expect(readProjectCollectionSave(open, [savedProject])).toMatchObject({ tileDocumentId }));
     clearProjectDocumentLinks();
   });
@@ -274,7 +282,7 @@ describe('ProjectPanel save-version document identity', () => {
     const actions = makeActions(capture);
     mocks.actions.current = actions;
     const { rerender } = render(<ProjectPanel />);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await chooseFromMenu(userEvent.setup(), 'Save a new version of Hero retouch');
     if (phase === 'capture') {
       await act(async () => finishAssessment());
       await waitFor(() => expect(capture).toHaveBeenCalledOnce());
@@ -302,7 +310,7 @@ describe('ProjectPanel save-version document identity', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await chooseFromMenu(user, 'Save a new version of Hero retouch');
 
     await waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
     // A bare id string lets Canvas capture whatever the document has BECOME.
@@ -327,7 +335,7 @@ describe('ProjectPanel save-version document identity', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await chooseFromMenu(user, 'Save a new version of Hero retouch');
 
     await waitFor(() => expect(capture).toHaveBeenCalledOnce());
     expect(errorToasts(actions)).toHaveLength(0);
@@ -349,7 +357,7 @@ describe('ProjectPanel save-version document identity', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await chooseFromMenu(user, 'Save a new version of Hero retouch');
     const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Version?' });
     await user.click(within(fallback).getByRole('button', { name: 'Save Flattened' }));
 
@@ -380,7 +388,7 @@ describe('ProjectPanel save-version document identity', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await chooseFromMenu(user, 'Save a new version of Hero retouch');
     const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Version?' });
     await user.click(within(fallback).getByRole('button', { name: 'Save Flattened' }));
 
@@ -428,7 +436,7 @@ describe('ProjectPanel save-version document identity', () => {
     expect(container.querySelector('[data-project-document-thumbnail="snapshot-ref"]')?.getAttribute('src'))
       .toBe(HEAD_REF.thumbnail);
 
-    await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await chooseFromMenu(user, 'Save a new version of Hero retouch');
 
     await waitFor(() => {
       const updated = useLibraryStore.getState().projects[0]?.documents[0];
@@ -473,7 +481,7 @@ describe('ProjectPanel save-version document identity', () => {
     try {
       const user = userEvent.setup();
       render(<><main aria-label="Canvas"><ProjectEditorPhotoConflictNotice actions={actions} /></main><ProjectPanel /></>);
-      await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+      await chooseFromMenu(user, 'Save a new version of Hero retouch');
       const canvas = within(screen.getByRole('main', { name: 'Canvas' }));
       expect(await canvas.findByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
       expect(canvas.getByRole('alert').textContent).toBe(PROJECT_LINKED_COPY.stalePhotoLocal);
@@ -519,9 +527,7 @@ describe('ProjectPanel save-version document identity', () => {
       const open = { ...createBlankDocument(800, 600, 'Hero retouch'), id: 'doc-six', revision: i };
       useEditorStore.setState({ document: open });
       mocks.link.current = { projectId: 'project-1', refId: 'snapshot-ref' };
-      const button = await screen.findByRole('button', { name: 'Save a new version of Hero retouch' });
-      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
-      await user.click(button);
+      await chooseFromMenu(user, 'Save a new version of Hero retouch');
       await waitFor(() => {
         const ref = useLibraryStore.getState().projects[0]?.documents[0];
         expect(ref?.source).toMatchObject({ tileDocumentId: `tiles/head-${i.toString()}` });
@@ -578,7 +584,7 @@ describe('ProjectPanel save-version document identity', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await chooseFromMenu(user, 'Save a new version of Hero retouch');
 
     // Must warn BEFORE capturing or dropping the oldest version.
     const dialog = await screen.findByRole('alertdialog', { name: 'Version Limit Reached' });
@@ -599,9 +605,8 @@ describe('ProjectPanel save-version document identity', () => {
     // A subsequent save warns about the next unpinned version (Edit 1), never the pinned Original keeper!
     const open2 = { ...open1, revision: 51 };
     useEditorStore.setState({ document: open2 });
-    const saveBtn = screen.getByRole('button', { name: 'Save a new version of Hero retouch' });
-    await waitFor(() => expect((saveBtn as HTMLButtonElement).disabled).toBe(false));
-    await user.click(saveBtn);
+    // The item's name carries ", unavailable" until the document is savable, so finding it enabled is the wait.
+    await chooseFromMenu(user, 'Save a new version of Hero retouch');
 
     const secondDialog = await screen.findByRole('alertdialog', { name: 'Version Limit Reached' });
     expect(secondDialog.textContent).toContain('Edit 1');
@@ -645,7 +650,7 @@ describe('ProjectPanel save-version document identity', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
+    await chooseFromMenu(user, 'Save a new version of Hero retouch');
 
     const retryBtn = await screen.findByRole('button', { name: 'Try Again' });
     expect(capture).not.toHaveBeenCalled();

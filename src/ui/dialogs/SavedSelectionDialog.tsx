@@ -13,10 +13,9 @@ import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from
 import type { Selection, SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { Checkbox, Dialog, Select, ToggleGroup } from '@/ui/primitives';
+import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import {
-  DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
-  DIALOG_PRIMARY_LIFT_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import {
@@ -67,10 +66,9 @@ const FIELD_CLASS =
 const SELECT_SINGLE_LINE_CLASS =
   'w-full min-w-0 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:first-child]:text-left [&>svg]:shrink-0';
 
+/** The shared confirmation danger primary (borderless fill), keeping this dialog's disabled look. */
 const DANGER_SUBMIT_BUTTON_CLASS =
-  `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger bg-danger-action px-3 text-[12px] font-medium text-white `
-  + `${DIALOG_PRIMARY_LIFT_CLASS} transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro `
-  + 'active:scale-[.98] hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100';
+  `${CONFIRM_DANGER_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`;
 
 function fitRect(sourceW: number, sourceH: number, boxW: number, boxH: number) {
   const safeW = Math.max(1, sourceW);
@@ -442,7 +440,7 @@ function SavedSelectionCompactDialog() {
   const footer = (
     <>
       <button
-        className={DIALOG_CANCEL_BUTTON_CLASS}
+        className={mode === 'delete' ? CONFIRM_CANCEL_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS}
         onClick={closeOwned}
         type="button"
       >
