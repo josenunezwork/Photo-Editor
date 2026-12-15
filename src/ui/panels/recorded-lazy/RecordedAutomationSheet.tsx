@@ -312,7 +312,11 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     const key = (event: KeyboardEvent) => { if (event.key === ',' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) arm(); };
     const focusIn = (event: FocusEvent) => {
       const root = sheetRoot.current;
-      if (setUp.current === 'armed' && root && event.target instanceof Node && !root.contains(event.target)) setUp.current = 'away';
+      if (setUp.current !== 'armed' || !root || !(event.target instanceof Node) || root.contains(event.target)) return;
+      // A kit Select opened from this sheet portals its list to the body; focus in that list is still inside the sheet.
+      const list = event.target instanceof Element ? event.target.closest('[role="listbox"]') : null;
+      if (list?.id && Array.from(root.querySelectorAll('[aria-controls]')).some((owner) => owner.getAttribute('aria-controls') === list.id)) return;
+      setUp.current = 'away';
     };
     window.addEventListener(OPEN_SETTINGS_EVENT, arm);
     window.addEventListener('keydown', key);
