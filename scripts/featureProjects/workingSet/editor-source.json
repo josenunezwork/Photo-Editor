@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e60f4b1c5f62faa4413faec83ebdbdb924254d9e",
-  "editorRevision": "e60f4b1c5f62faa4413faec83ebdbdb924254d9e",
+  "qualifiedBase": "82dadc194489e639cb55e7661e2e8f68c2d46070",
+  "editorRevision": "82dadc194489e639cb55e7661e2e8f68c2d46070",
   "files": [
     {
       "path": "index.html",
@@ -16881,8 +16881,8 @@
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/LayerClippingWorkspace.tsx",
-      "sha256": "34604b280d738ac2f8edba203efe616b3d47d190a34fd8d8a80f8eb47efc03cc",
-      "bytes": 10302
+      "sha256": "66801834ed86f7a99f6ccad5ef61328d8be360264c06623e33d2500c0d511b1f",
+      "bytes": 10370
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/layerClippingReviewCopy.ts",
@@ -16911,8 +16911,8 @@
     },
     {
       "path": "src/ui/panels/layer-naming-lazy/LayerNamingWorkspace.tsx",
-      "sha256": "00de769951e9ea5ab6e1c058a1c12ef73d874d37ba93abb3c3dbf899976a1868",
-      "bytes": 8229
+      "sha256": "e608cb02586d8af25a54e8cf10891de73b7648525eeff7c084b8036189df45d5",
+      "bytes": 8300
     },
     {
       "path": "src/ui/panels/layer-naming-lazy/layerNamingCopy.ts",
@@ -17636,8 +17636,8 @@
     },
     {
       "path": "src/ui/primitives/Dialog.tsx",
-      "sha256": "89fccd97892a46dec3c92d71027f82c7691cd120bce98d759a760906b6462cc4",
-      "bytes": 12345
+      "sha256": "f804adf6f6688957a3cb0d395d03248bcba73d0ac7ca8bd0b381027635e81d83",
+      "bytes": 12520
     },
     {
       "path": "src/ui/primitives/DraftNumberInput.tsx",
