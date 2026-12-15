@@ -9,6 +9,7 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
+import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { PointShape, Selection } from '@/model/Selection';
 
@@ -391,26 +392,29 @@ export function CircleItCandidateHost({
         </button>
       ) : null}
       {rows.length > 1 ? (
-        <div aria-label={CIRCLE_IT_CANDIDATE_GROUP_LABEL} className="mt-2 flex flex-col gap-1" role="radiogroup">
-          {rows.map((row) => (
-            <label className="flex min-h-11 items-center gap-2 rounded px-2 hover:bg-hover" key={row.kind}>
-              <input
-                checked={chosen === row.kind}
-                name="circle-it-candidate"
-                // Choosing is not accepting. This changes what the preview shows
-                // and nothing else — the cr6 lesson that a press must never
-                // resolve its own audition.
-                onChange={() => chooseCandidate(row.kind)}
-                type="radio"
-                value={row.kind}
-              />
-              <span className="text-[12px] leading-5">{CIRCLE_IT_CANDIDATE_LABELS[row.kind]}</span>
-              {row.score ? (
-                <span className="text-[12px] leading-5 text-secondary">{circleItOverlapSummary(row.score.ringCoverageBps)}</span>
-              ) : null}
-            </label>
-          ))}
-        </div>
+        <RadioGroup
+          className="mt-2 gap-1"
+          hideLabel
+          label={CIRCLE_IT_CANDIDATE_GROUP_LABEL}
+          name="circle-it-candidate"
+          // Choosing is not accepting. This changes what the preview shows
+          // and nothing else — the cr6 lesson that a press must never
+          // resolve its own audition.
+          onValueChange={(value) => chooseCandidate(value as CircleItCandidateKindV1)}
+          options={rows.map((row) => ({
+            value: row.kind,
+            label: (
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <span className="text-[12px] leading-5">{CIRCLE_IT_CANDIDATE_LABELS[row.kind]}</span>
+                {row.score ? (
+                  <span className="text-[12px] leading-5 text-secondary">{circleItOverlapSummary(row.score.ringCoverageBps)}</span>
+                ) : null}
+              </span>
+            ),
+          }))}
+          rowClassName="min-h-11 w-full rounded px-2 hover:bg-hover"
+          value={chosen}
+        />
       ) : null}
       {rows.some((row) => row.kind === 'sky-estimate') ? (
         <p className="mt-2 text-[12px] leading-5 text-secondary">{CIRCLE_IT_SKY_EXPLANATION}</p>
