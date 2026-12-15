@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c8ec72c8024a2b1b9807637d707e84a381ef97da",
-  "editorRevision": "c8ec72c8024a2b1b9807637d707e84a381ef97da",
+  "qualifiedBase": "4d552733836c33b124f4ebb1c98f3e5a02289a66",
+  "editorRevision": "4d552733836c33b124f4ebb1c98f3e5a02289a66",
   "files": [
     {
       "path": "index.html",
@@ -5956,7 +5956,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "e4b8e299ad0375ebf6d6d79c8fe75b3c35491399295111320f767b61c2ec42c4",
+      "sha256": "030cf276601bb9594c9bccb77853833e06c65cc196ab86983eade10e1a558df6",
       "bytes": 19899
     },
     {
@@ -9736,8 +9736,8 @@
     },
     {
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "sha256": "963f057ed8be4a24bb00764d9a581e6ed27ec593104406af47bbdc650771e6ef",
-      "bytes": 69540
+      "sha256": "eaa64d38f0992a66787331e494b8772ac0d7ea40f254380b02d5a912c1bd22ac",
+      "bytes": 81156
     },
     {
       "path": "src/lib/marketplace/pointProductBackdrop.ts",

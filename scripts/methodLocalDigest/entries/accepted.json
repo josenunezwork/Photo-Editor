@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 59,
+  "epoch": 60,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -299,7 +299,7 @@
     },
     {
       "file": "src/lib/dimensions.ts",
-      "row": "0e08f94f0acadbae887af4f91436fb2ba3c601e8da6cab0bd699546396796a42",
+      "row": "dc697e905826af79b9e7a5f71e6046558d40b07954ab1fa4b30bc8f57fb24755",
       "accepted": "dc697e905826af79b9e7a5f71e6046558d40b07954ab1fa4b30bc8f57fb24755"
     },
     {
@@ -669,7 +669,7 @@
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
-      "row": "c6aef9e331a1a9cc644b150539a7c6cbb846fe37ac125d3aca33b25b0a4d757d",
+      "row": "18bd53e5826c8505031dd5054f1aae69acc865fceaebc4717f57010d3dca9a40",
       "accepted": "18bd53e5826c8505031dd5054f1aae69acc865fceaebc4717f57010d3dca9a40"
     },
     {
@@ -709,7 +709,7 @@
     },
     {
       "file": "scripts/catalogue/roleProgramCatalogue.ts",
-      "row": "a473b2b64a7fef3347433c772b4d2ff85b65a5206dfaf3a5d3d6e674cdcaee01",
+      "row": "e4538d6b5b680423bba514636146deb5ae7d9ca59e6cf5012a041cbce362484b",
       "accepted": "e4538d6b5b680423bba514636146deb5ae7d9ca59e6cf5012a041cbce362484b"
     },
     {
@@ -809,8 +809,8 @@
     },
     {
       "file": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "row": "963f057ed8be4a24bb00764d9a581e6ed27ec593104406af47bbdc650771e6ef",
-      "accepted": "963f057ed8be4a24bb00764d9a581e6ed27ec593104406af47bbdc650771e6ef"
+      "row": "eaa64d38f0992a66787331e494b8772ac0d7ea40f254380b02d5a912c1bd22ac",
+      "accepted": "eaa64d38f0992a66787331e494b8772ac0d7ea40f254380b02d5a912c1bd22ac"
     },
     {
       "file": "src/lib/marketplace/smoothBackdropCutout.ts",
@@ -904,7 +904,7 @@
     },
     {
       "file": "src/lib/shell/copyFormat.ts",
-      "row": "ce5202973d42c70c1c214a181a6a8392f1a9cbf2fcbdf25139b5c6f33062a01e",
+      "row": "5afa00e6fdc2fe00f8087e731834d5c457c2aaf515f7ad45b7a360ab6d56cbe9",
       "accepted": "5afa00e6fdc2fe00f8087e731834d5c457c2aaf515f7ad45b7a360ab6d56cbe9"
     },
     {
