@@ -3,10 +3,10 @@
  *
  * The offline worker (public/sw.js) calls skipWaiting() + clients.claim()
  * unconditionally, so a freshly deployed worker activates and takes control of
- * already-open tabs the moment it installs. Those tabs then have their fetches
- * served from the *new* cache while still running the *old* in-memory JS bundle
- * — a silent, invisible split-brain that can surface as subtle, unreproducible
- * breakage until the user happens to reload.
+ * already-open tabs the moment it installs. Those tabs keep running the *old*
+ * in-memory JS bundle. The worker still serves them the old build's stored
+ * chunks, but a chunk they never downloaded may no longer exist on the host, so
+ * a feature used for the first time can fail until the user reloads.
  *
  * This module detects that transition and surfaces an explicit
  * "Update available — Reload" affordance instead. It never reloads the tab out
