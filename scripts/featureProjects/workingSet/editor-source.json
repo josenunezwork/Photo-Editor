@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d43c3343919a507768c3c7edbadb543819bdd68e",
-  "editorRevision": "d43c3343919a507768c3c7edbadb543819bdd68e",
+  "qualifiedBase": "b11feac776e4754976b6803afeabb0b664c02b2d",
+  "editorRevision": "b11feac776e4754976b6803afeabb0b664c02b2d",
   "files": [
     {
       "path": "index.html",
@@ -11761,8 +11761,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "13d261d5cfd11ad13b72ff6cb17e60b7e8e59218e04f4febe63b7c6882f7e196",
-      "bytes": 139297
+      "sha256": "69234a1b8f3eba54df648db71c558e46ebbe788b519870d5d3bd0cc51578ed5f",
+      "bytes": 139752
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -11821,8 +11821,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
-      "sha256": "d8cf6b4aa66a2f664ecab140d0b13787387eb222430b63df8ba067c526be4c1e",
-      "bytes": 26534
+      "sha256": "a4edef776d13ff5a440e54ab266c9fcd9b57211f5d619a8191985f9591cdf745",
+      "bytes": 22394
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
@@ -11976,8 +11976,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "70c6a49f264e7e1050b94a7805cd85bd89ee3631bd31b06316a7b8ab0249c84c",
-      "bytes": 41721
+      "sha256": "5ea0853f27abb43cfb41629170ff7d1f5cc3b7d91e29fdeeedbc39e5c9478e1e",
+      "bytes": 42285
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
@@ -12123,6 +12123,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/askSetLook.ts",
       "sha256": "dadb6aa0b39dd459a08599b28acf745d2171eedc07f97016f2d16000e295267e",
       "bytes": 8741
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/askSetPreviewTabs.ts",
+      "sha256": "82fdb48ff0eae2407ff1e8b9436112ecf5acbdd4af8bcb289118454d8bf53ac6",
+      "bytes": 8962
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProgress.ts",
@@ -12636,8 +12641,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskKeep.ts",
-      "sha256": "cdae013090b5c69e9871261febe0696d80ab8d2c0572e18dd12dca0d2bc3a8de",
-      "bytes": 7137
+      "sha256": "47fe9d3c691e5642f301d4b7aa06887632088f7fdd419b458f08ebc661a46a7d",
+      "bytes": 7157
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskProjectEarlierChoices.ts",
