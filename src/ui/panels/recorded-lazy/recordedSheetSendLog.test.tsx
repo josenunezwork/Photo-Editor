@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { afterEach, expect, it, vi } from 'vitest';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
@@ -87,10 +88,13 @@ it('C2 decide sent to CLI-B, check card remounts: names B, never "Nothing has be
   render(<RecordedAutomationSheet contexts={contexts} documentId="d1" initialSteps={steps(1)} onClose={() => undefined} raster={null} />);
   await screen.findByRole('button', { name: 'Send' });
   const selects = screen.getAllByRole('combobox');
-  fireEvent.change(selects[selects.length - 1]!, { target: { value: 'other' } });
+  chooseSelectOption(selects[selects.length - 1]!, /CLI-B/u);
   await clickSend();
   expect(body()).toMatch(/Sent to CLI-B\./u);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Where: Brighten the product' }), { target: { value: '1' } });
+  const where = screen.getByRole('combobox', { name: 'Where: Brighten the product' });
+  act(() => { where.focus(); });
+  fireEvent.keyDown(where, { key: 'Enter' });
+  fireEvent.click(screen.getAllByRole('option')[1]!);
   // rec-sheetflow F7: the same card stays mounted and switches to check.
   await screen.findByRole('heading', { name: RECORDED_CHECK_COPY.title });
   expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeNull();

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
@@ -256,13 +257,17 @@ describe('useRecordedAskSourcesV1', () => {
       onSuggested: () => undefined,
     }));
 
-    const select = await screen.findByRole('combobox') as HTMLSelectElement;
+    const select = await screen.findByRole('combobox');
+    await waitFor(() => expect(select.textContent).toBe(WEB_OPENAI.label));
+    act(() => { select.focus(); });
+    fireEvent.keyDown(select, { key: 'Enter' });
     expect(screen.getByRole('option', { name: WEB_OPENAI.label })).toBeTruthy();
     expect(screen.getByRole('option', { name: WEB_GEMINI.label })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
 
     // Person switches recipient to Gemini; still nothing is sent.
-    fireEvent.change(select, { target: { value: WEB_GEMINI.id } });
-    expect(select.value).toBe(WEB_GEMINI.id);
+    chooseSelectOption(select, WEB_GEMINI.label);
+    expect(select.textContent).toBe(WEB_GEMINI.label);
     expect(webAi.run).not.toHaveBeenCalled();
     expect(desktopAi.run).not.toHaveBeenCalled();
 
@@ -294,7 +299,8 @@ describe('useRecordedAskSourcesV1', () => {
       onKeep: () => undefined,
     }));
 
-    expect(await screen.findByRole('option', { name: WEB_OPENAI.label })).toBeTruthy();
+    const select = await screen.findByRole('combobox');
+    await waitFor(() => expect(select.textContent).toBe(WEB_OPENAI.label));
     expect(webAi.run).not.toHaveBeenCalled();
     expect(desktopAi.run).not.toHaveBeenCalled();
 

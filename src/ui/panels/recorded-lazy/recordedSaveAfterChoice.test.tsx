@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
@@ -54,8 +54,10 @@ it('save after choice: picking the same place from the menu (no model), then sav
   const all = steps();
   const target = recordedCheckViewV1(all).find((step) => step.status === 'needs-decision')!;
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={all} onClose={() => undefined} raster={null} />);
-  const select = screen.getByRole('combobox', { name: 'Where: ' + target.say }) as HTMLSelectElement;
-  fireEvent.change(select, { target: { value: select.options[1]!.value } });
+  const select = screen.getByRole('combobox', { name: 'Where: ' + target.say });
+  act(() => { select.focus(); });
+  fireEvent.keyDown(select, { key: 'Enter' });
+  fireEvent.click(screen.getAllByRole('option')[1]!);
   fireEvent.click(screen.getByRole('button', { name: 'Save as Automation' }));
   await waitFor(() => expect(document.body.textContent).toMatch(/Automation saved|could not be saved|could not be read|no room|did not finish/u));
   expect(document.body.textContent!.match(/Automation saved|This automation could not be saved because part of it is not valid\.|could not be read|no room|did not finish/u)![0]).toBe('Automation saved');

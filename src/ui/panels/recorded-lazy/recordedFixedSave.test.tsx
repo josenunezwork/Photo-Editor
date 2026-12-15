@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { readRecordedAutomationInventory } from '@/lib/automation/recorded/recordedAutomationStorage';
@@ -36,10 +36,13 @@ it('canvas box: Save is on, the place reads plainly, the saved edit is listed an
   expect(saveButton().disabled).toBe(false);
   expect(fileButton().disabled).toBe(false);
   expect(screen.queryByTestId('recorded-save-reason')).toBeNull();
-  const select = screen.getByRole('combobox', { name: 'Where: ' + brighten.say }) as HTMLSelectElement;
+  const select = screen.getByRole('combobox', { name: 'Where: ' + brighten.say });
   // rec-sheetdesign: the menu says only where; the full wording is the option's tooltip.
-  expect(select.options[0]!.text).toBe('Same spot');
-  expect(select.options[0]!.title).toBe('Same spot on every photo');
+  expect(select.textContent).toBe('Same spot');
+  act(() => { select.focus(); });
+  fireEvent.keyDown(select, { key: 'Enter' });
+  expect(screen.getByRole('option', { name: 'Same spot' }).getAttribute('title')).toBe('Same spot on every photo');
+  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
 
   fireEvent.click(saveButton());
   await waitFor(() => expect(document.body.textContent).toMatch(/Automation saved/u));

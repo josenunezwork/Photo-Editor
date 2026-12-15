@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Save stays off, with the real cause, for every step the engine holds on every photo (Fable audit of rec-fixedsave).
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -160,8 +160,10 @@ it('changing the place of a held step turns Save back on', () => {
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={[frameStep, held]} onClose={() => undefined} raster={null} />);
   expect(saveButton().disabled).toBe(true);
   expect(reasonText()).toMatch(/Choose another place or delete it to save/u);
-  const select = screen.getByRole('combobox', { name: 'Where: Box b1' }) as HTMLSelectElement;
-  fireEvent.change(select, { target: { value: select.options[1]!.value } });
+  const select = screen.getByRole('combobox', { name: 'Where: Box b1' });
+  act(() => { select.focus(); });
+  fireEvent.keyDown(select, { key: 'Enter' });
+  fireEvent.click(screen.getAllByRole('option')[1]!);
   expect(saveButton().disabled).toBe(false);
 });
 

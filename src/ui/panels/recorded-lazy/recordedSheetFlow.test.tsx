@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { RecordedBindingV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -158,15 +158,19 @@ it('F7: a model-decided row carries a small glyph until the person changes its p
   expect(mark.getAttribute('title')).toBe(RECORDED_SHEET_COPY.modelDecided);
   expect(mark.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
   expect(mark.querySelector('.sr-only')?.textContent).toBe(RECORDED_SHEET_COPY.modelDecided);
-  const select = document.querySelector('select[aria-label^="Where: "]') as HTMLSelectElement;
-  fireEvent.change(select, { target: { value: '1' } });
+  const select = document.querySelector('[role="combobox"][aria-label^="Where: "]') as HTMLElement;
+  act(() => { select.focus(); });
+  fireEvent.keyDown(select, { key: 'Enter' });
+  fireEvent.click(screen.getAllByRole('option')[1]!);
   await waitFor(() => expect(document.querySelector('[data-model-decided]')).toBeNull());
 });
 
 it('F7: steps decided by hand (nothing sent) still show the check link, not an unasked card', () => {
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={[toDecide()]} onClose={() => undefined} raster={null} />);
-  const select = document.querySelector('select[aria-label^="Where: "]') as HTMLSelectElement;
-  fireEvent.change(select, { target: { value: '1' } });
+  const select = document.querySelector('[role="combobox"][aria-label^="Where: "]') as HTMLElement;
+  act(() => { select.focus(); });
+  fireEvent.keyDown(select, { key: 'Enter' });
+  fireEvent.click(screen.getAllByRole('option')[1]!);
   expect(screen.queryByText('Decide 1 step')).toBeNull();
   expect(screen.getByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: RECORDED_CHECK_COPY.title })).toBeNull();

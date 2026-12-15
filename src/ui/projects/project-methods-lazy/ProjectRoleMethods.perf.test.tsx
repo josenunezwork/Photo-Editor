@@ -2,6 +2,7 @@
 import { Profiler } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
 import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/recordedAutomationStorage';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -257,8 +258,7 @@ describe('held rows', () => {
       </Profiler>,
     );
 
-    const select = await screen.findByRole('combobox');
-    fireEvent.change(select, { target: { value: state.method!.methodId } });
+    chooseSelectOption(await screen.findByRole('combobox'), state.method!.program.name);
 
     const runBtn = await screen.findByRole('button', { name: COPY.run });
     fireEvent.click(runBtn);
@@ -333,7 +333,7 @@ describe('progress is flushed in batches and at the end', () => {
     render(<Profiler id="role-300" onRender={() => { if (counting) commits += 1; }}>
       <ProjectRoleMethods project={project} selectedIds={[]} readSource={(async () => syntheticPhoto(8)) as never} />
     </Profiler>);
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: state.method!.methodId } });
+    chooseSelectOption(await screen.findByRole('combobox'), state.method!.program.name);
     const run = await screen.findByRole('button', { name: COPY.run });
     counting = true;
     fireEvent.click(run);

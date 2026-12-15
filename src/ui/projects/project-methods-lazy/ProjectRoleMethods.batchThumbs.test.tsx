@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
 import type { LibraryProject } from '@/lib/library/types';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
@@ -51,9 +52,7 @@ describe('Run Automation review thumbnails from the run', () => {
   it('renders no photo again: ready and held rows show the pixels the run handed over', async () => {
     previews.ids = [];
     render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
-    const select = await screen.findByRole('combobox');
-    await waitFor(() => expect(within(select).getAllByRole('option').length).toBe(2));
-    fireEvent.change(select, { target: { value: 'm1' } });
+    chooseSelectOption(await screen.findByRole('combobox'), method.program.name);
     fireEvent.click(screen.getByRole('button', { name: COPY.run }));
     await screen.findByText(COPY.summary(2, 1));
 

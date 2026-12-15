@@ -90,13 +90,13 @@ it('suggestions change nothing until Use this is clicked', async () => {
   await waitFor(() => expect(calls.compile).toHaveLength(1));
   expect(calls.compile[0]!.automation.steps.find((step) => step.id === target.id)?.status).toBe('needs-decision');
   const use = await screen.findByRole('button', { name: RECORDED_CHECK_COPY.use + ': ' + target.say });
-  const select = screen.getByRole('combobox', { name: 'Where: ' + target.say }) as HTMLSelectElement;
-  expect(select.options[0]!.text).toBe(placeChoiceShortV1(target.binding));
+  const select = screen.getByRole('combobox', { name: 'Where: ' + target.say });
+  expect(select.textContent).toBe(placeChoiceShortV1(target.binding));
   expect(screen.getByText(new RegExp(describeRecordedBindingV1(suggested).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'), { selector: 'span' })).toBeTruthy();
   fireEvent.click(use);
   // rec-sheetflow F6: a role-layer step's title follows its new place.
   const moved = withStepBindingV1(all, target.id, suggested).find((step) => step.id === target.id)!;
-  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Where: ' + moved.say }) as HTMLSelectElement).options[0]!.text)
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Where: ' + moved.say }).textContent)
     .toBe(placeChoiceShortV1(suggested)));
   expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.use + ': ' + moved.say })).toBeNull();
 });
@@ -112,5 +112,5 @@ it('Ignore drops the suggestion and leaves the step as it was', async () => {
   fireEvent.click(send);
   fireEvent.click(await screen.findByRole('button', { name: RECORDED_CHECK_COPY.ignore + ': ' + target.say }));
   expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.use + ': ' + target.say })).toBeNull();
-  expect((screen.getByRole('combobox', { name: 'Where: ' + target.say }) as HTMLSelectElement).options[0]!.text).toBe(placeChoiceShortV1(target.binding));
+  expect(screen.getByRole('combobox', { name: 'Where: ' + target.say }).textContent).toBe(placeChoiceShortV1(target.binding));
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // rec-askone fix round 1: review findings (opus 1-2, agy-carbon 1-5). Mocks only; no provider is called.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { RecordedBindingV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
@@ -145,7 +145,10 @@ it('agy 4: a manual place choice drops the withheld suggestion', async () => {
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
   await screen.findByText(RECORDED_CHECK_COPY.againstGuide);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Where: Brighten the background' }), { target: { value: '0' } });
+  const where = screen.getByRole('combobox', { name: 'Where: Brighten the background' });
+  act(() => { where.focus(); });
+  fireEvent.keyDown(where, { key: 'Enter' });
+  fireEvent.click(screen.getAllByRole('option')[1]!);
   await waitFor(() => expect(screen.queryByText(RECORDED_CHECK_COPY.againstGuide)).toBeNull());
 });
 
