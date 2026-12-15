@@ -129,7 +129,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
           selectorRef.current?.focus({ preventScroll: true });
         }} />
     </div>
-    <div className="space-y-2 rounded border border-border bg-panel-raised p-2" role="group" aria-label={rangeLabel}>
+    <div className="space-y-2 rounded-floating bg-control-fill p-2" role="group" aria-label={rangeLabel}>
       {parameters.map(({ spec, value }) => <ArraySliderEntryControl
         createGesture={createGesture(spec.name)}
         displayLabel={node.type === 'hue-saturation' && (spec.name === 'hue' || spec.name === 'saturation' || spec.name === 'lightness')
