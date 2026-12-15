@@ -43,6 +43,25 @@ function relationshipText(value: ClippingRelationship, rows: readonly ClippingRo
   return adjustment ? `${lead} · ${COPY.scope}: ${scopeLabel(value.scope)}` : lead;
 }
 
+/** One reviewed layer: its place in the stack and what its relationship is, or would become. */
+function ClippingRowArticle({ row, rows, changed }: { readonly row: ClippingRow; readonly rows: readonly ClippingRow[]; readonly changed: boolean }) {
+  const adjustment = row.type === 'adjustment';
+  const Glyph = changed ? ArrowRight : Minus;
+  const flags = [row.hidden && COPY.hidden, row.collapsed && COPY.collapsed, row.inheritedHidden && COPY.inheritedHidden,
+    row.inheritedCollapsed && COPY.inheritedCollapsed, row.shortened && COPY.shortened, !row.selectable && COPY.dependencyContext].filter(Boolean);
+  return <article className="flex min-w-0 gap-2.5 px-3 py-2" data-changed={changed || undefined}>
+    <Glyph aria-hidden="true" className={'mt-1 h-3.5 w-3.5 shrink-0 ' + (changed ? 'text-accent' : 'text-muted')} strokeWidth={2} />
+    <div className="min-w-0 flex-1 space-y-0.5 break-words">
+      <h3 className="text-[13px] font-medium text-primary" title={COPY.identity(row.id)}>{row.path}</h3>
+      <p className="text-[11px] leading-4 text-secondary">{COPY.position(row.ordinal)}{flags.length ? ' · ' + flags.join(' · ') : ''}</p>
+      {changed ? <>
+        <p className="text-[12px] leading-4 text-secondary"><span className="text-muted">{COPY.before}: </span>{relationshipText(row.before, rows, adjustment)}</p>
+        <p className="text-[12px] leading-4 text-primary"><span className="text-muted">{COPY.after}: </span>{relationshipText(row.after, rows, adjustment)}</p>
+      </> : <p className="text-[12px] leading-4 text-secondary">{COPY.unchanged} · {relationshipText(row.before, rows, adjustment)}</p>}
+    </div>
+  </article>;
+}
+
 const CLIP_CHOICES: readonly DialogChoice<ClippingChoice>[] = [
   { value: 'clip', label: COPY.clip, hint: COPY.clipHint, icon: Link2 },
   { value: 'release', label: COPY.release, hint: COPY.releaseHint, icon: Unlink },
@@ -65,6 +84,8 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
   const choices = (target?.type === 'adjustment' ? SCOPE_CHOICES : CLIP_CHOICES).map((choice) => ({ ...choice, disabled: choicesLocked }));
   const status = message || review.reason || (review.choice ? '' : COPY.chooseAction);
   const warning = Boolean(message || review.reason);
+  const changedRows = review.rows.filter((row) => !relationshipsEqual(row.before, row.after));
+  const unchangedRows = review.rows.filter((row) => relationshipsEqual(row.before, row.after));
   const showNoProposal = !review.proposalComplete && Boolean(review.choice) && !review.reason;
   return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) onClose(); }} open>
     <DialogPrimitive.Portal>
@@ -116,29 +137,18 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
             <DialogChoiceCards choices={choices} label={COPY.choice}
               onChange={(value: ClippingChoice | '') => { if (value && !choicesLocked) onChoose(review.targetId, value); }}
               value={review.choice ?? ''} />
-            <p className="break-words text-[11px] leading-4 text-secondary">{COPY.target}: {target.path}</p>
           </div> : null}
           <div className="space-y-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.neighborhood(review.rows.length)} · {COPY.affected(review.changedCount)}</div>
             <div aria-label={COPY.title} className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill py-0.5" role="group">
-              {review.rows.map((row) => {
-                const changed = !relationshipsEqual(row.before, row.after);
-                const adjustment = row.type === 'adjustment';
-                const Glyph = changed ? ArrowRight : Minus;
-                const flags = [row.hidden && COPY.hidden, row.collapsed && COPY.collapsed, row.inheritedHidden && COPY.inheritedHidden,
-                  row.inheritedCollapsed && COPY.inheritedCollapsed, row.shortened && COPY.shortened, !row.selectable && COPY.dependencyContext].filter(Boolean);
-                return <article className="flex min-w-0 gap-2.5 px-3 py-2" data-changed={changed || undefined} key={row.id}>
-                  <Glyph aria-hidden="true" className={'mt-1 h-3.5 w-3.5 shrink-0 ' + (changed ? 'text-accent' : 'text-muted')} strokeWidth={2} />
-                  <div className="min-w-0 flex-1 space-y-0.5 break-words">
-                    <h3 className="text-[13px] font-medium text-primary" title={COPY.identity(row.id)}>{row.path}</h3>
-                    <p className="text-[11px] leading-4 text-secondary">{COPY.position(row.ordinal)}{flags.length ? ' · ' + flags.join(' · ') : ''}</p>
-                    {changed ? <>
-                      <p className="text-[12px] leading-4 text-secondary"><span className="text-muted">{COPY.before}: </span>{relationshipText(row.before, review.rows, adjustment)}</p>
-                      <p className="text-[12px] leading-4 text-primary"><span className="text-muted">{COPY.after}: </span>{relationshipText(row.after, review.rows, adjustment)}</p>
-                    </> : <p className="text-[12px] leading-4 text-secondary">{COPY.unchanged} · {relationshipText(row.before, review.rows, adjustment)}</p>}
+              {changedRows.map((row) => <ClippingRowArticle changed key={row.id} row={row} rows={review.rows} />)}
+              {unchangedRows.length ? <div className="px-2 py-1">
+                <DialogDetails defaultOpen={!changedRows.length} summary={COPY.unchangedLayers(unchangedRows.length)}>
+                  <div className="flex flex-col divide-y divide-hairline">
+                    {unchangedRows.map((row) => <ClippingRowArticle changed={false} key={row.id} row={row} rows={review.rows} />)}
                   </div>
-                </article>;
-              })}
+                </DialogDetails>
+              </div> : null}
             </div>
             {showNoProposal ? <p className="text-[12px] text-secondary">{COPY.noProposal}</p> : null}
           </div>
