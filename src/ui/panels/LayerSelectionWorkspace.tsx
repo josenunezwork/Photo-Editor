@@ -182,14 +182,14 @@ export function LayerSelectionWorkspace({
     if (witness) setOutcome((previous) => ({ text: COPY.retired, witness, filterKey, sequence: (previous?.sequence ?? 0) + 1 }));
   };
 
-  const buttonClass = 'focus-ring min-h-7 rounded border border-border bg-panel px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:opacity-60';
+  const buttonClass = 'focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] aria-disabled:opacity-60 aria-disabled:hover:bg-control-fill aria-disabled:active:scale-100';
   const collectionUnavailable = !filterActive || matchingLayerIds.size === 0;
   // An open review stays until collapsed, so removing a member down to one does not pull the list from under focus.
   const showReview = context.selectedLayerIds.length > 1 || expanded;
   // With nothing to show, only the live region stays mounted, so an outcome is still announced.
   const empty = !showMatches && !showReview && !filterActive;
   return (
-    <section aria-label={empty ? undefined : COPY.review} className={empty ? 'sr-only' : 'shrink-0 overflow-hidden rounded border border-border bg-input'} data-layer-selection-workspace="true"
+    <section aria-label={empty ? undefined : COPY.review} className={empty ? 'sr-only' : 'shrink-0 overflow-hidden rounded'} data-layer-selection-workspace="true"
       onFocusCapture={retireFocus} onKeyDownCapture={retireFocus} onPointerDownCapture={retireFocus}>
       {showMatches ? <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
         <Tooltip content={filterActive ? COPY.collectScope : COPY.filtersRequired}>
@@ -207,7 +207,7 @@ export function LayerSelectionWorkspace({
         {filterActive ? <span className="text-[11px] text-secondary">{layerSelectionMatchCount(matchingLayerIds.size)}</span> : null}
       </div> : null}
       {showReview ? <button aria-controls={expanded ? listId : undefined} aria-expanded={expanded}
-        className={'focus-ring flex min-h-7 w-full items-center gap-1 px-2 text-left text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover' + (showMatches ? ' border-t border-border' : '')}
+        className={'focus-ring flex min-h-7 w-full items-center gap-1 px-2 text-left text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover' + (showMatches ? ' border-t border-border' : '')}
         data-selection-disclosure="true" onClick={() => {
           retireFocus();
           const removesControl = expanded && context.selectedLayerIds.length <= 1;
