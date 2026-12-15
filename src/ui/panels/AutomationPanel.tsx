@@ -2378,10 +2378,46 @@ export function AutomationPanel() {
         <div className="space-y-3">
       <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="recipe-files">Recipe files</div>
       <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
-        <TooltipIconButton label="Copy recipe JSON" onClick={copyRecipeJson} size="sm" tooltip="Copy recipe JSON"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
-        <TooltipIconButton label="Download recipe JSON" onClick={downloadRecipe} size="sm" tooltip="Download recipe JSON"><FileJson aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
-        <TooltipIconButton label="Download LLM tool manifest" onClick={downloadLlmManifest} size="sm" tooltip="Download LLM tool manifest"><Download aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
-        <TooltipIconButton label="Download agent playbook" onClick={downloadAgentPlaybook} size="sm" tooltip="Download agent playbook"><FileText aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
+        <button
+          aria-label="Copy recipe JSON"
+          className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          data-automation-recipe-file="copy-json"
+          onClick={copyRecipeJson}
+          type="button"
+        >
+          <Clipboard aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Copy JSON</span>
+        </button>
+        <button
+          aria-label="Download recipe JSON"
+          className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          data-automation-recipe-file="recipe-file"
+          onClick={downloadRecipe}
+          type="button"
+        >
+          <FileJson aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Recipe file</span>
+        </button>
+        <button
+          aria-label="Download LLM tool manifest"
+          className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          data-automation-recipe-file="tool-manifest"
+          onClick={downloadLlmManifest}
+          type="button"
+        >
+          <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Tool manifest</span>
+        </button>
+        <button
+          aria-label="Download agent playbook"
+          className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          data-automation-recipe-file="playbook"
+          onClick={downloadAgentPlaybook}
+          type="button"
+        >
+          <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Playbook</span>
+        </button>
       </div>
       <div className="rounded-floating bg-control-fill p-3">
         <div className="mb-2 flex items-center justify-between gap-2">

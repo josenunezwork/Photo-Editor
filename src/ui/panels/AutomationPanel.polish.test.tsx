@@ -78,4 +78,18 @@ describe('AutomationPanel polish', () => {
     expect(labels).toEqual(['Recipe files', 'Plan jobs', 'Test and bridge', 'Agent commands', 'Prompts and docs']);
     expect(screen.getByLabelText('Automation agent command')).toBeTruthy();
   });
+
+  it('gives the four recipe file buttons visible labels and keeps their accessible names', () => {
+    const expected = [
+      ['Copy recipe JSON', 'Copy JSON'],
+      ['Download recipe JSON', 'Recipe file'],
+      ['Download LLM tool manifest', 'Tool manifest'],
+      ['Download agent playbook', 'Playbook'],
+    ] as const;
+    for (const [name, visible] of expected) {
+      const button = screen.getByRole('button', { name });
+      expect(button.textContent).toBe(visible);
+    }
+    expect(document.querySelectorAll('[data-automation-recipe-file]').length).toBe(4);
+  });
 });
