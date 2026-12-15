@@ -116,7 +116,7 @@ describe('ProjectSnapshotFallbackDialog', () => {
   });
 
   it('ignores late headroom resolution after unmount', async () => {
-    let resolveHeadroom: ((value: number | null) => void) | null = null;
+    let resolveHeadroom = null as ((value: number | null) => void) | null;
     mocks.headroom.mockReturnValue(new Promise<number | null>((resolve) => {
       resolveHeadroom = resolve;
     }));
