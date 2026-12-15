@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7f8235334cf2c36510171538487f89e3d2b6fc2c",
-  "editorRevision": "7f8235334cf2c36510171538487f89e3d2b6fc2c",
+  "qualifiedBase": "a1959272537bc5e776641822a9cf57b859514320",
+  "editorRevision": "a1959272537bc5e776641822a9cf57b859514320",
   "files": [
     {
       "path": "index.html",
@@ -17041,13 +17041,13 @@
     },
     {
       "path": "src/ui/panels/mask-reuse-lazy/MaskReuseWorkspace.tsx",
-      "sha256": "4f6ac59687d762237ad62d01f4c8b5ef79bcf388db7b3e51b551f8ae2406c7ca",
-      "bytes": 6235
+      "sha256": "4ac9b7c1b7757567de93a9de56b3b4e30b5a682674b0873cbb95d9458f131e9f",
+      "bytes": 7403
     },
     {
       "path": "src/ui/panels/mask-reuse-lazy/maskReuseCopy.ts",
-      "sha256": "0dde910abe0e64c2be8dc0f01b80d1e4efc2cec590883c846eb83c325d375879",
-      "bytes": 1603
+      "sha256": "c56c5ff96ddd3199d31b5d48f28cad2db875ead389a837b678bf2bbf42fb2d80",
+      "bytes": 2076
     },
     {
       "path": "src/ui/panels/mask-reuse-lazy/maskReuseModel.ts",
