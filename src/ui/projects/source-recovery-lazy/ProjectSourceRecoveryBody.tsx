@@ -1,10 +1,16 @@
 import { useState, useSyncExternalStore } from 'react';
+import { FolderCheck } from 'lucide-react';
 import { Checkbox } from '@/ui/primitives';
+import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { SOURCE_RECOVERY_COPY as COPY } from './sourceRecoveryCopy';
 import type { SourceRecoveryController } from './sourceRecoveryCoordinator';
 
 export { createSourceRecoveryController } from './sourceRecoveryCoordinator';
-const buttonClass = 'focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-40';
+/** Quiet secondary action: no border, text only until hovered. */
+const RECOVERY_QUIET_BUTTON_CLASS = 'focus-ring min-h-8 rounded px-3 text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary disabled:opacity-40';
+/** The one filled action of the body. */
+const RECOVERY_PRIMARY_BUTTON_CLASS = 'focus-ring min-h-8 rounded bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover aria-disabled:opacity-40';
+const buttonClass = RECOVERY_QUIET_BUTTON_CLASS;
 const PAGE_SIZE = 64;
 
 export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRecoveryController }) {
@@ -17,9 +23,11 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
   return <div className="space-y-3 py-3">
     <p className="text-[12px] text-secondary">{COPY.description}</p>
     <p className="text-[12px] text-secondary">{COPY.stopHelp}</p>
-    <p className="text-[12px] text-primary" role="status">{view.message}</p>
-    <ul className="max-h-72 space-y-2 overflow-auto">
-      {view.rows.slice(start, start + PAGE_SIZE).map(row => <li key={row.target.id} className="rounded border border-border p-2 text-[12px] text-primary">
+    {view.rows.length > 0 ? <p className="text-[12px] text-primary" role="status">{view.message}</p>
+      : <div className="rounded-floating bg-control-fill" role="status"><DialogEmptyState icon={FolderCheck} message={view.message} /></div>}
+    {view.rows.length > 0 ? <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sourcesLabel}</p> : null}
+    <ul className="max-h-72 space-y-1.5 overflow-auto">
+      {view.rows.slice(start, start + PAGE_SIZE).map(row => <li key={row.target.id} className="rounded-floating bg-control-fill px-3 py-2 text-[12px] text-primary">
         <div className="flex items-start gap-2">
           {row.status === 'ready' ? <Checkbox checked={row.selected} label=""
             aria-label={COPY.choose(row.target.title)} onChange={() => controller.toggle(view, row.target.id)} /> : null}
@@ -40,7 +48,7 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
     </div> : null}
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-[12px] text-secondary">{view.phase === 'review' ? COPY.selected(selected) : null}</span>
-      <button className={buttonClass + ' aria-disabled:opacity-40'}
+      <button className={view.phase === 'running' ? buttonClass + ' aria-disabled:opacity-40' : RECOVERY_PRIMARY_BUTTON_CLASS}
         aria-disabled={view.phase === 'review' ? !selected : view.phase === 'running' && view.stopping}
         onClick={() => {
           if (view.phase === 'review') { if (selected) void controller.run(view); }
