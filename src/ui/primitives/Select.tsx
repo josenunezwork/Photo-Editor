@@ -421,6 +421,9 @@ function SelectItem({
 }) {
   return (
     <SelectPrimitive.Item
+      aria-label={option.ariaLabel}
+      // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
+      {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
       disabled={option.disabled}
       className="focus-ring relative flex h-7 cursor-default select-none items-center rounded-sm px-7 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
       onFocus={onFocus ? () => onFocus(option.value) : undefined}

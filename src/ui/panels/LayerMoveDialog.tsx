@@ -1,3 +1,4 @@
+import { MoveVertical } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
 
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
@@ -10,6 +11,28 @@ interface LayerMoveDialogProps {
   owner: LayerMoveOwner;
   onClose: () => void;
   onMove: (targetId: string, position: LayerDropPosition) => void;
+}
+
+/** A 40 x 28 diagram of where the moved layer (accent bar) lands relative to the destination (grey bar). */
+function PositionDiagram({ position }: { position: LayerDropPosition }) {
+  const moved = 'var(--accent)';
+  const target = 'var(--text-muted)';
+  return (
+    <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28">
+      {position === 'inside' ? (
+        <>
+          <rect fill="none" height="24" rx="3" stroke={target} strokeWidth="1.5" width="36" x="2" y="2" />
+          <rect fill={moved} height="5" rx="1.5" width="26" x="7" y="9" />
+          <rect fill={target} height="5" opacity=".6" rx="1.5" width="26" x="7" y="17" />
+        </>
+      ) : (
+        <>
+          <rect fill={position === 'above' ? moved : target} height="6" rx="1.5" width="32" x="4" y={position === 'above' ? 4 : 18} />
+          <rect fill={position === 'above' ? target : moved} height="6" rx="1.5" width="32" x="4" y={position === 'above' ? 18 : 4} />
+        </>
+      )}
+    </svg>
+  );
 }
 
 /** Browsing changes only dialog state; the panel consumes admission before native dispatch. */
@@ -48,6 +71,7 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
       initialFocusRef={searchRef}
       onOpenChange={(open) => { if (!open) onClose(); }}
       open={true}
+      icon={MoveVertical}
       title={layerMoveTitle(owner.selectedLayerIds.length)}
     >
       <form className="mt-3 space-y-3" onKeyDown={(event) => {
@@ -68,27 +92,31 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
         />
         <fieldset className="space-y-1">
           <legend className="mb-1 text-[12px] text-secondary">{LAYER_MOVE_COPY.position}</legend>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {(['above', 'below', 'inside'] as const).map((value) => (
               <ChoiceControl
                 aria-describedby={value === 'inside' && !hasGroup ? noGroupId : undefined}
                 checked={position === value}
-                className="focus-ring-within rounded border border-control bg-input px-2 hover:bg-hover"
+                className={'relative focus-ring-within [&_input:checked]:sr-only !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ' + (position === value
+                  ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')}
                 key={value}
-                label={value === 'above' ? LAYER_MOVE_COPY.above : value === 'below' ? LAYER_MOVE_COPY.below : LAYER_MOVE_COPY.inside}
+                label={<span className="flex min-w-0 flex-col items-start gap-1">
+                  <PositionDiagram position={value} />
+                  <span>{value === 'above' ? LAYER_MOVE_COPY.above : value === 'below' ? LAYER_MOVE_COPY.below : LAYER_MOVE_COPY.inside}</span>
+                </span>}
                 name={radioName + '-position'}
                 onChange={() => choosePosition(value)}
-                rowClassName="min-h-8 [@media(pointer:coarse)]:min-h-11"
+                rowClassName="min-h-8 w-full items-start [@media(pointer:coarse)]:min-h-11"
                 type="radio"
                 value={value}
               />
             ))}
-            {hasGroup ? null : <p className="self-center text-[11px] text-secondary" id={noGroupId}>{LAYER_MOVE_COPY.noGroup}</p>}
           </div>
+          {hasGroup ? null : <p className="mt-1 text-[11px] text-secondary" id={noGroupId}>{LAYER_MOVE_COPY.noGroup}</p>}
         </fieldset>
         <fieldset className="min-w-0">
           <legend className="mb-1 text-[12px] text-secondary">{LAYER_MOVE_COPY.destinations}</legend>
-          <div className="max-h-64 space-y-1 overflow-y-auto rounded border border-border bg-input p-1">
+          <div className="max-h-64 space-y-1 overflow-y-auto rounded-floating bg-control-fill p-1">
             {visible.map((target) => {
               const disabledReason = target.moving ? LAYER_MOVE_COPY.movingDestination
                 : position === 'inside' && !target.group ? LAYER_MOVE_COPY.groupRequired : null;

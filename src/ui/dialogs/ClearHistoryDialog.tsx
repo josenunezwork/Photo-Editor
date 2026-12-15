@@ -1,4 +1,5 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -12,10 +13,11 @@ import {
   DIALOG_BODY_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_FOOTER_CLASS,
-  DIALOG_HEADER_CLASS,
+  DIALOG_HEADER_RICH_CLASS,
+  DIALOG_RICH_TITLE_CLASS,
   DIALOG_SURFACE_CLASS,
-  DIALOG_TITLE_CLASS,
 } from '@/ui/primitives/dialogLayout';
+import { DialogIconTile } from '@/ui/primitives/dialogParts';
 
 interface ClearHistoryDialogProps {
   workflow: ReturnType<typeof useHistoryClearWorkflow>;
@@ -70,14 +72,17 @@ export function ClearHistoryDialog({ workflow }: ClearHistoryDialogProps) {
             }}
             role="alertdialog"
           >
-            <div className={DIALOG_HEADER_CLASS}>
-              <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{HISTORY_CLEAR_COPY.title}</DialogPrimitive.Title>
+            <div className={DIALOG_HEADER_RICH_CLASS}>
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <DialogIconTile icon={Trash2} tone="danger" />
+                <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{HISTORY_CLEAR_COPY.title}</DialogPrimitive.Title>
+              </div>
             </div>
             <div className={DIALOG_BODY_CLASS}>
               <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">
                 {HISTORY_CLEAR_COPY.body}
               </DialogPrimitive.Description>
-              <div className="mt-3 space-y-1 rounded border border-border bg-input px-3 py-2 text-[12px] leading-5">
+              <div className="mt-3 space-y-1 rounded-floating bg-control-fill px-3 py-2.5 text-[12px] leading-5">
                 <p className="break-words text-primary">{historyClearDocumentLabel(review.name)}</p>
                 <p className="text-secondary">{historyClearCounts(review.undoCount, review.redoCount)}</p>
                 <p className="text-secondary">{historyClearRetainedBytes(review.retainedBytes)}</p>
