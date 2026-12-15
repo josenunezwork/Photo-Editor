@@ -19,17 +19,26 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 }
 
 describe('About dialog name', () => {
-  it('is named after the menu item on desktop and keeps GIMPshop as the heading', () => {
+  it('is named after the menu item on desktop without duplicating the title', () => {
     host.value = { keys: {}, accounts: null };
     render(<AboutDialog open onOpenChange={vi.fn()} />);
-    expect(screen.getByRole('dialog', { name: 'About GIMPshop' })).toBeTruthy();
-    expect(screen.getByText('GIMPshop', { selector: 'div' })).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'About GIMPshop' });
+    expect(dialog).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'About GIMPshop' })).toBeTruthy();
+    expect(screen.getByText('A photo editor')).toBeTruthy();
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+    expect(screen.queryByText('GIMPshop')).toBeNull();
     expect(screen.queryByText(/GIMPshop Web/)).toBeNull();
   });
-  it('keeps About GIMPshop Web on the web', () => {
+  it('keeps About GIMPshop Web on the web without duplicating the title', () => {
     host.value = { keys: null, accounts: null };
     render(<AboutDialog open onOpenChange={vi.fn()} />);
-    expect(screen.getByRole('dialog', { name: 'About GIMPshop Web' })).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'About GIMPshop Web' });
+    expect(dialog).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'About GIMPshop Web' })).toBeTruthy();
+    expect(screen.getByText('A photo editor that runs in your browser')).toBeTruthy();
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+    expect(screen.queryByText('GIMPshop Web')).toBeNull();
   });
   it('has no engine jargon', () => {
     host.value = { keys: {}, accounts: null };
@@ -38,16 +47,28 @@ describe('About dialog name', () => {
     expect(text).not.toContain('GEGL');
     expect(text).toContain("Blend modes, colour tools, filters and selections follow GIMP's behaviour, and adjustments stay editable.");
   });
+  it('closes when Done is clicked in the footer', () => {
+    host.value = { keys: null, accounts: null };
+    const onOpenChange = vi.fn();
+    render(<AboutDialog open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
 });
 
 describe('About dialog version copy', () => {
-  it('focuses Copy version on open and copies the version line', async () => {
+  it('focuses the dialog body on open without opening a tooltip, and copies the version line', async () => {
     host.value = { keys: {}, accounts: null };
     const writeText = vi.fn(() => Promise.resolve());
     stubClipboard(writeText);
     render(<AboutDialog open onOpenChange={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    const body = dialog.querySelector('[data-about-body="true"]');
     const copy = screen.getByRole('button', { name: 'Copy version' });
-    expect(document.activeElement).toBe(copy);
+    expect(body).toBeTruthy();
+    expect(document.activeElement).toBe(body);
+    expect(document.activeElement).not.toBe(copy);
+    expect(screen.queryByRole('tooltip')).toBeNull();
     await act(async () => { fireEvent.click(copy); });
     expect(writeText).toHaveBeenCalledWith('v0 · build 0');
     expect(screen.getByRole('button', { name: 'Version copied' })).toBeTruthy();
