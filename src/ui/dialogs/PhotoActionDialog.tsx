@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import {
   formatPhotoActionParamValue,
   photoActionDisplayNumber,
@@ -16,7 +17,15 @@ import {
   WHOLE_LAYER_FILTER_PARAMS,
   photoActionHistoryLabel,
 } from '@/lib/wholeLayerFilterParams';
-import { Dialog, DialogButtons, DraftNumberInput, Select, Slider, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
+import { useEditorStore } from '@/state/editorStore';
+import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogChecklist,
+  DialogDetails,
+  type DialogFact,
+} from '@/ui/primitives/dialogParts';
 
 import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
@@ -29,7 +38,7 @@ import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
  * its own design.
  *
  * Everything here is presentation. It resolves values and hands them to the caller; it does not
- * read pixels, touch the store, or commit anything.
+ * read pixels, mutate the store, or commit anything.
  */
 
 /**
@@ -62,21 +71,22 @@ function sliderStep(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>): 
 }
 
 /**
- * Label column: wide enough for the longest label at 11px ('Color restoration'), and wrapping
- * rather than truncating if a future label is longer. The last column holds the unit after the
- * number field and is always present, so fields line up across rows with and without a unit.
+ * Parameter label: wraps rather than truncating if a label is long ('Color restoration').
+ * Choice rows use flex `justify-between` so segmented `ToggleGroup` controls size tightly to their
+ * content instead of stretching across an empty CSS grid track.
  */
-const LABEL_CLASS = 'break-words text-[11px] leading-tight text-secondary';
-const NUMBER_ROW_CLASS = 'grid grid-cols-[112px_1fr_64px_16px] items-center gap-2';
-const CHOICE_ROW_CLASS = 'grid grid-cols-[112px_1fr] items-center gap-2';
+const LABEL_CLASS = 'break-words text-[12px] leading-4 text-secondary';
+const CHOICE_ROW_CLASS = 'flex items-center justify-between gap-3';
 
 function ParamControl({
+  defaultValue,
   label,
   method,
   onChange,
   spec,
   value,
 }: {
+  readonly defaultValue: boolean | number | string | undefined;
   readonly label: string;
   readonly method: string;
   readonly onChange: (name: string, value: boolean | number | string) => void;
@@ -93,37 +103,44 @@ function ParamControl({
     const percent = unit === 'percent';
     return (
       <div className="space-y-1">
-      <div className={NUMBER_ROW_CLASS}>
-        <span className={LABEL_CLASS}>{label}</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className={LABEL_CLASS}>{label}</span>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <DraftNumberInput
+              aria-label={`${label} value`}
+              label=""
+              max={percent ? Math.round(spec.max * 100) : spec.max}
+              min={percent ? Math.round(spec.min * 100) : spec.min}
+              // The field clamps to min/max; an integer parameter also never takes a typed fraction.
+              onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, suffix || undefined))}
+              onCommit={(next) => { setNotice(null); onChange(spec.name, photoActionStoredNumber(unit, next, spec.integer)); }}
+              step={percent ? 1 : sliderStep(spec)}
+              value={photoActionDisplayNumber(unit, current, spec.integer)}
+              variant="inline"
+            />
+            {suffix ? (
+              <span aria-hidden="true" className="text-[12px] tabular-nums text-muted" data-testid={`photo-action-unit-${spec.name}`}>
+                {suffix}
+              </span>
+            ) : null}
+          </div>
+        </div>
         <Slider
           label={label}
           max={spec.max}
           min={spec.min}
           onChange={(next) => onChange(spec.name, next)}
+          onThumbDoubleClick={() => {
+            if (typeof defaultValue === 'number') {
+              setNotice(null);
+              onChange(spec.name, defaultValue);
+            }
+          }}
           step={sliderStep(spec)}
           value={current}
           valueText={formatPhotoActionParamValue(method, spec.name, current, spec.integer)}
         />
-        <DraftNumberInput
-          aria-label={`${label} value`}
-          label=""
-          max={percent ? Math.round(spec.max * 100) : spec.max}
-          min={percent ? Math.round(spec.min * 100) : spec.min}
-          // The field clamps to min/max; an integer parameter also never takes a typed fraction.
-          onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, suffix || undefined))}
-          onCommit={(next) => { setNotice(null); onChange(spec.name, photoActionStoredNumber(unit, next, spec.integer)); }}
-          step={percent ? 1 : sliderStep(spec)}
-          value={photoActionDisplayNumber(unit, current, spec.integer)}
-        />
-        {suffix ? (
-          <span aria-hidden="true" className="text-[11px] text-muted" data-testid={`photo-action-unit-${spec.name}`}>
-            {suffix}
-          </span>
-        ) : (
-          <span aria-hidden="true" />
-        )}
-      </div>
-      <ClampNotice text={notice} />
+        <ClampNotice text={notice} />
       </div>
     );
   }
@@ -149,7 +166,7 @@ function ParamControl({
 
   if (spec.kind === 'enum') {
     const current = typeof value === 'string' ? value : (spec.options[0] ?? '');
-    // Three or fewer reads better as a visible row than as a collapsed menu.
+    // Three or fewer reads better as a visible segmented control than as a collapsed menu.
     return (
       <div className={CHOICE_ROW_CLASS}>
         <span className={LABEL_CLASS}>{label}</span>
@@ -162,12 +179,14 @@ function ParamControl({
             value={current}
           />
         ) : (
-          <Select
-            label={label}
-            onChange={(next) => onChange(spec.name, next)}
-            options={spec.options.map((option) => ({ value: option, label: photoActionOptionLabel(option) }))}
-            value={current}
-          />
+          <div className="min-w-[144px] max-w-[200px]">
+            <Select
+              label={label}
+              onChange={(next) => onChange(spec.name, next)}
+              options={spec.options.map((option) => ({ value: option, label: photoActionOptionLabel(option) }))}
+              value={current}
+            />
+          </div>
         )}
       </div>
     );
@@ -198,8 +217,10 @@ export function PhotoActionDialog({
   readonly preview?: ReactNode;
   readonly values: EditorCommandParameters;
 }) {
+  const formId = useId();
   const paramsRef = useRef<HTMLDivElement>(null);
   const initialFocusRef = useFirstParamControlRef(paramsRef);
+  const liveDocument = useEditorStore((state) => state.document);
   const table = WHOLE_LAYER_FILTER_PARAMS[method];
   if (!table || table.params.length === 0) return null;
 
@@ -209,20 +230,72 @@ export function PhotoActionDialog({
 
   const atDefaults = table.params.every((spec) => values[spec.name] === table.defaults[spec.name]);
   const historyLabel = photoActionHistoryLabel(method, label, values);
+  const subtitle = liveDocument
+    ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height, '')} · Active layer`
+    : 'Applies to the active layer';
+
+  const detailFacts: DialogFact[] = [
+    {
+      label: historyLabel,
+      tone: 'muted',
+      value: 'History',
+    },
+    {
+      label: table.selectionClippable ? 'Respects active selection' : 'Runs on full layer',
+      tone: table.selectionClippable ? 'success' : 'muted',
+      value: table.selectionClippable ? 'Selection' : 'Whole layer',
+    },
+    {
+      label: 'Bakes pixels into active layer',
+      tone: 'warn',
+      value: 'One Undo step',
+    },
+  ];
+
+  const footer = (
+    <>
+      <button
+        className={DIALOG_CANCEL_BUTTON_CLASS}
+        onClick={() => onOpenChange(false)}
+        type="button"
+      >
+        Cancel
+      </button>
+      <button
+        className={DIALOG_SUBMIT_BUTTON_CLASS}
+        data-dialog-form-submit
+        form={formId}
+        type="submit"
+      >
+        Apply Filter
+      </button>
+    </>
+  );
 
   return (
-    <Dialog initialFocusRef={initialFocusRef} onOpenChange={onOpenChange} open={open} title={label}>
+    <Dialog
+      footer={footer}
+      icon={SlidersHorizontal}
+      initialFocusRef={initialFocusRef}
+      onOpenChange={onOpenChange}
+      open={open}
+      scrollHint
+      subtitle={subtitle}
+      title={label}
+      tone="tool"
+    >
       <form
         className="space-y-4"
+        id={formId}
         onSubmit={(event) => {
           event.preventDefault();
           onSubmit();
         }}
       >
         {preview}
-        <div className="space-y-2">
+        <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-muted">Settings</span>
+            <span className={DIALOG_SECTION_LABEL_CLASS}>Settings</span>
             <TooltipIconButton
               disabled={atDefaults}
               label="Reset to defaults"
@@ -235,23 +308,34 @@ export function PhotoActionDialog({
             </TooltipIconButton>
           </div>
           {/* Outside the header so initial focus lands on the first parameter, never on Reset. */}
-          <div className="space-y-2" ref={paramsRef}>
+          <div className="space-y-3" ref={paramsRef}>
             {table.params.map((spec) => (
-              <ParamControl key={spec.name} label={photoActionParamLabel(method, spec.name)} method={method} onChange={setValue} spec={spec} value={values[spec.name]} />
+              <ParamControl
+                defaultValue={table.defaults[spec.name]}
+                key={spec.name}
+                label={photoActionParamLabel(method, spec.name)}
+                method={method}
+                onChange={setValue}
+                spec={spec}
+                value={values[spec.name]}
+              />
             ))}
           </div>
         </div>
 
         {/*
-          The result guide is deliberately the SAME string the History entry will carry. A dialog
-          that previews one wording and records another teaches people not to trust either, and this
-          filter bakes pixels — the History row is the only record of what was decided.
+          The History entry uses the exact string History will record, tucked into Details so the
+          main view stays uncluttered while keeping the full consequence readable on demand.
         */}
-        <p className="truncate text-[11px] leading-4 text-muted" title={historyLabel}>
-          History: <span className="numeric text-secondary">{historyLabel}</span>
-        </p>
+        <DialogDetails summary="Details">
+          <DialogChecklist facts={detailFacts} label="Filter details" />
+        </DialogDetails>
 
-        <DialogButtons actionLabel="Apply Filter" onCancel={() => onOpenChange(false)} />
+        {/*
+          Keeps native Enter-to-submit and DraftNumberInput's clamp-before-submit guard active
+          while the visible primary button stays pinned in Dialog's footer band.
+        */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

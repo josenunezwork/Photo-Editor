@@ -120,4 +120,55 @@ describe('PhotoActionDialog', () => {
     renderDialog('pixelSortImage', { direction: 'horizontal', low: 60, high: 200, ascending: false });
     expect(screen.getByText('Filter (Ascending off)')).toBeTruthy();
   });
+
+  it('renders the dialog icon tile, subtitle, content-sized toggle rows, and Details checklist', () => {
+    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+    expect(screen.getByText('Applies to the active layer')).toBeTruthy();
+
+    // Both Direction and Ascending segmented groups sit in flex rows so they size to their content.
+    const directionGroup = screen.getByRole('radiogroup', { name: 'Direction' });
+    const ascendingGroup = screen.getByRole('radiogroup', { name: 'Ascending' });
+    expect(directionGroup.parentElement?.className).toContain('flex');
+    expect(directionGroup.parentElement?.className).not.toContain('grid-cols-');
+    expect(ascendingGroup.parentElement?.className).toContain('flex');
+    expect(ascendingGroup.parentElement?.className).not.toContain('grid-cols-');
+
+    // Consequence and History facts live inside the collapsed Details disclosure.
+    const details = dialog.querySelector('details');
+    expect(details).toBeTruthy();
+    expect(details?.hasAttribute('open')).toBe(false);
+    expect(screen.getByRole('list', { name: 'Filter details' })).toBeTruthy();
+  });
+
+  it('submits via the pinned footer Apply Filter button and cancels via Cancel', () => {
+    const onSubmit = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <TooltipProvider>
+        <PhotoActionDialog
+          label="Pixel Sort"
+          method="pixelSortImage"
+          onOpenChange={onOpenChange}
+          onSubmit={onSubmit}
+          onValuesChange={vi.fn()}
+          open
+          values={WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults}
+        />
+      </TooltipProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Filter' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('resets a slider parameter to its default on thumb double-click', () => {
+    const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
+    fireEvent.doubleClick(screen.getByRole('slider', { name: 'Radius' }));
+    expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
+  });
 });
