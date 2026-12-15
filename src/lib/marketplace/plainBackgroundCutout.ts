@@ -1076,6 +1076,9 @@ const PALE_PEEL_MAX_HARD_BORDER = 0.35;
 /** Share of the product's height, from its foot up, where a contact shadow is followed down to the darkest line. */
 const PALE_PEEL_FOOT = 0.06;
 const PALE_PEEL_FOOT_STEPS = 40;
+/** The foot may rise by this share of the product's height across at most this share of its width. */
+const PALE_PEEL_MAX_LIFT = 0.06;
+const PALE_PEEL_MAX_LIFTED_WIDTH = 1 / 3;
 /** Shade weight below which a pixel stays with the product: the kept shadow fades it out, which would leave a light gap. */
 const PALE_PEEL_KEPT_SHADE = 0.9;
 
@@ -1207,7 +1210,28 @@ function paleProductShadow(body: Uint8Array, rgba: Uint8ClampedArray | Uint8Arra
     });
     front = next;
   }
-  return Uint8Array.from(side, (v, i) => v === SHADOW && body[i] && (!nearPatch[i] || shadeWeight(i) >= PALE_PEEL_KEPT_SHADE) ? 1 : 0);
+  // Handles, knobs and posts are too thin to hold a product marker, so away from a patch SHADOW only means
+  // "undecided". There only shade the flood reached goes (an edge stops it at a thin part), and at the foot its contact line.
+  const nearFlood = dilate(flooded, width, height, 5);
+  const goes = (i: number): boolean => nearPatch[i] === 1 || flooded[i] === 1 || (i >= foot * width && nearFlood[i] === 1);
+  const shadow = Uint8Array.from(side, (v, i) => v === SHADOW && body[i] && goes(i) && shadeWeight(i) >= PALE_PEEL_KEPT_SHADE ? 1 : 0);
+
+  // A grey base merges with the shadow around it and the seam above it passes for the outline; losing it lifts the
+  // product's foot across its width, which a shadow lying beside the product does not. Only the main piece counts: a
+  // line of pixels left under a lost base is dropped later as a crumb.
+  const left = labelComponents(Uint8Array.from(body, (v, i) => v && !shadow[i] ? 1 : 0), width, height, 8);
+  const main = left.components.reduce<(typeof left.components)[number] | null>((a, b) => !a || b.pixels > a.pixels ? b : a, null);
+  if (!main) return null;
+  const lift = core.box.height * PALE_PEEL_MAX_LIFT;
+  let lifted = 0;
+  for (let x = core.box.x; x < core.box.x + core.box.width; x += 1) {
+    let before = height - 1;
+    while (before >= 0 && !body[before * width + x]) before -= 1;
+    let after = before;
+    while (after >= 0 && left.labels[after * width + x] !== main.id) after -= 1;
+    if (before - after > lift) lifted += 1;
+  }
+  return lifted > core.box.width * PALE_PEEL_MAX_LIFTED_WIDTH ? null : shadow;
 }
 
 /**
