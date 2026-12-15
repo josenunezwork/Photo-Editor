@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { MousePointerSquareDashed } from 'lucide-react';
 
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -17,8 +19,16 @@ interface Session {
   request: SavedSelectionDialogRequest;
   body: Body | null;
   phase: 'loading' | 'failed' | 'ready' | 'retired' | 'compact';
+  subtitle?: string;
   stop: () => void;
   drain: () => boolean;
+}
+
+function loadDialogSubtitle(request: SavedSelectionDialogRequest): string | undefined {
+  const doc = request.document.deref();
+  if (!doc) return undefined;
+  const dims = dimensionText(doc.width, doc.height, '');
+  return doc.name ? `${doc.name} · ${dims}` : dims;
 }
 
 /** Keeps the modal mounted through its own native request retirement; the body loads on demand. */
@@ -29,7 +39,7 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
   const dismissedRequestRef = useRef<WeakRef<SavedSelectionDialogRequest> | null>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const actionsRef = useRef<HTMLDivElement>(null);
+  const [actionsNode, setActionsNode] = useState<HTMLDivElement | null>(null);
   // Dismissal re-admits a competing request even when the store's request identity stays unchanged.
   const hasSession = session !== null;
 
@@ -61,7 +71,10 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
       epoch: state.documentReplacementEpoch, revision: state.document.revision, zen: state.zenMode,
       tab: tabs.activeTabId, askOpen: ask.open, askSurface: ask.surface, askPanels: ask.editorPanelsVisible,
     };
-    const next: Session = { request, body: null, phase: 'loading', stop: () => undefined, drain: () => true };
+    const next: Session = {
+      request, body: null, phase: 'loading', subtitle: loadDialogSubtitle(request),
+      stop: () => undefined, drain: () => true,
+    };
     sessionRef.current = next;
     setSession(next);
     const current = (sample: typeof state) => {
@@ -167,30 +180,69 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
   if (session.phase === 'compact') return compact;
   const Body = session.body;
   const nothingStored = session.phase === 'ready' && (session.request.entries.deref()?.length ?? 0) === 0;
-  return <Dialog open title={SAVED_SELECTION_DIALOG_COPY.titles.load}
-    // With nothing stored, the body's one empty sentence is the whole message.
-    description={nothingStored ? undefined : SAVED_SELECTION_DIALOG_COPY.continuingLoadDescription} initialFocusRef={closeRef}
-    onOpenChange={(open) => { if (!open) close(); }}>
-    <div className="space-y-4" data-saved-selection-load-review="true" ref={surfaceRef}>
-      {Body && session.phase === 'ready' ? <Body request={sessionRef.current?.request ?? session.request}
-        surfaceRef={surfaceRef} actions={actionsRef.current}
-        admit={() => { const owned = sessionRef.current; const valid = !!owned?.drain(); owned?.stop(); return valid; }}
-        renewed={(fresh) => { if (sessionRef.current) sessionRef.current.request = fresh; }} /> : <>
-        <p className="text-[12px] leading-5 text-secondary" role="status" aria-atomic="true">
-          {session.phase === 'retired' ? COPY.departed : session.phase === 'failed' ? COPY.failed : COPY.loading}
-        </p>
-      </>}
+  const subtitle = loadDialogSubtitle(session.request) ?? session.subtitle;
+  const footer = (
+    <div className="contents" data-saved-selection-load-review="true">
       {/* The primary sits last: Done (or Close) first, then the body's Apply.
           With nothing stored the body offers no Apply, and Done is the primary. */}
-      <div className="flex flex-wrap justify-end gap-2">
-        <button className={nothingStored ? DIALOG_SUBMIT_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} onClick={close} ref={closeRef} type="button">{session.phase === 'ready' ? COPY.done : COPY.close}</button>
-        <div className="contents" ref={actionsRef} />
-        {session.phase === 'failed' ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="button" onClick={() => {
+      <button
+        className={nothingStored ? DIALOG_SUBMIT_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS}
+        onClick={close}
+        ref={closeRef}
+        type="button"
+      >
+        {session.phase === 'ready' ? COPY.done : COPY.close}
+      </button>
+      <div className="contents" ref={setActionsNode} />
+      {session.phase === 'failed' ? (
+        <button
+          className={DIALOG_SUBMIT_BUTTON_CLASS}
+          type="button"
+          onClick={() => {
             const owned = sessionRef.current;
             if (!owned?.drain()) return;
-            owned.stop(); owned.phase = 'compact'; setSession({ ...owned });
-        }}>{COPY.compact}</button> : null}
-      </div>
+            owned.stop();
+            owned.phase = 'compact';
+            setSession({ ...owned });
+          }}
+        >
+          {COPY.compact}
+        </button>
+      ) : null}
+    </div>
+  );
+  return <Dialog
+    open
+    icon={MousePointerSquareDashed}
+    tone="tool"
+    title={SAVED_SELECTION_DIALOG_COPY.titles.load}
+    subtitle={subtitle}
+    footer={footer}
+    initialFocusRef={closeRef}
+    onOpenChange={(open) => { if (!open) close(); }}
+  >
+    <div className="space-y-4" data-saved-selection-load-review="true" ref={surfaceRef}>
+      {Body && session.phase === 'ready' ? <Body request={sessionRef.current?.request ?? session.request}
+        surfaceRef={surfaceRef} actions={actionsNode}
+        admit={() => { const owned = sessionRef.current; const valid = !!owned?.drain(); owned?.stop(); return valid; }}
+        renewed={(fresh) => {
+          if (!sessionRef.current) return;
+          sessionRef.current.request = fresh;
+          sessionRef.current.subtitle = loadDialogSubtitle(fresh) ?? sessionRef.current.subtitle;
+          setSession({ ...sessionRef.current });
+        }} /> : (
+        <div
+          className={
+            session.phase === 'loading'
+              ? 'rounded-floating bg-control-fill px-3 py-2.5 text-[12px] leading-5 text-secondary'
+              : 'rounded-floating bg-warn-surface px-3 py-2.5 text-[12px] leading-5 text-primary'
+          }
+          role="status"
+          aria-atomic="true"
+        >
+          {session.phase === 'retired' ? COPY.departed : session.phase === 'failed' ? COPY.failed : COPY.loading}
+        </div>
+      )}
     </div>
   </Dialog>;
 }
