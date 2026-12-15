@@ -70,6 +70,7 @@ import { sharedMenuMarks } from './projectMenuMarks';
 import { ProjectGridTile, projectMenuMarkRoute, type ProjectGridTileHost } from './ProjectGridTile';
 import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
+import { useProjectGridUndo, type ProductFamilyUndoPort } from './useProjectGridUndo';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
@@ -106,6 +107,8 @@ import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
+import { PROJECT_CARD_COPY } from './projectCardCopy';
+import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
 
 import { addCurrentDocument } from './addCurrentDocument';
 import {
@@ -598,6 +601,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [notesOpen, setNotesOpen] = useState(() => getProjectNotesDraft(project.id) !== null || notesDefaultOpen(project.notes));
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<LibraryDocumentRef | null>(null);
+  // The tile after (else before) the one being removed: its ✕ opener is gone once the remove lands.
+  const removeNeighbourRef = useRef<string | null>(null);
+  const beginRemoveOne = (ref: LibraryDocumentRef) => {
+    const tiles = [...document.querySelectorAll<HTMLElement>('[data-project-detail] [data-project-doc-tile]')].map(tile => tile.dataset.projectDocTile ?? '');
+    const index = tiles.indexOf(ref.id);
+    removeNeighbourRef.current = index < 0 ? null : tiles[index + 1] ?? tiles[index - 1] ?? null;
+    setRemoveTarget(ref);
+  };
   const [deleteBusy, setDeleteBusy] = useState(false);
   // True while the Cloud-backup section's disable dialog is open (Esc-guard coord).
   const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
@@ -788,7 +799,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
   const VersionReviewBody = versionReview.view?.Body;
   const [versionReviewFooterHost, setVersionReviewFooterHost] = useState<HTMLDivElement | null>(null);
-  const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork);
+  const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork,
+    change => void selection.undoMarks(change));
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen || productList.open;
@@ -797,26 +809,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
-  const photoRename = useProjectPhotoRename(project, selection.reserveWork);
-  // Undo in the grid takes back the most recent family override, selection mark or rename, then the remaining ones.
-  const familyUndoRef = useRef<(() => void) | null>(null);
-  const gridUndoOrderRef = useRef<('family' | 'marks' | 'rename')[]>([]);
-  const pushGridUndo = (kind: 'family' | 'marks' | 'rename') => {
-    gridUndoOrderRef.current = [kind, ...gridUndoOrderRef.current.filter(entry => entry !== kind)];
-  };
-  useEffect(() => { familyUndoRef.current = null; gridUndoOrderRef.current = []; }, [project.id]);
-  useEffect(() => { if (photoRename.receipt) pushGridUndo('rename'); }, [photoRename.receipt]);
-  useEffect(() => { if (selection.markReceipt) pushGridUndo('marks'); }, [selection.markReceipt]);
-  const gridUndo = () => {
-    const next = gridUndoOrderRef.current.find(kind =>
-      kind === 'family' ? familyUndoRef.current !== null
-        : kind === 'marks' ? selection.markReceipt !== null
-          : photoRename.canUndo)
-      ?? (familyUndoRef.current ? 'family' : selection.markReceipt !== null ? 'marks' : photoRename.canUndo ? 'rename' : null);
-    if (next === 'family') familyUndoRef.current?.();
-    else if (next === 'marks') void selection.undoMarks();
-    else if (next === 'rename') photoRename.undo();
-  };
+  const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
@@ -825,9 +818,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: (ref, opener) => openGridPhoto(ref, opener),
-    rename: photoRename.begin, undo: gridUndo,
+    rename: photoRename.begin,
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
+  });
+  const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
+  useProjectGridUndo({
+    project, busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
+    isCurrentView: selection.isCurrentView, families: familyUndoPort, undo: change => void selection.undoMarks(change),
   });
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
@@ -2452,7 +2450,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       },
       removeFromMenu: (ref, opener) => {
         if (working) return;
-        if (!selection.ids.has(ref.id)) { setRemoveTarget(ref); return; }
+        if (!selection.ids.has(ref.id)) { beginRemoveOne(ref); return; }
         if (selection.requestRemoval(captureProjectDocumentTargets(captureSelectedDocuments()))) rememberDialogOpener(opener);
       },
       detailsChange: (ref, open) => {
@@ -2489,7 +2487,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
         onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
-        notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} /></Suspense> : null;
+        notice={selection.markNotice} onUndo={selection.canUndoResult ? () => void selection.undoMarks() : undefined} /></Suspense> : null;
   return (
     <div
       className="relative min-h-0 flex-1 overflow-y-auto p-4"
@@ -2790,9 +2788,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               actions={projectOptionActions}
               colorTag={project.colorTag}
               onColor={(colorTag) => {
-                void setProjectColor(project.id, colorTag).catch(() => {
-                  actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error');
-                });
+                const projectId = project.id;
+                const name = project.name;
+                const previous = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId)?.colorTag ?? null;
+                const colorFailed = () => actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(name), 'error');
+                void setProjectColor(projectId, colorTag).then(() => {
+                  const key = `project-color:${projectId}`;
+                  actions?.showToast(PROJECT_CARD_COPY.colorSet(name, colorTag), 'success', previous === colorTag ? undefined : {
+                    label: PROJECT_CARD_COPY.colorUndo,
+                    run: () => { void setProjectColor(projectId, previous).catch(colorFailed); },
+                  }, undefined, {
+                    subject: { kind: 'application', key }, replaceKey: key,
+                    ending: { kind: 'timed', delayMs: UNDOABLE_NOTIFICATION_DELAY_MS },
+                  });
+                }).catch(colorFailed);
               }}
               onDelete={openDeleteDialog}
               onOpenChange={setOptionsOpen}
@@ -2881,7 +2890,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           import: importNotice ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
           // A section with nothing to show stays null, so Details never opens an empty panel.
           'export-run': projectBatchExportStatusShown(batchExport.view, exportDetailsElsewhere) || (exportResultInBand && selectionResults) ? <>
-            <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
+            <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={() => { batchExport.dismiss(); focusCatalogueBand(); }}
               detailsElsewhere={exportDetailsElsewhere} />
             {exportResultInBand ? selectionResults : null}
           </> : null,
@@ -2953,6 +2962,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
 
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
+        reserve={selection.reserveWork} onUndo={change => void selection.undoMarks(change)}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
 
       {/* The batch bar exports the projection; reject removal always names its whole-project scope.
@@ -3110,7 +3120,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               else selection.selectOnly(ref.id);
             }}
             onFlagPhoto={(ref, value) => gridMetadata.flag(ref.id, value)}
-            onFamilyUndoChange={undo => { familyUndoRef.current = undo; if (undo) pushGridUndo('family'); }}
             onLoadClose={() => grid.setGroupByProduct(false)}
             onMakeFamilyConsistent={(familyPhotos, opener) => {
               if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
@@ -3126,7 +3135,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               if (extendRange) selection.selectRange(ref.id, ordered, true);
               else selection.toggle(ref.id);
             }}
-            onUndo={gridUndo}
+            undoPort={familyUndoPort}
             photos={visibleDocuments}
             projectId={project.id}
             selectedIds={selection.ids}
@@ -3184,9 +3193,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
                       {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
-                        <button type="button" disabled={working} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
-                          className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
-                          onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.renameOne}</button>
+                        <button type="button" aria-disabled={working || undefined} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
+                          className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                          onClick={() => { if (!working) grid.beginRename(ref, [ref]); }}>{PROJECT_GRID_COPY.renameOne}</button>
                       </Tooltip>
                       {productLabel ? (
                         <span className="break-words text-[11px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
@@ -3233,10 +3242,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                         <button
                           aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
                           aria-pressed={filled}
-                          className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                          className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                           data-project-doc-rating-star={star.toString()}
-                          disabled={working}
-                          onClick={event => tileCull.rate(ref.id, star, event)}
+                          aria-disabled={working || undefined}
+                          onClick={event => { if (!working) tileCull.rate(ref.id, star, event); }}
                           type="button"
                         >
                           <Star
@@ -3251,7 +3260,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       <button
                         aria-label={refusedProjectControlName(`Flag ${ref.title}: ${flag ?? 'none'}`, working ? PROJECT_BUSY_REFUSAL : null)}
                         className={
-                          'focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
+                          'focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
                           (flag === 'pick'
                             ? 'text-accent hover:text-accent-hover'
                             : flag === 'reject'
@@ -3259,8 +3268,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                               : 'text-muted hover:text-primary')
                         }
                         data-project-doc-flag-toggle={ref.id}
-                        disabled={working}
-                        onClick={event => tileCull.flag(ref.id, event)}
+                        aria-disabled={working || undefined}
+                        onClick={event => { if (!working) tileCull.flag(ref.id, event); }}
                         type="button"
                       >
                         <Flag
@@ -3306,9 +3315,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       </Tooltip>
                     ) : null}
                     {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
-                      <button type="button" className="focus-ring rounded border border-border px-2 py-1 text-[11px] hover:bg-hover" disabled={working}
+                      <button type="button" className="focus-ring rounded border border-border px-2 py-1 text-[11px] hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40" aria-disabled={working || undefined}
                         aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
-                        onClick={() => setSaveEditRefId(ref.id)}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
+                        onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
                     {isSnapshot ? (
                       <Popover.Root open={versionsOpen}
                         onOpenChange={open => {
@@ -3352,10 +3361,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                               Versions
                             </div>
                             {reviewSourceCount > 0 ? <button
-                              className="focus-ring mb-2 min-h-8 w-full rounded border border-border bg-input px-2 text-left text-[12px] text-primary hover:bg-hover disabled:opacity-50"
-                              data-doc-versions-review={ref.id} disabled={working || versionInspectionBlocked || restoreTarget !== null}
+                              className="focus-ring mb-2 min-h-8 w-full rounded border border-border bg-input px-2 text-left text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                              data-doc-versions-review={ref.id} aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || undefined}
                               onClick={() => {
-                                if (versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
+                                if (working || versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
                                 if (versionReview.begin(ref.id, versionsTriggerRef.current)) setVersionsPopover(null);
                               }} type="button">{PROJECT_VERSION_REVIEW_COPY.launch}</button> : null}
                             {reviewSourceCount === 0 ? (
@@ -3440,10 +3449,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
                                         <button
                                           aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.restoreVersion(description), working ? PROJECT_BUSY_REFUSAL : null)}
-                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                                           data-doc-version-restore={version.id}
-                                          disabled={working}
-                                          onClick={() => beginRestoreVersion(ref, version, description)}
+                                          aria-disabled={working || undefined}
+                                          onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
                                           type="button"
                                         >
                                           <RotateCcw aria-hidden="true" className="h-3 w-3" />
@@ -3464,10 +3473,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="top">
                       <button
                         aria-label={refusedProjectControlName(`Remove ${ref.title} from project`, working ? PROJECT_BUSY_REFUSAL : null)}
-                        className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                        className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                         data-project-doc-remove={ref.id}
-                        disabled={working}
-                        onClick={() => setRemoveTarget(ref)}
+                        aria-disabled={working || undefined}
+                        onClick={() => { if (!working) beginRemoveOne(ref); }}
                         type="button"
                       >
                         <X aria-hidden="true" className="h-3 w-3" />
@@ -3749,6 +3758,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             }
           }}
           open
+          returnFocusFallback={() => {
+            const neighbour = removeNeighbourRef.current;
+            return (neighbour ? document.querySelector<HTMLElement>(`[data-project-detail] [data-project-doc-tile="${neighbour}"] [data-project-photo-target]`) : null)
+              ?? selectionTriggerRef.current ?? addPhotosRef.current;
+          }}
           title={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
         />
       ) : null}

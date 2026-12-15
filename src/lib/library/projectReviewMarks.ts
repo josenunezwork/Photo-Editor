@@ -49,22 +49,3 @@ export function markedProject(project: LibraryProject, ids: readonly string[], m
     receipt: { projectId: project.id, createdAt: project.createdAt, field: mark.field, changes },
   };
 }
-
-/**
- * Restores the earlier values in one write. A photo whose mark changed again
- * since (a single rating key, Cull) keeps that newer value; `null` means
- * nothing is left to restore or the project was replaced.
- */
-export function unmarkedProject(project: LibraryProject, receipt: ReviewMarkReceipt, now = Date.now()): LibraryProject | null {
-  if (project.id !== receipt.projectId || project.createdAt !== receipt.createdAt) return null;
-  const changes = new Map(receipt.changes.map(change => [change.id, change]));
-  let restored = 0;
-  const documents = project.documents.map(ref => {
-    const change = changes.get(ref.id);
-    if (!change || markOf(ref, receipt.field) !== change.after) return ref;
-    restored += 1;
-    return withMark(ref, receipt.field, change.before);
-  });
-  if (restored === 0) return null;
-  return { ...project, updatedAt: Math.max(now, project.updatedAt + 1), documents };
-}

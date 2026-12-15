@@ -168,6 +168,7 @@ export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, inpu
       {...rest}
       inputRef={setFieldRef}
       data-draft-active={draft === null ? undefined : 'true'}
+      data-unsettled-number={draft === null ? undefined : 'true'}
       onBlur={handleBlur}
       onChange={(event) => setDraft(event.currentTarget.value)}
       onKeyDown={handleKeyDown}

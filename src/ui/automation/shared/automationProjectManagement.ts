@@ -8,7 +8,9 @@ import { automationProjectExportNames } from './automationProjectExportNames';
 import { automationSourceImageFileFromDataUrl } from '@/lib/automation/recipe/sourceImage';
 import { materializeProjectDocuments, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import { parseProjectManagementRequest, projectPhotoSourceKind, type ProjectPhotoSourceKind, type ProjectLookCommand, type ProjectLookCommandResults, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
+import { recordProjectChange, retireProjectChange } from '@/state/projectChangeOrder';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -33,7 +35,7 @@ export interface ProjectManagementResult {
   failed?: { documentId: string; reason: string }[];
 }
 
-const renames = new Map<string, PhotoRenameRequest>();
+const renames = new Map<string, PhotoRenameRequest & ProjectChange>();
 
 /** Read current durable membership; a stale hydrated cache must never authorize a different project. */
 async function requireProject(projectId: string, deletedAllowed = false): Promise<LibraryProject> {
@@ -159,20 +161,19 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
     case 'set-document-rating':
     case 'set-document-flag': {
       const refs = requireProjectDocuments(project, request.documentIds);
-      for (const ref of refs) {
-        const result = command === 'set-document-rating'
-          ? await store.setDocumentRating(project.id, ref.id, request.rating)
-          : await store.setDocumentFlag(project.id, ref.id, request.flag);
-        if (result.status === 'missing') throw new Error(COPY.metadataTargetMissing);
-      }
+      // One write, so the whole request is one step in the project's undo order.
+      const { result } = await store.setDocumentsMark(project.id, refs.map(ref => ref.id), command === 'set-document-rating'
+        ? { field: 'rating', value: request.rating } : { field: 'flag', value: request.flag });
+      if (result.status === 'missing') throw new Error(COPY.metadataTargetMissing);
       return { ...base, documentIds: refs.map(ref => ref.id), status: 'saved' };
     }
     case 'rename-documents': {
       const refs = requireProjectDocuments(project, request.documentIds);
-      const rename: PhotoRenameRequest = { projectId: project.id, createdAt: project.createdAt, changes: photoNameChanges(refs, request.pattern) };
+      const rename: PhotoRenameRequest & ProjectChange = { field: 'title', projectId: project.id, createdAt: project.createdAt, changes: photoNameChanges(refs, request.pattern) };
       const result = await renameProjectPhotos(rename);
       if (result.status !== 'changed') throw new Error(COPY.renameChanged);
       store.applySyncProjectPostimage(result.project);
+      recordProjectChange(rename);
       const undoToken = crypto.randomUUID();
       renames.set(undoToken, rename);
       if (renames.size > 100) renames.delete(renames.keys().next().value!);
@@ -183,7 +184,7 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
       if (!rename || rename.projectId !== project.id) throw new Error(COPY.undoUnavailable);
       const result = await renameProjectPhotos(rename, true);
       if (result.status !== 'changed') throw new Error(COPY.undoChanged);
-      store.applySyncProjectPostimage(result.project); renames.delete(request.undoToken);
+      store.applySyncProjectPostimage(result.project); renames.delete(request.undoToken); retireProjectChange(rename);
       return { ...base, status: 'undone' };
     }
     case 'list-versions': {

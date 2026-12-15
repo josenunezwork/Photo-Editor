@@ -57,11 +57,14 @@ describe('Project page: why a control is held', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
     hold();
     const rename = screen.getByRole<HTMLButtonElement>('button', { name: PROJECT_GRID_COPY.renameOne + ' — ' + PROJECT_BUSY_REFUSAL });
-    expect(rename.disabled).toBe(true);
+    // Refused but still focusable, so a focused control keeps its place when work starts.
+    expect(rename.disabled).toBe(false);
+    expect(rename.getAttribute('aria-disabled')).toBe('true');
     const stars = document.querySelectorAll<HTMLButtonElement>('[data-project-doc-rating-star]');
     expect(stars).toHaveLength(5);
     for (const star of stars) {
-      expect(star.disabled).toBe(true);
+      expect(star.disabled).toBe(false);
+      expect(star.getAttribute('aria-disabled')).toBe('true');
       expect(star.getAttribute('aria-label')).toMatch(/^Rate Portrait \d stars?( — |$)/);
       expect(star.getAttribute('aria-label')!.endsWith(' — ' + PROJECT_BUSY_REFUSAL)).toBe(true);
     }

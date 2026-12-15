@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -9,6 +10,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type CSSProperties,
+  type Ref,
 } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { AlertTriangle, ChevronRight, MoreHorizontal } from 'lucide-react';
@@ -25,6 +27,10 @@ import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { useProjectChanges } from '@/state/projectChangeOrder';
+import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { Checkbox, Tooltip } from '@/ui/primitives';
@@ -68,31 +74,12 @@ export interface ProjectProductFamiliesGridProps {
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
   readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number) => void;
   readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject') => void;
-  readonly onUndo?: () => void;
-  readonly onFamilyUndoChange?: (undo: (() => void) | null) => void;
+  /** Lets the page's one Cmd+Z take back a grouping through this view while it is shown. */
+  readonly undoPort?: Ref<ProductFamilyUndoPort>;
   readonly onOrderChange?: (photos: readonly LibraryDocumentRef[] | null) => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
 }
 
-function cloneProductFamilyOverride(value: unknown): LibraryProductFamilyOverride | null {
-  if (!isProductFamilyOverride(value)) return null;
-  return value.kind === 'loose'
-    ? { kind: 'loose' }
-    : { kind: 'family', id: value.id, label: value.label };
-}
-
-function isEditableShortcutTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
-}
-
-function isBlockingOverlayOpen(): boolean {
-  return document.querySelector(
-    '[role="dialog"]:not([data-project-doc-details]):not([data-state="closed"]):not([hidden]), '
-    + '[role="alertdialog"]:not([data-state="closed"]):not([hidden]), '
-    + '[role="menu"]:not([data-state="closed"]):not([hidden])',
-  ) !== null;
-}
 
 function isFamilyDrag(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes(FAMILY_DRAG_MIME);
@@ -129,8 +116,7 @@ export function ProjectProductFamiliesGrid({
   onRenamePhoto,
   onRatePhoto,
   onFlagPhoto,
-  onUndo,
-  onFamilyUndoChange,
+  undoPort,
   onOrderChange,
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
@@ -155,10 +141,7 @@ export function ProjectProductFamiliesGrid({
   const [dropPinPhotoId, setDropPinPhotoId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<{ error: boolean; message: string } | null>(null);
-  const [undoReceipt, setUndoReceipt] = useState<{
-    readonly projectId: string;
-    readonly updates: readonly DocumentProductFamilyUpdate[];
-  } | null>(null);
+  const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
   const [menuPhotoId, setMenuPhotoId] = useState<string | null>(null);
@@ -210,11 +193,12 @@ export function ProjectProductFamiliesGrid({
   const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' } | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
-  const activeReceipt = undoReceipt?.projectId === projectId ? undoReceipt : null;
+  const newestChange = useProjectChanges(projectId)[0];
+  const undoable = lastChange !== null && newestChange === lastChange ? lastChange : null;
 
   useEffect(() => {
     setStatusNotice(null);
-    setUndoReceipt(null);
+    setLastChange(null);
     setFocusedPhotoId(null);
     setMenuPhotoId(null);
     setContextPhotoId(null);
@@ -482,14 +466,6 @@ export function ProjectProductFamiliesGrid({
 
   const applyOverrides = async (updates: readonly DocumentProductFamilyUpdate[], restoreFocus = false) => {
     if (working || savingRef.current || updates.length === 0) return;
-    const storedDocs = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId)?.documents;
-    const docLookup = new Map((storedDocs ?? photos).map(doc => [doc.id, doc]));
-    const previousUpdates: DocumentProductFamilyUpdate[] = updates.map(entry => ({
-      refId: entry.refId,
-      productFamily: cloneProductFamilyOverride(
-        (docLookup.get(entry.refId) ?? photos.find(candidate => candidate.id === entry.refId))?.productFamily,
-      ),
-    }));
     const hadFocusInside = restoreFocus || Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
     setSaving(true);
@@ -497,7 +473,7 @@ export function ProjectProductFamiliesGrid({
       const result = await writeProductFamilyUpdates(updates);
       if (result.status === 'changed') {
         if (hadFocusInside) pendingFocusPhotoIdRef.current = updates[updates.length - 1]!.refId;
-        setUndoReceipt({ projectId, updates: previousUpdates });
+        setLastChange(result.receipt ?? null);
         setStatusNotice({ error: false, message: COPY.savedCorrection });
       } else {
         setStatusNotice({ error: true, message: COPY.failedCorrection });
@@ -510,22 +486,17 @@ export function ProjectProductFamiliesGrid({
     }
   };
 
-  const undoLastOverride = async () => {
-    if (working || savingRef.current || !activeReceipt) return;
+  const undoOverride = async (change: ProjectChange) => {
+    if (working || savingRef.current) return;
     const hadFocusInside = Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
     setSaving(true);
     try {
-      const result = await writeProductFamilyUpdates(activeReceipt.updates);
-      if (result.status === 'changed') {
-        if (hadFocusInside && activeReceipt.updates[0]) {
-          pendingFocusPhotoIdRef.current = activeReceipt.updates[0].refId;
-        }
-        setUndoReceipt(null);
-        setStatusNotice({ error: false, message: COPY.undoneCorrection });
-      } else {
-        setStatusNotice({ error: true, message: COPY.failedCorrection });
+      const message = await undoProjectGridChange(change);
+      if (hadFocusInside && change.changes[0]) {
+        pendingFocusPhotoIdRef.current = change.changes[0].id;
       }
+      setStatusNotice({ error: false, message });
     } catch {
       setStatusNotice({ error: true, message: COPY.failedCorrection });
     } finally {
@@ -533,45 +504,11 @@ export function ProjectProductFamiliesGrid({
       setSaving(false);
     }
   };
-
-  const undoLastOverrideRef = useRef(undoLastOverride);
-  undoLastOverrideRef.current = undoLastOverride;
-
-  useLayoutEffect(() => {
-    if (!onFamilyUndoChange) return undefined;
-    onFamilyUndoChange(activeReceipt ? () => void undoLastOverrideRef.current() : null);
-    return () => onFamilyUndoChange(null);
-  }, [activeReceipt, onFamilyUndoChange]);
+  useImperativeHandle(undoPort, () => ({ saving: () => savingRef.current, undo: change => void undoOverride(change) }));
 
   // One reason feeds both a refused control's name and its tooltip (see refusedProjectControlCopy).
   const busyRefusal = working || saving ? PROJECT_BUSY_REFUSAL : null;
   const makeRefusal = methodsRefusal ?? (working ? PROJECT_BUSY_REFUSAL : null);
-
-  const triggerUndo = () => {
-    if (working || savingRef.current) return;
-    if (onFamilyUndoChange) {
-      onUndo?.();
-    } else if (activeReceipt) {
-      void undoLastOverride();
-    } else {
-      onUndo?.();
-    }
-  };
-  const triggerUndoRef = useRef(triggerUndo);
-  triggerUndoRef.current = triggerUndo;
-
-  useEffect(() => {
-    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
-      if (isEditableShortcutTarget(event.target) || isBlockingOverlayOpen()) return;
-      if (event.target instanceof Node && sectionRef.current?.contains(event.target)) return;
-      event.preventDefault();
-      triggerUndoRef.current();
-    };
-    window.addEventListener('keydown', onWindowKeyDown);
-    return () => window.removeEventListener('keydown', onWindowKeyDown);
-  }, []);
 
   const applyOverride = (refId: string, override: LibraryProductFamilyOverride | null, restoreFocus = false) =>
     applyOverrides([{ refId, productFamily: override }], restoreFocus);
@@ -946,14 +883,6 @@ export function ProjectProductFamiliesGrid({
         event.stopPropagation();
         setDropTargetId(null);
       }}
-      onKeyDown={event => {
-        if (working || saving || event.nativeEvent.isComposing || event.altKey || event.shiftKey) return;
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !isEditableShortcutTarget(event.target)) {
-          event.preventDefault();
-          event.stopPropagation();
-          triggerUndo();
-        }
-      }}
       ref={sectionRef}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
@@ -973,14 +902,14 @@ export function ProjectProductFamiliesGrid({
           data-product-family-notice="true"
         >
           <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
-          {!statusNotice.error && activeReceipt ? (
+          {!statusNotice.error && undoable ? (
             <Tooltip content={busyRefusal ?? COPY.undo} side="top">
               <button
                 aria-disabled={busyRefusal !== null || undefined}
                 aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
                 className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                 data-product-family-undo="true"
-                onClick={() => { if (busyRefusal === null) void undoLastOverride(); }}
+                onClick={() => { if (busyRefusal === null) void undoOverride(undoable); }}
                 type="button"
               >
                 {COPY.undo}

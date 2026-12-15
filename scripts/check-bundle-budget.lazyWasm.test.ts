@@ -25,10 +25,12 @@ const liteRtFiles = (): WasmReport['files'] =>
   Object.fromEntries(Object.entries(APPROVED_WASM_ARTIFACTS).map(([path, sha256]) => [path, { ...LITERT_SIZE, sha256 }]));
 const JPEG = LAZY_WASM_MODULES.find((module) => module.feature === 'jpeg-export')!;
 const filtersSize = { rawBytes: 52_843, gzipBytes: 21_466, sha256: FILTERS.sha256 };
+const HEIC = LAZY_WASM_MODULES.find((module) => module.feature === 'heic-decode')!;
+const heicSize = { rawBytes: 1_463_506, gzipBytes: 483_700, sha256: '184d3d20f8323877f13e9f5254f9c6a0ce272c9a3a2f823b0b2bcd2ee9f73f80' };
 const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
 /**
  * main's browser build emits the filters module twice (main thread and filter worker) and the JPEG export module
- * once (the export encode worker).
+ * once (the export encode worker). The HEIC decoder is emitted once, for the page and workers together.
  */
 const mainBuild = (): WasmReport => ({
   files: {
@@ -36,6 +38,7 @@ const mainBuild = (): WasmReport => ({
     'assets/filters-BvgGWjci.wasm': { ...filtersSize },
     'worker-lazy/filters-BvgGWjci.wasm': { ...filtersSize },
     'worker-lazy/jpeg_encoder-Ab3dEf_h.wasm': { ...jpegSize },
+    'heic-lazy/libheif-BfiPCEgt.wasm': { ...heicSize },
   },
 });
 const budget = (lazyModules?: readonly LazyWasmModule[]): WasmBudget => ({
@@ -59,6 +62,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       'assets/filters-BvgGWjci.wasm',
       'worker-lazy/filters-BvgGWjci.wasm',
       'worker-lazy/jpeg_encoder-Ab3dEf_h.wasm',
+      'heic-lazy/libheif-BfiPCEgt.wasm',
     ]);
     expect(gate(report)).toEqual([]);
   });
@@ -156,6 +160,38 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     for (const size of Object.values(nearFence)) size.rawBytes = Math.floor(TOTAL_WASM_RAW_BUDGET_BYTES / 2) - 1_000;
     const withLazy = { files: { ...nearFence, 'assets/filters-BvgGWjci.wasm': { ...filtersSize }, 'worker-lazy/filters-BvgGWjci.wasm': { ...filtersSize } } };
     expect(evaluateWasmBudget(withLazy, budget(LAZY_WASM_MODULES))).toEqual([]);
+  });
+
+  it('admits the HEIC decoder alone as a reviewed codec, over the module ceilings and outside the shared cap', () => {
+    expect(LAZY_WASM_MODULES.filter((module) => module.reviewedCodec).map((module) => module.feature)).toEqual(['heic-decode']);
+    expect(heicSize.rawBytes).toBeGreaterThan(LAZY_WASM_MODULE_MAX_RAW_BYTES);
+    const unnamed = LAZY_WASM_MODULES.map(({ reviewedCodec: _reviewedCodec, ...module }) => module);
+    const errors = gate(mainBuild(), unnamed);
+    expect(errors.some((line) => line.includes('heic-decode') && line.includes('raw, over its 512.00 kB budget'))).toBe(true);
+    expect(errors.some((line) => line.includes('over the shared 1024.00 kB budget'))).toBe(true);
+  });
+
+  it('holds the HEIC decoder to its own budget, one copy, first use only', () => {
+    const path = 'heic-lazy/libheif-BfiPCEgt.wasm';
+    const grown = mainBuild();
+    grown.files[path] = { ...heicSize, gzipBytes: HEIC.gzipBudgetBytes + 1 };
+    expect(gate(grown).some((line) => line.includes('heic-decode') && line.includes('gzip, over its 500.00 kB budget'))).toBe(true);
+    const twice = mainBuild();
+    twice.files['worker-lazy/libheif-BfiPCEgt.wasm'] = { ...heicSize };
+    expect(gate(twice)).toEqual([expect.stringContaining('heic-decode is emitted more than once (worker-lazy/libheif-BfiPCEgt.wasm)')]);
+    expect(gate(mainBuild(), LAZY_WASM_MODULES, { ...quiet, precacheUrls: [`./${path}`] }))
+      .toEqual([expect.stringContaining('in the install precache')]);
+    const upgraded = mainBuild();
+    upgraded.files[path] = { ...heicSize, sha256: 'e'.repeat(64) };
+    expect(gate(upgraded).some((line) => line.includes('review the new package version under ADR 0011'))).toBe(true);
+  });
+
+  it('pins the installed libheif binary', async () => {
+    const { createHash } = await import('node:crypto');
+    const { readFileSync } = await import('node:fs');
+    const bytes = readFileSync(new URL(`../${HEIC.sourcePath}`, import.meta.url));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(HEIC.sha256);
+    expect(bytes.length).toBe(heicSize.rawBytes);
   });
 
   it('pins the committed filters binary', async () => {

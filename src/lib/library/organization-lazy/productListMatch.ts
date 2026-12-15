@@ -7,6 +7,7 @@ import {
   mutateProject,
   type ProjectMutationResult,
 } from '@/lib/library/libraryDb';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type {
   LibraryDocumentProductMetadata,
   LibraryDocumentRef,
@@ -130,15 +131,8 @@ export interface ProductListAssignment {
   readonly product: LibraryDocumentProductMetadata;
 }
 
-export interface ProductListSaveReceipt {
-  readonly projectId: string;
-  readonly createdAt: number;
-  readonly changes: readonly {
-    readonly photoId: string;
-    readonly before: LibraryDocumentProductMetadata | undefined;
-    readonly after: LibraryDocumentProductMetadata | undefined;
-  }[];
-}
+/** What one save or clear changed, in the form the project's undo order takes. */
+export type ProductListSaveReceipt = ProjectChange & { readonly field: 'product' };
 
 interface RawExtractedRow {
   readonly sku: string;
@@ -1027,18 +1021,14 @@ export async function saveProjectProductListMatches(
 
   const result = await mutateProject(projectId, (project) => {
     if (project.createdAt !== createdAt) return null;
-    const changes: {
-      photoId: string;
-      before: LibraryDocumentProductMetadata | undefined;
-      after: LibraryDocumentProductMetadata | undefined;
-    }[] = [];
+    const changes: ProductListSaveReceipt['changes'][number][] = [];
 
     const nextDocuments = project.documents.map((doc) => {
       const nextProduct = byPhotoId.get(doc.id);
       if (!nextProduct || sameProductMetadata(doc.product, nextProduct)) {
         return doc;
       }
-      changes.push({ photoId: doc.id, before: doc.product, after: nextProduct });
+      changes.push({ id: doc.id, before: doc.product ?? null, after: nextProduct });
       return { ...doc, product: nextProduct };
     });
 
@@ -1055,7 +1045,7 @@ export async function saveProjectProductListMatches(
     result,
     receipt:
       result.status === 'changed' && capturedChanges.length > 0
-        ? { projectId, createdAt, changes: capturedChanges }
+        ? { projectId, createdAt, field: 'product', changes: capturedChanges }
         : null,
   };
 }
@@ -1072,17 +1062,13 @@ export async function clearProjectProductDetails(
   let capturedChanges: ProductListSaveReceipt['changes'] = [];
 
   const result = await mutateProject(projectId, (project) => {
-    const changes: {
-      photoId: string;
-      before: LibraryDocumentProductMetadata | undefined;
-      after: LibraryDocumentProductMetadata | undefined;
-    }[] = [];
+    const changes: ProductListSaveReceipt['changes'][number][] = [];
 
     const nextDocuments = project.documents.map((doc) => {
       if (!wanted.has(doc.id) || doc.product === undefined) {
         return doc;
       }
-      changes.push({ photoId: doc.id, before: doc.product, after: undefined });
+      changes.push({ id: doc.id, before: doc.product, after: null });
       const { product: _cleared, ...updated } = doc;
       return updated;
     });
@@ -1101,40 +1087,7 @@ export async function clearProjectProductDetails(
     result,
     receipt:
       result.status === 'changed' && capturedChanges.length > 0
-        ? { projectId, createdAt: capturedCreatedAt, changes: capturedChanges }
+        ? { projectId, createdAt: capturedCreatedAt, field: 'product', changes: capturedChanges }
         : null,
   };
-}
-
-export async function undoProjectProductListMatches(
-  receipt: ProductListSaveReceipt,
-): Promise<ProjectMutationResult> {
-  for (const entry of receipt.changes) {
-    if (entry.before !== undefined && !isValidProductMetadata(entry.before)) {
-      throw new Error('Cannot restore malformed product details.');
-    }
-  }
-  const byPhotoId = new Map(receipt.changes.map((entry) => [entry.photoId, entry]));
-  return mutateProject(receipt.projectId, (project) => {
-    if (project.createdAt !== receipt.createdAt) return null;
-    let changed = false;
-    const nextDocuments = project.documents.map((doc) => {
-      const entry = byPhotoId.get(doc.id);
-      if (!entry || !sameProductMetadata(doc.product, entry.after)) return doc;
-      changed = true;
-      const updated: LibraryDocumentRef = { ...doc };
-      if (entry.before === undefined) {
-        delete updated.product;
-      } else {
-        updated.product = entry.before;
-      }
-      return updated;
-    });
-    if (!changed) return null;
-    return {
-      ...project,
-      updatedAt: Math.max(Date.now(), project.updatedAt + 1),
-      documents: nextDocuments,
-    };
-  });
 }

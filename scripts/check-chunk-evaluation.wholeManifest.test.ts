@@ -139,23 +139,35 @@ describe('evaluation-safe allow-list', () => {
     const dist = writeManifest({
       review: { file: 'batch-export-review-lazy/batch-export-review-DMfKbC5h.js', imports: ['writer'] },
       writer: { file: 'assets/folderConflictWriter-DUGAP80O.js', imports: ['review'] },
-      draft: { file: 'agent-lazy/agent-ask-draft-CXAOMYzU.js', imports: ['run'] },
-      run: { file: 'agent-lazy/agent-run-XVSZzc8y.js', imports: ['draft'] },
+      decode: { file: 'assets/decodeWorkerClient-CXAOMYzU.js', imports: ['open'] },
+      open: { file: 'assets/image-open-XVSZzc8y.js', imports: ['decode'] },
     });
     const verdict = await run(['--whole-manifest', dist], EVALUATION_SAFE_IMPORT_CYCLES);
     expect(verdict.code).toBe(1);
     expect(verdict.out).toContain('Static import cycles across the manifest (1):');
     expect(verdict.out).toContain('folderConflictWriter-DUGAP80O.js');
-    expect(verdict.out).not.toContain('agent-run');
+    expect(verdict.out).not.toContain('image-open');
+  });
+
+  // Ask's draft, project and provider chunks import Ask's shared rules from agent-leaf, so no cycle through agent-run
+  // is expected in any build.
+  it.each(['agent-ask-draft', 'agent-project', 'agent-provider', 'agent-leaf'])('fails when %s and agent-run import each other', async name => {
+    const dist = writeManifest({
+      satellite: { file: `agent-lazy/${name}-CXAOMYzU.js`, imports: ['run'] },
+      run: { file: 'agent-lazy/agent-run-XVSZzc8y.js', imports: ['satellite'] },
+    });
+    const verdict = await run(['--whole-manifest', dist], EVALUATION_SAFE_IMPORT_CYCLES);
+    expect(verdict.code).toBe(1);
+    expect(verdict.out).toContain(`${name}-CXAOMYzU.js`);
   });
 
   // 2026-12-12 desktop build: History crashed with a TDZ in agent-image-task. Its cycle with agent-run shared one
-  // component with the allow-listed agent-ask-draft pair, and only the shortest path was compared to the list.
-  it('fails when an allow-listed pair shares its component with agent-image-task', async () => {
+  // component with an allow-listed pair, and only the shortest path was compared to the list.
+  it('fails when an allow-listed pair shares its component with a third chunk', async () => {
     const dist = writeManifest({
-      draft: { file: 'agent-lazy/agent-ask-draft-CXAOMYzU.js', imports: ['run'] },
-      run: { file: 'agent-lazy/agent-run-XVSZzc8y.js', imports: ['draft', 'task'] },
-      task: { file: 'agent-lazy/agent-image-task-DUEZAkSI.js', imports: ['run'] },
+      engine: { file: 'project-method-lazy/project-method-engine-CXAOMYzU.js', imports: ['task'] },
+      task: { file: 'agent-lazy/agent-image-task-DUEZAkSI.js', imports: ['engine', 'run'] },
+      run: { file: 'agent-lazy/agent-run-XVSZzc8y.js', imports: ['task'] },
     });
     const verdict = await run(['--whole-manifest', dist], EVALUATION_SAFE_IMPORT_CYCLES);
     expect(verdict.code).toBe(1);

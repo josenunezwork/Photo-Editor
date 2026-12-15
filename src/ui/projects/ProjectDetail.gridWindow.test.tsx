@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { undoneProject } from '@/lib/library/projectChangeUndo';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -472,6 +473,12 @@ describe('project grid windowing with 2,000 photos', () => {
   it('restores focus to the renamed photo instead of the canvas when F2 or Undo moves its row under Title sort', async () => {
     const user = userEvent.setup({ delay: null });
     writeProjectGridView('catalogue', { sort: 'title', selected: ['ref-1', 'ref-2'] });
+    useLibraryStore.setState({ undoProjectChange: async change => {
+      const projects = useLibraryStore.getState().projects;
+      const { project: restored, outcome } = undoneProject(projects.find(entry => entry.id === change.projectId)!, change);
+      useLibraryStore.setState({ projects: projects.map(entry => entry.id === change.projectId ? restored! : entry) });
+      return outcome;
+    } });
     renderLargeProject();
 
     scrollPaneTo(GRID_OFFSET + STRIDE * 332);

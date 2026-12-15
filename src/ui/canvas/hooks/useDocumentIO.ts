@@ -216,7 +216,7 @@ function openFailureReason(error: unknown, fileName: string): OpenFailureReason 
   if (isStalledDecode(error)) return 'stalled';
   if (error instanceof TextureLimitError) return 'too-large';
   const decodeReason = openDecodeReason(error, fileName);
-  return decodeReason === 'raw' ? 'raw' : decodeReason === 'tiff-layout' ? 'unsupported' : 'damaged';
+  return decodeReason === 'tiff-layout' ? 'unsupported' : decodeReason ?? 'damaged';
 }
 
 function fileOpenFailure(error: unknown, fallback: string, fileName?: string): string {

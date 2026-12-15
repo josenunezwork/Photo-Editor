@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { PhotoTriageResult } from '@/lib/library/projectPhotoTriage';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { TriageFlagChange } from '@/lib/library/projectTriageFlags';
 
 export interface ProjectTriageView {
@@ -11,7 +12,8 @@ export interface ProjectTriageView {
   readonly total: number;
   readonly result: PhotoTriageResult | null;
   readonly offer: TriageFlagChange | null;
-  readonly undo: TriageFlagChange | null;
+  /** What Flag these saved. It is undone through the project's undo order, so read it with `projectChangeHeld`. */
+  readonly undo: ProjectChange | null;
   readonly message: string | null;
   readonly busy: boolean;
 }

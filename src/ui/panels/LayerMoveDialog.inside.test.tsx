@@ -30,7 +30,7 @@ function openDialog(topFirst: readonly Layer[], movingId: string) {
 }
 
 const raster = (id: string, name: string) => createRasterLayer({ height: 32, id, name, width: 32 });
-const insideRadio = () => screen.getByRole('radio', { name: LAYER_MOVE_COPY.inside }) as HTMLInputElement;
+const insideRadio = () => screen.getByRole('radio', { name: LAYER_MOVE_COPY.inside }) as HTMLButtonElement;
 const destination = (name: string) => screen.getAllByRole('radio').find((radio) => radio.getAttribute('aria-label')?.endsWith(name)) as HTMLInputElement;
 
 afterEach(() => {
@@ -44,7 +44,7 @@ it('choosing Inside Group moves the selection to the first group and Move is all
 
   fireEvent.click(insideRadio());
 
-  expect(insideRadio().checked).toBe(true);
+  expect(insideRadio().getAttribute('aria-checked')).toBe('true');
   expect(destination('Group G').checked).toBe(true);
   expect(screen.queryByText(LAYER_MOVE_COPY.groupRequired, { selector: '[role="status"]' })).toBeNull();
   const move = screen.getByRole('button', { name: LAYER_MOVE_COPY.submit });
@@ -57,22 +57,27 @@ it('a stack with no group keeps Inside Group focusable, refuses it and says why'
   openDialog([raster('a', 'Layer A'), raster('c', 'Layer C'), raster('b', 'Layer B')], 'b');
   const inside = insideRadio();
   expect(inside.disabled).toBe(false);
+  expect(inside.getAttribute('aria-disabled')).toBe('true');
 
   fireEvent.click(inside);
 
-  expect(insideRadio().checked).toBe(false);
-  expect((screen.getByRole('radio', { name: LAYER_MOVE_COPY.above }) as HTMLInputElement).checked).toBe(true);
+  expect(insideRadio().getAttribute('aria-checked')).toBe('false');
+  expect(screen.getByRole('radio', { name: LAYER_MOVE_COPY.above }).getAttribute('aria-checked')).toBe('true');
   const describedBy = insideRadio().getAttribute('aria-describedby');
   expect(describedBy).toBeTruthy();
   expect(document.getElementById(describedBy ?? '')?.textContent).toBe(LAYER_MOVE_COPY.noGroup);
 });
 
 it('a chosen destination hidden by the search says so instead of asking for a destination', () => {
-  openDialog([raster('a', 'Layer A'), raster('c', 'Layer C'), raster('b', 'Layer B')], 'b');
+  const onMove = openDialog([raster('a', 'Layer A'), raster('c', 'Layer C'), raster('b', 'Layer B')], 'b');
   fireEvent.click(destination('Layer C'));
 
   fireEvent.change(screen.getByRole('searchbox', { name: LAYER_MOVE_COPY.search }), { target: { value: 'Layer A' } });
 
   expect(screen.getAllByRole('status').some((node) => node.textContent === LAYER_MOVE_COPY.hiddenBySearch)).toBe(true);
   expect(screen.getAllByRole('status').some((node) => node.textContent === LAYER_MOVE_COPY.chooseDestination)).toBe(false);
+  const move = screen.getByRole('button', { name: LAYER_MOVE_COPY.submit });
+  expect(move.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(move);
+  expect(onMove).not.toHaveBeenCalled();
 });

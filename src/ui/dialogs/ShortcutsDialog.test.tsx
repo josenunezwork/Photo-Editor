@@ -27,7 +27,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SHORTCUTS, TOOL_SHORTCUTS, shortcutGlyphLabel, shortcutSectionsForContext } from '@/lib/shell/keymap';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { ShortcutsDialog } from './ShortcutsDialog';
+import { ShortcutsDialog, formatShortcutChip, isGestureShortcut } from './ShortcutsDialog';
 import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
 // Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
@@ -148,9 +148,12 @@ describe('ShortcutsDialog stays synced with the keymap table', () => {
   it('renders every SHORTCUTS and TOOL_SHORTCUTS entry from KEYBOARD_SHORTCUT_SECTIONS without drift', () => {
     const dialog = renderShortcuts();
     const renderedKbds = [...dialog.querySelectorAll('kbd')].map((node) => node.textContent);
-    const sectionShortcuts = shortcutSectionsForContext('editor').flatMap((section) => section.rows.map((row) => shortcutGlyphLabel(row.shortcut)));
+    const sectionShortcuts = shortcutSectionsForContext('editor')
+      .flatMap((section) => section.rows)
+      .filter((row) => !isGestureShortcut(row.shortcut))
+      .map((row) => formatShortcutChip(row.shortcut));
 
-    expect(renderedKbds).toEqual(sectionShortcuts.filter(chord => chord !== TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut));
+    expect(renderedKbds).toEqual(sectionShortcuts);
 
     for (const shortcut of [...Object.values(SHORTCUTS), ...Object.values(TOOL_SHORTCUTS)]) {
       expect(renderedKbds, shortcut).toContain(shortcutGlyphLabel(shortcut));
@@ -168,15 +171,17 @@ describe('ShortcutsDialog plain wording', () => {
     expect(total).toBeGreaterThan(0);
   });
 
-  it('shows a gesture such as "Release drag" as plain text, not a key chip', () => {
+  it('shows pointer and touch gestures as plain text, not key chips', () => {
     const dialog = renderShortcuts();
-    const gesture = TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut;
+    const kbds = [...dialog.querySelectorAll('kbd')].map((node) => node.textContent);
 
-    expect([...dialog.querySelectorAll('kbd')].map((node) => node.textContent)).not.toContain(gesture);
-    expect(dialog.textContent).toContain(gesture);
+    for (const gesture of [TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut, 'Pinch or drag with two fingers']) {
+      expect(kbds).not.toContain(gesture);
+      expect(dialog.textContent).toContain(gesture);
+    }
   });
 
-  it('uses the short empty-state body', async () => {
+  it('uses the short empty-state body without a recessed bg-input well', async () => {
     const user = userEvent.setup();
     const dialog = renderShortcuts();
 
@@ -184,6 +189,35 @@ describe('ShortcutsDialog plain wording', () => {
 
     expect(dialog.textContent).toContain('No shortcuts match “zzzzqq”.');
     expect(dialog.textContent).not.toContain('Clear search to show');
+    expect(dialog.querySelector('.bg-input')).toBeNull();
     expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy();
+  });
+});
+
+describe('ShortcutsDialog dialogParts visual language', () => {
+  it('renders a DialogIconTile header, uppercase flat section eyebrows, no bg-input wells, no sub-11px text, and a Done footer', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <TooltipProvider>
+        <ShortcutsDialog context="editor" onOpenChange={onOpenChange} open />
+      </TooltipProvider>,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    expect(dialog.querySelector('.bg-input')).toBeNull();
+    expect(dialog.innerHTML).not.toContain('text-[10px]');
+
+    const headings = [...dialog.querySelectorAll('h3')];
+    expect(headings.length).toBeGreaterThan(0);
+    for (const heading of headings) {
+      expect(heading.className).toContain('uppercase');
+      expect(heading.className).toContain('text-[11px]');
+    }
+
+    const doneButton = screen.getByRole('button', { name: 'Done' });
+    await user.click(doneButton);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

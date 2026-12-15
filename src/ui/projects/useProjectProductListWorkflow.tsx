@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState, type ComponentType } from 'react';
 
 import type { ProductListSaveReceipt } from '@/lib/library/organization-lazy/productListMatch';
 import type { LibraryProject } from '@/lib/library/types';
+import { useProjectChanges } from '@/state/projectChangeOrder';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import type { ProjectProductListSavedNoticeProps } from '@/ui/projects/organization-lazy/ProjectProductListDialog';
@@ -23,12 +24,12 @@ export function useProjectProductListWorkflow(
   project: LibraryProject,
   busy: boolean,
   reserveWork: () => { current: () => boolean; finish: () => void } | null,
+  onUndo: (change: ProductListSaveReceipt) => void,
 ) {
   const [openForProjectId, setOpenForProjectId] = useState<string | null>(null);
   const [savedState, setSavedState] = useState<{
     readonly projectId: string;
     readonly receipt: ProductListSaveReceipt;
-    readonly count: number;
   } | null>(null);
 
   useEffect(() => {
@@ -37,7 +38,8 @@ export function useProjectProductListWorkflow(
   }, [project.id]);
 
   const open = openForProjectId === project.id;
-  const activeSaved = savedState?.projectId === project.id ? savedState : null;
+  const changes = useProjectChanges(project.id);
+  const saved = savedState?.projectId === project.id && changes.includes(savedState.receipt) ? savedState.receipt : null;
   const SavedNotice = loadedSavedNoticeComponent;
 
   return {
@@ -47,13 +49,12 @@ export function useProjectProductListWorkflow(
       setOpenForProjectId(project.id);
     },
     close: () => setOpenForProjectId(null),
-    notice: activeSaved && SavedNotice ? (
+    notice: saved && SavedNotice ? (
       <SavedNotice
         busy={busy}
-        count={activeSaved.count}
+        count={saved.changes.length}
         onDismiss={() => setSavedState(null)}
-        receipt={activeSaved.receipt}
-        reserveWork={reserveWork}
+        onUndo={changes[0] === saved ? () => onUndo(saved) : null}
       />
     ) : null,
     dialog: open ? (
@@ -62,9 +63,7 @@ export function useProjectProductListWorkflow(
           busy={busy}
           onClose={() => setOpenForProjectId(null)}
           onLoadClose={() => setOpenForProjectId(null)}
-          onSaved={(receipt, count) => {
-            setSavedState({ projectId: project.id, receipt, count });
-          }}
+          onSaved={receipt => setSavedState({ projectId: project.id, receipt })}
           open={true}
           project={project}
           reserveWork={reserveWork}

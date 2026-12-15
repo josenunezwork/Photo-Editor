@@ -1,7 +1,6 @@
 // Keep commits for Ask's denoise, subject frame / floor shadow and mark-removal drafts. Only Keep
-// reaches these, so the candidate adapter imports this module on demand (vite.config pins it to
-// the lazy `agent-ask-draft` chunk); a static import from Ask's workspace would put it back in
-// `agent-run`, which every Ask open downloads.
+// reaches these. `vite.config.ts` pins them to `agent-run`, Ask's own chunk, so a Keep never needs
+// another download: the person may be offline, or a deploy may have replaced the files.
 import { resampleBilinearUncached } from '@/lib/bilinearResample';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -799,7 +798,7 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
       const c = claimCandidates.get(p);
       if (!c || c.attempt.origin !== 'local' || c.protection) return !!c;
       let provenNativeDigest: string | null = null;
-      // Lazy `agent-ask-draft` module: a failed fetch is an unproven Keep, so it refuses before anything is written.
+      // A module that fails to load is an unproven Keep, so it refuses before anything is written.
       const keptProof = await import('./creativePartnerKeptProof').catch(() => null);
       if (!keptProof) return false;
       if (!await keptProof.proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
