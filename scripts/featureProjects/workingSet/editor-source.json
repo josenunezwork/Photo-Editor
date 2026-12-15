@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9109bd3642d21bf3070d71b0affd2e210989dc77",
-  "editorRevision": "9109bd3642d21bf3070d71b0affd2e210989dc77",
+  "qualifiedBase": "f4b936ea2e6a752b124b90eec5d193a462ef13b1",
+  "editorRevision": "f4b936ea2e6a752b124b90eec5d193a462ef13b1",
   "files": [
     {
       "path": "index.html",
@@ -16576,13 +16576,13 @@
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
-      "sha256": "e405f8fdaecd7e76ef7aea8a17717c069c1606ad0c63c2b9e42a2b42e34bb40c",
-      "bytes": 19452
+      "sha256": "1f0232b757ab081978de0c0ecb6ce5df58cf882594a26c500ae21ada9a998eeb",
+      "bytes": 19487
     },
     {
       "path": "src/ui/panels/NavigatorViewMemory.tsx",
-      "sha256": "59c43651da546ab89ebda437b7a3580f4c7f6cf3d1cfc3b935da2dda5e60be7b",
-      "bytes": 3332
+      "sha256": "e1a3cbb8442d87979f33dcd33f79e5345ca6bd0df6bc898877a6b0ce3fc423d5",
+      "bytes": 4214
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
