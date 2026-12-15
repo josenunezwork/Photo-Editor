@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "be0c878c3ecf5125938d2fa375da8ee83f9f5194",
-  "editorRevision": "be0c878c3ecf5125938d2fa375da8ee83f9f5194",
+  "qualifiedBase": "fe6acce8aba28ff33f75ea73ef72d761fe325bc6",
+  "editorRevision": "fe6acce8aba28ff33f75ea73ef72d761fe325bc6",
   "files": [
     {
       "path": "index.html",
@@ -16521,8 +16521,8 @@
     },
     {
       "path": "src/ui/panels/HistoryRecipeRecorderDialog.tsx",
-      "sha256": "7f81c408f6eb3a7f0ff57dc825d3122ef44e555b9c05bea02230898f3d835ba2",
-      "bytes": 14941
+      "sha256": "ba4c83a78212a366a08d28d58716f9015ab298326efb3a526853a0e06a1e926e",
+      "bytes": 15943
     },
     {
       "path": "src/ui/panels/HistoryTimelineReturnNotice.tsx",
@@ -16556,8 +16556,8 @@
     },
     {
       "path": "src/ui/panels/LayerSelectionWorkspace.tsx",
-      "sha256": "9e6ce1fac5c3afc22d5a50f1554378e0b5b738f0582204169adbe0dd2bdd735f",
-      "bytes": 14454
+      "sha256": "f04d9655bdffb32d0336d36734715178643152ba795e96d42aac0f5e11af7c29",
+      "bytes": 14522
     },
     {
       "path": "src/ui/panels/LayerWorkflowFilters.tsx",
@@ -16566,8 +16566,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "14fcaec87867f672f7d9a91b0b9ca191f8c278c3cb12e79d4fba0cf7671b682f",
-      "bytes": 183591
+      "sha256": "893e3f4a2d97c4c6c3e8f4901e98ae76ba0a643ef561fe9e06a29425bcb45a0d",
+      "bytes": 184210
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -17686,8 +17686,8 @@
     },
     {
       "path": "src/ui/primitives/Select.tsx",
-      "sha256": "25ec8e22938aad26f259fd574d3d7d82271de553a5f732d14624d8d39e29f4b0",
-      "bytes": 17139
+      "sha256": "fdb12bfcfc9620afb0a45eda53c1a10368774a32f3fd3db96e8c50f59699b5cd",
+      "bytes": 17321
     },
     {
       "path": "src/ui/primitives/Separator.tsx",

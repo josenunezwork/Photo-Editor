@@ -62,6 +62,8 @@ interface SelectProps {
    * would have to guess which element they got.
    */
   triggerRef?: Ref<HTMLButtonElement>;
+  /** The trigger's native `title`, for a caller whose shown label truncates and wants the full text on hover. */
+  triggerTitle?: string;
   /** The id of a line that explains this control; it joins the trigger's `aria-describedby`. */
   describedBy?: string;
   /** Marks the trigger `aria-invalid`, for a field a form refuses. */
@@ -84,6 +86,7 @@ export function Select({
   preview,
   tooltip,
   triggerRef,
+  triggerTitle,
   describedBy,
   invalid = false,
   tooltipSide = 'bottom',
@@ -289,6 +292,7 @@ export function Select({
       onKeyDownCapture={previewEnabled ? recordKeyboardModality : undefined}
       onPointerDown={disabled ? preventSelectOpen : undefined}
       onPointerDownCapture={previewEnabled ? recordPointerModality : undefined}
+      title={triggerTitle}
     >
       <SelectPrimitive.Value>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
       <SelectPrimitive.Icon asChild>
