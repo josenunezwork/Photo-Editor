@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createSelectionFromMask } from '@/model/Selection';
 import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
-import { edgeRefinementMask, edgeRefinementSeed, refinementMask, screenRefinementSource } from './refinementMask';
+import { edgeRefinementMask, edgeRefinementSeed, limitEdgeRefinement, refinementMask, screenRefinementSource } from './refinementMask';
 
 it('keeps coverage bit for bit outside a marked edge area and fades at its boundary', () => {
   const source = createSelectionFromMask(12, 10, new Float32Array(120).fill(0.13));
@@ -45,4 +45,32 @@ it('rounds coverage to a byte seed and maps a whole-photo byte matte back to exa
   expect(refined.data).toEqual(coverage);
   expect(refined.bounds).toEqual({ x: 0, y: 0, w: 16, h: 16 });
   expect(refined.feather).toBe(0);
+});
+
+it('applies full edge refinement up to canvas borders while still fading interior area edges', () => {
+  const source = createSelectionFromMask(20, 20, new Float32Array(400).fill(1));
+
+  const fullCanvas = limitEdgeRefinement(source, () => 0, { x: 0, y: 0, w: 20, h: 20 });
+  expect(fullCanvas.data[0]).toBe(0);
+  expect(fullCanvas.data[10 * 20]).toBe(0);
+  expect(fullCanvas.data[10]).toBe(0);
+  expect(fullCanvas.data[10 * 20 + 19]).toBe(0);
+  expect(fullCanvas.data[19 * 20 + 10]).toBe(0);
+  expect(fullCanvas.data[19 * 20 + 19]).toBe(0);
+
+  const interior = limitEdgeRefinement(source, () => 0, { x: 5, y: 5, w: 10, h: 10 });
+  expect(interior.data[10 * 20 + 5]).toBeGreaterThan(0);
+  expect(interior.data[10 * 20 + 5]).toBeLessThan(1);
+  expect(interior.data[0]).toBe(1);
+
+  const partialBorder = limitEdgeRefinement(source, () => 0, { x: 0, y: 5, w: 10, h: 15 });
+  expect(partialBorder.data[12 * 20]).toBe(0);
+  expect(partialBorder.data[19 * 20]).toBe(0);
+  expect(partialBorder.data[19 * 20 + 4]).toBe(0);
+  expect(partialBorder.data[5 * 20]).toBeGreaterThan(0);
+  expect(partialBorder.data[5 * 20]).toBeLessThan(1);
+  expect(partialBorder.data[19 * 20 + 9]).toBeGreaterThan(0);
+  expect(partialBorder.data[19 * 20 + 9]).toBeLessThan(1);
+  expect(partialBorder.data[4 * 20]).toBe(1);
+  expect(partialBorder.data[19 * 20 + 10]).toBe(1);
 });

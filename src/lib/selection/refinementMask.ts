@@ -33,11 +33,16 @@ export function limitEdgeRefinement(source: Selection, refinedCoverage: (index: 
   const left = Math.max(0, Math.floor(area.x)), right = Math.min(source.width, Math.ceil(area.x + area.w));
   const top = Math.max(0, Math.floor(area.y)), bottom = Math.min(source.height, Math.ceil(area.y + area.h));
   const fade = Math.max(1, Math.min(8, (right - left) / 3, (bottom - top) / 3));
+  // Sides on the canvas border have no unrefined neighbour to blend into; fade only interior sides.
+  const fadeLeft = left > 0, fadeRight = right < source.width;
+  const fadeTop = top > 0, fadeBottom = bottom < source.height;
   for (let y = top; y < bottom; y++) {
+    const yDistance = Math.min(fadeTop ? y - top : Infinity, fadeBottom ? bottom - y - 1 : Infinity);
+    const rowOffset = y * source.width;
     for (let x = left; x < right; x++) {
-      const distance = Math.min(x - left, right - x - 1, y - top, bottom - y - 1);
+      const distance = Math.min(yDistance, fadeLeft ? x - left : Infinity, fadeRight ? right - x - 1 : Infinity);
       const weight = Math.min(1, (distance + 0.5) / fade);
-      const index = y * source.width + x;
+      const index = rowOffset + x;
       data[index] += (refinedCoverage(index) - data[index]) * weight;
     }
   }
