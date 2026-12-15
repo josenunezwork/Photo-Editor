@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1bbfb7ecb3145e9bdc0f67a084abffc864ce99d3",
-  "editorRevision": "1bbfb7ecb3145e9bdc0f67a084abffc864ce99d3",
+  "qualifiedBase": "8c76cf29763993acfd879b79438861f66cc5d4fc",
+  "editorRevision": "8c76cf29763993acfd879b79438861f66cc5d4fc",
   "files": [
     {
       "path": "index.html",
@@ -16516,8 +16516,8 @@
     },
     {
       "path": "src/ui/panels/LayerOpacityControl.tsx",
-      "sha256": "4b61fc89309b3c6868a7b562b69d01dbb62349bdf063d3eafb4790be4e30355e",
-      "bytes": 7727
+      "sha256": "962a45409a8f33fc5e72841dc565bbf172aa62f874c37a8b322b522891e7d38d",
+      "bytes": 7975
     },
     {
       "path": "src/ui/panels/LayerOpacityRecovery.tsx",
@@ -17131,8 +17131,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "9fbfc84477a7f1dde51912544a7821202ad815e7537ceb496e88ac818315506d",
-      "bytes": 13625
+      "sha256": "0b912d08e0f109d7632afe706be92817af5b95910709d96e01f6987bb7226f8f",
+      "bytes": 13854
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
@@ -17666,8 +17666,8 @@
     },
     {
       "path": "src/ui/primitives/Slider.tsx",
-      "sha256": "a3a2e7ef5f4faf4e9926c2700a03c0b2448430c66dc46a1679c5e8de0b84fbe1",
-      "bytes": 13505
+      "sha256": "b5975d0513817cfe3aa8030465dcc85853ad9ebc10dca95323224e41b2735610",
+      "bytes": 14849
     },
     {
       "path": "src/ui/primitives/Switch.tsx",
