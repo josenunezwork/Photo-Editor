@@ -10,7 +10,7 @@ import { materializeProjectDocuments, withAutomationRuntimeSession } from '@/lib
 import { parseProjectManagementRequest, projectPhotoSourceKind, type ProjectPhotoSourceKind, type ProjectLookCommand, type ProjectLookCommandResults, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordProjectChange, retireProjectChange } from '@/state/projectChangeOrder';
+import { inProjectTurn, recordedWrite, retireProjectChange } from '@/state/projectChangeOrder';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -170,10 +170,9 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
     case 'rename-documents': {
       const refs = requireProjectDocuments(project, request.documentIds);
       const rename: PhotoRenameRequest & ProjectChange = { field: 'title', projectId: project.id, createdAt: project.createdAt, changes: photoNameChanges(refs, request.pattern) };
-      const result = await renameProjectPhotos(rename);
+      const { result } = await recordedWrite(project.id, () => renameProjectPhotos(rename), written => written.status === 'changed' ? rename : null);
       if (result.status !== 'changed') throw new Error(COPY.renameChanged);
       store.applySyncProjectPostimage(result.project);
-      recordProjectChange(rename);
       const undoToken = crypto.randomUUID();
       renames.set(undoToken, rename);
       if (renames.size > 100) renames.delete(renames.keys().next().value!);
@@ -182,9 +181,13 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
     case 'undo-rename-documents': {
       const rename = renames.get(request.undoToken);
       if (!rename || rename.projectId !== project.id) throw new Error(COPY.undoUnavailable);
-      const result = await renameProjectPhotos(rename, true);
-      if (result.status !== 'changed') throw new Error(COPY.undoChanged);
-      store.applySyncProjectPostimage(result.project); renames.delete(request.undoToken); retireProjectChange(rename);
+      const result = await inProjectTurn(project.id, async () => {
+        const undone = await renameProjectPhotos(rename, true);
+        if (undone.status !== 'changed') throw new Error(COPY.undoChanged);
+        renames.delete(request.undoToken); retireProjectChange(rename);
+        return undone;
+      });
+      store.applySyncProjectPostimage(result.project);
       return { ...base, status: 'undone' };
     }
     case 'list-versions': {

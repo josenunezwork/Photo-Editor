@@ -4,15 +4,16 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordProjectChange, useProjectChanges } from '@/state/projectChangeOrder';
+import { recordedWrite, useProjectChanges } from '@/state/projectChangeOrder';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { SECONDARY } from './projectButtonStyles';
+import { ProjectUndoButton } from './ProjectUndoButton';
 
 type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title'>;
 
-/** `undoChange` is the page's own Undo: it takes the reservation and reports the outcome for every kind of change. */
+/** `undoChange` is the page's own Undo: it takes the reservation and reports the outcome for every kind of change. `focusPhotos` places focus once its button goes. */
 export function useProjectPhotoRename(project: LibraryProject, reserve: () => { finish: () => void; current: () => boolean } | null,
-  undoChange: (change: ProjectChange) => Promise<unknown>) {
+  undoChange: (change: ProjectChange) => Promise<unknown>, focusPhotos: () => void) {
   const [targets, setTargets] = useState<readonly PhotoNameTarget[] | null>(null);
   const changes = useProjectChanges(project.id);
   const newest = changes[0]?.field === 'title' && changes[0].createdAt === project.createdAt ? changes[0] : null;
@@ -24,18 +25,17 @@ export function useProjectPhotoRename(project: LibraryProject, reserve: () => { 
     if (!reservation) return;
     setBusy(true); setStatus(null);
     try {
-      const result = await renameProjectPhotos(request);
+      // The write refuses unless every `before` is the stored name, so the request is also the receipt.
+      const { result, change } = await recordedWrite(project.id, () => renameProjectPhotos(request),
+        (written): ProjectChange | null => written.status === 'changed' ? { ...request, field: 'title' } : null);
       let cacheFailed = false;
       if (result.status !== 'missing') {
         try { useLibraryStore.getState().applySyncProjectPostimage(result.project); }
         catch { cacheFailed = true; }
       }
-      // The write refuses unless every `before` is the stored name, so the request is also the receipt.
-      const change: ProjectChange = { ...request, field: 'title' };
-      if (result.status === 'changed') recordProjectChange(change);
       // Only the dialog and its message belong to the visit that started the write.
       if (!reservation.current()) return;
-      if (result.status === 'changed') {
+      if (change) {
         setTargets(null);
         setStatus({ message: cacheFailed ? COPY.refresh : COPY.renamed(request.changes.length), change });
       } else setStatus({ message: COPY.conflict });
@@ -43,7 +43,6 @@ export function useProjectPhotoRename(project: LibraryProject, reserve: () => { 
     finally { reservation.finish(); setBusy(false); }
   };
   const undo = async (change: ProjectChange) => {
-    if (busy) return;
     setBusy(true);
     try { await undoChange(change); } finally { setBusy(false); }
   };
@@ -52,7 +51,7 @@ export function useProjectPhotoRename(project: LibraryProject, reserve: () => { 
     open: targets !== null, busy, message,
     begin: (refs: readonly LibraryDocumentRef[]) => { if (refs.length) { setTargets(refs.map(ref => ({ id: ref.id, title: ref.title }))); setStatus(null); } },
     notice: message || newest ? <div className="mt-2 flex items-center gap-2 text-[11px] text-secondary" role="status">
-      {message}{newest ? <button aria-disabled={busy || undefined} className={SECONDARY} onClick={() => void undo(newest)} type="button">{COPY.undo}</button> : null}
+      {message}{newest ? <ProjectUndoButton busy={busy} className={SECONDARY} onFocusLost={focusPhotos} onUndo={() => void undo(newest)}>{COPY.undo}</ProjectUndoButton> : null}
     </div> : null,
     dialog: targets ? <PhotoRenameDialog key={targets.map(ref => ref.id).join('|')} targets={targets} busy={busy} message={message}
       onClose={() => { if (!busy) setTargets(null); }}

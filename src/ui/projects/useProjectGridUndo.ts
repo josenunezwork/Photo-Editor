@@ -1,17 +1,15 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { isAutomationWorkspaceTarget, isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
-import { newestProjectChange } from '@/state/projectChangeOrder';
 
-/** The product groups while they are shown: they keep focus on the photo that moves, and their saves hold no page reservation. */
-export interface ProductFamilyUndoPort { saving: () => boolean; undo: (change: ProjectChange) => void }
+/** The product groups while they are shown: they put a grouping back themselves, to keep focus on the photo that moves. */
+export interface ProductFamilyUndoPort { undo: (change: ProjectChange) => Promise<void> }
 
 interface Ports {
-  project: { readonly id: string; readonly createdAt: number };
-  busy: boolean;
+  /** Something in front of the grid owns the keys: a dialog, a version preview or the rename form. */
+  covered: boolean;
   isCurrentView: () => boolean;
-  families: RefObject<ProductFamilyUndoPort>;
-  undo: (change: ProjectChange) => void;
+  undoNewest: () => void;
 }
 
 /** Selection checkboxes are inputs too, but hold no text to undo. */
@@ -27,29 +25,18 @@ function overlayOpen(): boolean {
   ) !== null;
 }
 
-/**
- * Cmd+Z for the whole project page: one listener and one order, so it works from a photo, a star in the details
- * panel or the selection bar alike. While a write runs the key does nothing: the newest change is not known yet.
- */
+/** Cmd+Z for the whole project page: one listener, so it works from a photo, a star in the details panel or the selection bar alike. */
 export function useProjectGridUndo(bindings: Ports): void {
   const ports = useRef(bindings);
   ports.current = bindings;
   useEffect(() => {
-    const undoNewest = () => {
-      const { project, busy, families, undo } = ports.current;
-      if (busy || families.current?.saving()) return;
-      const change = newestProjectChange(project.id, project.createdAt);
-      if (!change) return;
-      if (change.field === 'productFamily' && families.current) families.current.undo(change);
-      else undo(change);
-    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
       // Ask beside the project owns its own keys, its buttons included.
       if (ownsTextUndo(event.target) || isAutomationWorkspaceTarget(event.target) || overlayOpen() || !ports.current.isCurrentView()) return;
       event.preventDefault();
-      undoNewest();
+      if (!ports.current.covered) ports.current.undoNewest();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

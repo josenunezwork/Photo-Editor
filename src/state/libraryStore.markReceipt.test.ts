@@ -5,6 +5,7 @@ import { loadProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { useLibraryStore } from './libraryStore';
+import { newestProjectChange } from './projectChangeOrder';
 
 vi.mock('@/lib/library/projectDocuments', () => ({
   deleteProjectDocumentSnapshot: vi.fn(async () => {}),
@@ -62,6 +63,26 @@ describe('single rating/flag writes return an undo receipt', () => {
     expect(undone).toEqual({ status: 'done', restored: 1, changedSince: 0, missing: 0 });
     expect(cached(projectId, 'a')?.rating).toBe(2);
     expect((await stored(projectId, 'a'))?.rating).toBe(2);
+  });
+
+  it('puts every saved change in the undo order even when refreshing the page throws', async () => {
+    const projectId = await projectWith('a');
+    const { createdAt } = useLibraryStore.getState().projects[0]!;
+    const store = useLibraryStore.getState();
+    const unsubscribe = useLibraryStore.subscribe(() => { throw new Error('render failed'); });
+    const writes: [string, () => Promise<unknown>][] = [
+      ['rating', () => store.setDocumentRating(projectId, 'a', 2)],
+      ['flag', () => store.setDocumentFlag(projectId, 'a', 'pick')],
+      ['rating', () => store.setDocumentsMark(projectId, ['a'], { field: 'rating', value: 3 })],
+      ['productFamily', () => store.setDocumentProductFamily(projectId, 'a', { kind: 'loose' })],
+    ];
+    for (const [field, write] of writes) {
+      const before = newestProjectChange(projectId, createdAt);
+      await expect(write()).rejects.toThrow('render failed');
+      expect(newestProjectChange(projectId, createdAt)).not.toBe(before);
+      expect(newestProjectChange(projectId, createdAt)).toMatchObject({ field });
+    }
+    unsubscribe();
   });
 
   it('undo keeps a rating that changed again since', async () => {

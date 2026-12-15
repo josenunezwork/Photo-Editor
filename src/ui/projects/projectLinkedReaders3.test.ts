@@ -6,7 +6,7 @@ import type { ProjectPhotoFileCheck } from '@/lib/library/projectPhotoPrepStore'
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { learnProjectBrandMarks } from './project-methods-lazy/projectMethodBrandMarks';
-import { flagProjectTriage } from './projectTriageReview';
+import { flagProjectTriage } from './projectTriageActions';
 import { loadOriginalVersionPreview } from './version-review-lazy/originalVersionPreview';
 
 // The three project readers that opened linked files themselves: triage's stale-photo check before a flag change,
@@ -77,7 +77,7 @@ async function settle(run: () => Promise<unknown>): Promise<{ value?: unknown; r
   try { return { value: await run() }; } catch (rejects) { return { rejects }; }
 }
 
-describe('projectTriageReview flagProjectTriage (no read check: every state reads)', () => {
+describe('flagProjectTriage (no read check: every state reads)', () => {
   it.each(STATES)('%s gives main\'s message through readLinkedFile once', async state => {
     const { handle } = fakeHandle(state);
     seam.project = project(photo(handle));

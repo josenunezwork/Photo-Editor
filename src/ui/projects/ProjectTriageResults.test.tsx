@@ -4,13 +4,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { recordProjectChange } from '@/state/projectChangeOrder';
+import { recordedWrite, retireProjectChange } from '@/state/projectChangeOrder';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 
 const actions = vi.hoisted(() => ({ clearProjectTriage: vi.fn(), flagProjectTriage: vi.fn() }));
 vi.mock('./projectTriageActions', () => actions);
-const page = { reserve: vi.fn((): { finish: () => void } | null => ({ finish })), onUndo: vi.fn() };
-const finish = vi.fn();
+const page = { onUndo: vi.fn(), onUndoFocusLost: vi.fn() };
 afterEach(() => { cleanup(); useProjectTriageStore.setState({ view: null }); vi.clearAllMocks(); });
 it('shows worker progress without changing any flags and exposes Clear to cancel', () => {
   useProjectTriageStore.setState({ view: { projectId: 'p', createdAt: 1, token: {}, phase: 'measuring', done: 4, total: 15,
@@ -28,9 +27,9 @@ it('does not render a review for a recreated project with the same id', () => {
   expect(rendered.container.textContent).toBe('');
 });
 const doc = { id: 'a' } as never;
-const reviewed = (undo: unknown) => {
+const reviewed = (undo: unknown, message: string | null = null) => {
   useProjectTriageStore.setState({ view: { projectId: 'p', createdAt: 1, token: {}, phase: 'done', done: 1, total: 1,
-    result: { photos: [{ id: 'a' }], summary: 'One photo.', flag: 'reject' }, offer: null, undo, message: null, busy: false } as never });
+    result: { photos: [{ id: 'a' }], summary: 'One photo.', flag: 'reject' }, offer: null, undo, message, busy: false } as never });
   render(<ProjectTriageResults projectId="p" createdAt={1} documents={[doc]} onSelect={vi.fn()} disabled={false} {...page} />);
 };
 it('before flagging, Clear reads as Clear and Flag these is offered', () => {
@@ -39,9 +38,9 @@ it('before flagging, Clear reads as Clear and Flag these is offered', () => {
   expect(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.flag })).toBeTruthy();
   expect(screen.queryByRole('button', { name: PHOTO_TRIAGE_COPY.undo })).toBeNull();
 });
-it('after flagging, Clear states that flags stay, Undo flags remains and Flag these is gone', () => {
+it('after flagging, Clear states that flags stay, Undo flags remains and Flag these is gone', async () => {
   const saved: ProjectChange = { projectId: 'p', createdAt: 1, field: 'flag', changes: [{ id: 'a', before: null, after: 'reject' }] };
-  recordProjectChange(saved);
+  await recordedWrite('p', async () => null, () => saved);
   reviewed(saved);
   expect(screen.getByRole('button', { name: 'Keep flags and close' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: PHOTO_TRIAGE_COPY.clear })).toBeNull();
@@ -52,12 +51,16 @@ it('after flagging, Clear states that flags stay, Undo flags remains and Flag th
   fireEvent.click(screen.getByRole('button', { name: 'Keep flags and close' }));
   expect(actions.clearProjectTriage).toHaveBeenCalledOnce();
 });
-it('saves flags only while it holds the page reservation', async () => {
-  reviewed(null);
-  page.reserve.mockReturnValueOnce(null);
-  fireEvent.click(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.flag }));
-  expect(actions.flagProjectTriage).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.flag }));
-  expect(actions.flagProjectTriage).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(finish).toHaveBeenCalledOnce());
+it('keeps saying the flags are saved, without Undo or Flag these, once the change is too old to undo', () => {
+  reviewed({ projectId: 'p', createdAt: 1, field: 'flag', changes: [{ id: 'a', before: null, after: 'reject' }] }, PHOTO_TRIAGE_COPY.flagsSaved);
+  expect(screen.getByText(PHOTO_TRIAGE_COPY.flagsSaved)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: PHOTO_TRIAGE_COPY.undo })).toBeNull();
+  expect(screen.queryByRole('button', { name: PHOTO_TRIAGE_COPY.flag })).toBeNull();
+});
+it('drops the saved message and offers Flag these once the flags were undone', () => {
+  const saved: ProjectChange = { projectId: 'p', createdAt: 1, field: 'flag', changes: [{ id: 'a', before: null, after: 'reject' }] };
+  retireProjectChange(saved);
+  reviewed(saved, PHOTO_TRIAGE_COPY.flagsSaved);
+  expect(screen.queryByText(PHOTO_TRIAGE_COPY.flagsSaved)).toBeNull();
+  expect(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.flag })).toBeTruthy();
 });
