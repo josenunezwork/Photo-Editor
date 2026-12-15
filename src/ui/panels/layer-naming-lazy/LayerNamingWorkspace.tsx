@@ -69,6 +69,7 @@ export function LayerNamingWorkspace({ review, documentName, phase, message, bin
     open
     restoreFocusToOpener={false}
     subtitle={COPY.subtitle(documentName, review.members.length)}
+    subtitleTitle={COPY.subtitle(documentName, review.members.length)}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]"
     title={COPY.title}>
     <div className="space-y-4"

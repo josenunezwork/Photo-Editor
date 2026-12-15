@@ -62,6 +62,8 @@ interface DialogProps {
   titleLeading?: ReactNode;
   /** One line under the title: what, on what ("scene · 1600 × 1067"). Describes the dialog when there is no `description`. */
   subtitle?: string;
+  /** Hover text for the subtitle, such as the full name when the line is cut short. */
+  subtitleTitle?: string;
   /** Header tile glyph. With it the title grows to 15 px semibold; without it the header is the plain title row. */
   icon?: LucideIcon;
   /** The tile's intent; defaults to `tool`. */
@@ -127,6 +129,7 @@ function DialogSurface({
   scrollHint = false,
   showCloseButton = true,
   subtitle,
+  subtitleTitle,
   surfaceClassName,
   surfaceStyle,
   surfaceWidthClass,
@@ -238,9 +241,9 @@ function DialogSurface({
                     {title}
                   </DialogPrimitive.Title>
                   {subtitleText && subtitleDescribes ? (
-                    <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS}>{subtitleText}</DialogPrimitive.Description>
+                    <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS} title={subtitleTitle}>{subtitleText}</DialogPrimitive.Description>
                   ) : subtitleText ? (
-                    <p className={DIALOG_SUBTITLE_CLASS}>{subtitleText}</p>
+                    <p className={DIALOG_SUBTITLE_CLASS} title={subtitleTitle}>{subtitleText}</p>
                   ) : null}
                 </div>
               </div>
