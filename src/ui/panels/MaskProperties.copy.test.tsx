@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -56,4 +56,13 @@ it('clears the line when the destination changes', () => {
   expect(line()).toBe(COPY.notCopied);
   chooseSelectOption(screen.getByRole('combobox', { name: COPY.copyTo }), /Layer 3/);
   expect(line()).toBeNull();
+});
+
+it('keeps the full layer name as each destination option’s tooltip', async () => {
+  const { click } = setup(() => undefined);
+  void click;
+  const trigger = screen.getByRole('combobox', { name: COPY.copyTo });
+  act(() => { trigger.focus(); });
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  expect(screen.getAllByRole('option', { name: /Layer 3/ }).at(-1)!.getAttribute('title')).toBe('Layer 3');
 });

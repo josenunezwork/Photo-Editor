@@ -93,7 +93,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
         <div className="space-y-1">
           <label className="text-[12px] text-primary" htmlFor={`${id}-font`}>{COPY.font}</label>
           <p className="break-words text-[11px] text-secondary">{current(summary.fontFamily)}</p>
-          <Select describedBy={invalidField === 'fontFamily' ? validationId : undefined} label={COPY.action(COPY.font)}
+          <Select describedBy={invalidField === 'fontFamily' ? validationId : undefined} invalid={invalidField === 'fontFamily'} label={COPY.action(COPY.font)}
             onChange={next => setDraft(previous => ({ ...previous, fontFamily: next === 'unchanged' ? null : summary.fontFamily ?? 'sans-serif' }))}
             options={SET_OPTIONS} value={draft.fontFamily === null ? 'unchanged' : 'set'} />
           {draft.fontFamily !== null ? <FontBrowser disabled={disabled || draft.defaults} value={draft.fontFamily}

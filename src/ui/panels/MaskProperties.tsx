@@ -81,7 +81,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
       <summary className="focus-ring cursor-pointer rounded">{COPY.copyOpen}</summary>
       <div className="mt-2 flex gap-1">
         <Select className="min-w-0 flex-1" label={COPY.copyTo} value={destinationId} onChange={value => { setCopyTarget(value); setCopyResult(null); }}
-          options={destinations.map((candidate, index) => ({ value: candidate.id, label: `${index + 1}. ${shortenName(candidate.name)}` }))} />
+          options={destinations.map((candidate, index) => ({ value: candidate.id, label: `${index + 1}. ${shortenName(candidate.name)}`, title: candidate.name }))} />
         <button className={button} type="button" onClick={copyMask}>{COPY.copy}</button>
       </div>
       {copyResult ? <p role="status" data-mask-copy-result="" className="mt-1 text-primary">{copyResult}</p> : null}
