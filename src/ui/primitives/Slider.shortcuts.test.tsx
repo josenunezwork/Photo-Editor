@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 //
-// A native range input kept editor shortcuts off itself (it is a text-entry-like target) and Cmd/Ctrl+Z/Y never reached
-// document undo from it. The kit thumb is a span, so the Slider root owns the same keyboard boundary. These tests run the
-// real useGlobalKeymap against a focused thumb.
+// The kit thumb is a span, so editor keys reach it. Only what can damage the document or an open preview is held back:
+// digits (layer opacity or fill), and Cmd/Ctrl+Z/Y during a gesture. Tool letters stay live. Real useGlobalKeymap.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,50 +45,84 @@ function Harness({ inDialog = false, onChange }: { inDialog?: boolean; onChange?
 }
 
 const initial = useEditorStore.getState();
-const restore = { hubOpen: initial.hubOpen, redo: initial.redo, setActiveTool: initial.setActiveTool, undo: initial.undo };
+const restore = { hubOpen: initial.hubOpen, redo: initial.redo, setActiveTool: initial.setActiveTool, toggleZenMode: initial.toggleZenMode, undo: initial.undo };
 
 afterEach(() => {
   cleanup();
   useEditorStore.setState(restore);
 });
 
+/** Keys the window keymap would see (the real useGlobalKeymap listens there). */
+function windowKeys(): { seen: string[]; stop: () => void } {
+  const seen: string[] = [];
+  const listener = (event: KeyboardEvent) => { seen.push(event.key); };
+  window.addEventListener('keydown', listener);
+  return { seen, stop: () => window.removeEventListener('keydown', listener) };
+}
+
 describe('kit Slider keyboard ownership', () => {
-  it('keeps single-key editor shortcuts off a focused thumb', () => {
+  it('blocks digits and Shift+digits, which would set layer opacity or fill', () => {
+    useEditorStore.setState({ hubOpen: false });
+    render(<Harness />);
+    const thumb = screen.getByRole('slider');
+    thumb.focus();
+    const { seen, stop } = windowKeys();
+
+    fireEvent.keyDown(thumb, { key: '5', code: 'Digit5' });
+    fireEvent.keyDown(thumb, { key: '%', code: 'Digit5', shiftKey: true });
+    stop();
+
+    expect(seen).toEqual([]);
+  });
+
+  it('lets tool letters and F reach the editor from a focused thumb', () => {
     const setActiveTool = vi.fn();
-    useEditorStore.setState({ hubOpen: false, setActiveTool });
+    const toggleZenMode = vi.fn();
+    useEditorStore.setState({ hubOpen: false, setActiveTool, toggleZenMode });
     render(<Harness />);
     const thumb = screen.getByRole('slider');
     thumb.focus();
 
-    for (const key of ['b', 'v', 'g']) fireEvent.keyDown(thumb, { key });
+    fireEvent.keyDown(thumb, { key: 'b', code: 'KeyB' });
+    fireEvent.keyDown(thumb, { key: 'f', code: 'KeyF' });
 
-    expect(setActiveTool).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(thumb);
+    expect(setActiveTool).toHaveBeenCalledWith('brush');
+    expect(toggleZenMode).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps Cmd/Ctrl+Z, Cmd+Shift+Z and Ctrl+Y away from document undo and redo', () => {
+  it('blocks Cmd/Ctrl+Z and Y during a pointer drag, then undoes normally after release', () => {
     const undo = vi.fn();
     const redo = vi.fn();
     useEditorStore.setState({ hubOpen: false, undo, redo });
     render(<Harness />);
     const thumb = screen.getByRole('slider');
+    const root = thumb.parentElement as HTMLElement;
 
+    fireEvent.pointerDown(root, { button: 0, clientX: 10, clientY: 0, pointerId: 1 });
     fireEvent.keyDown(thumb, { key: 'z', metaKey: true });
-    fireEvent.keyDown(thumb, { key: 'z', ctrlKey: true });
     fireEvent.keyDown(thumb, { key: 'z', metaKey: true, shiftKey: true });
     fireEvent.keyDown(thumb, { key: 'y', ctrlKey: true });
-
     expect(undo).not.toHaveBeenCalled();
     expect(redo).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(root, { button: 0, pointerId: 1 });
+    fireEvent.keyDown(thumb, { key: 'z', metaKey: true });
+    expect(undo).toHaveBeenCalledTimes(1);
   });
 
-  it('still undoes from outside the slider (the keymap is live)', () => {
+  it('blocks Cmd+Z while a step key is held, until its keyup', () => {
     const undo = vi.fn();
     useEditorStore.setState({ hubOpen: false, undo });
     render(<Harness />);
+    const thumb = screen.getByRole('slider');
+    thumb.focus();
 
-    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+    fireEvent.keyDown(thumb, { key: 'z', metaKey: true });
+    expect(undo).not.toHaveBeenCalled();
 
+    fireEvent.keyUp(thumb, { key: 'ArrowRight' });
+    fireEvent.keyDown(thumb, { key: 'z', metaKey: true });
     expect(undo).toHaveBeenCalledTimes(1);
   });
 

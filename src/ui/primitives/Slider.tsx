@@ -103,6 +103,7 @@ export function Slider({
   const disabledTooltipContent = disabledTooltip ?? tooltip;
   // Pointer state for the detent and the fine drag. Both act only between a pointer-down and its release, so the
   // keyboard path (and `deferKeyboardCommit`) sees Radix's own values untouched.
+  const keyHeld = useRef(false);
   const drag = useRef({ active: false, start: false, shift: false, lastRaw: null as number | null, virtual: 0 });
   const trackMin = trackSpan ? Math.max(min, Math.min(trackSpan[0], trackSpan[1])) : min;
   const trackMax = trackSpan ? Math.min(max, Math.max(trackSpan[0], trackSpan[1])) : max;
@@ -141,15 +142,23 @@ export function Slider({
       aria-label={ariaLabel ?? label}
       // Radix sets no data-disabled on the refused path, so the refused look is spelled out (and the drag cursor dropped).
       className={refused ? rootClassName.replace('cursor-ew-resize', 'cursor-not-allowed') + ' opacity-40' : rootClassName}
-      // A native range input kept editor shortcuts off itself; this span thumb needs the shared control boundary to do
-      // the same. The boundary still lets history chords through, and a native input never undid the document
-      // mid-preview, so the capture below eats Cmd/Ctrl+Z and Y (and Shift+Z) before the window keymap sees them.
-      data-editor-control-shortcuts="true"
       disabled={disabled && !refused}
       max={trackMax}
       min={trackMin}
       onKeyDownCapture={(event) => {
-        if ((event.metaKey || event.ctrlKey) && !event.altKey && (event.key.toLowerCase() === 'z' || event.key.toLowerCase() === 'y')) {
+        // The keys that could damage the document or the preview stay on the slider; tool letters still reach the editor.
+        // Digits (and Shift+digits) would set layer opacity or fill behind the thumb. Cmd/Ctrl+Z and Y would undo or redo
+        // under an open preview, so they are held back only while a gesture is in progress (pointer down, or a step key held).
+        if (!event.metaKey && !event.ctrlKey && !event.altKey && /^(Digit|Numpad)[0-9]$/.test(event.code || '')) {
+          event.stopPropagation();
+          return;
+        }
+        if (/^[0-9]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          event.stopPropagation();
+          return;
+        }
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())
+          && (drag.current.active || keyHeld.current)) {
           event.stopPropagation();
           return;
         }
@@ -201,7 +210,9 @@ export function Slider({
         state.lastRaw = raw;
         onChange?.(sliderDetent(roundToStep(state.virtual, step, trackMin), origin, trackMin, trackMax));
       }}
+      onBlurCapture={() => { keyHeld.current = false; }}
       onKeyDown={(event) => {
+        if (keyboardSteps.includes(event.key)) keyHeld.current = true;
         // Home and End reach the legal range, not the soft span's ends: the keyboard is the exact path. Taking the
         // key here keeps Radix from moving the value to the span's end; the keyup below (or the deferring host) commits.
         if (disabled || (trackMin === min && trackMax === max) || (event.key !== 'Home' && event.key !== 'End')) return;
@@ -210,6 +221,7 @@ export function Slider({
         if (target !== value) onChange?.(target);
       }}
       onKeyUp={(event) => {
+        if (keyboardSteps.includes(event.key)) keyHeld.current = false;
         if (
           !disabled
           && !deferKeyboardCommit
