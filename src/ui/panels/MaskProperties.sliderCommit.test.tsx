@@ -90,3 +90,105 @@ describe('MaskProperties slider commits', () => {
     expect(slider.getAttribute('aria-valuenow')).toBe('25');
   });
 });
+
+function setupConnected() {
+  const doc = createBlankDocument(2, 2, 'white');
+  doc.layers[0]!.hasMask = true;
+  useEditorStore.getState().setDocument(doc);
+  function Host() {
+    const live = useEditorStore((s) => s.document);
+    if (!live) return null;
+    return <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive />;
+  }
+  render(<Host />);
+  fireEvent.click(screen.getByText(COPY.properties));
+}
+
+function dragAndCancel(slider: HTMLElement, clientX: number) {
+  const root = slider.parentElement!.parentElement as HTMLElement;
+  vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
+    left: 0, right: 1000, width: 1000, top: 0, bottom: 20, height: 20, x: 0, y: 0, toJSON: () => ({}),
+  });
+  const track = root.querySelector('[data-slider-track]') as HTMLElement;
+  let captured = false;
+  track.setPointerCapture = () => { captured = true; };
+  track.hasPointerCapture = () => captured;
+  track.releasePointerCapture = () => { captured = false; };
+  const send = (target: HTMLElement, type: string, init: EventInit & { clientX?: number }) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    fireEvent(target, event);
+  };
+  send(track, 'pointerdown', { button: 0, clientX });
+  send(root, 'pointercancel', {});
+  send(root, 'lostpointercapture', {});
+}
+
+describe('MaskProperties slider gestures (round 2 findings)', () => {
+  it('a cancelled drag restores the stored value in the slider and the field', () => {
+    setupConnected();
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    const spin = screen.getByRole('spinbutton', { name: COPY.feather }) as HTMLInputElement;
+    dragAndCancel(slider, 50);
+    expect(feather()).toBe(0);
+    expect(slider.getAttribute('aria-valuenow')).toBe('0');
+    expect(spin.value).toBe('0');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('after a cancelled drag ArrowRight steps from the stored 0 to 1', () => {
+    setupConnected();
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    dragAndCancel(slider, 50);
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    expect(feather()).toBe(1);
+  });
+
+  it('after a cancelled drag typing 50 commits 50', () => {
+    setupConnected();
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    const spin = screen.getByRole('spinbutton', { name: COPY.feather }) as HTMLInputElement;
+    dragAndCancel(slider, 50);
+    spin.focus();
+    fireEvent.change(spin, { target: { value: '50' } });
+    fireEvent.keyDown(spin, { key: 'Enter' });
+    expect(feather()).toBe(50);
+  });
+
+  it('a held ArrowRight writes one History entry, on release', () => {
+    setupConnected();
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    slider.focus();
+    for (let i = 0; i < 5; i++) fireEvent.keyDown(slider, { key: 'ArrowRight', repeat: i > 0 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    expect(feather()).toBe(5);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('keydown and keyup without a parent rerender write one History entry', () => {
+    const doc = createBlankDocument(2, 2, 'white');
+    doc.layers[0]!.hasMask = true;
+    useEditorStore.getState().setDocument(doc);
+    render(<MaskProperties layer={doc.layers[0]!} documentId={doc.id} maskActive />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    expect(feather()).toBe(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('a NaN stored feather renders as 0 without looping', () => {
+    const doc = createBlankDocument(2, 2, 'white');
+    doc.layers[0]!.hasMask = true;
+    doc.layers[0]!.maskProperties = { feather: Number.NaN };
+    useEditorStore.getState().setDocument(doc);
+    render(<MaskProperties layer={doc.layers[0]!} documentId={doc.id} maskActive />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    expect(screen.getByRole('slider', { name: COPY.feather }).getAttribute('aria-valuenow')).toBe('0');
+  });
+});

@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Link2, SlidersHorizontal, Unlink2, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
@@ -14,11 +14,14 @@ import { IconButton } from '@/ui/primitives/IconButton';
 import { Select } from '@/ui/primitives/Select';
 import { Slider } from '@/ui/primitives/Slider';
 
+const SLIDER_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
+
 /**
  * A typed value outside [0, max] is held to the bound, and the line under the field says so, naming the number typed.
  * When the bound is already the shown value DraftNumberInput skips the commit; it is sent anyway (the store drops a
  * no-op without a History entry) so a clamped entry always reaches the mask the same way.
- * Slider drags stay local until pointer release or keyup so a drag writes at most one History entry.
+ * A slider gesture (a drag, a key press or a held key) previews locally and writes one History entry on release, none
+ * when unchanged; a cancelled pointer drops the preview.
  */
 function MaskNumber({
   label,
@@ -36,48 +39,79 @@ function MaskNumber({
   onCommit: (value: number) => void;
 }) {
   const [notice, setNotice] = useState<string | null>(null);
-  const [dragValue, setDragValue] = useState<number | null>(null);
-  // The stored value wins whenever it changes (a commit, Undo, Redo or an outside edit), so a drag preview that never
-  // got its commit (PageUp/PageDown, a drag back to its start, a cancelled pointer) cannot shadow the document.
-  const [seenValue, setSeenValue] = useState(value);
-  if (seenValue !== value) { setSeenValue(value); setDragValue(null); }
-  // Radix commits on keydown and Slider commits again on keyup: a commit equal to the stored value is a no-op.
-  const stored = useRef(value);
-  stored.current = value;
-  const commit = (next: number) => {
-    if (next === stored.current) return;
-    stored.current = next;
-    onCommit(next);
+  // The preview exists only while a gesture is open (a drag, or a key held down); every way a gesture ends clears it,
+  // so the control otherwise shows the stored value, whatever changed it. Same shape as EffectDraftSlider.
+  const [preview, setPreview] = useState<number | null>(null);
+  const gesture = useRef<{ pending: number | null; keys: Set<string>; pointer: number | null }>({ pending: null, keys: new Set(), pointer: null });
+  const latest = useRef({ value, onCommit });
+  latest.current = { value, onCommit };
+  /** Closes the gesture: one commit of the last previewed value, or none when it is unchanged or cancelled. */
+  const finish = (cancel = false) => {
+    const state = gesture.current;
+    const pending = state.pending;
+    state.pending = null; state.pointer = null; state.keys.clear();
+    setPreview(null);
+    if (!cancel && pending !== null && pending !== latest.current.value) latest.current.onCommit(pending);
   };
+  useEffect(() => () => { gesture.current.pending = null; }, []);
   const name = label.split(' (')[0]!;
-  const shown = dragValue ?? value;
+  const shown = preview ?? value;
   const sliderValue = Number.isFinite(shown) ? Math.min(max, Math.max(0, shown)) : 0;
   return (
     <div className="space-y-1.5">
       <p className="text-[12px] text-secondary">{label}</p>
       <div className="grid grid-cols-[1fr_84px] items-center gap-3">
-        <Slider
-          label={label}
-          max={max}
-          min={0}
-          onChange={(next) => { setNotice(null); setDragValue(next); }}
-          onCommit={(next) => { setDragValue(null); setNotice(null); commit(next); }}
-          onThumbDoubleClick={() => { setDragValue(null); setNotice(null); commit(defaultValue); }}
-          step={1}
-          value={sliderValue}
-          valueText={`${sliderValue} ${unit}`}
-        />
+        <div
+          onKeyDownCapture={(event) => {
+            if (event.key === 'Escape' && gesture.current.pending !== null) {
+              event.preventDefault(); event.stopPropagation();
+              finish(true);
+            } else if (SLIDER_STEP_KEYS.has(event.key) && !event.nativeEvent.isComposing) {
+              gesture.current.keys.add(event.key);
+            }
+          }}
+          onKeyUpCapture={(event) => {
+            if (!SLIDER_STEP_KEYS.has(event.key) || gesture.current.pointer !== null) return;
+            gesture.current.keys.delete(event.key);
+            if (gesture.current.keys.size === 0) finish();
+          }}
+          onBlurCapture={() => finish()}
+          onPointerDownCapture={(event) => {
+            if (event.button !== 0 || gesture.current.pointer !== null) return;
+            if (gesture.current.keys.size > 0) finish();
+            gesture.current.pointer = event.pointerId;
+          }}
+          // Radix skips its commit when a drag ends where it started, so the release closes the gesture itself.
+          onPointerUpCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(); }}
+          onPointerCancelCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(true); }}
+          onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(true); }}
+        >
+          <Slider
+            deferKeyboardCommit
+            label={label}
+            max={max}
+            min={0}
+            onChange={(next) => { setNotice(null); gesture.current.pending = next; setPreview(next); }}
+            onCommit={() => {
+              // Radix commits on every keydown, repeats included: hold it until the last key is released.
+              if (gesture.current.pointer !== null || gesture.current.keys.size === 0) finish();
+            }}
+            onThumbDoubleClick={() => { finish(true); setNotice(null); if (defaultValue !== latest.current.value) onCommit(defaultValue); }}
+            step={1}
+            value={sliderValue}
+            valueText={`${sliderValue} ${unit}`}
+          />
+        </div>
         <DraftNumberInput
           aria-label={label}
           label=""
           max={max}
           min={0}
           onClamp={(typed, committed) => {
-            setDragValue(null);
             if (committed === value) onCommit(committed);
             setNotice(clampNoticeText(name, typed, committed, unit) + ' You typed ' + typed.toLocaleString('en-US') + '.');
           }}
-          onCommit={(next) => { setDragValue(null); setNotice(null); onCommit(next); }}
+          onCommit={(next) => { setNotice(null); onCommit(next); }}
           step={1}
           value={shown}
         />
