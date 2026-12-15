@@ -5,7 +5,7 @@ import { Files, SearchX } from 'lucide-react';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { Dialog, SearchInput, ToggleGroup } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { RECOVERY_REVIEW_LABEL } from '@/ui/canvas/recoverySessionCopy';
 
@@ -52,7 +52,8 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
   const inspected = visible.find(({ tab }) => tab.id === selection.id);
   const selectedId = inspected?.tab.id ?? null;
   const selectionLost = selection.lost || (selection.id !== null && inspected === undefined);
-  const resultCount = documentCount === 0 ? NO_OPEN_DOCUMENTS_COUNT : copy.resultCount(visible.length, documentCount);
+  const resultCount = documentCount === 0 ? NO_OPEN_DOCUMENTS_COUNT : copy.resultCount(visible.length, documentCount,
+    tabs.filter((tab) => tab.kind === 'document' && tab.dirty).length, query.trim() !== '' || unsavedOnly);
   const status = pending ? copy.switching + (selectionLost ? ' ' + copy.selectionLost : '')
     : selectionLost ? copy.selectionLost : notice
       ?? (documentCount === 0 ? ''
@@ -164,7 +165,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
           onReviewRecovery();
         }} type="button">{RECOVERY_REVIEW_LABEL}</button> : null}
       </div>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => changeOpen(false)} type="button">{copy.done}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => changeOpen(false)} type="button">{copy.done}</button>
       {onReviewTabsToClose && reviewUnavailable ? <span className="sr-only" id={listId + '-review-reason'}>
         {documentCount === 0 ? copy.reviewTabsNoDocuments : busy || pending ? copy.reviewTabsWaiting : copy.reviewTabsComposing}</span> : null}
     </>
