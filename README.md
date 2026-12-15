@@ -16,11 +16,9 @@
 
 ### See it in ninety seconds
 
-<a href="./docs/readme/showcase.mp4">
-  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask puts a backpack on a white background with a Before and After wipe and Keep; then six supplier photos get one look and are kept in the project" width="800" />
-</a>
+https://github.com/user-attachments/assets/0d5494b2-9239-41b7-a23e-de38794226a8
 
-**[Watch the full showcase video (1:30, MP4)](./docs/readme/showcase.mp4)**: Ask cuts out a backpack on the device,
+**[Open the video file (1:30, MP4)](./docs/readme/showcase.mp4)**: Ask cuts out a backpack on the device,
 Make These Consistent suggests a white look for eight product photos and runs it on all of them, a live Exposure slider in the layered editor, and a recorded automation that is saved, run on a project, checked and exported. It is a
 real, unstaged recording: every result is the app's own output from that take. Long waits are shortened and labelled on screen. Every
 photo was generated for the video with paid image generation, so no real products or brands appear.
