@@ -94,3 +94,20 @@ it('opens the unchanged list when nothing would change yet', () => {
   const details = screen.getByText(COPY.unchangedLayers(2)).closest('details');
   expect(details?.hasAttribute('open')).toBe(true);
 });
+
+it('runs on the shared Dialog: presents once with the surface bound and starts on the close button', () => {
+  const bindContent = vi.fn();
+  const onPresent = vi.fn(() => true);
+  const base = createRasterLayer({ id: 'base', name: 'Base', width: 8, height: 8 });
+  const target = createRasterLayer({ id: 'target', name: 'Target', width: 8, height: 8 });
+  const document = createDocument({ name: 'Clipping review', layers: [base, target], activeLayerId: target.id, width: 8, height: 8 });
+  render(<LayerClippingWorkspace review={buildClippingReview(document, target.id, target.id, 'clip')} documentName={document.name}
+    documentNameShortened={false} phase="ready" message="" bindContent={bindContent} onPresent={onPresent} onChoose={vi.fn()}
+    onApply={vi.fn()} onRefresh={vi.fn()} onClose={vi.fn()} />);
+  const surface = screen.getByRole('dialog');
+  expect(onPresent).toHaveBeenCalledTimes(1);
+  expect(bindContent).toHaveBeenCalledWith(surface);
+  expect(surface.getAttribute('data-layer-clipping-workspace')).toBe('true');
+  expect(surface.getAttribute('data-gimpshop-focus-layer')).toBe('true');
+  expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: /^Close/ }));
+});
