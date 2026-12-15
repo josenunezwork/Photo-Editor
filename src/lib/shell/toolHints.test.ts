@@ -60,10 +60,34 @@ describe('toolHintText', () => {
     expect(toolHintText('magneticLasso', rasterContext)).toContain('Esc cancels');
   });
 
-  // A marquee drag is not Esc-cancellable, so its hint must not promise it.
-  it('leaves the generic selection hint free of an Esc claim', () => {
-    expect(toolHintText('marquee', rasterContext)).not.toContain('Esc');
+  // Marquee and freehand lasso drags cancel on Esc; wand is a single click, not a cancellable drag.
+  it('states Esc cancellation on marquee and freehand lasso, but leaves wand free of an Esc claim', () => {
+    expect(toolHintText('marquee', rasterContext)).toBe(
+      'Drag to select, Esc cancels; modes are in the options bar.',
+    );
+    expect(toolHintText('marquee', rasterContext)).toContain('Esc cancels');
+    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'freehand' })).toBe(
+      'Drag to select, Esc cancels; modes are in the options bar.',
+    );
+    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'ring-assist' })).toBe(
+      'Drag to select, Esc cancels; modes are in the options bar.',
+    );
+    expect(toolHintText('lasso', rasterContext)).toBe(
+      'Drag to select, Esc cancels; modes are in the options bar.',
+    );
     expect(toolHintText('wand', rasterContext)).not.toContain('Esc');
+  });
+
+  it('describes click, close, undo, and cancel keys for polygon lasso', () => {
+    const hint = toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon' });
+    expect(hint).toBe(
+      'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels.',
+    );
+    expect(hint).toContain('Enter closes');
+    expect(hint).toContain('Backspace');
+    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon', hasSelection: true })).toBe(
+      'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels. ' + SHORTCUTS.selectNone + ' deselects.',
+    );
   });
 
   it('describes Wand hover and click in both the tooltip and status hint', () => {
@@ -109,7 +133,7 @@ describe('toolHintText', () => {
 
   it('adds a clear-selection hint when a selection exists', () => {
     expect(toolHintText('marquee', { ...rasterContext, hasSelection: true })).toBe(
-      'Drag to select; modes are in the options bar. Cmd+D deselects.',
+      'Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
     );
   });
 
@@ -155,6 +179,8 @@ describe('idle hints fit the status line', () => {
     ['mask', { ...rasterContext, editingMask: true }],
     ['vector', { ...rasterContext, activeLayer: { locked: false, type: 'raster', vector: true } }],
     ['distort', { ...rasterContext, transformMode: 'distort' }],
+    ['polygon lasso', { ...rasterContext, lassoMode: 'polygon' }],
+    ['polygon lasso with selection', { ...rasterContext, lassoMode: 'polygon', hasSelection: true }],
   ];
   const platforms = ['MacIntel', 'Win32'] as const;
 
@@ -297,9 +323,9 @@ describe('toolTooltipMeta', () => {
 describe('toolHintStatusMeta', () => {
   it('packages the active tool hint for truncated status-bar display', () => {
     expect(toolHintStatusMeta('marquee', { ...rasterContext, hasSelection: true })).toEqual({
-      ariaLabel: 'Tool hint: Drag to select; modes are in the options bar. Cmd+D deselects.',
-      label: 'Drag to select; modes are in the options bar. Cmd+D deselects.',
-      tooltip: 'Drag to select; modes are in the options bar. Cmd+D deselects.',
+      ariaLabel: 'Tool hint: Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
+      label: 'Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
+      tooltip: 'Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
     });
   });
 });

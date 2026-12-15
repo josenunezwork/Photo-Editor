@@ -1,4 +1,4 @@
-import type { ToolId } from '@/model/EditorValueTypes';
+import type { LassoMode, ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from './healReadout';
@@ -37,6 +37,12 @@ export interface ToolHintContext {
    */
   pressRefusal?: (tool: ToolId) => string | null;
   transformMode?: 'scale' | 'distort';
+  /**
+   * Lasso's active mode. Polygon mode builds points by clicking rather than
+   * dragging; optional so callers that do not track lasso mode keep the
+   * generic selection hint.
+   */
+  lassoMode?: LassoMode;
   /**
    * Ask's Point or Brush marking mode, as the Ask area state names it. While it
    * is armed the canvas sends every click or drag to Ask whatever the active
@@ -282,8 +288,12 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
     return WAND_TOOL_HINT + selectionClearHint(context);
   }
 
+  if (activeTool === 'lasso' && context.lassoMode === 'polygon') {
+    return 'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels.' + selectionClearHint(context);
+  }
+
   if (toolHasFamily(activeTool, 'selection')) {
-    return 'Drag to select; modes are in the options bar.' + selectionClearHint(context);
+    return 'Drag to select, Esc cancels; modes are in the options bar.' + selectionClearHint(context);
   }
 
   if (activeTool === 'crop') {
