@@ -1,15 +1,37 @@
-import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
-import { Layers } from 'lucide-react';
+import { FileImage, FileStack, Layers } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
+import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
+import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog, Select, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { Dialog, Tooltip } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogChoiceCards,
+  type DialogChoice,
+  type DialogTone,
+} from '@/ui/primitives/dialogParts';
 import { LAYERED_EXPORT_DIALOG_COPY as COPY } from './layeredExportCopy';
 import { LayeredExportReportComparison } from './LayeredExportReportComparison';
 import { useLayeredExportWorkflow, type LayeredExportDialogRequest } from './useLayeredExportWorkflow';
 
+const FIELD_CLASS =
+  'focus-ring h-9 w-full rounded border-0 bg-control-fill px-3 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:cursor-default read-only:opacity-70 read-only:hover:bg-control-fill [@media(pointer:coarse)]:min-h-[44px]';
+
+const QUIET_ACTION_CLASS =
+  `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`;
+
+const PRIMARY_ACTION_CLASS =
+  `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
+
+const INLINE_ACTION_CLASS =
+  'focus-ring inline-flex items-center rounded px-2 py-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
+
 export function LayeredExportDialog({ request, onClose }: { request: LayeredExportDialogRequest | null; onClose: () => void }) {
   const actions = useCanvasActions();
+  const liveDocument = useEditorStore((state) => state.document);
   const workflow = useLayeredExportWorkflow(request, {
     openraster: actions?.exportOpenRaster ?? null,
     'flattened-openraster': actions?.exportFlattenedOpenRaster ?? null,
@@ -17,7 +39,6 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
   });
   const { state, reference, fileName, setFileName, mode, setMode, prepare, changeSettings, download, keepReference, clearReference, dismiss } = workflow;
   const inputRef = useRef<HTMLInputElement>(null);
-  const keepRef = useRef<HTMLButtonElement>(null);
   const composingRef = useRef<LayeredExportDialogRequest | null>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const prepareRef = useRef<HTMLButtonElement>(null);
@@ -36,9 +57,6 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
   const prepareFromControl = () => { if (canPrepare && composingRef.current !== request) prepare(); };
   const downloadFromControl = () => { if (canDownload) download(); };
   const close = () => { composingRef.current = null; dismiss(); onClose(); };
-  const buttonClass = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border px-3 text-[12px] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-[44px]`;
-  const secondaryButtonClass = `${buttonClass} border-control bg-input text-primary hover:bg-hover`;
-  const primaryButtonClass = `${buttonClass} border-action-border bg-action text-white hover:bg-action-hover`;
   // Prepare and Download stay two steps on purpose: the prepared file's report
   // (format fidelity and the encoder's warnings) is read between them, and
   // useLayeredExportWorkflow waits for that separate decision. Each phase
@@ -46,7 +64,7 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
   const reviewing = phase === 'ready' || phase === 'requesting' || phase === 'releasing';
   // Each step swaps the footer's buttons, so the one just pressed unmounts.
   // Move focus to the next step only when it was lost with that button; focus
-  // the person moved elsewhere (the name field, the format menu) stays put.
+  // the person moved elsewhere (the name field, the format cards) stays put.
   useLayoutEffect(() => {
     const previous = lastPhaseRef.current;
     lastPhaseRef.current = phase;
@@ -60,61 +78,219 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
       || active === footer.closest('[role="dialog"]') || !active.isConnected;
     if (lost) target.focus();
   }, [phase]);
+
   const message = phase === 'preparing' ? COPY.preparing : phase === 'releasing' ? COPY.releasing : phase === 'requesting' ? COPY.requesting
     : phase === 'ready' ? COPY.ready : state.result?.status === 'download-requested' ? COPY.requested
       : state.result?.status === 'download-unconfirmed' ? COPY.unconfirmed
         : state.result?.status === 'discarded' ? COPY.discarded : phase === 'failed' ? COPY.notRequested : '';
-  return <Dialog open={request !== null} onOpenChange={(open) => { if (!open) close(); }}
-    title={COPY.title} description={COPY.description} icon={Layers} initialFocusRef={inputRef}
-    surfaceWidthClass={reference.details ? 'w-[min(920px,calc(100vw-32px))]' : 'w-[min(560px,calc(100vw-32px))]'}>
-    <form className="mt-4 space-y-4" aria-busy={pending} onSubmit={(event) => { event.preventDefault(); if (!frozen) prepareFromControl(); }}>
-      <div className="space-y-1.5">
-        <label className="block text-[12px] text-secondary" htmlFor={nameId}>{COPY.fileName}</label>
-        <input ref={inputRef} id={nameId} className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-[44px]"
-          value={fileName} readOnly={frozen} aria-describedby={nameHelpId}
-          onCompositionStart={() => { if (!frozen) composingRef.current = request; }} onCompositionEnd={() => { composingRef.current = null; }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (composingRef.current === request || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
-          }}
-          onChange={(event) => { if (!frozen) setFileName(event.currentTarget.value); }} />
-        <p id={nameHelpId} className="sr-only">{COPY.fileNameHelp}</p>
-      </div>
-      <div className="space-y-1.5">
-        <p className="text-[12px] text-secondary">{COPY.format}</p>
-        <Select value={mode} label={COPY.format} disabled={frozen}
-          className="min-h-9 w-full [@media(pointer:coarse)]:min-h-[44px]"
-          options={(['openraster', 'flattened-openraster', 'photoshop'] as const).map(value => ({ value, label: COPY.formatName(value) }))}
-          tooltip={`${COPY.formatHelp(mode)} ${COPY.nativeProject}`}
-          onChange={(value) => {
-            if (!frozen && (value === 'openraster' || value === 'flattened-openraster' || value === 'photoshop')) setMode(value);
-          }} />
-      </div>
-      {canDownload || reference.details ? <div className="flex flex-wrap gap-2">
-        {canDownload ? <Tooltip content={COPY.referenceHelp} side="top">
-          <button type="button" className={secondaryButtonClass} onClick={keepReference} ref={keepRef}>
-            {reference.details ? COPY.replaceReference : COPY.keepReference}
+
+  const subtitle = (() => {
+    if (details) {
+      const sameDoc = liveDocument && liveDocument.id === details.documentId;
+      return sameDoc
+        ? `${details.documentName} · ${countNoun(liveDocument.layers.length, 'layer')} · ${dimensionText(details.width, details.height, '')}`
+        : `${details.documentName} · ${dimensionText(details.width, details.height, '')}`;
+    }
+    if (liveDocument) {
+      return `${liveDocument.name || 'Untitled'} · ${countNoun(liveDocument.layers.length, 'layer')} · ${dimensionText(liveDocument.width, liveDocument.height, '')}`;
+    }
+    return request ? COPY.formatName(mode) : undefined;
+  })();
+
+  const tone: DialogTone = state.result?.status === 'download-requested'
+    ? 'success'
+    : (details && details.warnings.length > 0) || state.result?.status === 'download-unconfirmed'
+      ? 'warn'
+      : 'tool';
+
+  // Keep the chosen card active while settings are frozen; disabling only the
+  // other cards preserves the accent highlight and blocks format switching.
+  const formatChoices: readonly DialogChoice<LayeredExportMode>[] = [
+    {
+      disabled: frozen && mode !== 'openraster',
+      hint: 'Editable raster layers',
+      icon: Layers,
+      label: 'OpenRaster (.ora)',
+      value: 'openraster',
+    },
+    {
+      disabled: frozen && mode !== 'flattened-openraster',
+      hint: 'Single merged layer',
+      icon: FileImage,
+      label: 'Flattened (.ora)',
+      value: 'flattened-openraster',
+    },
+    {
+      disabled: frozen && mode !== 'photoshop',
+      hint: 'Layers for Photoshop',
+      icon: FileStack,
+      label: 'Photoshop (.psd)',
+      value: 'photoshop',
+    },
+  ];
+
+  const handleClearReference = () => {
+    clearReference();
+    // Both Replace Reference and Clear Reference unmount when the reference clears;
+    // move focus to a persistent visible control in the dialog.
+    (downloadRef.current ?? prepareRef.current ?? inputRef.current)?.focus();
+  };
+
+  const supportFooter = (
+    <div className="space-y-2 border-t border-hairline pt-2.5">
+      {phase === 'ready' || phase === 'releasing' ? <p>{COPY.reviseHelp}</p> : null}
+      <p>{COPY.nativeProject}</p>
+      {canDownload && !reference.details ? (
+        <div>
+          <Tooltip content={COPY.referenceHelp} side="top">
+            <button
+              className={`-ml-2 ${INLINE_ACTION_CLASS}`}
+              onClick={keepReference}
+              type="button"
+            >
+              {COPY.keepReference}
+            </button>
+          </Tooltip>
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const footer = (
+    <div className="flex w-full flex-wrap items-center justify-between gap-2" ref={footerRef}>
+      {phase !== 'finished' && reviewing ? (
+        <button
+          aria-disabled={!canChangeSettings}
+          className={QUIET_ACTION_CLASS}
+          onClick={() => { if (canChangeSettings) void changeSettings(); }}
+          type="button"
+        >
+          {COPY.changeSettings}
+        </button>
+      ) : null}
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        <button
+          className={phase === 'finished' ? PRIMARY_ACTION_CLASS : QUIET_ACTION_CLASS}
+          onClick={close}
+          ref={closeRef}
+          type="button"
+        >
+          {phase === 'finished' ? COPY.done : phase === 'ready' ? COPY.discard : COPY.cancel}
+        </button>
+        {phase === 'finished' ? null : reviewing ? (
+          <button
+            aria-disabled={!canDownload}
+            className={PRIMARY_ACTION_CLASS}
+            onClick={downloadFromControl}
+            ref={downloadRef}
+            type="button"
+          >
+            {COPY.download}
           </button>
-        </Tooltip> : null}
-        {reference.details ? <button type="button" className={secondaryButtonClass} onClick={() => {
-          clearReference();
-          // Clear Reference unmounts with the reference; keep focus in the dialog.
-          (keepRef.current ?? inputRef.current)?.focus();
-        }}>{COPY.clearReference}</button> : null}
-      </div> : null}
-      <LayeredExportReportComparison current={details} reference={reference.details} />
-      {phase === 'ready' || phase === 'releasing' ? <p className="text-[12px] leading-5 text-secondary">{COPY.reviseHelp}</p> : null}
-      <div role="status" aria-live="polite" aria-atomic="true" className="text-[12px] leading-5 text-secondary">
-        {message}{reference.message ? <span className="mt-1 block">{reference.message}</span> : null}
+        ) : (
+          <button
+            aria-disabled={!canPrepare}
+            className={PRIMARY_ACTION_CLASS}
+            onClick={prepareFromControl}
+            ref={prepareRef}
+            type="button"
+          >
+            {retryPhotoshop ? photoshopSupportCopy.retry : COPY.prepare}
+          </button>
+        )}
       </div>
-      {state.error ? <p role="alert" className="rounded border border-danger bg-danger-surface p-3 text-[12px] text-primary">{state.error}</p> : null}
-      <div ref={footerRef} className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
-        <button ref={closeRef} type="button" className={phase === 'finished' ? primaryButtonClass : secondaryButtonClass} onClick={close}>{phase === 'finished' ? COPY.done : phase === 'ready' ? COPY.discard : COPY.cancel}</button>
-        {phase === 'finished' ? null : reviewing ? <>
-          <button type="button" aria-disabled={!canChangeSettings} className={secondaryButtonClass}
-            onClick={() => { if (canChangeSettings) void changeSettings(); }}>{COPY.changeSettings}</button>
-          <button ref={downloadRef} type="button" aria-disabled={!canDownload} className={primaryButtonClass} onClick={downloadFromControl}>{COPY.download}</button>
-        </> : <button ref={prepareRef} type="button" aria-disabled={!canPrepare} className={primaryButtonClass} onClick={prepareFromControl}>{retryPhotoshop ? photoshopSupportCopy.retry : COPY.prepare}</button>}
-      </div>
-    </form>
-  </Dialog>;
+    </div>
+  );
+
+  return (
+    <Dialog
+      footer={footer}
+      icon={Layers}
+      initialFocusRef={inputRef}
+      onOpenChange={(open) => { if (!open) close(); }}
+      open={request !== null}
+      scrollHint
+      subtitle={subtitle}
+      surfaceWidthClass={reference.details ? 'w-[min(920px,calc(100vw-32px))]' : 'w-[min(560px,calc(100vw-32px))]'}
+      title={COPY.title}
+      tone={tone}
+    >
+      <form
+        aria-busy={pending}
+        className="space-y-4"
+        onSubmit={(event) => { event.preventDefault(); if (!frozen) prepareFromControl(); }}
+      >
+        <div className="space-y-1.5">
+          <label className={`block ${DIALOG_SECTION_LABEL_CLASS}`} htmlFor={nameId}>{COPY.fileName}</label>
+          <input
+            aria-describedby={nameHelpId}
+            className={FIELD_CLASS}
+            id={nameId}
+            onChange={(event) => { if (!frozen) setFileName(event.currentTarget.value); }}
+            onCompositionEnd={() => { composingRef.current = null; }}
+            onCompositionStart={() => { if (!frozen) composingRef.current = request; }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (composingRef.current === request || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
+            }}
+            readOnly={frozen}
+            ref={inputRef}
+            value={fileName}
+          />
+          <p className="sr-only" id={nameHelpId}>{COPY.fileNameHelp}</p>
+        </div>
+
+        <DialogChoiceCards
+          choices={formatChoices}
+          label={COPY.format}
+          onChange={(value) => { if (!frozen) setMode(value); }}
+          value={mode}
+        />
+
+        {reference.details ? (
+          <div className="flex flex-wrap items-center justify-end gap-1 border-t border-hairline pt-2">
+            {canDownload ? (
+              <Tooltip content={COPY.referenceHelp} side="top">
+                <button
+                  className={INLINE_ACTION_CLASS}
+                  onClick={keepReference}
+                  type="button"
+                >
+                  {COPY.replaceReference}
+                </button>
+              </Tooltip>
+            ) : null}
+            <button
+              className={INLINE_ACTION_CLASS}
+              onClick={handleClearReference}
+              type="button"
+            >
+              {COPY.clearReference}
+            </button>
+          </div>
+        ) : null}
+
+        <LayeredExportReportComparison
+          current={details}
+          reference={reference.details}
+          supportFooter={supportFooter}
+        />
+
+        <div
+          aria-atomic="true"
+          aria-live="polite"
+          className={message || reference.message ? 'text-[11px] leading-4 text-muted' : 'sr-only'}
+          role="status"
+        >
+          {message}
+          {reference.message ? <span className="mt-1 block">{reference.message}</span> : null}
+        </div>
+
+        {state.error ? (
+          <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-5 text-primary" role="alert">
+            {state.error}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
 }
