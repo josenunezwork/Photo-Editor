@@ -6,14 +6,15 @@ import {
   matchPhotosToProductList,
   parseProductListCsv,
   saveProjectProductListMatches,
-  undoProjectProductListMatches,
   type MatchedPhotoItem,
   type ProductListAssignment,
   type ProductListMatchReport,
   type ProductListSaveReceipt,
 } from '@/lib/library/organization-lazy/productListMatch';
 import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import { useLibraryStore } from '@/state/libraryStore';
+import { recordProjectChange } from '@/state/projectChangeOrder';
 import { FileSpreadsheet, Upload } from 'lucide-react';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -61,7 +62,7 @@ export interface ProjectProductListDialogProps {
   readonly project: LibraryProject;
   readonly busy: boolean;
   readonly reserveWork: () => { current: () => boolean; finish: () => void } | null;
-  readonly onSaved: (receipt: ProductListSaveReceipt, count: number) => void;
+  readonly onSaved: (receipt: ProductListSaveReceipt) => void;
   readonly onClose: () => void;
 }
 
@@ -69,6 +70,14 @@ type ParsePhase =
   | { readonly kind: 'idle' }
   | { readonly kind: 'reading'; readonly percent: number }
   | { readonly kind: 'matching' };
+
+/** Shows a landed product-details write and adds it to the undo order, also when the page was left meanwhile. */
+function publishProductDetails(result: ProjectMutationResult, receipt: ProductListSaveReceipt | null): void {
+  recordProjectChange(receipt);
+  if (result.status === 'missing') return;
+  try { useLibraryStore.getState().applySyncProjectPostimage(result.project); }
+  catch { /* Hydrated cache catches up on next store read. */ }
+}
 
 export function ProjectProductListDialog({
   open,
@@ -217,16 +226,10 @@ export function ProjectProductListDialog({
         project.createdAt,
         confirmedAssignments,
       );
-      if (result.status !== 'missing') {
-        try {
-          useLibraryStore.getState().applySyncProjectPostimage(result.project);
-        } catch {
-          // Hydrated cache refreshes on next store read if postimage application throws.
-        }
-      }
+      publishProductDetails(result, receipt);
       if (!mountedRef.current || !reservation.current()) return;
       if (result.status === 'changed' && receipt) {
-        onSaved(receipt, receipt.changes.length);
+        onSaved(receipt);
         onClose();
       } else if (result.status === 'no-op') {
         setErrorMessage(result.project.createdAt !== project.createdAt ? COPY.saveConflict : null);
@@ -714,76 +717,35 @@ export function ProjectProductListDialog({
 
 
 export interface ProjectProductListSavedNoticeProps {
-  readonly receipt: ProductListSaveReceipt;
   readonly count: number;
   readonly busy: boolean;
-  readonly reserveWork: () => { current: () => boolean; finish: () => void } | null;
+  /** `null` once a newer change has to be undone first. */
+  readonly onUndo: (() => void) | null;
   readonly onDismiss: () => void;
 }
 
-export function ProjectProductListSavedNotice({
-  receipt,
-  count,
-  busy,
-  reserveWork,
-  onDismiss,
-}: ProjectProductListSavedNoticeProps) {
-  const [activeReceipt, setActiveReceipt] = useState<ProductListSaveReceipt | null>(receipt);
-  const [message, setMessage] = useState<string>(() => COPY.savedNotice(count));
-  const [undoBusy, setUndoBusy] = useState(false);
-
-  useEffect(() => {
-    setActiveReceipt(receipt);
-    setMessage(COPY.savedNotice(count));
-    setUndoBusy(false);
-  }, [receipt, count]);
-
-  const undo = async () => {
-    if (!activeReceipt || undoBusy || busy) return;
-    const reservation = reserveWork();
-    if (!reservation) return;
-    setUndoBusy(true);
-    try {
-      const result = await undoProjectProductListMatches(activeReceipt);
-      if (result.status !== 'missing') {
-        try {
-          useLibraryStore.getState().applySyncProjectPostimage(result.project);
-        } catch {
-          // Hydrated cache catches up on next store read.
-        }
-      }
-      if (!reservation.current()) return;
-      setActiveReceipt(null);
-      setMessage(result.status === 'changed' ? COPY.undoneNotice : COPY.nothingToUndo);
-    } catch {
-      if (reservation.current()) setMessage(COPY.undoFailed);
-    } finally {
-      reservation.finish();
-      setUndoBusy(false);
-    }
-  };
-
+export function ProjectProductListSavedNotice({ count, busy, onUndo, onDismiss }: ProjectProductListSavedNoticeProps) {
   return (
     <div
       className="mt-2 flex flex-wrap items-center gap-2 rounded-floating bg-panel-raised px-3.5 py-2 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)]"
       data-product-list-notice="true"
       role="status"
     >
-      <span className="min-w-0 flex-1">{message}</span>
-      {activeReceipt ? (
+      <span className="min-w-0 flex-1">{COPY.savedNotice(count)}</span>
+      {onUndo ? (
         <button
-          aria-disabled={undoBusy || busy || undefined}
+          aria-disabled={busy || undefined}
           className={SURFACE_ACTION_CLASS}
-          onClick={() => { if (!undoBusy && !busy) void undo(); }}
+          onClick={() => { if (!busy) onUndo(); }}
           type="button"
         >
           {COPY.undo}
         </button>
       ) : null}
       <button
-        aria-disabled={undoBusy || undefined}
+        aria-disabled={busy || undefined}
         className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:scale-100`}
-        onClick={() => { if (!undoBusy) onDismiss(); }}
+        onClick={() => { if (!busy) onDismiss(); }}
         type="button"
       >
         {COPY.dismiss}
@@ -800,11 +762,8 @@ export async function clearSelectedProductDetails(
     projectId,
     targets.map((target) => target.id),
   );
-  if (written.status !== 'missing') {
-    try { useLibraryStore.getState().applySyncProjectPostimage(written.project); }
-    catch { /* Hydrated cache catches up on next store read. */ }
-  }
-  const changed = new Set(receipt?.changes.map((change) => change.photoId));
+  publishProductDetails(written, receipt);
+  const changed = new Set(receipt?.changes.map((change) => change.id));
   const present =
     written.status === 'missing'
       ? new Set<string>()
@@ -823,15 +782,4 @@ export async function clearSelectedProductDetails(
     })),
     receipt,
   };
-}
-
-export async function undoSelectedProductDetails(
-  receipt: ProductListSaveReceipt,
-): Promise<boolean> {
-  const restored = await undoProjectProductListMatches(receipt);
-  if (restored.status !== 'missing') {
-    try { useLibraryStore.getState().applySyncProjectPostimage(restored.project); }
-    catch { /* Hydrated cache catches up on next store read. */ }
-  }
-  return restored.status === 'changed';
 }

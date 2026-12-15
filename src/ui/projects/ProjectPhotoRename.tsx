@@ -2,56 +2,61 @@ import { useEffect, useState } from 'react';
 import { Dialog } from '@/ui/primitives';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
+import { recordProjectChange, useProjectChanges } from '@/state/projectChangeOrder';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
-import { recordProjectGridChange, retireProjectGridChange, useProjectGridChanges, type ProjectGridChange } from './projectGridUndo';
 import { SECONDARY } from './projectButtonStyles';
 
 type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title'>;
 
-type RenameChange = Extract<ProjectGridChange, { kind: 'rename' }>;
-
-export function useProjectPhotoRename(project: LibraryProject, reserve: () => { finish: () => void; current: () => boolean } | null) {
+/** `undoChange` is the page's own Undo: it takes the reservation and reports the outcome for every kind of change. */
+export function useProjectPhotoRename(project: LibraryProject, reserve: () => { finish: () => void; current: () => boolean } | null,
+  undoChange: (change: ProjectChange) => Promise<unknown>) {
   const [targets, setTargets] = useState<readonly PhotoNameTarget[] | null>(null);
-  const latest = useProjectGridChanges(project.id)
-    .find((change): change is RenameChange => change.kind === 'rename' && change.receipt.createdAt === project.createdAt) ?? null;
+  const changes = useProjectChanges(project.id);
+  const newest = changes[0]?.field === 'title' && changes[0].createdAt === project.createdAt ? changes[0] : null;
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  useEffect(() => { setTargets(null); setMessage(''); }, [project.id, project.createdAt]);
-  const apply = async (request: PhotoRenameRequest, undoing: RenameChange | null) => {
-    const undo = undoing !== null;
+  const [status, setStatus] = useState<{ message: string; change?: ProjectChange } | null>(null);
+  useEffect(() => { setTargets(null); setStatus(null); }, [project.id, project.createdAt]);
+  const apply = async (request: PhotoRenameRequest) => {
     const reservation = reserve();
     if (!reservation) return;
-    setBusy(true); setMessage('');
+    setBusy(true); setStatus(null);
     try {
-      const result = await renameProjectPhotos(request, undo);
+      const result = await renameProjectPhotos(request);
       let cacheFailed = false;
       if (result.status !== 'missing') {
         try { useLibraryStore.getState().applySyncProjectPostimage(result.project); }
         catch { cacheFailed = true; }
       }
+      // The write refuses unless every `before` is the stored name, so the request is also the receipt.
+      const change: ProjectChange = { ...request, field: 'title' };
+      if (result.status === 'changed') recordProjectChange(change);
       // Only the dialog and its message belong to the visit that started the write.
-      if (undoing) retireProjectGridChange(undoing);
-      else if (result.status === 'changed') recordProjectGridChange({ kind: 'rename', receipt: request });
       if (!reservation.current()) return;
       if (result.status === 'changed') {
         setTargets(null);
-        setMessage(cacheFailed ? COPY.refresh : undo ? '' : COPY.renamed(request.changes.length));
-      } else setMessage(COPY.conflict);
-    } catch { if (reservation.current()) setMessage(COPY.failed); }
+        setStatus({ message: cacheFailed ? COPY.refresh : COPY.renamed(request.changes.length), change });
+      } else setStatus({ message: COPY.conflict });
+    } catch { if (reservation.current()) setStatus({ message: COPY.failed }); }
     finally { reservation.finish(); setBusy(false); }
   };
-  const undo = (change: RenameChange) => { if (!busy) void apply(change.receipt, change); };
+  const undo = async (change: ProjectChange) => {
+    if (busy) return;
+    setBusy(true);
+    try { await undoChange(change); } finally { setBusy(false); }
+  };
+  const message = status && (!status.change || changes.includes(status.change)) ? status.message : '';
   return {
     open: targets !== null, busy, message,
-    begin: (refs: readonly LibraryDocumentRef[]) => { if (refs.length) { setTargets(refs.map(ref => ({ id: ref.id, title: ref.title }))); setMessage(''); } },
-    undo,
-    notice: message || latest ? <div className="mt-2 flex items-center gap-2 text-[11px] text-secondary" role="status">
-      {message}{latest ? <button aria-disabled={busy || undefined} className={SECONDARY} onClick={() => undo(latest)} type="button">{COPY.undo}</button> : null}
+    begin: (refs: readonly LibraryDocumentRef[]) => { if (refs.length) { setTargets(refs.map(ref => ({ id: ref.id, title: ref.title }))); setStatus(null); } },
+    notice: message || newest ? <div className="mt-2 flex items-center gap-2 text-[11px] text-secondary" role="status">
+      {message}{newest ? <button aria-disabled={busy || undefined} className={SECONDARY} onClick={() => void undo(newest)} type="button">{COPY.undo}</button> : null}
     </div> : null,
     dialog: targets ? <PhotoRenameDialog key={targets.map(ref => ref.id).join('|')} targets={targets} busy={busy} message={message}
       onClose={() => { if (!busy) setTargets(null); }}
-      onSave={pattern => void apply({ projectId: project.id, createdAt: project.createdAt, changes: photoNameChanges(targets, pattern) }, null)} /> : null,
+      onSave={pattern => void apply({ projectId: project.id, createdAt: project.createdAt, changes: photoNameChanges(targets, pattern) })} /> : null,
   };
 }
 

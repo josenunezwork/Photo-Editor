@@ -8,7 +8,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { getProjectDocumentLink } from './projectDocumentLinkState';
-import { newestProjectGridChange, recordProjectGridChange, undoProjectGridChange, useProjectGridChanges, type ProjectGridChange, type StoredGridChange } from './projectGridUndo';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { newestProjectChange, useProjectChanges } from '@/state/projectChangeOrder';
+import { undoProjectGridChange } from './projectGridUndo';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
@@ -85,12 +87,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const [result, setResult] = useState<ProjectDocumentBatchResult | null>(null);
   const [progress, setProgress] = useState<{ projectId: string; done: number; total: number } | null>(null);
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);
-  // What the shown result changed, so its own Undo takes back exactly that, whatever was changed after it.
-  const [resultChange, setResultChange] = useState<StoredGridChange | null>(null);
-  const changes = useProjectGridChanges(projectId);
-  const undoable = resultChange !== null && changes.includes(resultChange) ? resultChange : null;
+  // What the shown result changed. Its Undo is offered only while that is the newest change: taking an older one back
+  // first would make a later Cmd+Z restore a value from before the result.
+  const [resultChange, setResultChange] = useState<ProjectChange | null>(null);
+  const newestChange = useProjectChanges(projectId)[0];
+  const undoable = resultChange !== null && newestChange === resultChange ? resultChange : null;
   // `newest` is the change left on top by the undo: the notice goes once another change is saved.
-  const [markNotice, setMarkNotice] = useState<{ projectId: string; message: string; createdAt: number; newest: ProjectGridChange | null } | null>(null);
+  const [markNotice, setMarkNotice] = useState<{ projectId: string; message: string; createdAt: number; newest: ProjectChange | null } | null>(null);
 
   useLayoutEffect(() => {
     mounted.current = true;
@@ -211,7 +214,6 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     const request = reserveWork();
     if (!request) return false;
     setResult(null); setResultChange(null); setMarkNotice(null); setProgress({ projectId, done: 0, total: targets.length });
-    const recorded = (change: StoredGridChange) => { recordProjectGridChange(change); if (request.current()) setResultChange(change); };
     try {
       let completed: ProjectDocumentBatchResult;
       if (operation.kind === 'export') {
@@ -244,14 +246,14 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         const present = written.status === 'missing' ? new Set<string>() : new Set(written.project.documents.map(ref => ref.id));
         completed = { projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>(target => ({ target,
           status: written.status === 'missing' ? 'missing' : !present.has(target.id) ? 'absent' : changed.has(target.id) ? 'changed' : 'no-op' })) };
-        if (receipt) recorded({ kind: 'mark', receipt });
+        if (receipt && request.current()) setResultChange(receipt);
       } else if (operation.kind === 'clear-product') {
         if (!request.current()) return false;
         const { clearSelectedProductDetails } = await import('@/ui/projects/organization-lazy/ProjectProductListDialog');
         if (!request.current()) return false;
         const { outcomes, receipt } = await clearSelectedProductDetails(projectId, targets);
         completed = { projectId, operation, outcomes };
-        if (receipt) recorded({ kind: 'product', receipt });
+        if (receipt && request.current()) setResultChange(receipt);
       } else {
         completed = await runProjectDocumentBatch(projectId, targets, operation, {
           current: request.current,
@@ -280,13 +282,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     }
     return false;
   };
-  /** Undoes the shown result's change, or the one Cmd+Z names. */
-  const undoMarks = async (change: StoredGridChange | null = undoable): Promise<boolean> => {
-    if (!change || change.receipt.projectId !== projectId) return false;
+  /** Undoes the shown result's change, or the given one, which must be the newest. */
+  const undoMarks = async (change: ProjectChange | null = undoable): Promise<boolean> => {
+    if (!change || change.projectId !== projectId) return false;
     const request = reserveWork();
     if (!request) return false;
-    const { createdAt } = change.receipt;
-    const say = (message: string) => setMarkNotice({ projectId, message, createdAt, newest: newestProjectGridChange(projectId, createdAt) });
+    const { createdAt } = change;
+    const say = (message: string) => setMarkNotice({ projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
     try {
       const message = await undoProjectGridChange(change);
       if (!request.current()) return false;
@@ -414,7 +416,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     dismiss: () => { if (!owner.current) { setResult(null); setMarkNotice(null); } },
     canUndoResult: undoable !== null,
     undoMarks,
-    markNotice: markNotice?.projectId === projectId && newestProjectGridChange(projectId, markNotice.createdAt) === markNotice.newest ? markNotice.message : null,
+    markNotice: markNotice?.projectId === projectId && newestProjectChange(projectId, markNotice.createdAt) === markNotice.newest ? markNotice.message : null,
     removal: removal?.projectId === projectId ? removal : null,
     result: result?.projectId === projectId ? result : null,
     progress: progress?.projectId === projectId ? progress : null,

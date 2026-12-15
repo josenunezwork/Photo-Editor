@@ -397,7 +397,7 @@ describe('useLibraryStore', () => {
     expect((await loadProject(project.id))?.documents.every((ref) => ref.rating === 5)).toBe(true);
     expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)?.documents.every((ref) => ref.rating === 5)).toBe(true);
 
-    await useLibraryStore.getState().undoDocumentsMark(receipt!);
+    await useLibraryStore.getState().undoProjectChange(receipt!);
 
     expect(writes).toHaveBeenCalledTimes(2);
     const restored = (await loadProject(project.id))!.documents;
@@ -419,7 +419,7 @@ describe('useLibraryStore', () => {
     expect((await loadProject(project.id))?.documents.find((ref) => ref.id === 'a')).toMatchObject({ rating: 4, flag: 'pick' });
 
     await useLibraryStore.getState().setDocumentFlag(project.id, 'b', 'reject');
-    await useLibraryStore.getState().undoDocumentsMark(batch.receipt!);
+    await useLibraryStore.getState().undoProjectChange(batch.receipt!);
 
     const durable = (await loadProject(project.id))!.documents;
     expect(durable.find((ref) => ref.id === 'a')).toMatchObject({ rating: 4 });
@@ -462,23 +462,31 @@ describe('useLibraryStore', () => {
     });
   });
 
-  it('setDocumentsProductFamily with an expected grouping leaves photos grouped again since, or gone, alone', async () => {
+  it('reads the replaced grouping from storage, and Undo leaves photos grouped again since, or gone, alone', async () => {
     const project = await useLibraryStore.getState().createProject('Groups');
-    for (const id of ['a', 'b']) {
+    for (const id of ['a', 'b', 'gone', 'same']) {
       await useLibraryStore.getState().addDocumentToProject(project.id, { id, title: id, width: 8, height: 8, layerCount: 1,
         thumbnail: null, source: { kind: 'snapshot', tileDocumentId: `tile-${id}` }, addedAt: 1 });
     }
     const loose = { kind: 'loose' } as const;
-    const newer = { kind: 'family', id: 'lock', label: 'Lock' } as const;
-    const write = useLibraryStore.getState().setDocumentsProductFamily;
-    await write(project.id, [{ refId: 'a', productFamily: loose }, { refId: 'b', productFamily: newer }]);
-    const undo = ['a', 'b', 'gone'].map(refId => ({ refId, productFamily: null, expected: loose }));
+    const family = (id: string) => ({ kind: 'family', id, label: id }) as const;
+    const store = useLibraryStore.getState();
+    await store.setDocumentProductFamily(project.id, 'same', loose);
+    // Another tab groups the photo, so this tab's cached project is out of date.
+    await libraryDb.mutateProject(project.id, (current) => ({ ...current, updatedAt: current.updatedAt + 1,
+      documents: current.documents.map((ref) => (ref.id === 'a' ? { ...ref, productFamily: family('door') } : ref)) }), undefined, false);
 
-    expect((await write(project.id, undo)).status).toBe('changed');
+    const { receipt } = await store.setDocumentsProductFamily(project.id, ['a', 'b', 'gone', 'same'].map(refId => ({ refId, productFamily: loose })));
+    expect(receipt).toMatchObject({ field: 'productFamily', changes: [
+      { id: 'a', before: family('door'), after: loose }, { id: 'b', before: null, after: loose }, { id: 'gone', before: null, after: loose }] });
+    await store.setDocumentProductFamily(project.id, 'b', family('lock'));
+    await store.removeDocumentFromProject(project.id, 'gone');
+
+    expect(await store.undoProjectChange(receipt!)).toEqual({ status: 'done', restored: 1, changedSince: 1, missing: 1 });
     const stored = (await loadProject(project.id))!.documents;
-    expect('productFamily' in stored.find(ref => ref.id === 'a')!).toBe(false);
-    expect(stored.find(ref => ref.id === 'b')!.productFamily).toEqual(newer);
-    expect((await write(project.id, undo)).status).toBe('no-op');
+    expect(stored.find(ref => ref.id === 'a')!.productFamily).toEqual(family('door'));
+    expect(stored.find(ref => ref.id === 'b')!.productFamily).toEqual(family('lock'));
+    expect(stored.find(ref => ref.id === 'same')!.productFamily).toEqual(loose);
   });
 
   it('setDocumentRating/Flag are no-ops for unknown project or ref ids', async () => {

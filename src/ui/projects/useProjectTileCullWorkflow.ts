@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore, type SingleMarkResult } from '@/state/libraryStore';
+import { useProjectChanges } from '@/state/projectChangeOrder';
 import { documentFlag, documentRating } from './browserModel';
 import { cycleDocumentFlag, nextRatingForStarClick } from './detailModel';
-import { recordProjectGridMark } from './projectGridUndo';
 import type { ProjectPhotoQuery } from './projectPhotoQueryModel';
 import {
   captureProjectTileCullTarget, classifyProjectTileCullResult, projectTileCullNeighbor, projectTileCullViewKey,
@@ -34,6 +35,7 @@ interface Attempt {
   filter: WeakRef<HTMLInputElement> | null;
   selector: string;
   outcome: ProjectTileCullOutcome;
+  change: ProjectChange | null;
   removeFocus: () => void;
   dispose: () => void;
 }
@@ -64,6 +66,7 @@ export function useProjectTileCullWorkflow(bindings: Ports) {
   const mounted = useRef(false);
   const paneRef = useRef<HTMLDivElement>(null);
   const [outcome, setOutcome] = useState<ProjectTileCullOutcome | null>(null);
+  const changes = useProjectChanges(bindings.projectId);
 
   const retire = (attempt: Attempt) => {
     attempt.active = false;
@@ -119,7 +122,7 @@ export function useProjectTileCullWorkflow(bindings: Ports) {
   const settle = async (attempt: Attempt, mutation: Promise<SingleMarkResult>, query: ProjectPhotoQuery) => {
     try {
       const written = await mutation;
-      recordProjectGridMark(written.receipt);
+      attempt.change = written.receipt ?? null;
       attempt.outcome = classifyProjectTileCullResult(attempt.outcome.target, attempt.outcome.edit, written, query);
     } catch {
       attempt.outcome = { ...attempt.outcome, status: 'unconfirmed', excluded: false };
@@ -154,7 +157,7 @@ export function useProjectTileCullWorkflow(bindings: Ports) {
       viewKey: projectTileCullViewKey(current.query, current.sort, current.reset), view: current.isCurrentView, reservation,
       origin: new WeakRef(origin), filter: current.filterRef.current ? new WeakRef(current.filterRef.current) : null,
       selector: star === null ? '[data-project-doc-flag-toggle]' : `[data-project-doc-rating-star="${star}"]`,
-      outcome: { target, edit, status: 'pending', excluded: false }, removeFocus: () => {}, dispose: () => {} };
+      outcome: { target, edit, status: 'pending', excluded: false }, change: null, removeFocus: () => {}, dispose: () => {} };
     owner.current = attempt;
     const claimFocus = (focusEvent: FocusEvent) => {
       if (focusEvent.target !== attempt.origin.deref()) attempt.focus = false;
@@ -179,8 +182,10 @@ export function useProjectTileCullWorkflow(bindings: Ports) {
     void settle(attempt, mutation, query);
   };
 
+  // The line says what is saved, so it goes once that change is undone.
+  const undone = owner.current?.change && !changes.includes(owner.current.change);
   return {
-    paneRef, outcome,
+    paneRef, outcome: undone ? null : outcome,
     rate: (id: string, star: number, event: MouseEvent<HTMLButtonElement>) => begin(id, star, event),
     flag: (id: string, event: MouseEvent<HTMLButtonElement>) => begin(id, null, event),
     cancelFocus: () => { if (owner.current) owner.current.focus = false; },

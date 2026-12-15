@@ -27,7 +27,9 @@ import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
-import { recordProjectGridChange, undoProjectGridChange, useProjectGridChanges, type ProjectGridChange } from '@/ui/projects/projectGridUndo';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { useProjectChanges } from '@/state/projectChangeOrder';
+import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
@@ -78,14 +80,6 @@ export interface ProjectProductFamiliesGridProps {
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
 }
 
-type FamilyChange = Extract<ProjectGridChange, { kind: 'family' }>;
-
-function cloneProductFamilyOverride(value: unknown): LibraryProductFamilyOverride | null {
-  if (!isProductFamilyOverride(value)) return null;
-  return value.kind === 'loose'
-    ? { kind: 'loose' }
-    : { kind: 'family', id: value.id, label: value.label };
-}
 
 function isFamilyDrag(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes(FAMILY_DRAG_MIME);
@@ -147,7 +141,7 @@ export function ProjectProductFamiliesGrid({
   const [dropPinPhotoId, setDropPinPhotoId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<{ error: boolean; message: string } | null>(null);
-  const [lastChange, setLastChange] = useState<FamilyChange | null>(null);
+  const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
   const [menuPhotoId, setMenuPhotoId] = useState<string | null>(null);
@@ -199,8 +193,8 @@ export function ProjectProductFamiliesGrid({
   const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' } | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
-  const changes = useProjectGridChanges(projectId);
-  const undoable = lastChange !== null && changes.includes(lastChange) ? lastChange : null;
+  const newestChange = useProjectChanges(projectId)[0];
+  const undoable = lastChange !== null && newestChange === lastChange ? lastChange : null;
 
   useEffect(() => {
     setStatusNotice(null);
@@ -472,24 +466,14 @@ export function ProjectProductFamiliesGrid({
 
   const applyOverrides = async (updates: readonly DocumentProductFamilyUpdate[], restoreFocus = false) => {
     if (working || savingRef.current || updates.length === 0) return;
-    const storedProject = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId);
-    const docLookup = new Map((storedProject?.documents ?? photos).map(doc => [doc.id, doc]));
-    const change: FamilyChange = { kind: 'family', receipt: { projectId, createdAt: storedProject?.createdAt ?? 0, changes: updates.map(entry => ({
-      id: entry.refId,
-      before: cloneProductFamilyOverride(
-        (docLookup.get(entry.refId) ?? photos.find(candidate => candidate.id === entry.refId))?.productFamily,
-      ),
-      after: entry.productFamily,
-    })) } };
     const hadFocusInside = restoreFocus || Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
     setSaving(true);
     try {
       const result = await writeProductFamilyUpdates(updates);
       if (result.status === 'changed') {
-        recordProjectGridChange(change);
         if (hadFocusInside) pendingFocusPhotoIdRef.current = updates[updates.length - 1]!.refId;
-        setLastChange(change);
+        setLastChange(result.receipt ?? null);
         setStatusNotice({ error: false, message: COPY.savedCorrection });
       } else {
         setStatusNotice({ error: true, message: COPY.failedCorrection });
@@ -502,15 +486,15 @@ export function ProjectProductFamiliesGrid({
     }
   };
 
-  const undoOverride = async (change: FamilyChange) => {
+  const undoOverride = async (change: ProjectChange) => {
     if (working || savingRef.current) return;
     const hadFocusInside = Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
     setSaving(true);
     try {
       const message = await undoProjectGridChange(change);
-      if (hadFocusInside && change.receipt.changes[0]) {
-        pendingFocusPhotoIdRef.current = change.receipt.changes[0].id;
+      if (hadFocusInside && change.changes[0]) {
+        pendingFocusPhotoIdRef.current = change.changes[0].id;
       }
       setStatusNotice({ error: false, message });
     } catch {

@@ -799,7 +799,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
   const VersionReviewBody = versionReview.view?.Body;
   const [versionReviewFooterHost, setVersionReviewFooterHost] = useState<HTMLDivElement | null>(null);
-  const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork);
+  const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork,
+    change => void selection.undoMarks(change));
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen || productList.open;
@@ -808,7 +809,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
-  const photoRename = useProjectPhotoRename(project, selection.reserveWork);
+  const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
@@ -824,8 +825,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
   useProjectGridUndo({
     project, busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
-    isCurrentView: selection.isCurrentView, reserve: selection.reserveWork, families: familyUndoPort,
-    undoStored: change => void selection.undoMarks(change), undoRename: photoRename.undo,
+    isCurrentView: selection.isCurrentView, families: familyUndoPort, undo: change => void selection.undoMarks(change),
   });
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
@@ -2962,6 +2962,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
 
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
+        reserve={selection.reserveWork} onUndo={change => void selection.undoMarks(change)}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
 
       {/* The batch bar exports the projection; reject removal always names its whole-project scope.
