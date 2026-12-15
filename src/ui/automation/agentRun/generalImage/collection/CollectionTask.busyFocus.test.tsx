@@ -13,13 +13,13 @@ const mocks = vi.hoisted(() => {
   const learning = { lifecycle: { current: {} as unknown }, beginSources: vi.fn(async () => ({})), selected: null, setSelected: vi.fn(), develop: vi.fn(), isOpening: false, invalidate: vi.fn(), cancel: vi.fn() };
   const individual = { selected: null, opening: false, sourceRequired: false, open: vi.fn(), chooseOriginal: vi.fn(), invalidate: vi.fn(), cancel: vi.fn() };
   const revision = { busy: false, store: {}, edition: null, editions: [], taskLinks: [], subsetLinks: [], refresh: vi.fn(async () => true), invalidate: vi.fn(), sourceRequired: null };
-  return { controller, actions, learning, individual, revision, status: vi.fn(), library: vi.fn(), list: vi.fn(), read: vi.fn(), withLease: vi.fn(), ticket: vi.fn(), census: vi.fn(), clear: vi.fn(), prepare: vi.fn(), factory: vi.fn(() => controller) };
+  return { controller, actions, learning, individual, revision, status: vi.fn(), library: vi.fn(), list: vi.fn(), read: vi.fn(), withLease: vi.fn(), del: vi.fn(), ticket: vi.fn(), census: vi.fn(), clear: vi.fn(), prepare: vi.fn(), factory: vi.fn(() => controller) };
 });
 vi.mock('@/lib/automation/generalImage/collection/collectionLearningHandoff', () => ({ captureCollectionLearningDraftLifecycle: vi.fn(async () => ({})), isCollectionLearningDraftLifecycleCurrent: vi.fn(async () => true) }));
 vi.mock('@/automationRuntime/generalImage/generalImageCollectionCanaryReview', () => ({ isGeneralImageCollectionCanaryReviewResumeCandidate: () => false }));
 vi.mock('@/automationRuntime/generalImage/generalImageCollectionController', () => ({ createGeneralImageCollectionController: mocks.factory }));
 vi.mock('@/lib/automation/generalImage/collection/collectionClient', () => ({ createGeneralImageCollectionWorkerClient: () => ({ status: mocks.status }) }));
-vi.mock('@/lib/automation/generalImage/collection/collectionStore', () => ({ generalImageCollectionStore: { list: mocks.list, read: mocks.read, withLease: mocks.withLease, captureProjectTicket: mocks.ticket } }));
+vi.mock('@/lib/automation/generalImage/collection/collectionStore', () => ({ generalImageCollectionStore: { list: mocks.list, read: mocks.read, withLease: mocks.withLease, delete: mocks.del, captureProjectTicket: mocks.ticket } }));
 vi.mock('@/lib/automation/generalImage/collection/collectionSourceRegistry', () => ({ CollectionSourceRegistry: class { clear = mocks.clear; census = mocks.census; } }));
 vi.mock('@/lib/automation/generalImage/collection/collectionFilesystem', () => ({ createCollectionFilesystem: () => ({ supported: false }) }));
 vi.mock('@/lib/automation/generalImage/collection/collectionDeliveryActions', () => ({ createCollectionDeliveryActions: () => mocks.actions }));
@@ -47,6 +47,7 @@ const saved = { fence: { projectId: 'project-1', collectionId: 'collection', pro
 function deferred<T>() { let resolve = (_value: T) => {}; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.read.mockReset(); mocks.withLease.mockReset(); mocks.del.mockReset(); mocks.list.mockReset(); mocks.status.mockReset(); mocks.library.mockReset();
   mocks.library.mockResolvedValue({ status: 'ready', methods: [method], fence: { incarnation: 'project', epoch: 'epoch' } });
   mocks.list.mockResolvedValue([saved]); mocks.read.mockResolvedValue(saved); mocks.ticket.mockResolvedValue({});
   mocks.census.mockImplementation(async (_files, options) => { const entry = { memberId: 'first', ordinal: 0, name: 'private.png', status: 'ready', descriptor }; options.onProgress(entry, 1, 1); return [entry]; });
@@ -108,5 +109,40 @@ it('keeps focus inside the delete confirmation while the collection is deleted',
   expect(screen.getByRole('alertdialog')).toBeTruthy();
   expect(mocks.read).toHaveBeenCalledTimes(2);
   mocks.withLease.mockResolvedValueOnce(true); mocks.list.mockResolvedValueOnce([]);
+  await act(async () => { removal.resolve(saved); });
+});
+
+it('runs deleteCollection once on same-task double-click of confirm Delete collection', async () => {
+  panel();
+  fireEvent.click(await screen.findByRole('button', { name: COPY.openHistory(saved.manifest.goal) }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.deleteCollection }));
+  const dialog = await screen.findByRole('alertdialog');
+  const removal = deferred<unknown>();
+  mocks.read.mockImplementation(() => removal.promise);
+  mocks.withLease.mockImplementationOnce(async (_id: string, fn: (lease: unknown) => Promise<unknown>) => fn({}));
+  mocks.del.mockResolvedValueOnce(undefined);
+  mocks.list.mockResolvedValueOnce([]);
+  const remove = Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === COPY.deleteCollection)!;
+  const beforeReads = mocks.read.mock.calls.length;
+  await act(async () => { remove.click(); remove.click(); });
+  expect(mocks.read.mock.calls.length - beforeReads).toBe(1);
+  await act(async () => { removal.resolve(saved); });
+  await waitFor(() => expect(mocks.del).toHaveBeenCalledTimes(1));
+});
+
+it('keeps the delete confirmation alertdialog open when Delete and Cancel are clicked in one task', async () => {
+  panel();
+  fireEvent.click(await screen.findByRole('button', { name: COPY.openHistory(saved.manifest.goal) }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.deleteCollection }));
+  const dialog = await screen.findByRole('alertdialog');
+  const cancel = screen.getByRole('button', { name: COPY.cancel });
+  const removal = deferred<unknown>();
+  mocks.read.mockImplementationOnce(() => removal.promise);
+  mocks.withLease.mockResolvedValueOnce(true);
+  mocks.list.mockResolvedValueOnce([]);
+  const remove = Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === COPY.deleteCollection)!;
+  await act(async () => { remove.click(); cancel.click(); });
+  expect(screen.getByRole('alertdialog')).toBeTruthy();
+  expect(cancel.getAttribute('aria-disabled')).toBe('true');
   await act(async () => { removal.resolve(saved); });
 });

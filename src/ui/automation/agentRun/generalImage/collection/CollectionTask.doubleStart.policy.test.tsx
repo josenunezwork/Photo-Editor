@@ -61,8 +61,13 @@ mocks.state.link = { collectionId: 'collection', manifestDigest: saved.manifestD
 function deferred<T>() { let resolve = (_value: T) => {}; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.read.mockReset(); mocks.library.mockReset(); mocks.list.mockReset(); mocks.ticket.mockReset();
+  mocks.actions.chooseDestination.mockReset(); mocks.actions.deliverAvailable.mockReset();
+  mocks.controller.resume.mockReset(); mocks.controller.resumePending.mockReset(); mocks.controller.stop.mockReset();
+  mocks.merge.mockReset();
   mocks.state.view = { phase: 'idle', snapshot: null, error: null, pauseReason: null, requiresResume: false, requiresNewCollection: false };
   mocks.state.reviewCandidate = false; mocks.learning.lifecycle.current = {};
+  mocks.controller.stop.mockResolvedValue(undefined);
   mocks.library.mockResolvedValue({ status: 'ready', methods: [method], fence: { incarnation: 'project', epoch: 'epoch' } });
   mocks.list.mockResolvedValue([saved]); mocks.read.mockResolvedValue(saved); mocks.ticket.mockResolvedValue({});
   mocks.census.mockImplementation(async (_files, options) => { const entry = { memberId: 'first', ordinal: 0, name: 'private.png', status: 'ready', descriptor }; options.onProgress(entry, 1, 1); return [entry]; });
@@ -164,5 +169,128 @@ describe('collection starts run once', () => {
     await repeatStart(EDITION_COPY.merge);
     expect(mocks.merge).toHaveBeenCalledTimes(1);
     await act(async () => { run.resolve({ edition: mocks.revision.edition }); });
+  });
+
+  it('Retain for downloads resumes once', async () => {
+    await liveController('destination');
+    const run = deferred<boolean>();
+    mocks.controller.resumePending.mockImplementation(() => run.promise);
+    await repeatStart(COPY.retainedDownloads);
+    expect(mocks.controller.resumePending).toHaveBeenCalledTimes(1);
+    expect(mocks.controller.resumePending).toHaveBeenCalledWith({ retainForDownload: true });
+    await act(async () => { run.resolve(true); });
+  });
+
+  it('Resume processing followed by Retain for downloads in one task resumes once', async () => {
+    await liveController('destination');
+    const run = deferred<boolean>();
+    mocks.controller.resumePending.mockImplementation(() => run.promise);
+    const resumeBtn = await screen.findByRole('button', { name: COPY.resumeProcessing });
+    const retainBtn = await screen.findByRole('button', { name: COPY.retainedDownloads });
+    act(() => { resumeBtn.click(); retainBtn.click(); });
+    expect(mocks.controller.resumePending).toHaveBeenCalledTimes(1);
+    await act(async () => { run.resolve(true); });
+  });
+
+  it('Choose destination in the same task cannot clear busy while Resume processing is pending', async () => {
+    await liveController('destination');
+    const run = deferred<boolean>();
+    mocks.controller.resumePending.mockImplementation(() => run.promise);
+    mocks.actions.chooseDestination.mockRejectedValueOnce(new Error('cancelled'));
+    const resumeBtn = await screen.findByRole('button', { name: COPY.resumeProcessing });
+    const destBtn = screen.getByRole('button', { name: COPY.destination });
+    await act(async () => { resumeBtn.click(); destBtn.click(); });
+    expect(mocks.actions.chooseDestination).not.toHaveBeenCalled();
+    expect(resumeBtn.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(resumeBtn);
+    expect(mocks.controller.resumePending).toHaveBeenCalledTimes(1);
+    await act(async () => { run.resolve(true); });
+  });
+
+  it('Choose destination in the same task cannot clear busy while Deliver retained is pending', async () => {
+    await openSaved();
+    const run = deferred<unknown>();
+    mocks.actions.deliverAvailable.mockImplementation(() => run.promise);
+    mocks.actions.chooseDestination.mockRejectedValueOnce(new Error('cancelled'));
+    const deliverBtn = await screen.findByRole('button', { name: COPY.deliverRetained });
+    const destBtn = screen.getByRole('button', { name: COPY.destination });
+    await act(async () => { deliverBtn.click(); destBtn.click(); });
+    expect(mocks.actions.chooseDestination).not.toHaveBeenCalled();
+    expect(deliverBtn.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(deliverBtn);
+    expect(mocks.actions.deliverAvailable).toHaveBeenCalledTimes(1);
+    await act(async () => { run.resolve({ written: 0, uncertain: 0, failed: 0 }); });
+  });
+
+  it('Choose destination in the same task cannot clear busy while Continue reference is pending', async () => {
+    await liveController('reference');
+    const run = deferred<boolean>();
+    mocks.controller.resumePending.mockImplementation(() => run.promise);
+    mocks.actions.chooseDestination.mockRejectedValueOnce(new Error('cancelled'));
+    const continueBtn = await screen.findByRole('button', { name: REFERENCE_COPY.continueReference });
+    const destBtn = screen.getByRole('button', { name: COPY.destination });
+    await act(async () => { continueBtn.click(); destBtn.click(); });
+    expect(mocks.actions.chooseDestination).not.toHaveBeenCalled();
+    expect(continueBtn.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(continueBtn);
+    expect(mocks.controller.resumePending).toHaveBeenCalledTimes(1);
+    await act(async () => { run.resolve(true); });
+  });
+
+  it('Choose destination in the same task cannot clear busy while Merge is pending', async () => {
+    await openSaved();
+    fireEvent.click(screen.getByRole('button', { name: 'Open batch' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick replacement' }));
+    const run = deferred<unknown>();
+    mocks.merge.mockImplementation(() => run.promise);
+    mocks.actions.chooseDestination.mockRejectedValueOnce(new Error('cancelled'));
+    const mergeBtn = await screen.findByRole('button', { name: EDITION_COPY.merge });
+    const destBtn = screen.getByRole('button', { name: COPY.destination });
+    await act(async () => { mergeBtn.click(); destBtn.click(); });
+    expect(mocks.actions.chooseDestination).not.toHaveBeenCalled();
+    expect(mergeBtn.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(mergeBtn);
+    expect(mocks.merge).toHaveBeenCalledTimes(1);
+    await act(async () => { run.resolve({ edition: mocks.revision.edition }); });
+  });
+
+  it('Open history in the same task cannot clear busy while Test is pending', async () => {
+    panel();
+    await chooseSelectOptionWhenReady(screen.getByRole('combobox', { name: COPY.method }), /Warm/);
+    fireEvent.change(screen.getByLabelText(COPY.files), { target: { files: [new File(['png'], 'private.png', { type: 'image/png' })] } });
+    await screen.findByText('private.png');
+    fireEvent.click(screen.getByLabelText(COPY.visualSharing));
+    const library = deferred<unknown>();
+    mocks.library.mockImplementationOnce(() => library.promise);
+    mocks.read.mockRejectedValueOnce(new Error('missing'));
+    const testBtn = screen.getByRole('button', { name: COPY.test });
+    const historyBtn = screen.getByRole('button', { name: COPY.openHistory(saved.manifest.goal) });
+    const beforeLib = mocks.library.mock.calls.length;
+    await act(async () => { testBtn.click(); historyBtn.click(); });
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(testBtn.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(testBtn);
+    expect(mocks.library.mock.calls.length - beforeLib).toBe(1);
+    await act(async () => { library.resolve({ status: 'ready', methods: [method], fence: { incarnation: 'project', epoch: 'epoch' } }); });
+    await waitFor(() => expect(mocks.controller.start).toHaveBeenCalledTimes(1));
+  });
+
+  it('a superseded operation settling does not clear Stop busy state', async () => {
+    await liveController('destination');
+    const resumeRun = deferred<boolean>();
+    const stopRun = deferred<void>();
+    mocks.controller.resumePending.mockImplementation(() => resumeRun.promise);
+    mocks.controller.stop.mockImplementationOnce(() => stopRun.promise);
+    const resumeBtn = await screen.findByRole('button', { name: COPY.resumeProcessing });
+    const retainBtn = screen.getByRole('button', { name: COPY.retainedDownloads });
+    fireEvent.click(resumeBtn);
+    await waitFor(() => expect(retainBtn.getAttribute('aria-disabled')).toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
+    await act(async () => { resumeRun.resolve(true); });
+    expect(retainBtn.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(retainBtn);
+    expect(mocks.controller.resumePending).toHaveBeenCalledTimes(1);
+    await act(async () => { stopRun.resolve(undefined); });
+    await waitFor(() => expect(retainBtn.hasAttribute('aria-disabled')).toBe(false));
   });
 });
