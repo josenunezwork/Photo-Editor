@@ -2,12 +2,12 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
-import { RUN_SCHEDULE_STORAGE_KEY } from '@/lib/automation/project/schedule/runSchedule';
+import { RUN_SCHEDULE_STORAGE_KEY, type ScheduleInput } from '@/lib/automation/project/schedule/runSchedule';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import { computeSchedulePreset, ScheduleRunDialog } from './ScheduleRunDialog';
 
 const fake = vi.hoisted(() => ({
-  scheduler: { schedule: vi.fn(() => ({ id: 'new-1' })), cancel: vi.fn() },
+  scheduler: { schedule: vi.fn((_input: ScheduleInput) => ({ id: 'new-1' })), cancel: vi.fn() },
   looks: [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }] as unknown[],
   failRead: false,
   login: null as null | { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> },
@@ -161,9 +161,10 @@ describe('ScheduleRunDialog', () => {
     fireEvent.click(screen.getByRole('radio', { name: new RegExp(COPY.presetTomorrow, 'u') }));
     fireEvent.click(screen.getByRole('button', { name: COPY.schedule }));
     expect(fake.scheduler.schedule).toHaveBeenCalledTimes(1);
-    const call = fake.scheduler.schedule.mock.calls[0]?.[0] as { at: number; methodId: string };
-    expect(call.methodId).toBe('look-1');
-    const scheduled = new Date(call.at);
+    const call = fake.scheduler.schedule.mock.calls[0]?.[0];
+    expect(call).toBeDefined();
+    expect(call!.methodId).toBe('look-1');
+    const scheduled = new Date(call!.at);
     expect(scheduled.getHours()).toBe(8);
     expect(scheduled.getMinutes()).toBe(0);
   });
