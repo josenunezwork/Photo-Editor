@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d81baf6ad5f3929bf41150cfa20a57512c0f8d0b",
-  "editorRevision": "d81baf6ad5f3929bf41150cfa20a57512c0f8d0b",
+  "qualifiedBase": "93d4fd6ca55dc4925fdd83cce0cc1977680b618c",
+  "editorRevision": "93d4fd6ca55dc4925fdd83cce0cc1977680b618c",
   "files": [
     {
       "path": "index.html",
@@ -16881,13 +16881,13 @@
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/LayerClippingWorkspace.tsx",
-      "sha256": "332ae956b8536c9db64958d073434bee76ebc7bdad28ff7c36c63df977b47e0d",
-      "bytes": 11724
+      "sha256": "280c133cfffad7e2e0b237eaf7ac8b4a879b37262a913b59d78b8e125b50fc00",
+      "bytes": 12270
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/layerClippingReviewCopy.ts",
-      "sha256": "ad529394d67c076ba2f818124a0e9fe24cf38fab48cef8a28aee98fe3228758c",
-      "bytes": 2589
+      "sha256": "453679be7f878b13707b8933c786bfcf73e6bd24d42f8aadd888003fc3d36f00",
+      "bytes": 2658
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/layerClippingReviewModel.ts",
