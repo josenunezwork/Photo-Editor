@@ -385,7 +385,7 @@ until you apply; it does not select the layer in the document.
 Review the proposed bases and adjustment scopes, then apply one Create/Release Clipping or scope
 change. A middle member can become the base for later members even when their clip flags do not
 change; the before-and-after review includes those dependencies. A confirmed change is one Undo
-step. Use **Review Current Relationships** before another change.
+step. Use **Refresh** before another change.
 
 The list shows up to 64 layers and refuses locked layers. Clipping can change how the image looks;
 the list shows the layer links, not a preview. The usual clipping controls still work.
