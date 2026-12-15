@@ -50,7 +50,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, ImagePlus, Images, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Images, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -3024,7 +3024,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onClick={event => {
           if (!documentWorkRef.current && !versionInspectionBlocked && restoreTarget === null) sourceRecovery.begin(event.currentTarget);
         }} type="button">{PROJECT_SOURCE_RECOVERY_COPY.launch}</button> : null}
-      {sourceRecovery.presentation ? <Dialog open title={PROJECT_SOURCE_RECOVERY_COPY.title}
+      {sourceRecovery.presentation ? <Dialog open icon={LifeBuoy} title={PROJECT_SOURCE_RECOVERY_COPY.title}
+        subtitle={`${project.name} · ${countNoun(project.documents.length, 'photo')}`}
+        footer={<button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={sourceRecovery.close} type="button">{PROJECT_SOURCE_RECOVERY_COPY.close}</button>}
         onOpenChange={open => { if (!open) sourceRecovery.close(); }} surfaceWidthClass="w-[min(640px,calc(100vw-24px))]">
         {SourceRecoveryBody && sourceRecovery.presentation.controller
           ? <SourceRecoveryBody controller={sourceRecovery.presentation.controller} />
@@ -3033,40 +3035,34 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {!sourceRecovery.presentation.loading ? <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
               onClick={sourceRecovery.retry} type="button">{PROJECT_SOURCE_RECOVERY_COPY.retryLoad}</button> : null}
           </div>}
-        <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
-          onClick={sourceRecovery.close} type="button">{PROJECT_SOURCE_RECOVERY_COPY.close}</button>
       </Dialog> : null}
 
-      {snapshotOpen.view ? <Dialog open title={PROJECT_SNAPSHOT_OPEN_COPY.title} description={PROJECT_SNAPSHOT_OPEN_COPY.description}
+      {snapshotOpen.view ? <Dialog open icon={FolderOpen} title={PROJECT_SNAPSHOT_OPEN_COPY.title}
+        subtitle={`${snapshotOpen.view.projectName} · ${countNoun(snapshotOpen.view.count, 'photo')}`}
         surfaceWidthClass="w-[min(560px,calc(100vw-24px))]" onOpenChange={open => { if (!open) snapshotOpen.close(); }}>
         <p role="status" aria-atomic="true" className="py-2 text-[12px] text-secondary">{snapshotOpen.view.message}</p>
         {SnapshotOpenBody ? <SnapshotOpenBody view={snapshotOpen.view}
           start={() => { if (snapshotOpen.view) void snapshotOpen.start(snapshotOpen.view); }}
           stop={() => { if (snapshotOpen.view) snapshotOpen.stop(snapshotOpen.view); }}
           continueEditing={() => { if (snapshotOpen.view) snapshotOpen.continueEditing(snapshotOpen.view); }} /> : null}
-        <button className="focus-ring mt-3 min-h-9 rounded border border-border bg-input px-3 py-2 text-[12px] text-primary hover:bg-hover"
-          onClick={snapshotOpen.close} type="button">{PROJECT_SNAPSHOT_OPEN_COPY.close}</button>
       </Dialog> : null}
-      {subset.view ? SubsetDialog ? <SubsetDialog workflow={subset} /> : <Dialog open title={PROJECT_SUBSET_COPY.title}
+      {subset.view ? SubsetDialog ? <SubsetDialog workflow={subset} /> : <Dialog open icon={FolderPlus} title={PROJECT_SUBSET_COPY.title}
+        subtitle={`${project.name} · ${countNoun(subset.view.count, 'selected photo')}`}
+        footer={<button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => { if (subset.view) subset.close(subset.view); }} type="button">{PROJECT_SUBSET_COPY.return}</button>}
         onOpenChange={open => { if (!open && subset.view) subset.close(subset.view); }}>
         <p className="py-3 text-[12px] text-primary" role="status">{subset.view.phase === 'loading' ? PROJECT_SUBSET_COPY.loading : subset.view.message}</p>
-        <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
-          onClick={() => { if (subset.view) subset.close(subset.view); }} type="button">{PROJECT_SUBSET_COPY.return}</button>
       </Dialog> : null}
-      {collectionAppend.view ? <Dialog icon={FolderPlus} open title={PROJECT_COLLECTION_APPEND_COPY.title} description={PROJECT_COLLECTION_APPEND_COPY.description}
+      {collectionAppend.view ? <Dialog icon={FolderPlus} open title={PROJECT_COLLECTION_APPEND_COPY.title}
+        subtitle={`${project.name} · ${countNoun(collectionAppend.view.count, 'selected photo')}`}
         surfaceWidthClass="w-[min(560px,calc(100vw-24px))]"
         dismissable={collectionAppend.view.phase !== 'pending' && collectionAppend.view.phase !== 'opening' && collectionAppend.view.phase !== 'refreshing'}
         showCloseButton={collectionAppend.view.phase !== 'pending' && collectionAppend.view.phase !== 'opening' && collectionAppend.view.phase !== 'refreshing'}
         onOpenChange={open => { if (!open && collectionAppend.view) collectionAppend.close(collectionAppend.view); }}>
-        <p className="mt-3 text-[12px] text-secondary">{PROJECT_COLLECTION_APPEND_COPY.scope(collectionAppend.view.count, collectionAppend.view.hidden)}</p>
         {CollectionAppendBody ? <CollectionAppendBody workflow={collectionAppend} /> : null}
-        <div role="status" aria-live="polite" aria-atomic="true" className="py-3 text-[12px] leading-5 text-primary [overflow-wrap:anywhere]">
+        <div role="status" aria-live="polite" aria-atomic="true" className={collectionAppend.view.message ? 'pt-3 text-[12px] leading-5 text-primary [overflow-wrap:anywhere]' : 'sr-only'}>
           {collectionAppend.view.message}
           {collectionAppend.view.outcome?.status === 'added' && !collectionAppend.view.outcome.cached ? <p>{PROJECT_COLLECTION_APPEND_COPY.cacheFailed}</p> : null}
         </div>
-        <button className="focus-ring min-h-9 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50"
-          disabled={collectionAppend.view.phase === 'pending' || collectionAppend.view.phase === 'opening' || collectionAppend.view.phase === 'refreshing'}
-          onClick={() => { if (collectionAppend.view) collectionAppend.close(collectionAppend.view); }} type="button">{PROJECT_COLLECTION_APPEND_COPY.close}</button>
       </Dialog> : null}
       {versionInspectionNotice ? <p role="status" className="mt-3 text-[12px] text-secondary">{versionInspectionNotice}</p> : null}
       {versionReview.notice ? <p role="status" className="mt-3 text-[12px] text-secondary">{versionReview.notice}</p> : null}
@@ -3831,11 +3827,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             : archive.receipt.excludedCount > 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.partialTitle : PROJECT_ARCHIVE_RECEIPT_COPY.deliveryTitle}
         />
       ) : null}
-      {archive.presentation?.kind === 'details' && archive.receipt ? <Dialog open
+      {archive.presentation?.kind === 'details' && archive.receipt ? <Dialog open icon={Archive}
         title={PROJECT_ARCHIVE_RECEIPT_COPY.title}
-        description={projectArchiveReceiptSummary(archive.receipt)}
+        subtitle={projectArchiveReceiptSummary(archive.receipt)}
         onOpenChange={open => { if (!open) archive.close(); }} surfaceWidthClass="w-[min(640px,calc(100vw-24px))]">
-        <p className="mt-3 text-[12px] text-primary" role="status">{projectArchiveRequestCopy(archive.receipt.requestStatus)}</p>
+        <p className={ArchiveReceiptBody ? 'sr-only' : 'mt-3 text-[12px] text-primary'} role="status">{projectArchiveRequestCopy(archive.receipt.requestStatus)}</p>
         {ArchiveReceiptBody ? <ArchiveReceiptBody receipt={archive.receipt} recoveryAvailable={archiveRecoveryAvailable} exportAvailable={project.documents.length > 0 && !working}
           onClose={archive.close}
           onRecover={opener => {

@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { isStandardEditableTarget } from '@/lib/shell/shortcutBoundaries';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { earlierVersionCount } from './projectPhotoCardMeta';
@@ -152,15 +153,68 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
   const status = beforeRequested && readingBefore ? COPY.quickLookBeforeLoading
     : comparison.error ?? (unavailable && !beforeImage ? COPY.previewUnavailable : null);
 
+  const footer = (
+    <div className="flex w-full flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        {canCompare ? <button
+          aria-keyshortcuts="B"
+          aria-pressed={beforeRequested}
+          className={`${DIALOG_CANCEL_BUTTON_CLASS} inline-flex items-center whitespace-nowrap bg-control-fill hover:bg-control-fill-hover aria-pressed:bg-active aria-pressed:text-primary`}
+          onClick={toggleBefore}
+          ref={setBeforeToggle}
+          type="button"
+        >
+          {COPY.quickLookShowBefore}
+        </button> : null}
+      </div>
+      <span className="hidden min-w-0 truncate text-[11px] text-muted sm:inline">{canCompare ? COPY.quickLookCompareHint : COPY.quickLookHint}</span>
+      <div className="flex items-center gap-1">
+        <span className="numeric px-1 text-[12px] text-secondary" data-quick-look-counter="true">
+          {COPY.quickLookPosition(index + 1, count)}
+        </span>
+        <button
+          aria-label={COPY.quickLookPrevious}
+          className={ICON_GHOST}
+          disabled={index <= 0}
+          onClick={() => onNavigate('ArrowLeft')}
+          type="button"
+        >
+          <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <button
+          aria-label={COPY.quickLookNext}
+          className={ICON_GHOST}
+          disabled={index < 0 || index >= count - 1}
+          onClick={() => onNavigate('ArrowRight')}
+          type="button"
+        >
+          <ChevronRight aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <button
+          autoFocus
+          className={`${DIALOG_CANCEL_BUTTON_CLASS} ml-1`}
+          onClick={onClose}
+          ref={closeButton}
+          type="button"
+        >
+          {COPY.quickLookClose}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <Dialog
-      description={photo.title}
+      footer={footer}
+      icon={Eye}
       onOpenChange={open => { if (!open) onClose(); }}
       open
+      subtitle={photo.title}
       surfaceWidthClass="w-[min(1120px,calc(100vw-48px))]"
       title={COPY.quickLook}
+      tone="tool"
     >
-      <div className="relative mt-2 flex h-[min(62dvh,680px)] items-center justify-center rounded border border-border bg-canvas" data-project-quick-look="true">
+      <div className="relative flex h-[min(58dvh,640px)] items-center justify-center overflow-hidden rounded-floating bg-control-fill" data-project-quick-look="true">
         {beforeImage ? <canvas
           aria-label={COPY.quickLookBeforeImage(photo.title)}
           className="h-full w-full object-contain"
@@ -169,56 +223,11 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           role="img"
           width={beforeImage.width}
         /> : source ? <img alt={photo.title} className="h-full w-full object-contain" src={source} /> : null}
-        <span className={versionLabel ? 'pointer-events-none absolute left-2 top-2 rounded border border-border bg-panel-raised px-2 py-1 text-[12px] font-medium text-primary' : 'sr-only'} role="status">
+        <span className={versionLabel ? 'pointer-events-none absolute left-3 top-3 rounded-full bg-elevated px-2.5 py-1 text-[12px] font-medium text-primary shadow-[0_1px_4px_rgba(0,0,0,0.25)]' : 'sr-only'} role="status">
           {versionLabel}
         </span>
       </div>
       <p className={status ? 'mt-2 text-[12px] text-secondary' : 'sr-only'} role="status">{status}</p>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <button
-          autoFocus
-          className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-          onClick={onClose}
-          ref={closeButton}
-          type="button"
-        >
-          {COPY.quickLookClose}
-        </button>
-        <span className="hidden text-[11px] text-muted sm:inline">{canCompare ? COPY.quickLookCompareHint : COPY.quickLookHint}</span>
-        <div className="flex items-center gap-2">
-          {canCompare ? <button
-            aria-keyshortcuts="B"
-            aria-pressed={beforeRequested}
-            className="focus-ring inline-flex h-8 items-center whitespace-nowrap rounded border border-border bg-input px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-primary aria-pressed:border-accent aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:h-11"
-            onClick={toggleBefore}
-            ref={setBeforeToggle}
-            type="button"
-          >
-            {COPY.quickLookShowBefore}
-          </button> : null}
-          <span className="numeric text-[12px] text-secondary" data-quick-look-counter="true">
-            {COPY.quickLookPosition(index + 1, count)}
-          </span>
-          <button
-            aria-label={COPY.quickLookPrevious}
-            className={ICON_GHOST}
-            disabled={index <= 0}
-            onClick={() => onNavigate('ArrowLeft')}
-            type="button"
-          >
-            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-          </button>
-          <button
-            aria-label={COPY.quickLookNext}
-            className={ICON_GHOST}
-            disabled={index < 0 || index >= count - 1}
-            onClick={() => onNavigate('ArrowRight')}
-            type="button"
-          >
-            <ChevronRight aria-hidden="true" className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
       {shortcutsOpen ? <Suspense fallback={null}><ShortcutsDialog context="quicklook" onOpenChange={setShortcutsOpen} open /></Suspense> : null}
     </Dialog>
   );

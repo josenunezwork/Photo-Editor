@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, Keyboard, LayoutGrid } from 'lucide-react';
-import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
+import { Slider, Switch, Tooltip } from '@/ui/primitives';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { PROJECT_HEADER_GHOST_ICON, PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
+
+// Section label for the popover; the shared grid copy file belongs to another lane.
+const DISPLAY_LABEL = 'Display';
 
 /** The grid's view controls: the View popover (size, square) and the By Product toggle. */
 export function ProjectGridViewControls({
@@ -30,13 +34,14 @@ export function ProjectGridViewControls({
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="start" aria-label={COPY.view} sideOffset={6}
-          className="z-40 space-y-2 rounded border border-border bg-panel-raised p-3 text-[12px] text-secondary shadow-xl">
-          <div className="flex items-center gap-2">{COPY.size}
-            <div className="w-20"><Slider label={COPY.size} min={0} max={2} step={1}
+          className="z-40 w-60 space-y-3 rounded-floating bg-elevated p-3.5 text-[12px] text-secondary [box-shadow:var(--shadow-dialog)]">
+          <p className={DIALOG_SECTION_LABEL_CLASS}>{DISPLAY_LABEL}</p>
+          <div className="flex items-center gap-3">{COPY.size}
+            <div className="ml-auto w-20"><Slider label={COPY.size} min={0} max={2} step={1}
               value={size} onChange={onSizeChange} /></div>
-            <span aria-hidden="true" className="w-3">{COPY.sizes[size]}</span>
+            <span aria-hidden="true" className="w-3 text-primary">{COPY.sizes[size]}</span>
           </div>
-          <Checkbox checked={square} label={COPY.square}
+          <Switch checked={square} label={COPY.square}
             onChange={event => onSquareChange(event.currentTarget.checked)} />
         </Popover.Content>
       </Popover.Portal>

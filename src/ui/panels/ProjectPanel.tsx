@@ -22,6 +22,7 @@ import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { useProjectRenameWorkflow } from '@/ui/projects/useProjectRenameWorkflow';
 import { ProjectRenameDialog } from '@/ui/projects/ProjectRenameDialog';
 import { ConfirmDialog, Tooltip } from '@/ui/primitives';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, type DialogFact } from '@/ui/primitives/dialogParts';
 import { downloadBlob } from '@/lib/export/encode';
 import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
@@ -62,6 +63,18 @@ import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjec
 function notesPreview(notes: string): string {
   const collapsed = notes.replace(/\s+/g, ' ').trim();
   return collapsed.length > 100 ? collapsed.slice(0, 100) + '…' : collapsed;
+}
+
+const DELETE_FACTS: readonly DialogFact[] = [
+  { label: 'Moves to Recently deleted', tone: 'warn' },
+  { label: 'You can restore it from Recently deleted', tone: 'success' },
+  { label: 'Original disk files and Cloud backups stay where they are', tone: 'success' },
+];
+
+function removeFacts(ref: LibraryDocumentRef): readonly DialogFact[] {
+  return ref.source.kind === 'handle'
+    ? [{ label: 'The linked file stays on your device', tone: 'success' }]
+    : [{ label: 'Its stored snapshot will be deleted', tone: 'danger' }];
 }
 
 // Capture retains its reservation after presentation retires; releasing it early
@@ -386,13 +399,11 @@ export function ProjectPanel() {
     <div className="flex min-h-0 flex-col gap-3 p-3" data-project-panel="true" id="project-panel" ref={batchExport.hostRef}>
       <ProjectDeletionNotice />
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] leading-4 text-secondary">
-          {LIBRARY_STORAGE_COPY.bestEffort}
-        </p>
+        <h2 className={DIALOG_SECTION_LABEL_CLASS}>Projects</h2>
         <Tooltip content="Create a new project" side="left">
           <button
             aria-busy={creation.pending}
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-accent-surface px-2.5 text-[12px] font-medium text-accent transition-colors duration-150 ease-pro hover:bg-action hover:text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11"
             data-project-create="true"
             aria-disabled={creation.busy || undefined}
             onClick={event => { if (!creation.busy) creation.begin(event.currentTarget); }}
@@ -403,17 +414,20 @@ export function ProjectPanel() {
           </button>
         </Tooltip>
       </div>
+      <DialogDetails summary="How local projects are stored">
+        <p className="px-1 text-[11px] leading-4 text-secondary">{LIBRARY_STORAGE_COPY.bestEffort}</p>
+      </DialogDetails>
 
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss} />
       <ProjectCleanupNotice />
       <ProjectVersionSaveNotice view={versionSave.view} resultRef={versionSave.resultRef} onRetry={versionSave.retry} onDismiss={versionSave.dismiss} onViewVersions={versionSave.viewVersions} />
 
       {projects.length === 0 ? (
-        <div
-          className="rounded border border-dashed border-border bg-input px-3 py-6 text-center text-[12px] text-muted"
-          data-project-empty="true"
-        >
-          {hydrated ? 'No projects yet. Create one to group related documents.' : 'Loading projects…'}
+        <div data-project-empty="true">
+          <DialogEmptyState
+            icon={FolderKanban}
+            message={hydrated ? 'No projects yet. Create one to group related documents.' : 'Loading projects…'}
+          />
         </div>
       ) : (
         <ul className="space-y-2" data-project-list="true">
@@ -429,12 +443,12 @@ export function ProjectPanel() {
 
             return (
             <li
-              className="rounded border border-border bg-panel-raised"
+              className="rounded-floating bg-control-fill"
               data-project-row={project.id}
               key={project.id}
             >
-              <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
-                <div className="min-w-0 flex-1">
+              <div className="flex flex-col gap-1 border-b border-hairline px-2.5 py-2">
+                <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     {project.colorTag ? (
                       <span
@@ -444,7 +458,7 @@ export function ProjectPanel() {
                         style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
                       />
                     ) : null}
-                    <span className="truncate text-[12px] font-medium text-primary" data-project-name="true">
+                    <span className="truncate text-[13px] font-medium text-primary" data-project-name="true">
                       {project.name}
                     </span>
                     {project.notes && project.notes.trim().length > 0 ? (
@@ -460,10 +474,11 @@ export function ProjectPanel() {
                       </Tooltip>
                     ) : null}
                   </div>
-                  <div className="numeric text-[10px] text-muted">
-                    {countNoun(project.documents.length, 'document')}
-                  </div>
                 </div>
+                <div className="flex items-center gap-0.5">
+                  <span className="numeric mr-auto whitespace-nowrap text-[11px] tabular-nums text-muted">
+                    {countNoun(project.documents.length, 'document')}
+                  </span>
                 <Tooltip content="Open in the Projects browser" side="left">
                   <button
                     aria-label={'Open ' + project.name + ' in the Projects browser'}
@@ -544,15 +559,16 @@ export function ProjectPanel() {
                     <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                 </Tooltip>
+                </div>
               </div>
               {stale ? <div className="px-2.5"><ProjectPhotoConflictLink /></div> : null}
 
               {project.documents.length === 0 ? (
-                <div
-                  className="px-2.5 py-3 text-center text-[11px] text-muted"
-                  data-project-documents-empty={project.id}
-                >
-                  No documents yet. Open a document, then use “Add current document”.
+                <div data-project-documents-empty={project.id}>
+                  <DialogEmptyState
+                    icon={ImagePlus}
+                    message="No documents yet. Open a document, then use “Add current document”."
+                  />
                 </div>
               ) : (
                 <ul className="space-y-1 p-1.5" data-project-document-list={project.id}>
@@ -565,7 +581,7 @@ export function ProjectPanel() {
                       data-project-document-row={ref.id}
                       key={ref.id}
                     >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-border bg-input">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-inset">
                         <LibraryThumbnailImage
                           className="h-full w-full object-cover"
                           data-project-document-thumbnail={ref.id}
@@ -574,17 +590,17 @@ export function ProjectPanel() {
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-[11px] font-medium text-primary" data-project-document-title={ref.id}>
+                        <div className="truncate text-[12px] font-medium text-primary" data-project-document-title={ref.id}>
                           {ref.title}
                         </div>
-                        <div className="numeric flex items-center gap-1.5 text-[10px] text-muted">
+                        <div className="numeric flex items-center gap-1.5 text-[11px] tabular-nums text-muted">
                           <span>
                             {ref.width.toString() + '×' + ref.height.toString()}
                             {ref.source.kind === 'handle' ? ' · linked file' : ''}
                           </span>
                           {isPlaceholder ? (
                             <span
-                              className="rounded bg-input px-1 py-px text-[9px] font-medium uppercase tracking-wide text-muted"
+                              className="rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-muted"
                               data-project-document-remote={ref.id}
                             >
                               On another device
@@ -637,6 +653,10 @@ export function ProjectPanel() {
       <ConfirmDialog
         body={deleteTarget ? projectDeleteConfirmationBody(deleteTarget) : ''}
         confirmLabel="Delete Project"
+        facts={DELETE_FACTS}
+        icon={Trash2}
+        subtitle={deleteTarget?.name}
+        tone="danger"
         failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}
         onConfirm={confirmDelete}
         onOpenChange={(open) => {
@@ -697,6 +717,10 @@ export function ProjectPanel() {
               : 'Its stored snapshot will be deleted.')
           : ''}
         confirmLabel="Remove Document"
+        facts={removeTarget ? removeFacts(removeTarget.ref) : undefined}
+        icon={X}
+        subtitle={removeTarget ? 'From ' + removeTarget.project.name : undefined}
+        tone="danger"
         onConfirm={confirmRemoveDocument}
         onOpenChange={(open) => {
           if (!open) {

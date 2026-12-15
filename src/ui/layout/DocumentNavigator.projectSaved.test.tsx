@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Open Documents agrees with the tab strip: a document saved into a project
-// collection reads "Saved" and is not listed under "Unsaved only".
+// collection reads "Saved" and is not listed under the Unsaved filter.
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -44,11 +44,11 @@ describe('Open Documents and project-saved tabs', () => {
     expect(rows[1]?.textContent).toContain(copy.editedState);
   });
 
-  it('leaves a project-saved tab out of Unsaved only', async () => {
+  it('leaves a project-saved tab out of the Unsaved filter', async () => {
     hoisted.savedIds = new Set(['saved']);
     const user = userEvent.setup();
     renderHost();
-    await user.click(await screen.findByRole('button', { name: copy.unsaved }));
+    await user.click(await screen.findByRole('radio', { name: copy.unsaved }));
     const rows = screen.getAllByRole('option');
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain('Still edited');

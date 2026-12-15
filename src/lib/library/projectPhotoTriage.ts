@@ -8,10 +8,13 @@ export interface PhotoTriagePick { id: string; reason: string; score: number; du
 export interface PhotoTriageResult { request: PhotoTriageRequest; photos: readonly PhotoTriagePick[]; summary: string; flag: 'pick' | 'reject'; measured: number; unavailable: number }
 
 export const PHOTO_TRIAGE_COPY = {
-  title: 'Ask · Photo review', flag: 'Flag these', select: 'Select these', clear: 'Clear', undo: 'Undo flags',
+  title: 'Ask · Photo review', flag: 'Flag these', again: 'Review again', select: 'Select these', clear: 'Clear', undo: 'Undo flags',
   running: (done: number, total: number) => `Checking photos on this device… ${done} of ${total}`,
   failed: 'The photo review could not finish. Try again; no flags changed.',
-  flagFailed: 'These photos changed during review. Review them again before flagging.',
+  flagFailed: 'Nothing was flagged: these photos changed since the review.',
+  flagUnread: 'Nothing was flagged: some photos could not be read, or took too long. Check that their folder or drive is connected, then try again.',
+  flagUnsaved: 'Nothing was flagged: the flags could not be saved. Try again.',
+  photosLeft: 'Nothing was reviewed or flagged: these photos are no longer in this project.',
   flagsSaved: 'Flags saved together.',
   flagsUnchanged: 'These photos already have this flag.',
   noProject: 'Open Ask from a project to compare its photos on this device.',

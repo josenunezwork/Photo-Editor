@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 
 import { CheckCircle2, FolderPlus, TriangleAlert } from 'lucide-react';
 
@@ -111,6 +111,15 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
     }
   }, [shown?.phase]);
 
+  // The suggested name is a real value, so Create is enabled at once; it is selected on focus for quick replacement.
+  const suggestedName = COPY.namePlaceholder(sourceProject?.name ?? null);
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (!shown || prefilled.current || shown.phase !== 'draft') return;
+    prefilled.current = true;
+    if (!shown.name) workflow.changeName(shown, suggestedName);
+  }, [shown, suggestedName, workflow]);
+
   if (!shown) return null;
 
   const pending = shown.phase === 'pending';
@@ -191,6 +200,7 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
             id={nameId}
             maxLength={256}
             onChange={(event) => workflow.changeName(shown, event.currentTarget.value)}
+            onFocus={(event) => event.currentTarget.select()}
             onCompositionEnd={() => {
               composing.current = false;
             }}
@@ -205,7 +215,7 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
                 event.preventDefault();
               }
             }}
-            placeholder={COPY.namePlaceholder(sourceProject?.name ?? null)}
+            placeholder={suggestedName}
             readOnly={shown.phase !== 'draft'}
             ref={input}
             value={shown.name}
