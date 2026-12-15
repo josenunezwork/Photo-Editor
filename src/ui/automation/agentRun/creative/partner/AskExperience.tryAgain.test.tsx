@@ -102,13 +102,9 @@ describe('Ask: Try Again under a failed or stopped request', () => {
     expect(sends(onInput)).toHaveLength(0);
   });
 
-  it('shows Try Again under Stopped', () => {
-    const onInput = vi.fn();
-    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ execution: 'stopped', announcement: { id: 's', code: 'stopped' } }), onInput })} />);
-    const chip = tryAgain();
-    expect(chip).not.toBeNull();
-    fireEvent.click(chip!);
-    expect(sends(onInput)).toHaveLength(1);
+  it.each(['stopping', 'stopped'] as const)('offers no Try Again while %s: only Continue is accepted then', execution => {
+    render(<AskExperience {...props({ view: failed('cancelled', { execution }) })} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.tryAgain })).toBeNull();
   });
 
   it('offers Edit Words for a request it could not plan: the box gets the words, nothing is sent', async () => {
