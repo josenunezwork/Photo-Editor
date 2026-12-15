@@ -1,4 +1,4 @@
-# Draft ADR: a new request starts after Stop without Continue
+# ADR 0279 — Draft ADR: a new request starts after Stop without Continue
 
 Status: draft (mb-askstop). Product decision taken under the owner's delegation.
 
