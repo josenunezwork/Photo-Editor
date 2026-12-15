@@ -282,7 +282,7 @@ export function OpenDocumentCloseReview({
       aria-describedby={titleId + '-consequence'}
       aria-labelledby={titleId}
       aria-modal="false"
-      className="fixed left-4 right-4 top-14 z-40 flex max-h-[calc(100vh-88px)] min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog sm:left-auto sm:right-4 sm:w-[min(460px,calc(100vw-32px))]"
+      className="fixed left-4 right-4 top-14 z-40 flex max-h-[calc(100vh-88px)] min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] sm:left-auto sm:right-4 sm:w-[min(460px,calc(100vw-32px))]"
       data-document-close-review={visit.token}
       onKeyDown={(event) => {
         if (state.composing || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;

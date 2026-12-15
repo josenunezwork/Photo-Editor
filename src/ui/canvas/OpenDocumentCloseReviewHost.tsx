@@ -22,7 +22,7 @@ export function OpenDocumentCloseReviewHost({ launcher }: { launcher: ReturnType
     adopt={launcher.adopt} dismiss={launcher.dismiss} /> : (
     <section
       aria-label={COPY.title}
-      className="fixed bottom-8 left-2 right-2 z-40 flex items-center justify-between gap-3 rounded-dialog bg-elevated px-4 py-3 text-[12px] text-primary shadow-dialog sm:left-auto sm:w-96"
+      className="fixed bottom-8 left-2 right-2 z-40 flex items-center justify-between gap-3 rounded-dialog bg-elevated px-4 py-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] sm:left-auto sm:w-96"
       data-document-close-review={visit?.token}
     >
       <p aria-live="polite" className="min-w-0 flex-1 leading-5 text-secondary" role="status">{message}</p>

@@ -220,7 +220,7 @@ describe('OpenDocumentCloseReview dialogParts surface', () => {
     const card = screen.getByRole('region', { name: COPY.title });
     expect(card.className).toContain('bg-elevated');
     expect(card.className).toContain('rounded-dialog');
-    expect(card.className).toContain('shadow-dialog');
+    expect(card.className).toContain('[box-shadow:var(--shadow-dialog)]');
     const btn = screen.getByRole('button', { name: 'Dismiss' });
     expect(btn.className).toContain(DIALOG_CANCEL_BUTTON_CLASS);
     act(() => {
