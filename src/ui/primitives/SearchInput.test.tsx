@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SearchInput } from './SearchInput';
+import { TooltipProvider } from './Tooltip';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -134,5 +135,101 @@ describe('SearchInput', () => {
     value = 'a';
     act(() => { renderInput(callbackRef); });
     expect(callbackRef).toHaveBeenLastCalledWith(container.querySelector('input[type="search"]'));
+  });
+
+  it('uses the kit control-fill surface, hides the native webkit cancel button, and prints counts at >= 11px', () => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+
+    act(() => {
+      root?.render(
+        <TooltipProvider>
+          <SearchInput
+            countLabel="3 of 12"
+            label="Search shortcuts"
+            onChange={() => undefined}
+            onClear={() => undefined}
+            placeholder="Search shortcuts"
+            value="layer"
+          />
+        </TooltipProvider>,
+      );
+    });
+
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error('SearchInput did not render a search field.');
+    const frame = input.parentElement;
+    if (!frame) throw new Error('SearchInput did not render a frame.');
+
+    // Matches kit inputs: borderless control-fill, no legacy recessed bg-input / border-control.
+    const frameTokens = frame.className.split(/\s+/u);
+    expect(frameTokens).toContain('bg-control-fill');
+    expect(frameTokens).toContain('hover:bg-control-fill-hover');
+    expect(frameTokens).not.toContain('bg-input');
+    expect(frameTokens).not.toContain('border-control');
+    expect(frameTokens).not.toContain('border');
+
+    // Hides the browser's own webkit search-cancel × while keeping SearchInput's own clear button.
+    expect(input.className).toContain('[&::-webkit-search-cancel-button]:hidden');
+    expect(input.className).toContain('[&::-webkit-search-cancel-button]:appearance-none');
+    expect(container.querySelector('button[aria-label="Clear search"]')).not.toBeNull();
+
+    // Plain countLabel branch renders at 11px (never 10px).
+    const plainCount = container.querySelector<HTMLSpanElement>('span.numeric');
+    expect(plainCount?.textContent).toBe('3 of 12');
+    expect(plainCount?.className).toContain('text-[11px]');
+    expect(plainCount?.className).not.toContain('text-[10px]');
+
+    // Tooltip countLabel branch also renders at 11px (never 10px).
+    act(() => {
+      root?.render(
+        <TooltipProvider>
+          <SearchInput
+            countLabel="2/5"
+            countTooltip="2 of 5 matching"
+            label="Search recent files"
+            onChange={() => undefined}
+            onClear={() => undefined}
+            placeholder="Search recent files"
+            value="mug"
+          />
+        </TooltipProvider>,
+      );
+    });
+
+    const tooltipCount = container.querySelector<HTMLSpanElement>('span.numeric');
+    expect(tooltipCount?.textContent).toBe('2/5');
+    expect(tooltipCount?.className).toContain('text-[11px]');
+    expect(tooltipCount?.className).not.toContain('text-[10px]');
+  });
+
+  it('keeps the disabled readout on bg-control-fill without a hover highlight', () => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+
+    act(() => {
+      root?.render(
+        <TooltipProvider>
+          <SearchInput
+            disabled
+            disabledTooltip="Open a document to search layers."
+            label="Search layers"
+            onChange={() => undefined}
+            placeholder="Search layers"
+            value=""
+          />
+        </TooltipProvider>,
+      );
+    });
+
+    const box = container.querySelector<HTMLDivElement>('[role="searchbox"][aria-disabled="true"]');
+    expect(box).not.toBeNull();
+    const tokens = (box?.className ?? '').split(/\s+/u);
+    expect(tokens).toContain('bg-control-fill');
+    expect(tokens).not.toContain('bg-input');
+    expect(tokens).not.toContain('border-control');
+    expect(tokens).not.toContain('hover:bg-control-fill-hover');
   });
 });

@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
@@ -411,5 +413,79 @@ describe('SaveProjectAsDialog platform words', () => {
     await user.click(screen.getByRole('button', { name: 'Save Copy' }));
     expect(await screen.findByText(/could not be confirmed/u)).toBeTruthy();
     expect(screen.queryByText('Saved to Downloads.')).toBeNull();
+  });
+});
+
+describe('SaveProjectAsDialog dialogParts visual language', () => {
+  it('renders a DialogIconTile header, document subtitle, borderless field, checklist, and quiet/filled footer buttons', () => {
+    const previousDocument = useEditorStore.getState().document;
+    useEditorStore.setState({ document: createBlankDocument(960, 720, 'studio-ceramic') });
+    try {
+      renderDialog({ fileName: 'studio-ceramic.gimpshop' });
+      const dialog = screen.getByRole('dialog', { name: SAVE_PROJECT_AS_DIALOG_COPY.title });
+      expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+      expect(screen.getByText('studio-ceramic · 960 × 720 · .gimpshop')).toBeTruthy();
+
+      const field = screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName });
+      expect(field.className).toContain('bg-control-fill');
+      expect(field.className).not.toContain('bg-input');
+      expect(field.className).not.toContain('border-border');
+
+      const cancelButton = screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction });
+      expect(cancelButton.className).not.toContain('border-border');
+      expect(cancelButton.className).not.toContain('bg-input');
+
+      const primaryButton = screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction });
+      expect(primaryButton.className).toContain('bg-action');
+      expect(primaryButton.className).toContain('text-white');
+      expect(primaryButton.className).not.toContain('bg-accent-muted');
+
+      const checklist = screen.getByRole('list', { name: 'What happens' });
+      expect(within(checklist).getByText('Editable project copy')).toBeTruthy();
+      expect(within(checklist).getByText('Save stops updating opened file')).toBeTruthy();
+
+      const details = screen.getByText('Details').closest('details')!;
+      expect(details.open).toBe(false);
+    } finally {
+      useEditorStore.setState({ document: previousDocument });
+    }
+  });
+
+  it('submits the form via Enter in the filename input when the submit button is in the pinned footer', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => true);
+    const onOpenChange = vi.fn();
+    renderDialog({ fileName: 'studio-ceramic.gimpshop', onOpenChange, onSubmit });
+
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('renders post-save receipts as a DialogChecklist and updates the header tile tone', async () => {
+    const user = userEvent.setup();
+    const receipt: ProjectSaveOutcome = {
+      fileName: 'studio-ceramic.gimpshop',
+      delivery: 'download-requested',
+      editorCompletion: 'complete',
+    };
+    const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
+      onOutcome(receipt);
+      return true;
+    });
+    renderDialog({ fileName: 'studio-ceramic.gimpshop', onSubmit });
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+
+    const resultList = await screen.findByRole('list', { name: 'Save result' });
+    expect(within(resultList).getByText(SAVE_PROJECT_AS_DIALOG_COPY.delivery(receipt))).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('[data-dialog-icon-tile="success"]')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'What happens' })).toBeNull();
+  });
+
+  it('uses warn tone when opened for a detached photo copy', () => {
+    renderDialog({ copyReason: 'Removed from Catalogue.', projectCopy: true });
+    expect(screen.getByRole('dialog').querySelector('[data-dialog-icon-tile="warn"]')).toBeTruthy();
+    expect(screen.getByText('Removed from Catalogue.')).toBeTruthy();
   });
 });

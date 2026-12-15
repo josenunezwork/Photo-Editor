@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
+import { DIALOG_PINNED_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { DocumentSizeDialog } from './DocumentSizeDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
@@ -104,7 +105,7 @@ describe('SizeOnlyDialog coarse-pointer targets', () => {
 });
 
 describe('SizeOnlyDialog change line', () => {
-  function renderWithHint(sizeHint: string | null) {
+  function renderWithHint(sizeHint: string | null, summaryLabel = 'Canvas change', title = 'Canvas Size') {
     render(
       <TooltipProvider>
         <SizeOnlyDialog
@@ -116,8 +117,8 @@ describe('SizeOnlyDialog change line', () => {
           onWidthChange={vi.fn()}
           open
           sizeHint={sizeHint}
-          summaryLabel="Canvas change"
-          title="Canvas Size"
+          summaryLabel={summaryLabel}
+          title={title}
           width={1600}
         />
       </TooltipProvider>,
@@ -130,11 +131,85 @@ describe('SizeOnlyDialog change line', () => {
     expect(screen.queryByText('Canvas change')).toBeNull();
   });
 
-  it('shows the change once there is one', () => {
-    renderWithHint('1600 × 1000 px → 1800 × 1000 px · +200 W, 0 H · Anchor Center');
+  it('shows the change once there is one inside open DialogDetails fact rows without icons', () => {
+    renderWithHint('960 × 720 px → 1200 × 720 px · +240 W, 0 H · Anchor Center');
 
-    expect(screen.getByText('Canvas change')).toBeTruthy();
-    expect(screen.getByText('1600 × 1000 px → 1800 × 1000 px · +200 W, 0 H · Anchor Center')).toBeTruthy();
+    const summary = screen.getByText('Canvas change');
+    const details = summary.closest('details');
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute('open')).toBe(true);
+
+    const list = screen.getByRole('list', { name: 'Canvas change' });
+    expect(list.querySelectorAll('svg')).toHaveLength(0);
+    expect(within(list).getByText('Size')).toBeTruthy();
+    expect(within(list).getByText('960 × 720 → 1200 × 720 px')).toBeTruthy();
+    expect(within(list).getByText('Change')).toBeTruthy();
+    expect(within(list).getByText('+240 W, 0 H')).toBeTruthy();
+    expect(within(list).getByText('Anchor')).toBeTruthy();
+    expect(within(list).getByText('Center')).toBeTruthy();
+    expect(within(list).queryByText('Delta')).toBeNull();
+    expect(screen.getByRole('dialog').innerHTML).not.toContain('bg-input');
+  });
+
+  it('renders Image Size summary as open iconless fact rows and preserves unknown source text', () => {
+    renderWithHint('960 × 720 px → 1200 × 900 px · 125% × 125% · Locked ratio', 'New size', 'Image Size');
+
+    const summary = screen.getByText('New size');
+    expect(summary.closest('details')?.hasAttribute('open')).toBe(true);
+    const list = screen.getByRole('list', { name: 'New size' });
+    expect(list.querySelectorAll('svg')).toHaveLength(0);
+    expect(within(list).getByText('960 × 720 → 1200 × 900 px')).toBeTruthy();
+    expect(within(list).getByText('Scale')).toBeTruthy();
+    expect(within(list).getByText('125% × 125%')).toBeTruthy();
+    expect(within(list).getByText('Proportions')).toBeTruthy();
+    expect(within(list).getByText('Locked ratio')).toBeTruthy();
+    cleanup();
+
+    renderWithHint('Unknown size → 1280 × 720 px · Delta unknown · Anchor Top left');
+    const fallbackList = screen.getByRole('list', { name: 'Canvas change' });
+    expect(within(fallbackList).getByText('Unknown size → 1280 × 720 px')).toBeTruthy();
+    expect(within(fallbackList).getByText('Change')).toBeTruthy();
+    expect(within(fallbackList).getByText('Top left')).toBeTruthy();
+  });
+
+  it('marks cropping canvas deltas with warning tone and no icons', () => {
+    renderWithHint('1600 × 1000 px → 1400 × 1000 px · -200 W, 0 H · Anchor Center');
+
+    const list = screen.getByRole('list', { name: 'Canvas change' });
+    expect(list.querySelectorAll('svg')).toHaveLength(0);
+    const warnRows = list.querySelectorAll('[data-fact-tone="warn"]');
+    expect(warnRows.length).toBe(2);
+    expect(within(list).getByText('1600 × 1000 → 1400 × 1000 px')).toBeTruthy();
+    expect(within(list).getByText('Crops canvas')).toBeTruthy();
+    expect(within(list).getByText('-200 W, 0 H')).toBeTruthy();
+  });
+});
+
+describe('SizeOnlyDialog dialog language', () => {
+  it('renders a DialogIconTile header, quiet anchor grid, preview, and pinned footer', () => {
+    renderSizeDialog(true);
+
+    const dialog = screen.getByRole('dialog', { name: 'Image Size' });
+    expect(dialog.className).toContain('outline-none');
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    expect(dialog.querySelector('[data-canvas-anchor-preview="true"]')).not.toBeNull();
+
+    const activeCell = screen.getByRole('button', { name: 'Anchor Center' });
+    expect(activeCell.getAttribute('aria-pressed')).toBe('true');
+    expect(activeCell.className).toContain('bg-action');
+    expect(activeCell.className).not.toContain('bg-accent-muted');
+
+    const pad = activeCell.closest('div.grid');
+    expect(pad?.className).toContain('bg-control-fill');
+    expect(pad?.className).not.toContain('bg-input');
+    expect(pad?.className).not.toContain('border-border');
+
+    const action = screen.getByRole('button', { name: 'Resize' }) as HTMLButtonElement;
+    expect(action.parentElement?.className).toContain(DIALOG_PINNED_FOOTER_CLASS);
+    expect(action.form).not.toBeNull();
+    expect(dialog.innerHTML).not.toContain('bg-input');
+    expect(dialog.innerHTML).not.toContain('bg-accent-muted');
+    expect(dialog.innerHTML).not.toMatch(/text-\[(?:[0-9]|10)px\]/u);
   });
 });
 
@@ -240,7 +315,7 @@ describe('SizeOnlyDialog with nothing to change', () => {
         />
       </TooltipProvider>,
     );
-    return { action: screen.getByRole('button', { name: 'Resize Canvas' }), onSubmit };
+    return { action: screen.getByRole('button', { name: 'Resize Canvas' }) as HTMLButtonElement, onSubmit };
   }
 
   it('turns the action off with the reason while the size is unchanged', () => {
@@ -248,9 +323,10 @@ describe('SizeOnlyDialog with nothing to change', () => {
 
     expect(action.getAttribute('aria-disabled')).toBe('true');
     expect(action.getAttribute('title')).toBe('Change the width or height first.');
+    expect(action.form).not.toBeNull();
     fireEvent.click(action);
     // Enter in a field, or any other route to the form's submit, is refused too.
-    fireEvent.submit(action.closest('form') as HTMLFormElement);
+    fireEvent.submit(action.form as HTMLFormElement);
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -259,7 +335,8 @@ describe('SizeOnlyDialog with nothing to change', () => {
 
     expect(action.getAttribute('aria-disabled')).toBeNull();
     expect(action.hasAttribute('disabled')).toBe(false);
-    fireEvent.submit(action.closest('form') as HTMLFormElement);
+    expect(action.form).not.toBeNull();
+    fireEvent.submit(action.form as HTMLFormElement);
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
@@ -268,7 +345,8 @@ describe('SizeOnlyDialog with nothing to change', () => {
 
     expect(action.getAttribute('aria-disabled')).toBeNull();
     expect(action.getAttribute('title')).toBeNull();
-    fireEvent.submit(action.closest('form') as HTMLFormElement);
+    expect(action.form).not.toBeNull();
+    fireEvent.submit(action.form as HTMLFormElement);
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 

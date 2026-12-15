@@ -2840,10 +2840,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
 
 // ── 3. Results and recovery parts ────────────────────────────────────────
 
-/**
- * Each try's true state while a run is active: its check running, flagged with the critic's short reason in plain
- * words, or passed. The layer program's verdict speaks for the newest try once it arrives.
- */
 /** A review that ended without covering the draft says so, ahead of any generic draft note. */
 function reviewUnfinishedSentence(view: GeneralImageTaskView): string | null {
   return view.layerProgram && view.layerProgramVerdict?.reviewIncomplete === true ? FAILURE_COPY.checkUnfinished : null;
@@ -2857,6 +2853,10 @@ function partialFallbackSentence(view: GeneralImageTaskView): string {
   return verdict.state === 'partial' && verdict.doubts.length === 0 && view.unmet.length === 0 ? FAILURE_COPY.checkUnfinished : FAILURE_COPY.partial;
 }
 
+/**
+ * Each try's true state while a run is active: its check running, flagged with the critic's short reason in plain
+ * words, or passed. The layer program's verdict speaks for the newest try once it arrives.
+ */
 function generalImageTryStates(view: GeneralImageTaskView | null, verdict: GeneralImageTaskView['layerProgramVerdict'] | null): ReadonlyMap<string, GeneralImageTryState> {
   const states = new Map<string, GeneralImageTryState>();
   if (!view) return states;

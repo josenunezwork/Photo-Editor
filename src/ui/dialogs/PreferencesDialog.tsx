@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Check, KeyRound } from 'lucide-react';
+import { Check, KeyRound, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import {
@@ -18,7 +18,8 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { ColorSwatch, Dialog, Switch, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY as COPY } from './preferencesCopy';
 
@@ -112,13 +113,52 @@ export function PreferencesDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
   }, [accountsRequest, desktopAccounts]);
 
+  const footer = (
+    <>
+      <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
+        <button
+          aria-describedby={canResetWorkspace ? undefined : 'preferences-reset-workspace-reason'}
+          aria-disabled={!canResetWorkspace}
+          className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`}
+          onClick={() => { if (canResetWorkspace) onResetWorkspace(); }}
+          type="button"
+        >
+          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+          {COPY.resetWorkspace}
+        </button>
+        {canResetWorkspace ? null : (
+          <span className="text-[11px] text-muted" id="preferences-reset-workspace-reason">
+            {COPY.resetWorkspaceReason}
+          </span>
+        )}
+      </div>
+      <button
+        className={`${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
+        onClick={() => onOpenChange(false)}
+        type="button"
+      >
+        Done
+      </button>
+    </>
+  );
+
   return (
     <>
-    <Dialog initialFocusRef={returnToAccountsButton ? accountsButtonRef : experienceSectionRef} open={open}
-      returnFocusFallback={() => preferencesOpenerRef.current} onOpenChange={onOpenChange} title={COPY.title} surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <section aria-labelledby="preferences-experience-heading" className="space-y-2 outline-none" ref={experienceSectionRef} tabIndex={-1}>
-          <div className="text-[11px] text-secondary" id="preferences-experience-heading">{COPY.modeHeading}</div>
+    <Dialog
+      footer={footer}
+      icon={SlidersHorizontal}
+      initialFocusRef={returnToAccountsButton ? accountsButtonRef : experienceSectionRef}
+      onOpenChange={onOpenChange}
+      open={open}
+      returnFocusFallback={() => preferencesOpenerRef.current}
+      subtitle="Workspace, appearance, and editor defaults"
+      surfaceWidthClass="w-[min(680px,calc(100vw-32px))]"
+      title={COPY.title}
+      tone="tool"
+    >
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <section aria-labelledby="preferences-experience-heading" className="space-y-2.5 outline-none" ref={experienceSectionRef} tabIndex={-1}>
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-experience-heading">{COPY.modeHeading}</div>
           <ToggleGroup
             coarse="floor"
             items={EXPERIENCE_MODE_OPTIONS.map((option) => ({
@@ -138,96 +178,84 @@ export function PreferencesDialog({
               across them is read with each option rather than printed under both. */}
           <p className="sr-only" id="preferences-experience-parity">{EXPERIENCE_MODE_PARITY_NOTE}</p>
         </section>
-        <section aria-labelledby="preferences-appearance-heading" className="space-y-2">
-          <div className="text-[11px] text-secondary" id="preferences-appearance-heading">{COPY.appearanceHeading}</div>
-          <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
+        <section aria-labelledby="preferences-appearance-heading" className="space-y-2.5">
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-appearance-heading">{COPY.appearanceHeading}</div>
+          <div className="grid grid-cols-[60px_1fr] items-center gap-3 text-[12px] text-secondary">
             <span id="preferences-theme-label">{COPY.theme}</span>
-            <div aria-labelledby="preferences-theme-label" className="inline-flex overflow-hidden rounded border border-border bg-input" role="group">
-              {(['dark', 'light', 'system'] as const).map((mode) => (
-                <button
-                  aria-pressed={appearance.theme === mode}
-                  className={clsx(
-                    'focus-ring h-7 flex-1 px-3 text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11',
-                    appearance.theme === mode
-                      ? 'bg-active text-primary'
-                      : 'text-secondary hover:bg-hover hover:text-primary',
-                  )}
-                  key={mode}
-                  onClick={() => onThemeChange(mode)}
-                  type="button"
-                >
-                  {COPY.themes[mode]}
-                </button>
-              ))}
+            <div>
+              <ToggleGroup
+                coarse="floor"
+                items={(['dark', 'light', 'system'] as const).map((mode) => ({
+                  label: COPY.themes[mode],
+                  value: mode,
+                }))}
+                label={COPY.theme}
+                onValueChange={(value) => {
+                  if (value !== appearance.theme) onThemeChange(value as ThemeMode);
+                }}
+                value={appearance.theme}
+              />
             </div>
           </div>
-          <div className="grid grid-cols-[88px_1fr] items-start gap-2 text-[12px] text-secondary">
+          <div className="grid grid-cols-[60px_1fr] items-start gap-3 text-[12px] text-secondary">
             <span className="pt-1">{COPY.accent}</span>
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {ACCENT_PRESETS.map((preset) => {
-                const active = appearance.accent.toLowerCase() === preset.value.toLowerCase();
+            <div className="flex min-w-0 flex-col gap-2">
+              <div className="grid w-fit grid-cols-8 gap-1.5 [@media(pointer:coarse)]:grid-cols-4">
+                {ACCENT_PRESETS.map((preset) => {
+                  const active = appearance.accent.toLowerCase() === preset.value.toLowerCase();
 
-                return (
-                  <Tooltip content={preset.name} key={preset.id} side="top">
-                    <button
-                      aria-label={COPY.accentNamed(preset.name)}
-                      aria-pressed={active}
-                      className={clsx(
-                        'focus-ring grid h-6 w-6 place-items-center rounded-full border transition-transform duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
-                        active ? 'border-primary' : 'border-border',
-                      )}
-                      onClick={() => onAccentChange(preset.value)}
-                      style={{ backgroundColor: preset.value }}
-                      type="button"
-                    >
-                      {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-white drop-shadow" /> : null}
-                    </button>
-                  </Tooltip>
-                );
-              })}
-              <span className="ml-1 inline-flex min-w-0 max-w-full items-center gap-1.5 [@media(pointer:coarse)]:ml-0">
+                  return (
+                    <Tooltip content={preset.name} key={preset.id} side="top">
+                      <button
+                        aria-label={COPY.accentNamed(preset.name)}
+                        aria-pressed={active}
+                        className={clsx(
+                          'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-105 active:scale-95 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
+                          active
+                            ? '[&:not(:focus-visible)]:ring-[1.5px] [&:not(:focus-visible)]:ring-primary [&:not(:focus-visible)]:ring-offset-1 [&:not(:focus-visible)]:ring-offset-elevated'
+                            : '[&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]',
+                        )}
+                        onClick={() => onAccentChange(preset.value)}
+                        style={{ backgroundColor: preset.value }}
+                        type="button"
+                      >
+                        {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-white drop-shadow" strokeWidth={2.5} /> : null}
+                      </button>
+                    </Tooltip>
+                  );
+                })}
+              </div>
+              <div className="inline-flex w-fit max-w-full items-center gap-2 rounded-floating bg-control-fill py-0.5 pl-1.5 pr-2.5">
                 <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={appearance.accent} />
-                <span className="min-w-0 truncate font-mono text-[11px] text-muted">{appearance.accent}</span>
-              </span>
+                <span className="min-w-0 truncate font-mono text-[11px] tabular-nums text-secondary">{appearance.accent}</span>
+              </div>
             </div>
           </div>
         </section>
-        <section aria-labelledby="preferences-workspace-heading" className="space-y-2 border-t border-border pt-3 sm:col-span-2">
-          <div className="text-[11px] text-secondary" id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
-          <PreferenceCheck
-            checked={showPixelGrid}
-            description={COPY.pixelGridDescription}
-            label={COPY.pixelGrid}
-            onChange={onTogglePixelGrid}
-          />
-          <PreferenceCheck checked={showAskOnPhotoOpen} label={ASK_PHOTO_OPEN_COPY.preference} onChange={() => setShowAskOnPhotoOpen(!showAskOnPhotoOpen)} />
-          {__AGENTIC_PROVIDERS__ ? <PreferenceCheck
-            checked={paidImageGeneration}
-            description={PAID_IMAGE_GENERATION_PREFERENCE_COPY.description}
-            label={PAID_IMAGE_GENERATION_PREFERENCE_COPY.label}
-            onChange={() => usePaidImageGenerationPreference.getState().setChoice(!paidImageGeneration)}
-          /> : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              aria-describedby={canResetWorkspace ? undefined : 'preferences-reset-workspace-reason'}
-              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-input aria-disabled:hover:text-secondary`}
-              aria-disabled={!canResetWorkspace}
-              onClick={() => { if (canResetWorkspace) onResetWorkspace(); }}
-              type="button"
-            >
-              {COPY.resetWorkspace}
-            </button>
-            {canResetWorkspace ? null : (
-              <span className="text-[11px] text-muted" id="preferences-reset-workspace-reason">{COPY.resetWorkspaceReason}</span>
-            )}
+        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
+          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
+            <PreferenceCheck
+              checked={showPixelGrid}
+              description={COPY.pixelGridDescription}
+              label={COPY.pixelGrid}
+              onChange={onTogglePixelGrid}
+            />
+            <PreferenceCheck checked={showAskOnPhotoOpen} label={ASK_PHOTO_OPEN_COPY.preference} onChange={() => setShowAskOnPhotoOpen(!showAskOnPhotoOpen)} />
+            {__AGENTIC_PROVIDERS__ ? <PreferenceCheck
+              checked={paidImageGeneration}
+              description={PAID_IMAGE_GENERATION_PREFERENCE_COPY.description}
+              label={PAID_IMAGE_GENERATION_PREFERENCE_COPY.label}
+              onChange={() => usePaidImageGenerationPreference.getState().setChoice(!paidImageGeneration)}
+            /> : null}
           </div>
         </section>
         {desktopAccounts ? (
-          <section aria-labelledby="preferences-accounts-heading" className="space-y-2 border-t border-border pt-3 sm:col-span-2">
-            <div className="text-[11px] text-secondary" id="preferences-accounts-heading">{ACCOUNTS_PREFERENCE_COPY.heading}</div>
+          <section aria-labelledby="preferences-accounts-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+            <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-accounts-heading">{ACCOUNTS_PREFERENCE_COPY.heading}</div>
             <div className="flex flex-wrap items-center gap-2">
               <button
-                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98]`}
                 onClick={openAccountsFromPreferences}
                 ref={accountsButtonRef}
                 type="button"
@@ -260,5 +288,16 @@ function PreferenceCheck({
   label: string;
   onChange: () => void;
 }) {
-  return <div><Switch checked={checked} description={description} label={label} onChange={onChange} /></div>;
+  return (
+    <div className="px-3 py-2">
+      <Switch
+        checked={checked}
+        className="w-full [&>span]:-mt-0.5 [&>span]:pb-0 [&>span]:text-muted"
+        description={description}
+        label={label}
+        onChange={onChange}
+        rowClassName="min-h-7 w-full"
+      />
+    </div>
+  );
 }

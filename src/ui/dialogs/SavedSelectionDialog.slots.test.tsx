@@ -7,18 +7,18 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { MAX_SAVED_SELECTIONS_PER_DOCUMENT, nextSavedSelectionName } from '@/model/SavedSelection';
+import { MAX_SAVED_SELECTIONS_PER_DOCUMENT, nextSavedSelectionName, savedSelectionSummary } from '@/model/SavedSelection';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
 import {
   SAVED_SELECTION_REPLACE_WARNING,
+  SAVED_SELECTION_SAVES_AS_LABEL,
   SAVED_SELECTION_STORED_HEADING,
   SAVED_SELECTION_STORED_LABEL,
   savedSelectionCapacityLabel,
   savedSelectionOptionLabel,
   savedSelectionSavesAsLine,
-  savedSelectionSlotLine,
 } from './savedSelectionDialogCopy';
 
 /**
@@ -39,9 +39,24 @@ vi.mock('@/ui/primitives', () => ({
   Checkbox: ({ label, ...props }: { label: ReactNode; checked?: boolean; disabled?: boolean; id?: string; onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void }) => (
     <label><input {...props} type="checkbox" />{label}</label>
   ),
-  Dialog: ({ children }: { children?: ReactNode }) => <div role="dialog">{children}</div>,
-  // The action label is derived from the typed name — Save or Replace — so the
-  // stub has to render it. It stayed `null` while the label was a constant.
+  Dialog: ({
+    children,
+    footer,
+    subtitle,
+    tone,
+  }: {
+    children?: ReactNode;
+    footer?: ReactNode;
+    subtitle?: string;
+    tone?: string;
+  }) => (
+    <div data-dialog-tone={tone} role="dialog">
+      {subtitle ? <p data-dialog-subtitle="true">{subtitle}</p> : null}
+      {children}
+      {footer ? <div className="bg-dialog-footer" data-dialog-footer="true">{footer}</div> : null}
+    </div>
+  ),
+  // Kept for any other callers using DialogButtons inside this module graph.
   DialogButtons: ({ actionLabel, disabled }: { actionLabel: string; disabled?: boolean }) => (
     <button disabled={disabled} type="submit">{actionLabel}</button>
   ),
@@ -168,10 +183,11 @@ describe('SavedSelectionDialog slot ordinals', () => {
 });
 
 /*
- * Save mode used to be a bare Name field. The stored list was gated OUT of it,
- * so the taken names were invisible on the only surface that can take them; a
- * same-name save replaced that entry permanently, beside History and beyond
- * Undo, and said nothing; and the eight-entry cap announced itself at submit.
+ * Save mode used to be a bare Name field, then stacked three black wells that
+ * leaked "Slot 1 … · RLE · 5 KB" and echoed the typed input in a "Saves as" box.
+ * The redesigned form leads with a mask preview, lists stored names cleanly
+ * without internal jargon, and tucks slot ordinals and storage sizes under
+ * Details for support.
  */
 describe('SavedSelectionDialog save mode states what it will do', () => {
   function openSave(): void {
@@ -186,36 +202,60 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     return useEditorStore.getState().savedSelectionsForDocument(DOCUMENT_ID);
   }
 
-  it('shows the stored list read-only, against the cap, above the field that can overwrite it', () => {
+  it('leads with an active mask preview, lists stored names cleanly, and moves slot/size into Details for support', () => {
     openSave();
     render(<SavedSelectionDialog />);
 
-    expect(screen.getByText(SAVED_SELECTION_STORED_HEADING)).toBeTruthy();
-    expect(screen.getByText(savedSelectionCapacityLabel(3))).toBeTruthy();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('[data-dialog-subtitle="true"]')?.textContent).toBe(
+      `Photo · 4 × 3 · ${savedSelectionCapacityLabel(3)}`,
+    );
+
+    const preview = dialog.querySelector('[data-saved-selection-preview-card="true"]');
+    expect(preview).toBeTruthy();
+    expect(preview?.querySelector('[data-selection-preview-thumb]')).toBeTruthy();
+
+    const storedList = screen.getByRole('list', { name: SAVED_SELECTION_STORED_HEADING });
+    expect(dialog.querySelector('[data-dialog-subtitle="true"]')?.textContent).toContain(
+      savedSelectionCapacityLabel(3),
+    );
 
     const entries = storedEntries();
+    for (const entry of entries) {
+      expect(within(storedList).getByText(entry.name)).toBeTruthy();
+    }
+    expect(storedList.textContent).not.toMatch(/Slot |RLE|raw|KB/u);
 
+    // Slot ordinals and encoding/KB summaries live under collapsed Details for support.
+    const details = screen.getByText('Details for support').closest('details')!;
+    expect(details.open).toBe(false);
     for (const [index, entry] of entries.entries()) {
-      // The same line Load mode offers, so a name is never a guess.
-      expect(screen.getByText(savedSelectionOptionLabel(entry, index + 1))).toBeTruthy();
+      expect(within(details).getByText(`Slot ${(index + 1).toString()} · ${entry.name}`)).toBeTruthy();
+      expect(within(details).getAllByText(savedSelectionSummary(entry)).length).toBeGreaterThan(0);
     }
 
     // Read-only: the list is not a second control that can change the store.
     expect(screen.queryByRole('button', { name: /^Slot /u })).toBeNull();
-    // And no stray "Stored selection" readout naming a row the user never
-    // picked: save mode has no Source control to pick one with.
+    // And no stray "Stored selection" readout naming a row the user never picked.
     expect(screen.queryByText(SAVED_SELECTION_STORED_LABEL)).toBeNull();
   });
 
-  it('names the slot a colliding name would replace, and calls the action Replace', () => {
+  it('names the colliding selection a save would replace, moves its slot into Details, and calls the action Replace', () => {
     openSave();
     render(<SavedSelectionDialog />);
 
     typeName('Face');
 
-    expect(screen.getByText(savedSelectionSlotLine(storedEntries()[1], 2))).toBeTruthy();
+    expect(screen.getByText('Replaces “Face” (2 × 1)')).toBeTruthy();
     expect(screen.getByText(SAVED_SELECTION_REPLACE_WARNING)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Replace Selection' })).toBeTruthy();
+
+    const storedList = screen.getByRole('list', { name: SAVED_SELECTION_STORED_HEADING });
+    const faceRow = within(storedList).getByText('Face').closest('li');
+    expect(faceRow?.getAttribute('data-fact-tone')).toBe('warn');
+
+    const details = screen.getByText('Details for support').closest('details')!;
+    expect(within(details).getByText(/address this as slot 2\./u)).toBeTruthy();
 
     // The store NORMALIZES before it compares — it trims AND collapses inner
     // whitespace — so a form that compared the raw trimmed string would promise
@@ -228,20 +268,28 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     openSave();
     render(<SavedSelectionDialog />);
     typeName('Left  eye');
-    expect(screen.getByText(savedSelectionSlotLine(storedEntries()[3], 4))).toBeTruthy();
+    expect(screen.getByText('Replaces “Left eye” (2 × 1)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Replace Selection' })).toBeTruthy();
+    const updatedDetails = screen.getByText('Details for support').closest('details')!;
+    expect(within(updatedDetails).getByText(/address this as slot 4\./u)).toBeTruthy();
   });
 
-  it('names the auto-number an empty field will take, and keeps the action Save', () => {
+  it('names the auto-number when the field is blank, does not echo typed input, and submits from the pinned footer', () => {
     openSave();
     render(<SavedSelectionDialog />);
 
-    expect(screen.getByText(savedSelectionSavesAsLine(nextSavedSelectionName(storedEntries())))).toBeTruthy();
+    const autoName = nextSavedSelectionName(storedEntries());
+    expect(screen.getByText(`Leave blank to save as ${savedSelectionSavesAsLine(autoName)}.`)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save Selection' })).toBeTruthy();
 
     typeName('Hair');
-    expect(screen.getByText(savedSelectionSavesAsLine('Hair'))).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save Selection' })).toBeTruthy();
+    expect(screen.queryByText(SAVED_SELECTION_SAVES_AS_LABEL)).toBeNull();
+    expect(screen.queryByText(savedSelectionSavesAsLine('Hair'))).toBeNull();
+    const saveButton = screen.getByRole('button', { name: 'Save Selection' });
+    expect(saveButton.closest('[data-dialog-footer="true"]')).toBeTruthy();
+
+    fireEvent.click(saveButton);
+    expect(storedEntries().map((entry) => entry.name)).toContain('Hair');
   });
 
   it('states the cap before the submit that would hit it', () => {
@@ -254,7 +302,9 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     render(<SavedSelectionDialog />);
 
     typeName('Something new');
-    expect(screen.getByText(savedSelectionCapacityLabel(MAX_SAVED_SELECTIONS_PER_DOCUMENT))).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('[data-dialog-subtitle="true"]')?.textContent).toContain(
+      savedSelectionCapacityLabel(MAX_SAVED_SELECTIONS_PER_DOCUMENT),
+    );
     // The reason the store would return, shown before it is returned.
     expect(screen.getByText(/Only 8 selections can be stored per document\./u)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save Selection' }) as HTMLButtonElement).disabled).toBe(true);
@@ -263,6 +313,28 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     typeName('Sky');
     expect(screen.queryByText(/Only 8 selections can be stored per document\./u)).toBeNull();
     expect((screen.getByRole('button', { name: 'Replace Selection' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('renders delete mode cleanly with danger tone, mask preview, clean options, and slot/size in Details for support', () => {
+    useEditorStore.getState().openSavedSelectionDialog('delete');
+    render(<SavedSelectionDialog />);
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.getAttribute('data-dialog-tone')).toBe('danger');
+    expect(dialog.querySelector('[data-saved-selection-preview-card="true"]')).toBeTruthy();
+
+    const labels = slotLabels();
+    expect(labels).toEqual(['Sky · 2 × 1', 'Face · 2 × 1', 'Shirt · 2 × 1']);
+
+    const details = screen.getByText('Details for support').closest('details')!;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText('Slot 1')).toBeTruthy();
+    expect(within(details).getByText(/2 × 1 · raw · 1 KB/u)).toBeTruthy();
+    expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
+
+    const deleteButton = screen.getByRole('button', { name: 'Delete Selection' });
+    expect(deleteButton.className).toContain('bg-danger-action');
+    expect(deleteButton.closest('[data-dialog-footer="true"]')).toBeTruthy();
   });
 });
 

@@ -36,6 +36,7 @@ export function ColorRangeDialogHost() {
   const computeAsync = actions?.computeColorRangeSelectionAsync;
   const previewSelectionOverlay = actions?.previewSelectionOverlay;
   const documentHeight = useEditorStore((state) => state.document?.height ?? null);
+  const documentName = useEditorStore((state) => state.document?.name ?? null);
   const documentWidth = useEditorStore((state) => state.document?.width ?? null);
   // Re-run the live preview when the photo changes under the open dialog (an Ask Keep, say).
   const liveDocument = useEditorStore((state) => state.document);
@@ -48,6 +49,11 @@ export function ColorRangeDialogHost() {
   const setPreviewBounds = useColorRangeDialogStore((state) => state.setPreviewBounds);
   const updateSettings = useColorRangeDialogStore((state) => state.updateSettings);
   const [submitError, setSubmitError] = useState<{ message: string; session: number } | null>(null);
+  // In-memory match preview derived directly from the live preview selection (zero extra worker calls).
+  const [previewState, setPreviewState] = useState<{ ready: boolean; selection: Selection | null }>({
+    ready: false,
+    selection: null,
+  });
   // One composite readback per document while running on the sync fallback;
   // a different document object means the pixels are stale and get resampled.
   const pixelsRef = useRef<{ document: EditorDocument; pixels: PixelBuffer } | null>(null);
@@ -99,6 +105,7 @@ export function ColorRangeDialogHost() {
   useEffect(() => {
     pixelsRef.current = null;
     latestPreviewRef.current = null;
+    setPreviewState({ ready: false, selection: null });
     cancelPendingPreview();
     abortSubmit();
   }, [abortSubmit, cancelPendingPreview, open, session]);
@@ -107,6 +114,7 @@ export function ColorRangeDialogHost() {
     if (!nextOpen) {
       cancelPendingPreview();
       latestPreviewRef.current = null;
+      setPreviewState({ ready: false, selection: null });
       abortSubmit();
       setSubmitError(null);
     }
@@ -122,9 +130,10 @@ export function ColorRangeDialogHost() {
   // Presentation-only canvas preview. document.selection and History move
   // exactly once, when the operator submits.
   useEffect(() => {
-    if (!open) {
+    if (!open || !liveDocument) {
       cancelPendingPreview();
       latestPreviewRef.current = null;
+      setPreviewState({ ready: false, selection: null });
       previewSelectionOverlay?.(null);
       return;
     }
@@ -134,6 +143,7 @@ export function ColorRangeDialogHost() {
         const selection = computeSelection(settings);
         previewSelectionOverlay?.(selection);
         setPreviewBounds(selection?.bounds ?? null);
+        setPreviewState({ ready: selection !== null, selection });
       }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
 
       return () => window.clearTimeout(timer);
@@ -170,6 +180,7 @@ export function ColorRangeDialogHost() {
         }
         previewSelectionOverlay?.(selection);
         setPreviewBounds(selection?.bounds ?? null);
+        setPreviewState({ ready: selection !== null, selection });
       }).catch(() => {
         // A failed preview leaves the last overlay; OK recomputes and reports.
       });
@@ -307,12 +318,15 @@ export function ColorRangeDialogHost() {
   return (
     <ColorRangeDialog
       documentHeight={documentHeight}
+      documentName={documentName}
       documentWidth={documentWidth}
       onOpenChange={handleOpenChange}
       onSettingsChange={handleSettingsChange}
       onSubmit={submit}
       open={open}
       previewBounds={previewBounds}
+      previewReady={open && previewState.ready}
+      previewSelection={open ? previewState.selection : null}
       settings={settings}
       submitting={open && submitting}
       submitError={open && submitError?.session === session ? submitError.message : null}

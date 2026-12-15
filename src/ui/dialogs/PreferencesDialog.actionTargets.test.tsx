@@ -43,10 +43,14 @@ describe('PreferencesDialog actions', () => {
     expect(action.className).toContain('md:min-h-8');
   });
 
-  it('has no footer: the header close and live-applied controls make Done redundant', () => {
+  it('places a single filled Done primary in the pinned footer and omits Reset Colors', () => {
     renderPreferences();
 
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    const done = screen.getByRole('button', { name: 'Done' });
+    expect(done.className).toContain('bg-action');
+    expect(done.className).not.toContain('bg-accent-muted');
+    expect(done.className).toContain('min-h-11');
+    expect(done.className).toContain('md:min-h-8');
     expect(screen.queryByRole('button', { name: 'Reset Colors' })).toBeNull();
   });
 });
@@ -76,14 +80,15 @@ describe('PreferencesDialog coarse-pointer targets', () => {
     }
   });
 
-  it('raises the theme toggles to the floor the action buttons already meet', () => {
+  it('raises the kit ToggleGroup theme options to the coarse-pointer floor', () => {
     renderPreferences();
 
     for (const mode of ['Dark', 'Light', 'System']) {
-      const toggle = screen.getByRole('button', { name: mode });
+      const toggle = screen.getByRole('radio', { name: mode });
 
       expect(toggle.className).toContain('[@media(pointer:coarse)]:h-11');
-      expect(toggle.className).toContain('h-7');
+      expect(toggle.className).toContain('[@media(pointer:coarse)]:min-w-11');
+      expect(toggle.className).toContain('h-6');
     }
   });
 

@@ -21,7 +21,13 @@ import { PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
 
 afterEach(cleanup);
 
-function renderPreferences(canResetWorkspace = true, onExperienceModeChange = vi.fn(), onResetWorkspace = vi.fn()) {
+function renderPreferences(
+  canResetWorkspace = true,
+  onExperienceModeChange = vi.fn(),
+  onResetWorkspace = vi.fn(),
+  onOpenChange = vi.fn(),
+  onThemeChange = vi.fn(),
+) {
   return render(
     <TooltipProvider>
       <PreferencesDialog
@@ -30,9 +36,9 @@ function renderPreferences(canResetWorkspace = true, onExperienceModeChange = vi
         experienceMode="pro"
         onAccentChange={vi.fn()}
         onExperienceModeChange={onExperienceModeChange}
-        onOpenChange={vi.fn()}
+        onOpenChange={onOpenChange}
         onResetWorkspace={onResetWorkspace}
-        onThemeChange={vi.fn()}
+        onThemeChange={onThemeChange}
         onTogglePixelGrid={vi.fn()}
         open
         showPixelGrid={false}
@@ -78,7 +84,7 @@ describe('PreferencesDialog groups', () => {
 
     expect(screen.queryByRole('region', { name: 'Mode' })).toBeNull();
     const workspace = screen.getByRole('region', { name: 'Editor' });
-    expect(within(workspace).getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
     expect(within(workspace).getAllByRole('switch').map((box) => box.closest('label')?.textContent)).toEqual([
       'Show pixel grid',
       ASK_PHOTO_OPEN_COPY.preference,
@@ -92,11 +98,15 @@ describe('PreferencesDialog groups', () => {
     expect(screen.queryByText('Foreground')).toBeNull();
   });
 
-  it('has no Done footer; the dialog closes from its header', () => {
-    renderPreferences();
+  it('closes from both the pinned Done primary button and the header close control', () => {
+    const onOpenChange = vi.fn();
+    renderPreferences(true, vi.fn(), vi.fn(), onOpenChange);
 
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    const done = screen.getByRole('button', { name: 'Done' });
+    expect(done.className).toContain('bg-action');
     expect(screen.getByRole('button', { name: /close/iu })).toBeTruthy();
+    fireEvent.click(done);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('says why Reset Workspace is off beside it, and nothing while it is on', () => {
@@ -155,11 +165,22 @@ describe('PreferencesDialog groups', () => {
     expect(body?.firstElementChild).toBe(experience);
   });
 
-  it('keeps the theme and accent controls inside the Appearance region', () => {
-    renderPreferences();
+  it('keeps the kit ToggleGroup theme and single-row accent presets inside the Appearance region', () => {
+    const onThemeChange = vi.fn();
+    renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), onThemeChange);
 
     const appearance = screen.getByRole('region', { name: 'Appearance' });
-    expect(within(appearance).getByRole('button', { name: 'Dark' })).toBeTruthy();
+    const dark = within(appearance).getByRole('radio', { name: 'Dark' });
+    const light = within(appearance).getByRole('radio', { name: 'Light' });
+    const system = within(appearance).getByRole('radio', { name: 'System' });
+    expect(dark.closest('.control-segmented')).toBeTruthy();
+    expect(system.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(light);
+    expect(onThemeChange).toHaveBeenCalledWith('light');
+
+    const swatches = within(appearance).getAllByRole('button', { name: /^Accent /u });
+    expect(swatches).toHaveLength(8);
+    expect(swatches[0]?.parentElement?.className).toContain('grid-cols-8');
     expect(within(appearance).getByLabelText('Custom accent color')).toBeTruthy();
     expect(within(appearance).queryByRole('button', { name: 'Reset Workspace' })).toBeNull();
   });
@@ -180,15 +201,23 @@ describe('PreferencesDialog workspace choice', () => {
   });
 });
 
-describe('PreferencesDialog form pattern (E2-6)', () => {
-  it('sets group labels in sentence case at Meta size, not as uppercase 10px labels', () => {
+describe('PreferencesDialog dialogParts language', () => {
+  it('renders a DialogIconTile header, subtitle, and DIALOG_SECTION_LABEL_CLASS headings (never under 11 px)', () => {
     renderPreferences();
+
+    const dialog = screen.getByRole('dialog', { name: 'Preferences' });
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+    expect(screen.getByText('Workspace, appearance, and editor defaults')).toBeTruthy();
 
     for (const name of ['Workspace', 'Appearance', 'Editor']) {
       const heading = screen.getByText(name, { selector: 'div' });
-      expect(heading.className).not.toMatch(/\buppercase\b/);
+      expect(heading.className).toContain('text-[11px]');
+      expect(heading.className).toContain('font-semibold');
+      expect(heading.className).toContain('uppercase');
       expect(heading.className).not.toMatch(/text-\[10px\]/);
     }
+    expect(dialog.innerHTML).not.toContain('bg-input');
+    expect(dialog.innerHTML).not.toContain('bg-accent-muted');
   });
 
   it('keeps the workspace choice from drawing a focus box through its heading', () => {
@@ -198,12 +227,20 @@ describe('PreferencesDialog form pattern (E2-6)', () => {
     expect(experience.className).toMatch(/\boutline-none\b/);
   });
 
-  it('draws the workspace toggles as switch rows with the switch at the left', () => {
+  it('draws the workspace toggles as aligned switch rows with the switch at the left', () => {
     renderPreferences();
 
-    const grid = screen.getByRole('switch', { name: 'Show pixel grid' }).closest('label');
+    const gridInput = screen.getByRole('switch', { name: 'Show pixel grid' });
+    const grid = gridInput.closest('label');
     expect(grid?.firstElementChild?.getAttribute('type')).toBe('checkbox');
     expect(grid?.firstElementChild?.getAttribute('role')).toBe('switch');
     expect(grid?.className).not.toMatch(/\bbg-input\b/);
+    expect(grid?.parentElement?.className).not.toContain('pl-[38px]');
+    const descriptionId = gridInput.getAttribute('aria-describedby');
+    expect(descriptionId).toBeTruthy();
+    const description = document.getElementById(descriptionId!);
+    expect(description?.textContent).toBeTruthy();
+    expect(description?.className).toContain('pl-[calc(30px+0.5rem)]');
+    expect(description?.className).not.toContain('pl-6');
   });
 });

@@ -1,11 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Check, FilePlus2, Monitor, Printer, Square, type LucideIcon } from 'lucide-react';
 
-import { DialogButtons, Dialog, DraftNumberInput } from '@/ui/primitives';
-import { DOCUMENT_SIZE_PRESETS, presetMatchesSize, presetSizeLabel } from '@/lib/document/documentPresets';
+import {
+  DOCUMENT_SIZE_PRESETS,
+  documentSetupSummary,
+  presetMatchesSize,
+  presetSizeLabel,
+} from '@/lib/document/documentPresets';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
+import { Dialog, DraftNumberInput } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { LAYER_FILL_DIALOG_WIDTH_CLASS, LayerFillChoice } from './LayerFillChoice';
 import { ClampNotice, clampNoticeText, SizeFields } from './SizeOnlyDialog';
+
+const PRESET_ICONS: Record<string, LucideIcon> = {
+  HD: Monitor,
+  Print: Printer,
+  Square,
+};
+
+function formatInches(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? rounded.toString() : rounded.toFixed(1);
+}
+
+function dpiPhysicalHint(width: number, height: number, dpi: number): string {
+  const safeDpi = Math.max(1, dpi);
+  const wIn = formatInches(Math.max(1, width) / safeDpi);
+  const hIn = formatInches(Math.max(1, height) / safeDpi);
+  return `px/in · ${wIn} × ${hIn} in`;
+}
 
 interface DocumentSizeDialogProps {
   actionLabel: string;
@@ -40,6 +67,7 @@ export function DocumentSizeDialog({
   title,
   width,
 }: DocumentSizeDialogProps) {
+  const formId = useId();
   const widthInputRef = useRef<HTMLInputElement>(null);
   // Why a typed size or DPI was moved into range. Held here, not in the fields,
   // so a preset can clear both; this component outlives a closed dialog, so a
@@ -53,76 +81,150 @@ export function DocumentSizeDialog({
     }
   }, [open]);
 
+  const subtitle = includeDpi
+    ? documentSetupSummary(width, height, dpi, fill)
+    : `${dimensionText(width, height)} · Blank canvas`;
+
+  const footer = (
+    <>
+      <button
+        className={DIALOG_CANCEL_BUTTON_CLASS}
+        onClick={() => onOpenChange(false)}
+        type="button"
+      >
+        Cancel
+      </button>
+      <button
+        className={DIALOG_SUBMIT_BUTTON_CLASS}
+        form={formId}
+        type="submit"
+      >
+        {actionLabel}
+      </button>
+    </>
+  );
+
   return (
-    <Dialog initialFocusRef={widthInputRef} open={open} onOpenChange={onOpenChange} title={title} surfaceWidthClass={LAYER_FILL_DIALOG_WIDTH_CLASS}>
+    <Dialog
+      footer={footer}
+      icon={FilePlus2}
+      initialFocusRef={widthInputRef}
+      onOpenChange={onOpenChange}
+      open={open}
+      subtitle={subtitle}
+      surfaceWidthClass={LAYER_FILL_DIALOG_WIDTH_CLASS}
+      title={title}
+      tone="tool"
+    >
       <form
         className="space-y-4"
+        id={formId}
         onSubmit={(event) => {
           event.preventDefault();
           onSubmit();
         }}
       >
-        <div className="grid grid-cols-3 gap-2">
-          {DOCUMENT_SIZE_PRESETS.map((preset) => {
-            const active = presetMatchesSize(preset, width, height);
+        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
 
-            return (
-              <button
-                aria-pressed={active}
-                className={[
-                  'group focus-ring flex min-h-12 flex-col items-start justify-center rounded border px-2 py-1.5 text-left transition-colors duration-150 ease-pro',
-                  active
-                    ? 'border-accent-muted bg-accent-muted text-primary'
-                    : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary',
-                ].join(' ')}
-                key={preset.label}
-                onClick={() => {
-                  setSizeNotice(null);
-                  setDpiNotice(null);
-                  onWidthChange(preset.width);
-                  onHeightChange(preset.height);
-                }}
-                type="button"
-              >
-                <span className="text-[12px] font-medium leading-4">{preset.label}</span>
-                <span className="numeric text-[10px] leading-3 text-muted group-hover:text-primary">{presetSizeLabel(preset)}</span>
-              </button>
-            );
-          })}
-        </div>
-        <SizeFields
-          height={height}
-          notice={sizeNotice}
-          onHeightChange={onHeightChange}
-          onNoticeChange={setSizeNotice}
-          onWidthChange={onWidthChange}
-          width={width}
-          widthInputRef={widthInputRef}
-        />
-        {includeDpi ? (
-          // Same label column as Fill below, so the two single-field rows line up.
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="dpi">
-            <span aria-hidden="true" className="text-[11px] text-muted">DPI</span>
-            <DraftNumberInput
-              aria-label="DPI"
-              label=""
-              min={1}
-              max={1200}
-              onClamp={(typed, committed) => setDpiNotice(clampNoticeText('DPI', typed, committed))}
-              onCommit={(next) => {
-                setDpiNotice(null);
-                setDpi(next);
-              }}
-              value={dpi}
-            />
+        <div className="space-y-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS}>Presets</div>
+          <div className="grid grid-cols-3 gap-2">
+            {DOCUMENT_SIZE_PRESETS.map((preset) => {
+              const active = presetMatchesSize(preset, width, height);
+              const Icon = PRESET_ICONS[preset.label] ?? FilePlus2;
+
+              return (
+                <button
+                  aria-pressed={active}
+                  className={[
+                    'focus-ring relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]',
+                    active
+                      ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                      : 'bg-control-fill hover:bg-control-fill-hover [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]',
+                  ].join(' ')}
+                  key={preset.label}
+                  onClick={() => {
+                    setSizeNotice(null);
+                    setDpiNotice(null);
+                    onWidthChange(preset.width);
+                    onHeightChange(preset.height);
+                  }}
+                  type="button"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`mb-0.5 flex h-7 w-7 items-center justify-center rounded ${
+                      active ? 'bg-action text-white' : 'bg-control-fill-hover text-secondary'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" strokeWidth={2} />
+                  </span>
+                  <span className="max-w-full truncate text-[13px] font-medium leading-4 text-primary">
+                    {preset.label}
+                  </span>
+                  <span className="numeric max-w-full truncate text-[12px] leading-4 tabular-nums text-secondary">
+                    {presetSizeLabel(preset)}
+                  </span>
+                  {active ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-white"
+                    >
+                      <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
-        ) : null}
-        {includeDpi ? <ClampNotice text={dpiNotice} /> : null}
-        <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="fill">
-          <span className="text-[11px] text-muted">Fill</span>
-          <LayerFillChoice label="Document fill" onValueChange={onFillChange} value={fill} />
         </div>
-        <DialogButtons actionLabel={actionLabel} onCancel={() => onOpenChange(false)} />
+
+        <div className="space-y-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
+          <SizeFields
+            height={height}
+            notice={sizeNotice}
+            onHeightChange={onHeightChange}
+            onNoticeChange={setSizeNotice}
+            onWidthChange={onWidthChange}
+            width={width}
+            widthInputRef={widthInputRef}
+          />
+        </div>
+
+        <div className="space-y-2.5">
+          {includeDpi ? (
+            // Same label column as Fill below, so the two single-field rows line up.
+            <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="dpi">
+              <span aria-hidden="true" className="text-[12px] text-secondary">DPI</span>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="w-24 shrink-0">
+                  <DraftNumberInput
+                    aria-label="DPI"
+                    label=""
+                    min={1}
+                    max={1200}
+                    onClamp={(typed, committed) => setDpiNotice(clampNoticeText('DPI', typed, committed))}
+                    onCommit={(next) => {
+                      setDpiNotice(null);
+                      setDpi(next);
+                    }}
+                    value={dpi}
+                  />
+                </div>
+                <span className="truncate text-[11px] tabular-nums text-muted">
+                  {dpiPhysicalHint(width, height, dpi)}
+                </span>
+              </div>
+            </div>
+          ) : null}
+          {includeDpi ? <ClampNotice text={dpiNotice} /> : null}
+          <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="fill">
+            <span className="text-[12px] text-secondary">Fill</span>
+            <LayerFillChoice label="Document fill" onValueChange={onFillChange} value={fill} />
+          </div>
+        </div>
       </form>
     </Dialog>
   );

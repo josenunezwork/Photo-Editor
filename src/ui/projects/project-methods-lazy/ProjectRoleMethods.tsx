@@ -63,9 +63,9 @@ const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raste
 const pixelThumb = ({ width, height, data }: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>) =>
   rgbaPreviewDataUrl({ width, height, rgba: data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
-/** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
 /** Progress and results stay in view while the panel scrolls, never below the fold. */
 const STATUS = 'sticky top-0 z-10 rounded border border-border bg-panel-raised px-2 py-1 text-xs text-secondary';
+/** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
 const EXPORT_ALL_READY = 'Export all ready';
 /** The folder Export Ready Photos… makes inside the picked one; reused by later exports, whose files never replace it. */
 const EDITED_PHOTOS_FOLDER = 'Edited Photos';

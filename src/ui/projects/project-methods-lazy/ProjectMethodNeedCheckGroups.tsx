@@ -70,6 +70,18 @@ import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMet
 import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
 import { PROJECT_METHOD_KEEP_MY_EDIT_COPY as EDITED_COPY } from './projectMethodKeepMyEditCopy';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Types and Thumbnails      — Decision types, shared classes, and the original thumbnail.
+//   2. Point Cutout Picker       — Click the product to cut it out again.
+//   3. Group Inputs and Helpers  — The component’s inputs, keep-size eligibility, and card focus.
+//   4. Group State and Decisions — Groups, ticks, fixes, undo, stepping, and downloads.
+//   5. Masks and Capabilities    — Margin scans, saved capabilities, and card mask previews.
+//   6. Cards and Layout          — One photo’s card and the rendered groups.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Types and Thumbnails ──────────────────────────────────────────────────────────────────────
+
 interface DecisionContext {
   readonly project: LibraryProject;
   readonly scope: ProjectMethodScope;
@@ -152,6 +164,8 @@ export function OriginalThumbnail({ photo, title, label }: {
     </span>
   );
 }
+
+// ── 2. Point Cutout Picker ───────────────────────────────────────────────────────────────────────
 
 const CENTER_POINT: ProductCutoutPoint = { x: 0.5, y: 0.5 };
 const POINT_STEP = 0.05;
@@ -263,6 +277,8 @@ function PointCutoutPicker({ title, jobId, ordinal, documentRefId, project, read
   </>;
 }
 
+// ── 3. Group Inputs and Helpers ──────────────────────────────────────────────────────────────────
+
 export interface ProjectMethodNeedCheckGroupsProps {
   readonly jobId: string;
   readonly project: LibraryProject;
@@ -341,6 +357,8 @@ export function focusProjectMethodResultCard(card: HTMLElement): void {
   card.focus({ preventScroll: true });
   card.scrollIntoView?.({ block: 'nearest' });
 }
+
+// ── 4. Group State and Decisions ─────────────────────────────────────────────────────────────────
 
 export function ProjectMethodNeedCheckGroups({
   jobId,
@@ -597,6 +615,9 @@ export function ProjectMethodNeedCheckGroups({
   const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
 
   const hasLeaveOutMarginText = Boolean(onLeaveOutMarginText);
+
+  // ── 5. Masks and Capabilities ──────────────────────────────────────────────────────────────────
+
   const marginTextGroupRows = useMemo(() => {
     const group = groups.find(entry => entry.kind === 'margin-text');
     if (!group || !terminal || !hasLeaveOutMarginText) return [];
@@ -827,6 +848,8 @@ export function ProjectMethodNeedCheckGroups({
     })();
     return () => { active = false; };
   }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, unresolved, terminal]);
+
+  // ── 6. Cards and Layout ────────────────────────────────────────────────────────────────────────
 
   const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean, tickable: boolean,
     shortTitle: string) => {
