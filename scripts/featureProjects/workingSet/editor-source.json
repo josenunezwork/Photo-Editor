@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b11feac776e4754976b6803afeabb0b664c02b2d",
-  "editorRevision": "b11feac776e4754976b6803afeabb0b664c02b2d",
+  "qualifiedBase": "524175651d7d9e6cdbdefa7e78947954941664dd",
+  "editorRevision": "524175651d7d9e6cdbdefa7e78947954941664dd",
   "files": [
     {
       "path": "index.html",
@@ -7676,8 +7676,8 @@
     },
     {
       "path": "src/lib/automation/recipe/editorCommands.ts",
-      "sha256": "2dab25547c36045fb37f137510e2ff586fb2889e355f14010504db28036da334",
-      "bytes": 28311
+      "sha256": "1d26ea3a2774bbaf98422e616fe6984c8ab8d78dd2f15063a9c3d64316875178",
+      "bytes": 29167
     },
     {
       "path": "src/lib/automation/recipe/executionGate.ts",
@@ -8501,8 +8501,8 @@
     },
     {
       "path": "src/lib/command/commandPaletteCore.ts",
-      "sha256": "fac893e0607473f23b87ee847e96867839cbf7f7727750bd10bb0818475ae95f",
-      "bytes": 7405
+      "sha256": "a4c208fe450f8d793d693f4ffcde71a1fd13dca4a8f91d57dc099aba574fed7f",
+      "bytes": 7548
     },
     {
       "path": "src/lib/command/commandPaletteRequestProbe.ts",
@@ -9106,8 +9106,8 @@
     },
     {
       "path": "src/lib/layer/layerAlign.ts",
-      "sha256": "4e1ba2c198a8e6263308a03cd1644c4622045af8ecdc3720796cae61d313382c",
-      "bytes": 8711
+      "sha256": "b331df9ad1d2b81fe33b69566f56ccb1c42125ebcd072da168868cd82c48ef94",
+      "bytes": 10540
     },
     {
       "path": "src/lib/layer/layerAlignment.ts",
@@ -10846,8 +10846,8 @@
     },
     {
       "path": "src/lib/shell/menuCommands.ts",
-      "sha256": "117a5f36196f28777cc02c1c7503bf3c2dc520ee84d85cf288a62717f25fdabb",
-      "bytes": 3510
+      "sha256": "bcd1de13b31c93ee0f142c8b7ddc35c84d0543128a9af5bb8a360e7d8a3daeed",
+      "bytes": 3684
     },
     {
       "path": "src/lib/shell/menuCommandsCopy.ts",
@@ -11296,8 +11296,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "8587f7a2fda57a9e1603c924e256082235f433a692e033cf9c036337f793a262",
-      "bytes": 358255
+      "sha256": "d018f0b883b74841fd3f17d4b998720ec8a72d5913719956e44a57c2c5c33852",
+      "bytes": 357768
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -16226,8 +16226,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "7215b69638c04b8b94f36eb3672fb5e073ac412cf2d34e1c577fca7c0ae8401f",
-      "bytes": 254021
+      "sha256": "5b06fb6720ee9b48ec5982f1b49564ecbc8e695a1f64cf09cba6ca8634cde7ce",
+      "bytes": 255479
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -16466,8 +16466,8 @@
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
-      "sha256": "cf6aa08c8c2e27e2b35a467a39a95231472165cec9b1dc48359dfe324d86e36e",
-      "bytes": 133379
+      "sha256": "6d15da0986e58aa1639d0885ce6e6d3ebc5959f30dec75145adc1ea72a034f20",
+      "bytes": 133565
     },
     {
       "path": "src/ui/panels/ChannelsPanel.tsx",
@@ -16541,8 +16541,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "2eca9adb13dc16fb51988b6c05552dcb2d0fe8e4535b08c23f308e02b4b3bb4c",
-      "bytes": 181856
+      "sha256": "c5e93384001666de3fd60f66a634e4932c2de3470005bc7356c5358421572e43",
+      "bytes": 182138
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -16566,8 +16566,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "6a41972f69e45cde7feb14b89f5c915ac3ec3160650ce457fa7f1d16c3af084d",
-      "bytes": 198306
+      "sha256": "d287f89d51a35aa2c7a8442af781b50eabaa681aab0f4f1385941b5351293d5d",
+      "bytes": 198843
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -16961,8 +16961,8 @@
     },
     {
       "path": "src/ui/panels/layerMoveCopy.ts",
-      "sha256": "dc39aad28b43915f31d04882b782b1cb9a87d7e821000f6ec8cd687a34034316",
-      "bytes": 2296
+      "sha256": "1d652323ab748998227834b559a8d14441262c7e065435c3802414e544bc2348",
+      "bytes": 2963
     },
     {
       "path": "src/ui/panels/layerMoveWorkflow.ts",
@@ -17621,8 +17621,8 @@
     },
     {
       "path": "src/ui/primitives/Dropdown.tsx",
-      "sha256": "25d705f7d9b99420ee3dbfd7222b4c9233fff96d6f1f5da49477c03fa6dcd348",
-      "bytes": 17242
+      "sha256": "b79eaa017aa93d919d980e9eb6aec9410de9c0a7ad66691a06712ec3ff3710ce",
+      "bytes": 17385
     },
     {
       "path": "src/ui/primitives/IconButton.tsx",
