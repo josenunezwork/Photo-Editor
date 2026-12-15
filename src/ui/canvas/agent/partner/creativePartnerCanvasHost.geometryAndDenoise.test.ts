@@ -514,6 +514,40 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(cropOnly.operation('crop')).not.toMatchObject({ leftPixels: 50, rightPixels: 50, topPixels: 0, bottomPixels: 0 });
   });
 
+  it('keeps the strength of an earlier look after a straighten, and scales that look alone', async () => {
+    const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+    await ask.say('brighten it');
+    const asked = exposure(ask.operation('exposure'));
+    await ask.say('straighten it');
+    const level = ask.operation('straighten');
+    expect(level).toBeDefined();
+    expect(ask.view().strength).toEqual({ percent: 100 });
+    await ask.strength(50);
+    expect(ask.view().strength).toEqual({ percent: 50 });
+    expect(exposure(ask.operation('exposure'))).toBe(asked / 2);
+    expect(ask.operation('straighten')).toEqual(level);
+    expect(ask.view().reply?.text).not.toMatch(/straighten/i);
+    // Words after the straighten mean the look too.
+    await ask.say('a bit less');
+    expect(exposure(ask.operation('exposure'))).toBeLessThan(asked / 2);
+    expect(ask.operation('straighten')).toEqual(level);
+  });
+
+  it('steps back over a straighten to the look at the strength it was given', async () => {
+    const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+    await ask.say('brighten it');
+    const asked = exposure(ask.operation('exposure'));
+    await ask.say('straighten it');
+    await ask.strength(50);
+    await ask.say('undo that');
+    expect(ask.operation('straighten')).toMatchObject({ angleMillidegrees: 0 });
+    expect(exposure(ask.operation('exposure'))).toBe(asked / 2);
+    expect(ask.view().strength).toEqual({ percent: 50 });
+    expect(ask.view().reply?.text).toBe('Undid the straightening.');
+    await ask.strength(100);
+    expect(exposure(ask.operation('exposure'))).toBe(asked);
+  });
+
   it('offers no strength for a straighten alone, which has no look to scale', async () => {
     const width = 400, height = 300;
     const h = createRealSessionHarness({ width, height, pixels: createTiltedHorizonPixels(width, height, 2) });

@@ -292,9 +292,16 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   const sameAssignmentScope = (a: CreativeAssignmentFieldChangeV1['scope'], b: CreativeAssignmentFieldChangeV1['scope']): boolean =>
     a.kind === b.kind && (a.kind === 'whole-photo' || (b.kind === 'region' && a.regionId === b.regionId));
   const unkeptStep = (): DraftStep | null => steps.length > keptDepth ? steps[steps.length - 1]! : null;
-  const strengthView = () => { const step = unkeptStep(); return step && creativeAssignmentStrengthChangesV1(step.before, step.reference).length > 0 ? Object.freeze({ percent: step.percent }) : null; };
+  /** Where the newest change of look in the draft is, or -1. A later crop or straighten leaves that look, and its strength, in place. */
+  const lookStepIndex = (): number => {
+    for (let index = steps.length - 1; index >= keptDepth; index--) {
+      if (creativeAssignmentStrengthChangesV1(steps[index]!.before, steps[index]!.reference).length > 0) return index;
+    }
+    return -1;
+  };
+  const strengthView = () => { const step = steps[lookStepIndex()]; return step ? Object.freeze({ percent: step.percent }) : null; };
   function conversation(): CreativeAssignmentConversationV1 {
-    const last = steps[steps.length - 1], unkept = unkeptStep();
+    const unkept = unkeptStep(), last = steps[lookStepIndex()] ?? steps[steps.length - 1];
     const first = steps.length > keptDepth ? steps[keptDepth]! : null;
     const snapshot = (step: DraftStep) => Object.freeze({
       before: writeCreativeAssignmentGraphV1(step.before), after: writeCreativeAssignmentGraphV1(step.after),
@@ -881,10 +888,19 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             });
           }
         } else if (mode.kind === 'strength') {
-          const step = mode.step ?? unkeptStep();
+          const index = mode.step ? steps.length - 1 : lookStepIndex();
+          const step = mode.step ?? steps[index];
           if (step) {
-            steps[steps.length - 1] = Object.freeze({ ...step, after: stepProgram(settledGraph), percent: mode.percent });
-            reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: writeCreativeAssignmentGraphV1(step.before), after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
+            // A crop or straighten made since then was recorded over the look at its earlier strength.
+            const change = { before: step.before, reference: step.reference };
+            const atStrength = (program: CreativeAssignmentLayerProgramV1): CreativeAssignmentLayerProgramV1 => {
+              const scaled = scaleCreativeAssignmentChangeV1({ ...request, graph: writeCreativeAssignmentGraphV1(program) }, change, mode.percent);
+              return 'code' in scaled ? program : stepProgram(scaled);
+            };
+            const newest = index === steps.length - 1;
+            const after = newest ? stepProgram(settledGraph) : atStrength(step.after);
+            steps = steps.map((item, at) => at < index ? item : at === index ? Object.freeze({ ...step, after, percent: mode.percent }) : mapDraftStep(item, atStrength));
+            reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: writeCreativeAssignmentGraphV1(step.before), after: newest ? settledGraph : writeCreativeAssignmentGraphV1(after), targetForRegion: options.targetForSubjectBackgroundRegion });
           }
         } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
         else if (mode.kind === 'restore') {
@@ -1389,13 +1405,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     void run(input, attempt, signal, directGraph, contextSnapshot, mode, selectionContext(), incumbentView);
   }
   /**
-   * MAGIC1 L2: the newest unkept request's change at `percent` of its own values, through the same
+   * MAGIC1 L2: the newest unkept change of look at `percent` of its own values, through the same
    * direct-graph path an accepted demonstration takes — observe, propose, render, check — so the
    * draft it shows is checked before Keep exactly as a typed request's is. Always scaled from the
    * request's own 100 % graph, so strengths never compound.
    */
   function startStrength(percent: number): CreativeAssignmentDispatchResultV1 {
-    const step = unkeptStep();
+    const index = lookStepIndex(), step = steps[index];
     const draft = state.view.currentDraft;
     if (!step || !draft || !state.graph || !state.view.source || !state.view.brief) return refused('needs-target');
     const probe = parseCreativeAssignmentAttemptV1({ sessionId: state.view.sessionId, assignmentId: state.view.assignmentId,
@@ -1407,7 +1423,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if ('code' in scaled) return refused(scaled.reason);
     if (canonicalStableJson(scaled, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(state.graph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
       // The same graph at another percentage (a value already at its native limit): nothing to render.
-      steps[steps.length - 1] = Object.freeze({ ...step, percent });
+      steps[index] = Object.freeze({ ...step, percent });
       update({ strength: strengthView() });
       return Object.freeze({ code: 'accepted' });
     }
@@ -1593,7 +1609,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       case 'set-strength': {
         if (!assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');
         if (state.publicationAttempt) return refused('busy');
-        if (!unkeptStep()) return refused('needs-target');
+        if (lookStepIndex() < 0) return refused('needs-target');
         if (interruption.hasPending()) {
           // Coalesce: keep only the newest strength. A strength draft still rendering is superseded
           // (its abort settles, then `drain` starts this one); a typed request in flight finishes first.
