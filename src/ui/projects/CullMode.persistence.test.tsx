@@ -765,6 +765,38 @@ describe('CullMode persistence', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('keeps later presses on their own photos after a waiting move that goes nowhere', async () => {
+    const saves: Array<() => void> = [];
+    const save = vi.fn((..._write: unknown[]) => new Promise<ProjectMutationResult>((settle) => {
+      saves.push(() => settle(changed()));
+    }));
+    open(save, save, [documentRef('first'), documentRef('second'), documentRef('third')]);
+    const press = (key: string) => act(async () => { fireEvent.keyDown(window, { key }); });
+    const saved = () => act(async () => { saves.shift()?.(); });
+
+    for (const key of ['ArrowRight', 'u', 'ArrowLeft', '1', 'ArrowLeft', 'l']) await press(key);
+    await saved();
+    await press('ArrowLeft');
+    await saved();
+    await press('1');
+    await press('p');
+    while (saves.length > 0) await saved();
+
+    expect(save.mock.calls.map(([, photo, value]) => [photo, value])).toEqual([
+      ['second', null], ['first', 1], ['first', 1], ['second', 'pick'],
+    ]);
+  });
+
+  it('closes after Escape when the last waiting press is a move that goes nowhere', async () => {
+    const flag = deferred<ProjectMutationResult>();
+    open(vi.fn(async () => changed()), vi.fn(() => flag.promise));
+    for (const key of ['u', 'ArrowLeft', 'Escape']) fireEvent.keyDown(window, { key });
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+
+    await act(async () => flag.resolve(changed()));
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
   it('opens the Keyboard shortcuts popover on ? and dismisses only the popover on Escape', async () => {
     const setDocumentFlag = vi.fn(async () => changed());
     open(vi.fn(async () => changed()), setDocumentFlag);

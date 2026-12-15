@@ -770,7 +770,8 @@ export function CullMode() {
     }
     actionQueueRef.current.shift();
     executeKeyboardAction(next.action);
-    if (!persistencePendingRef.current && actionQueueRef.current.length > 0) {
+    // Always redraw: a move that goes nowhere changes nothing by itself, and where the person stands would go stale.
+    if (!persistencePendingRef.current) {
       setQueueRevision((revision) => revision + 1);
     }
   });
