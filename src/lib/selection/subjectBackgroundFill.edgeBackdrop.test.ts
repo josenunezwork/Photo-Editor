@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { decontaminateSubjectForeground } from './subjectBackgroundFill';
+
+type Rgb = readonly [number, number, number];
+const W = 320, H = 400, BACKDROP: Rgb = [255, 255, 255], BLUE: Rgb = [20, 90, 130];
+const WHITE: Rgb = [255, 255, 255], LIGHT_GREY: Rgb = [242, 242, 242], DARK: Rgb = [47, 72, 88], BLACK: Rgb = [0, 0, 0];
+const at = (x: number, y: number) => y * W + x;
+
+/** A cabinet (x 60-259, y 60-339) the outline covers fully, on a white studio backdrop; `paint` recolours pixels inside it. */
+function render(background: Rgb, paint: (x: number, y: number) => Rgb | null, body: Rgb = BLUE, outline = (x: number, y: number) => x >= 60 && x < 260 && y >= 60 && y < 340) {
+  const rgba = new Uint8Array(W * H * 4).fill(255), subjectAlpha = new Uint8Array(W * H);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    const covered = outline(x, y);
+    subjectAlpha[at(x, y)] = covered ? 255 : 0;
+    rgba.set(covered ? paint(x, y) ?? body : BACKDROP, at(x, y) * 4);
+  }
+  const sweep = estimateStudioSweepField({ width: W, height: H, data: rgba });
+  expect(sweep).not.toBeNull();
+  return { rgba, ...decontaminateSubjectForeground({ width: W, height: H, rgba, subjectAlpha, background, sweep, glassBodyOnlyWhenRecognised: true }) };
+}
+const pixel = (plane: Uint8Array, x: number, y: number) => [...plane.slice(at(x, y) * 4, at(x, y) * 4 + 3)];
+const box = (x0: number, y0: number, w: number, h: number) => (x: number, y: number) => x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
+
+describe.each([['white', WHITE], ['light grey', LIGHT_GREY], ['dark', DARK], ['black', BLACK]] as const)('backdrop-coloured patches inside a product, on %s', (_name, background) => {
+  it('keeps a name plate in its own colour', () => {
+    const plate = box(120, 120, 24, 10);
+    const out = render(background, (x, y) => plate(x, y) ? WHITE : null);
+    expect(pixel(out.foreground, 131, 125)).toEqual([255, 255, 255]);
+    expect(out.alpha[at(131, 125)]).toBe(1);
+  });
+
+  it('shows the new background through a gap', () => {
+    const gap = box(120, 120, 60, 50);
+    const out = render(background, (x, y) => gap(x, y) ? WHITE : null), i = at(150, 145);
+    const shown = pixel(out.foreground, 150, 145).map((v, c) => out.alpha[i] ? v : background[c]!);
+    expect(shown).toEqual([...background]);
+  });
+
+  it('keeps a large white banner with lettering on it', () => {
+    const banner = box(100, 120, 120, 50), letters = (x: number, y: number) => box(110, 130, 100, 30)(x, y) && x % 20 < 8;
+    const out = render(background, (x, y) => letters(x, y) ? [30, 30, 30] : banner(x, y) ? WHITE : null);
+    expect(pixel(out.foreground, 104, 124)).toEqual([255, 255, 255]);
+    expect(out.alpha[at(104, 124)]).toBe(1);
+  });
+});
+
+describe('backdrop left along the edge', () => {
+  // JPEG noise beside a hard edge: the backdrop, off its own colour and inside the outline.
+  const fleck = box(60, 200, 2, 3), deep = box(60, 240, 4, 3);
+  const flecks = (x: number, y: number): Rgb | null => fleck(x, y) || deep(x, y) ? [243, 255, 255] : null;
+
+  it('is cleared where the new background would show it', () => {
+    for (const background of [DARK, BLACK]) {
+      const { alpha } = render(background, flecks);
+      expect([alpha[at(60, 201)], alpha[at(61, 201)], alpha[at(60, 241)], alpha[at(63, 241)]]).toEqual([0, 0, 0, 0]);
+      expect(alpha[at(66, 241)]).toBe(1);
+    }
+  });
+
+  it('is cleared around a gap inside the product too', () => {
+    const gap = box(120, 120, 60, 50), around = box(119, 119, 62, 52);
+    const { alpha } = render(DARK, (x, y) => gap(x, y) ? WHITE : around(x, y) ? [205, 222, 230] : null);
+    expect(alpha[at(119, 145)]!).toBeLessThan(0.5);
+    expect(alpha[at(116, 145)]).toBe(1);
+  });
+
+  it('changes nothing on white or light grey, where nobody can see it', () => {
+    for (const background of [WHITE, LIGHT_GREY]) expect(render(background, flecks).alpha[at(61, 201)]).toBe(1);
+  });
+
+  it('is not looked for on a product of nearly the same colour', () => {
+    const { alpha } = render(DARK, flecks, [228, 228, 226]);
+    expect(alpha[at(63, 241)]).toBe(1);
+  });
+
+  it('is measured on a leg too thin to have a middle behind the rim', () => {
+    const leg = (x: number, y: number) => x >= 60 && x < 260 && y >= 60 && y < 300 || x >= 80 && x < 84 && y >= 300 && y < 340;
+    const soft = (x: number, y: number): Rgb | null => y >= 300 && (x === 80 || x === 83) ? [150, 180, 198] : null;
+    const dark = render(DARK, soft, BLUE, leg), white = render(WHITE, soft, BLUE, leg);
+    expect(dark.alpha[at(80, 320)]!).toBeLessThan(0.75);
+    expect(pixel(dark.foreground, 80, 320)[0]!).toBeLessThan(60);
+    expect(dark.alpha[at(81, 320)]).toBe(1);
+    expect(white.alpha[at(80, 320)]).toBe(1);
+  });
+});

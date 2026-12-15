@@ -1,3 +1,4 @@
+import { ENCLOSED_GAP_MIN_SHARE } from '@/lib/selection/subjectBackgroundFill';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -715,8 +716,6 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
   return outlineArea > 0 ? holeWeight / outlineArea : 0;
 }
 
-/** Most missing area, as a share of the outline, that may be given back as labels; more is a broken matte. */
-const LABEL_HOLES_MAX_SHARE = 0.001;
 /** Working pixels around a hole in which its whole pale patch and the product round it are measured. */
 const LABEL_PATCH_REACH = 5;
 /** Least rectangularity of one patch, and of all of them by area. Round openings 4 px across measure up to 0.90. */
@@ -769,38 +768,37 @@ function labelPatchRectangularity(width: number, height: number, rgba: Uint8Arra
 }
 
 /**
- * Gives back tiny backdrop-coloured plates (name plates, number cards) that the cut-out punched out of a product.
- * `removeEnclosedBackground` leaves rectangles opaque, but a plate a few pixels high no longer fills its pixel box.
- * Null (change nothing) unless every hole is such a plate: one enclosed gap that shows the backdrop, one hole near the
- * exterior or one round hole means the product may have real openings, and those must stay open.
+ * Gives back backdrop-coloured plates (name plates, number cards) that the cut-out punched out of a product, on every
+ * background: a plate is part of the product. `removeEnclosedBackground` leaves rectangles opaque, but a plate a few
+ * pixels high no longer fills its pixel box. Only enclosed rectangles too small to be a gap (`ENCLOSED_GAP_MIN_SHARE`,
+ * the render's own limit) are given back; larger openings, round ones and ones near the exterior stay open.
+ * Null when there is no such plate, or when the candidates taken together are not clearly rectangles.
  */
 export function restorePunchedLabels(width: number, height: number, alpha: Uint8Array, rgba: Uint8Array): Uint8Array | null {
   const area = width * height;
   if (width < 1 || height < 1 || alpha.length !== area || rgba.length !== area * 4) return null;
-  const holes: { pixels: Uint32Array; weight: number }[] = [];
-  let opening = false, missing = 0;
-  const { outlineArea, outside, background } = visitInteriorHoles(width, height, alpha, rgba, hole => {
-    if (hole.backdrop) opening = true;
-    missing += hole.missingAlpha;
-    if (!opening) holes.push({ pixels: hole.pixels.slice(0, hole.size), weight: hole.missingAlpha });
-  });
-  if (opening || !holes.length || !background || missing > outlineArea * LABEL_HOLES_MAX_SHARE) return null;
-  let shape = 0;
-  for (const { pixels, weight } of holes) {
-    if (holeTouchesExterior(width, height, pixels, pixels.length, outside)) return null;
+  const found: { pixels: Uint32Array; weight: number }[] = [];
+  const { outlineArea, outside, background } = visitInteriorHoles(width, height, alpha, rgba,
+    hole => { found.push({ pixels: hole.pixels.slice(0, hole.size), weight: hole.missingAlpha }); });
+  if (!background) return null;
+  const holes: Uint32Array[] = [];
+  let shape = 0, missing = 0;
+  for (const { pixels, weight } of found) {
+    if (weight >= outlineArea * ENCLOSED_GAP_MIN_SHARE || holeTouchesExterior(width, height, pixels, pixels.length, outside)) continue;
     const box = { x0: width, y0: height, x1: 0, y1: 0 };
     for (const i of pixels) {
       const x = i % width, y = (i - x) / width;
       box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y);
     }
     const rectangularity = labelPatchRectangularity(width, height, rgba, box, background);
-    if (rectangularity < LABEL_MIN_RECTANGULARITY) return null;
-    shape += rectangularity * weight;
+    if (rectangularity < LABEL_MIN_RECTANGULARITY) continue;
+    shape += rectangularity * weight; missing += weight;
+    holes.push(pixels);
   }
-  if (shape / missing < LABEL_MEAN_RECTANGULARITY) return null;
+  if (!holes.length || shape / missing < LABEL_MEAN_RECTANGULARITY) return null;
   const restored = alpha.slice();
   // The feather round a hole reaches two pixels; none of the exterior is that near (checked above).
-  for (const { pixels } of holes) for (const i of pixels) {
+  for (const pixels of holes) for (const i of pixels) {
     const x = i % width, y = (i - x) / width;
     for (let ny = Math.max(0, y - 2); ny <= Math.min(height - 1, y + 2); ny += 1) {
       restored.fill(255, ny * width + Math.max(0, x - 2), ny * width + Math.min(width - 1, x + 2) + 1);

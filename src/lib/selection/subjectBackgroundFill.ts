@@ -176,6 +176,12 @@ const RIM_MIN_CONTRAST = 0.025;
 /** Largest squared linear-light distance from the product-to-backdrop mix line at which a rim pixel still reads as a mix. */
 const RIM_MAX_RESIDUAL = 0.004;
 /**
+ * The same limit as a share of the squared product-to-backdrop distance, where leftover backdrop would show plainly.
+ * JPEG noise moves a pixel off the mix line in proportion to the edge it sits on, and most near white. The outermost
+ * pixel gets more room: JPEG keeps colour at half resolution, so its hue there belongs to neither side.
+ */
+const RIM_MAX_RESIDUAL_SHARE = 0.02, RIM_OUTERMOST_RESIDUAL_SHARE = 0.08;
+/**
  * Squared linear-light distance between the old backdrop and the new background below which leftover
  * backdrop on a rim is invisible: a neutral backdrop of about sRGB 246 or lighter under a white background.
  */
@@ -425,6 +431,80 @@ const RIM_HALO_MAX_SPREAD = 0.1;
  */
 const RIM_HALO_MIN_BACKDROP_CHANGE = 0.1;
 
+/** Levels from the backdrop within which an outline pixel reads as backdrop plus JPEG noise. */
+const FLECK_LEVELS = 24;
+/** Deepest fleck, in pixels from outside the outline: JPEG noise stays within its 8 px block. Deeper is a pale product. */
+const FLECK_DEPTH = 6;
+/** Least squared linear-light distance from the backdrop of the product behind a fleck. */
+const FLECK_MIN_CONTRAST = 0.5;
+
+/**
+ * Backdrop the outline kept as flecks: pixels that read as noisy backdrop, reach in from outside, stay shallow and lie
+ * against product of a plainly different colour. Marks them `1`, or `2` when deeper than the rim band, which then has to
+ * be measured from the true edge behind them. Null when there are none.
+ */
+function findBackdropFlecks(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, sweep: StudioSweepField,
+  targetLin: readonly [number, number, number], rimDepth: number, box: CoverageBox): Uint8Array | null {
+  const n = width * height, step = new Uint8Array(n), bPix = new Float64Array(3), seeds: number[] = [];
+  const reads = (i: number): boolean => {
+    const x = i % width, y = (i - x) / width;
+    sampleSweepAt(sweep, Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width)),
+      Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height)), bPix);
+    let change = 0;
+    for (let c = 0; c < 3; c += 1) {
+      if (Math.abs(rgba[i * 4 + c]! - bPix[c]!) > FLECK_LEVELS) return false;
+      change += (SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(bPix[c]!)))]! - targetLin[c]!) ** 2;
+    }
+    return change >= RIM_HALO_MIN_BACKDROP_CHANGE;
+  };
+  for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) {
+    const i = y * width + x;
+    if (subjectAlpha[i]! < 128 || !(x > 0 && subjectAlpha[i - 1]! < 128 || x + 1 < width && subjectAlpha[i + 1]! < 128
+      || y > 0 && subjectAlpha[i - width]! < 128 || y + 1 < height && subjectAlpha[i + width]! < 128)) continue;
+    if (reads(i)) { step[i] = 1; seeds.push(i); }
+  }
+  if (!seeds.length) return null;
+  // Breadth first from every seed at once, so `step` is the depth a pixel lies at; a fleck is refused when any of its
+  // pixels would go deeper than the limit.
+  const queue = seeds.slice();
+  for (let head = 0; head < queue.length; head += 1) {
+    const i = queue[head]!, x = i % width, next = step[i]! + 1;
+    if (next > FLECK_DEPTH + 1) continue;
+    for (const j of [x > 0 ? i - 1 : -1, x + 1 < width ? i + 1 : -1, i - width, i + width < n ? i + width : -1]) {
+      if (j < 0 || step[j] || subjectAlpha[j]! < 128 || !reads(j)) continue;
+      step[j] = next; queue.push(j);
+    }
+  }
+  let flecks: Uint8Array | null = null;
+  const seen = new Uint8Array(n);
+  for (const seed of seeds) {
+    if (seen[seed]) continue;
+    seen[seed] = 1;
+    const fleck = [seed], product = [0, 0, 0];
+    let depth = 0, touching = 0;
+    for (let head = 0; head < fleck.length; head += 1) {
+      const i = fleck[head]!, x = i % width;
+      depth = Math.max(depth, step[i]!);
+      for (const j of [x > 0 ? i - 1 : -1, x + 1 < width ? i + 1 : -1, i - width, i + width < n ? i + width : -1]) {
+        if (j < 0 || seen[j] || subjectAlpha[j]! < 128) continue;
+        if (step[j]) { seen[j] = 1; fleck.push(j); continue; }
+        // The pixel beside a fleck is its soft edge; the product's own colour starts one further in.
+        const k = Math.max(0, Math.min(n - 1, 2 * j - i)), p = (subjectAlpha[k]! >= 128 && !step[k] ? k : j) * 4;
+        touching += 1;
+        for (let c = 0; c < 3; c += 1) product[c]! += SRGB8_TO_LINEAR[rgba[p + c]!]!;
+      }
+    }
+    if (depth > FLECK_DEPTH || !touching) continue;
+    reads(seed);
+    let contrast = 0;
+    for (let c = 0; c < 3; c += 1) contrast += (product[c]! / touching - SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(bPix[c]!)))]!) ** 2;
+    if (contrast < FLECK_MIN_CONTRAST) continue;
+    flecks ??= new Uint8Array(n);
+    for (const i of fleck) flecks[i] = depth > rimDepth ? 2 : 1;
+  }
+  return flecks;
+}
+
 /** True when an sRGB8 pixel is the linear backdrop brightened in its own colour, as a sharpening halo is. */
 function isBackdropHalo(rgba: Uint8Array, p: number, bgLin: Float64Array): boolean {
   let gMin = Infinity, gMax = -Infinity;
@@ -598,6 +678,29 @@ const COMPASS_DIRS = [
 const BODY_ALTERED_LEVELS = 16, BODY_ALTERED_SHARE = 0.005;
 
 /**
+ * Takes recognised gaps out of the matte where the new background differs from the old one, so a gap's rim is measured
+ * and unmixed like the outline's. Elsewhere the gap already shows the new background and the matte stays as it is.
+ */
+function openGaps(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, alpha: Float32Array, foreground: Uint8Array,
+  gaps: Uint8Array, glassModified: Uint8Array | null, sweep: StudioSweepField, targetLin: readonly [number, number, number]): Uint8Array {
+  const out = subjectAlpha.slice(), bPix = new Float64Array(3);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    if (!gaps[i]) continue;
+    sampleSweepAt(sweep, Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width)),
+      Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height)), bPix);
+    let change = 0;
+    for (let c = 0; c < 3; c += 1) change += (SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(bPix[c]!)))]! - targetLin[c]!) ** 2;
+    if (change < RIM_HALO_MIN_BACKDROP_CHANGE) continue;
+    if (gaps[i] === 2) { out[i] = 0; alpha[i] = 0; continue; }
+    // The soft edge around the gap goes back to the photo's own pixels, for the rim step to unmix.
+    for (let c = 0; c < 3; c += 1) foreground[i * 4 + c] = rgba[i * 4 + c]!;
+    if (glassModified) glassModified[i] = 0;
+  }
+  return out;
+}
+
+/**
  * Unmixes background colour spill across soft cutout edges in linear light and normalizes
  * pure backdrop transmission inside clear glass when a studio-sweep model is available.
  */
@@ -615,7 +718,8 @@ export function decontaminateSubjectForeground(input: {
   readonly preserveOpaqueInterior?: boolean;
   readonly glassBodyOnlyWhenRecognised?: boolean;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean } {
-  const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
+  const { width, height, rgba, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
+  let subjectAlpha = input.subjectAlpha;
   const n = width * height;
   if (rgba.length !== n * 4 || subjectAlpha.length !== n) {
     throw new RangeError('Source RGBA and subjectAlpha dimensions do not match.');
@@ -759,6 +863,14 @@ export function decontaminateSubjectForeground(input: {
   let rimLowered: Uint8Array | null = null;
   if (!interiorMatte && !refractiveTrimap) {
     const rimDepth = subjectRimDepth(width, height), rimLimitSq = rimDepth * rimDepth;
+    const flecks = sweep && !input.sourceHasStraightAlpha
+      ? findBackdropFlecks(width, height, rgba, subjectAlpha, sweep, targetLin, rimDepth, subjectBox) : null;
+    if (flecks) {
+      subjectAlpha = subjectAlpha.slice();
+      for (let i = 0; i < n; i += 1) if (flecks[i]) { alpha[i] = 0; if (flecks[i] === 2) subjectAlpha[i] = 0; }
+      rimLowered = flecks;
+    }
+    if (enclosedBackdrop && sweep) subjectAlpha = openGaps(width, height, rgba, subjectAlpha, alpha, foreground, enclosedBackdrop, glassModified, sweep, targetLin);
     reach = search + Math.ceil(rimDepth);
     const depthSq = subjectRimDepthSq(width, height, subjectAlpha, rimDepth, subjectBox);
     const rim: number[] = [], measured: number[] = [];
@@ -772,7 +884,7 @@ export function decontaminateSubjectForeground(input: {
         const slot = rim.push(i) - 1;
         measured[slot] = alpha[i]!;
         // The product colour comes from behind the band and the backdrop colour from outside the matte.
-        let core = -1, bestCore = Infinity, bg = -1, bestBg = Infinity, bgDir = 0;
+        let core = -1, bestCore = Infinity, bg = -1, bestBg = Infinity, bgDir = 0, middle = -1, middleDepth = depthSq[i]!;
         for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
           const [ux, uy] = COMPASS_DIRS[dIdx]!;
           const stepSq = ux * ux + uy * uy;
@@ -783,9 +895,13 @@ export function decontaminateSubjectForeground(input: {
             if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
             const j = ny * width + nx, sa = subjectAlpha[j]!;
             if (sa === 255 && depthSq[j]! > rimLimitSq) { if (d < bestCore) { bestCore = d; core = j; } }
+            else if (sa === 255 && d <= rimLimitSq && depthSq[j]! > middleDepth) { middleDepth = depthSq[j]!; middle = j; }
             else if (sa === 0 && d < bestBg) { bestBg = d; bg = j; bgDir = dIdx; }
           }
         }
+        // A leg or rail thinner than two rims has no pixel behind the band; its own middle is the product colour.
+        const thin = core < 0;
+        if (thin) core = middle;
         if (core < 0 || (bg < 0 && !sweep)) continue;
         // The first pixel outside a matte is often itself a blend; read the backdrop up to two pixels further out.
         for (let extra = 0; bg >= 0 && extra < 2; extra += 1) {
@@ -812,7 +928,7 @@ export function decontaminateSubjectForeground(input: {
         }
         // Backdrop left on a rim cannot be seen against a new background of the same colour, and
         // those photos keep the matte's coverage exactly.
-        if (visible <= RIM_MIN_BACKDROP_CHANGE) continue;
+        if (visible <= RIM_MIN_BACKDROP_CHANGE || (thin && visible < RIM_HALO_MIN_BACKDROP_CHANGE)) continue;
         // A sharpened photo rings: just outside a dark product the backdrop is brighter than itself.
         // That halo is the backdrop, so it gets no coverage, however far it sits off the mix line.
         if (visible >= RIM_HALO_MIN_BACKDROP_CHANGE && contrast > RIM_MIN_CONTRAST && projection < 0 && isBackdropHalo(rgba, i * 4, bgArr)) {
@@ -822,7 +938,8 @@ export function decontaminateSubjectForeground(input: {
         if (glass) continue;
         // Only a pixel that reads as a mix of the local product and backdrop colours is re-measured;
         // a rim with a colour of its own (a highlight, a label edge) keeps the matte's coverage.
-        if (contrast <= RIM_MIN_CONTRAST || residual - projection * projection / contrast >= RIM_MAX_RESIDUAL) continue;
+        const limit = visible >= RIM_HALO_MIN_BACKDROP_CHANGE ? Math.max(RIM_MAX_RESIDUAL, (depthSq[i] === 1 ? RIM_OUTERMOST_RESIDUAL_SHARE : RIM_MAX_RESIDUAL_SHARE) * contrast) : RIM_MAX_RESIDUAL;
+        if (contrast <= RIM_MIN_CONTRAST || residual - projection * projection / contrast >= limit) continue;
         measured[slot] = Math.min(measured[slot]!, Math.max(0, Math.min(1, projection / contrast)));
       }
     }
@@ -1334,11 +1451,49 @@ export function addSubjectContactShadow(
 const ENCLOSED_BACKDROP_CONTRAST = 0.75;
 /** Share of a patch's surround that may lie outside the outline before it stops counting as enclosed. */
 const ENCLOSED_BACKDROP_OPEN = 0.1;
+/**
+ * Least share of the product one patch must cover to be a gap. Name plates, stickers and polished glints match a white
+ * backdrop as well as a real gap does, so colour cannot tell them apart; across 141 catalogue photos they cover at most
+ * 0.43% of the product each, and gaps at least 2.9%. A smaller patch keeps its own pixels on every background.
+ */
+export const ENCLOSED_GAP_MIN_SHARE = 0.01;
+/**
+ * Most of a patch's area that may be loose islands inside it. Nothing hangs free in a real gap, so a patch with more is
+ * a printed surface (a label or banner with lettering) and keeps its own pixels; dust and JPEG noise stay under this.
+ */
+const ENCLOSED_GAP_MAX_ISLANDS = 0.01;
+
+/** Pixels of other colours that `patch` surrounds completely. */
+function islandsWithin(width: number, height: number, patch: (i: number) => boolean): number[] {
+  let x0 = width, x1 = -1, y0 = height, y1 = -1;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (patch(y * width + x)) {
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  // The box is grown by one pixel, so everything outside the patch joins up around it.
+  const w = x1 - x0 + 3, h = y1 - y0 + 3, reached = new Uint8Array(w * h), stack = [0];
+  reached[0] = 1;
+  while (stack.length) {
+    const i = stack.pop()!, x = i % w, y = (i - x) / w;
+    for (const [dx, dy] of COMPASS_DIRS) {
+      const nx = x + dx, ny = y + dy, j = ny * w + nx;
+      if (nx < 0 || nx >= w || ny < 0 || ny >= h || reached[j]) continue;
+      if (nx > 0 && nx < w - 1 && ny > 0 && ny < h - 1 && patch((y0 + ny - 1) * width + x0 + nx - 1)) continue;
+      reached[j] = 1; stack.push(j);
+    }
+  }
+  const islands: number[] = [];
+  for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) {
+    const i = y * width + x;
+    if (!reached[(y - y0 + 1) * w + x - x0 + 1] && !patch(i)) islands.push(i);
+  }
+  return islands;
+}
 
 /**
  * Finds backdrop seen through a gap the outline closed over: a mug's handle, the loop of a strap. Such a patch
  * matches the measured backdrop closely and is ringed by product that plainly does not. A pale product on a pale
  * backdrop fails the second test (its surround is nearly the backdrop colour too), so its body is never marked.
+ * A patch too small to be a gap is part of the product: the outline step already opens the small holes it is sure of.
  */
 export function findEnclosedBackdrop(input: {
   readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray;
@@ -1363,6 +1518,7 @@ export function findEnclosedBackdrop(input: {
   // rows and weights are read once per row.
   // Fast path: a sweep cell's colour is computed once per sweep row (by the same expression) and reused.
   const cellRow = frameFastPaths ? new Int32Array(sweep.width).fill(-1) : null, cellB = new Float64Array(frameFastPaths ? sweep.width * 3 : 0);
+  let productArea = 0;
   if (cellRow) decontamFastPathCalls.enclosedCellCache += 1;
   for (let y = box.y0; y <= box.y1; y += 1) {
     const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * syScale));
@@ -1371,6 +1527,7 @@ export function findEnclosedBackdrop(input: {
     for (let x = box.x0; x <= box.x1; x += 1) {
       const i = row + x;
       if (subjectAlpha[i]! < 200) continue;
+      productArea += 1;
       const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale));
       let d = 0;
       if (cellRow) {
@@ -1422,9 +1579,10 @@ export function findEnclosedBackdrop(input: {
     }
   }
   if (!labels) return null;
-  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1);
+  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1), size = new Uint32Array(labels + 1);
   for (let head = 0; head < tail; head += 1) {
     const i = queue[head]!, step = dist[i]!;
+    if (step === 0) size[label[i]!]! += 1;
     if (step === reach) {
       ring[label[i]!]! += 1;
       if (diff[i] === 255) open[label[i]!]! += 1;
@@ -1437,14 +1595,24 @@ export function findEnclosedBackdrop(input: {
     if (i >= ww && dist[i - ww] === 255) { dist[i - ww] = next; label[i - ww] = l; queue[tail++] = i - ww; }
     if (i + ww < wn && dist[i + ww] === 255) { dist[i + ww] = next; label[i + ww] = l; queue[tail++] = i + ww; }
   }
+  const gap = new Uint8Array(labels + 1);
+  for (let l = 1; l <= labels; l += 1) {
+    const ringed = ring[l]! > 0 && size[l]! >= productArea * ENCLOSED_GAP_MIN_SHARE && open[l]! <= ring[l]! * ENCLOSED_BACKDROP_OPEN
+      && product[l]! >= ring[l]! * ENCLOSED_BACKDROP_CONTRAST;
+    if (!ringed) continue;
+    const islands = islandsWithin(ww, wn / ww, i => label[i] === l && dist[i] === 0);
+    if (islands.length > size[l]! * ENCLOSED_GAP_MAX_ISLANDS) continue;
+    gap[l] = 1;
+    // The few that are left are noise, so they are gap as well.
+    for (const i of islands) { label[i] = l; dist[i] = 0; }
+  }
   let enclosed = null as Uint8Array | null;
   for (let i = 0; i < wn; i += 1) {
     const l = label[i]!;
-    if (!l || dist[i] === 255 || !ring[l]) continue;
-    if (open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
+    if (!l || dist[i] === 255 || !gap[l]) continue;
     enclosed ??= new Uint8Array(width * height);
     const x = i % ww;
-    enclosed[(i - x) / ww * width + wy0 * width + wx0 + x] = 1;
+    enclosed[(i - x) / ww * width + wy0 * width + wx0 + x] = dist[i] === 0 ? 2 : 1;
   }
   return enclosed;
 }
@@ -1878,6 +2046,6 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
 /** Test hook: the private helpers the frame render calls, so a test can hold a reference copy of the render itself. */
 export const frameRenderHelpersForTest = {
   applyShadowToBackground, carryShadeUnderSoftEdge, filterKeptStudioShadowField, keptShadeWeight, lumaDropAgainstSweep,
-  measureAgainstSweep, sampleSweepAt, squaredDistanceLean, decontamFastPathCalls, coverageBounds, nearOutsideWithin,
+  findBackdropFlecks, islandsWithin, measureAgainstSweep, openGaps, sampleSweepAt, squaredDistanceLean, decontamFastPathCalls, coverageBounds, nearOutsideWithin,
   frameBoxCalls, nearestSiteInBox, squaredDistanceInBox, squaredDistanceInGrownBox, reachBounds,
 } as const;

@@ -34,12 +34,22 @@ describe.each([['white', 255, 190], ['grey', 200, 110], ['dark', 40, 140]] as co
   it.each([
     ['a round opening', [disc(80.3, 60.2, 2.6)]],
     ['a lattice opening', [diamond(80.3, 60.2, 3.2)]],
-    ['a plate beside a round opening', [plate(60.2, 60.4, 5, 3), disc(100.3, 60.2, 2.6)]],
-    ['more plates than a small repair', Array.from({ length: 4 }, (_, i) => plate(40.2 + i * 25, 60.4, 9, 4))],
+    ['a rectangular gap too large to be a plate', [plate(120, 120, 30, 20)]],
   ])('changes nothing for %s', (_name2, patches) => {
     const { rgba, alpha } = scene(patches, backdrop, body);
     expect(subjectMatteInteriorHoleFraction(W, H, alpha, rgba)).toBeGreaterThan(0);
     expect(restorePunchedLabels(W, H, alpha, rgba)).toBeNull();
+  });
+
+  it('gives back every plate of a bank of doors', () => {
+    const { rgba, alpha } = scene(Array.from({ length: 4 }, (_, i) => plate(40.2 + i * 25, 60.4, 9, 4)), backdrop, body);
+    expect(subjectMatteInteriorHoleFraction(W, H, restorePunchedLabels(W, H, alpha, rgba)!, rgba)).toBe(0);
+  });
+
+  it('gives back a plate and leaves the round opening beside it open', () => {
+    const { rgba, alpha } = scene([plate(60.2, 60.4, 5, 3), disc(100.3, 60.2, 2.6)], backdrop, body);
+    const restored = restorePunchedLabels(W, H, alpha, rgba)!;
+    expect([restored[60 * W + 60], restored[60 * W + 100]]).toEqual([255, 0]);
   });
 
   it('changes nothing for a gap beside the exterior, which the matte closing pinched off', () => {

@@ -370,11 +370,8 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (!reason && clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   const assess = route === STUDIO_GLASS_SUBJECT_ROUTE ? assessSubjectMattePlacementV1 : assessSubjectMatteConfidenceV1;
   const unreliable = (subjectAlpha: Uint8Array) => assess({ width, height, rgba, subjectAlpha, method, hasFace: false }) === 'low';
-  if (!reason && !hasAlpha && unreliable(alpha)) {
-    const restored = route === 'plain-background' ? restorePunchedLabels(width, height, alpha, rgba) : null;
-    if (restored && !unreliable(restored)) alpha = restored;
-    else reason = 'not-separated';
-  }
+  if (!reason && route === 'plain-background') alpha = restorePunchedLabels(width, height, alpha, rgba) ?? alpha;
+  if (!reason && !hasAlpha && unreliable(alpha)) reason = 'not-separated';
   if (!reason && !clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   let full: Uint8Array | null = null;
   if (!reason) {

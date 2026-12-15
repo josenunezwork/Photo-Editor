@@ -1,8 +1,8 @@
 // Guards the allocation-free `findEnclosedBackdrop` (explicit neighbour checks, one Int32 plane for queue and stack,
-// sweep rows read once per row): its mask must equal, byte for byte, the pre-change search kept below as the reference.
+// sweep rows read once per row): its mask must equal, byte for byte, the plain search kept below as the reference, which follows later rule changes.
 import { describe, expect, it } from 'vitest';
 import { estimateStudioSweepField, sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { findEnclosedBackdrop } from './subjectBackgroundFill';
+import { ENCLOSED_GAP_MIN_SHARE, findEnclosedBackdrop, frameRenderHelpersForTest } from './subjectBackgroundFill';
 
 const ENCLOSED_BACKDROP_CONTRAST = 0.75;
 const ENCLOSED_BACKDROP_OPEN = 0.1;
@@ -51,7 +51,9 @@ function referenceEnclosedBackdrop(input: {
     }
   }
   if (!labels) return null;
-  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1);
+  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1), size = new Uint32Array(labels + 1);
+  const productArea = subjectAlpha.reduce((sum, a) => sum + (a >= 200 ? 1 : 0), 0);
+  for (let i = 0; i < tail; i += 1) size[label[queue[i]!]!]! += 1;
   for (let head = 0; head < tail; head += 1) {
     const i = queue[head]!, step = dist[i]!;
     if (step === reach) {
@@ -69,13 +71,21 @@ function referenceEnclosedBackdrop(input: {
     }
   }
   // `diff` is not read again, so the result mask reuses it instead of a fifth plane.
+  const gap = new Uint8Array(labels + 1);
+  for (let l = 1; l <= labels; l += 1) {
+    if (!ring[l] || size[l]! < productArea * ENCLOSED_GAP_MIN_SHARE || open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN
+      || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
+    const islands = frameRenderHelpersForTest.islandsWithin(width, height, i => label[i] === l && dist[i] === 0);
+    if (islands.length > size[l]! * 0.01) continue;
+    gap[l] = 1;
+    for (const i of islands) { label[i] = l; dist[i] = 0; }
+  }
   const enclosed = diff.fill(0);
   let any = false;
   for (let i = 0; i < n; i += 1) {
     const l = label[i]!;
-    if (!l || dist[i] === 255 || !ring[l]) continue;
-    if (open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
-    enclosed[i] = 1;
+    if (!l || dist[i] === 255 || !gap[l]) continue;
+    enclosed[i] = dist[i] === 0 ? 2 : 1;
     any = true;
   }
   return any ? enclosed : null;

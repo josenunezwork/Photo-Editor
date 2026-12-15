@@ -3,8 +3,9 @@
   "files": [
     "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts",
     "src/lib/automation/generalImage/methodLocalFraming.ts",
-    "src/lib/automation/generalImage/methodLocalSubject.ts"
+    "src/lib/automation/generalImage/methodLocalSubject.ts",
+    "src/lib/selection/subjectBackgroundFill.ts"
   ],
   "kind": "identity-change",
-  "reason": "On plain backdrops a Look now leaves compression specks and hairlines out of the outline, gives back tiny name plates the cut-out punched out, and its position and fill checks measure the visible product. Some photos that landed off centre are centred, some held photos finish, and a photo whose product is off centre because of specks is held instead of passed."
+  "reason": "On plain backdrops a Look now leaves compression specks and hairlines out of the outline, gives back tiny name plates the cut-out punched out, and its position and fill checks measure the visible product. Some photos that landed off centre are centred, some held photos finish, and a photo whose product is off centre because of specks is held instead of passed. Name plates and white printed areas keep their own pixels on every background, gaps the outline missed show the new background up to their edge, and old backdrop left in edge pixels is cleared where the new background would show it."
 }
