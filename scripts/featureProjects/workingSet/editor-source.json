@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ab17ca94e1ae778a1eed2fb7aad9cfe6284fa90a",
-  "editorRevision": "ab17ca94e1ae778a1eed2fb7aad9cfe6284fa90a",
+  "qualifiedBase": "636410b876f9f00b8defacfb0d1ec020d9a42c26",
+  "editorRevision": "636410b876f9f00b8defacfb0d1ec020d9a42c26",
   "files": [
     {
       "path": "index.html",
@@ -16491,8 +16491,8 @@
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
-      "sha256": "fcc5b47ab3c4429a3d79a42326b14b228e0ec04a1c704a4543151ac54f6aed79",
-      "bytes": 132450
+      "sha256": "bfda2383d9f1c50e0153f3ee7d9539aa8df58bdc4c8ba0ae2b19c5491e54ba08",
+      "bytes": 134448
     },
     {
       "path": "src/ui/panels/ChannelsPanel.tsx",
@@ -16501,8 +16501,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "05fc7107ad859bfc0f96f81a6c5cc31c4bb03ac46750434c483a1f6ea89a238b",
-      "bytes": 92207
+      "sha256": "a53f570ef5527f6ead86d851eaa8f6e287d2da7854a19db9be3eaaeeee3bf29f",
+      "bytes": 92265
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -16581,8 +16581,8 @@
     },
     {
       "path": "src/ui/panels/NavigatorViewMemory.tsx",
-      "sha256": "e1a3cbb8442d87979f33dcd33f79e5345ca6bd0df6bc898877a6b0ce3fc423d5",
-      "bytes": 4214
+      "sha256": "2a9dc06f9e857235d8ea5485166962c54184731aee5e92f121a369e9a9b4162a",
+      "bytes": 4296
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
@@ -16786,8 +16786,8 @@
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/GradientRampReview.tsx",
-      "sha256": "3b4e221773f5383b7ece9673e5ca7e7812ce367142e10ad849d0ad401ba59877",
-      "bytes": 17626
+      "sha256": "735a22737c6f6ee9278807412583156398bb364f514dccdcfe7cf62e8fcad6ec",
+      "bytes": 15028
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/gradientRampReviewCopy.ts",
@@ -16881,8 +16881,8 @@
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/LayerClippingWorkspace.tsx",
-      "sha256": "280c133cfffad7e2e0b237eaf7ac8b4a879b37262a913b59d78b8e125b50fc00",
-      "bytes": 12270
+      "sha256": "66801834ed86f7a99f6ccad5ef61328d8be360264c06623e33d2500c0d511b1f",
+      "bytes": 10370
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/layerClippingReviewCopy.ts",
@@ -16911,8 +16911,8 @@
     },
     {
       "path": "src/ui/panels/layer-naming-lazy/LayerNamingWorkspace.tsx",
-      "sha256": "1917a69f7444cab18063e1c173ae4c5e2b5739bcfc0aa4f4de445bdfb96b47ec",
-      "bytes": 10234
+      "sha256": "e608cb02586d8af25a54e8cf10891de73b7648525eeff7c084b8036189df45d5",
+      "bytes": 8300
     },
     {
       "path": "src/ui/panels/layer-naming-lazy/layerNamingCopy.ts",
@@ -17066,8 +17066,8 @@
     },
     {
       "path": "src/ui/panels/navigatorViewMemoryCopy.ts",
-      "sha256": "75c813c08c4d3708c497c09fdb5ac434ff977016f92b4134da1c04d09bf3ed77",
-      "bytes": 2184
+      "sha256": "c0fcb4ece0307da45e5e7660d1e5ee3a77658ec30a53bf9810990eaae8747cfc",
+      "bytes": 2244
     },
     {
       "path": "src/ui/panels/navigatorViewMemoryModel.ts",
@@ -17636,8 +17636,8 @@
     },
     {
       "path": "src/ui/primitives/Dialog.tsx",
-      "sha256": "89fccd97892a46dec3c92d71027f82c7691cd120bce98d759a760906b6462cc4",
-      "bytes": 12345
+      "sha256": "f804adf6f6688957a3cb0d395d03248bcba73d0ac7ca8bd0b381027635e81d83",
+      "bytes": 12520
     },
     {
       "path": "src/ui/primitives/DraftNumberInput.tsx",
@@ -19586,8 +19586,8 @@
     },
     {
       "path": "src/ui/projects/source-recovery-lazy/ProjectSourceRecoveryBody.tsx",
-      "sha256": "340b3d1aad9e3e6c48b0f3fa80bf976729e9c20ac638aacc02ca9e6a15be8d45",
-      "bytes": 3509
+      "sha256": "ed68ef8083a8e78fa1dd2c9effe6f8dd2b250766fe002311ab0b8807957f108a",
+      "bytes": 4912
     },
     {
       "path": "src/ui/projects/source-recovery-lazy/sourceRecoveryCoordinator.ts",
@@ -19596,8 +19596,8 @@
     },
     {
       "path": "src/ui/projects/source-recovery-lazy/sourceRecoveryCopy.ts",
-      "sha256": "7fc4192bad87a6edb6105fa50a8b9045b7a4d2c29f363772a3039eb91774c34a",
-      "bytes": 2568
+      "sha256": "5c24e7adc39af62992d3be422abe84897cfb5ed6ac9fa673b719934944900bed",
+      "bytes": 2639
     },
     {
       "path": "src/ui/projects/source-recovery-lazy/sourceRecoveryModel.ts",

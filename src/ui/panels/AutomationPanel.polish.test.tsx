@@ -78,4 +78,19 @@ describe('AutomationPanel polish', () => {
     expect(labels).toEqual(['Recipe files', 'Plan jobs', 'Test and bridge', 'Agent commands', 'Prompts and docs']);
     expect(screen.getByLabelText('Automation agent command')).toBeTruthy();
   });
+
+  it('gives the four recipe file buttons visible labels that start their accessible names', () => {
+    // WCAG 2.5.3 Label in Name: the name a voice-control user says is the text they see.
+    for (const visible of ['Copy JSON', 'Download JSON', 'Download manifest', 'Download playbook']) {
+      const button = screen.getByRole('button', { name: new RegExp('^' + visible) });
+      expect(button.textContent).toBe(visible);
+      expect((button.getAttribute('aria-label') ?? visible).startsWith(visible)).toBe(true);
+    }
+    const buttons = [...document.querySelectorAll<HTMLElement>('[data-automation-recipe-file]')];
+    expect(buttons.length).toBe(4);
+    for (const button of buttons) {
+      const name = button.getAttribute('aria-label') ?? button.textContent ?? '';
+      expect(name.startsWith(button.textContent ?? '')).toBe(true);
+    }
+  });
 });

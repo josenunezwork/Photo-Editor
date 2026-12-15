@@ -16,6 +16,8 @@ import {
   DialogStatRow,
   type DialogChoice,
 } from './dialogParts';
+import { Dialog } from './Dialog';
+import { TooltipProvider } from './Tooltip';
 
 afterEach(cleanup);
 
@@ -176,5 +178,31 @@ describe('DialogStatRow', () => {
     const values = screen.getAllByRole('definition').map((value) => value.textContent);
     expect(terms).toEqual(['Exported', 'Skipped']);
     expect(values).toEqual(['6', '1']);
+  });
+});
+
+describe('Dialog subtitleTitle', () => {
+  const renderDialog = (subtitleTitle?: string, description?: string) =>
+    render(
+      <TooltipProvider>
+        <Dialog {...(description ? { description } : {})} onOpenChange={() => {}} open subtitle="A very long document name · 3 layers" {...(subtitleTitle ? { subtitleTitle } : {})} title="Name layers">
+          <p>Body</p>
+        </Dialog>
+      </TooltipProvider>,
+    );
+
+  it('puts the full text on the subtitle as a hover title', () => {
+    renderDialog('A very long document name that is cut short · 3 layers');
+    expect(screen.getByText('A very long document name · 3 layers').getAttribute('title')).toBe('A very long document name that is cut short · 3 layers');
+  });
+
+  it('also titles the subtitle when a description is present', () => {
+    renderDialog('Full name', 'Some description');
+    expect(screen.getByText('A very long document name · 3 layers').getAttribute('title')).toBe('Full name');
+  });
+
+  it('adds no title when the prop is not given', () => {
+    renderDialog();
+    expect(screen.getByText('A very long document name · 3 layers').hasAttribute('title')).toBe(false);
   });
 });
