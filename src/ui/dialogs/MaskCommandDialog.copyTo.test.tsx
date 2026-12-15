@@ -45,3 +45,10 @@ it('disables the destination select when no layer can receive the mask', () => {
   fireEvent.keyDown(trigger, { key: 'ArrowDown' });
   expect(screen.queryByRole('listbox')).toBeNull();
 });
+
+it('names each destination option by its full layer name for assistive technology', () => {
+  const long = ['Product shot front view with shadow v1', 'Product shot front view with shadow v2'];
+  open(['Source', ...long]);
+  fireEvent.keyDown(screen.getByRole('combobox', { name: COPY.destination }), { key: 'ArrowDown' });
+  for (const name of long) expect(screen.getByRole('option', { name: new RegExp(name) })).toBeTruthy();
+});
