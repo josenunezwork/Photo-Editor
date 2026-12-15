@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e4cd531c5d8b776a6e0b5ac31875e61cb152430d",
-  "editorRevision": "e4cd531c5d8b776a6e0b5ac31875e61cb152430d",
+  "qualifiedBase": "0a925678799634f7ea6429ca46d21a223bbcf804",
+  "editorRevision": "0a925678799634f7ea6429ca46d21a223bbcf804",
   "files": [
     {
       "path": "index.html",
@@ -13861,8 +13861,8 @@
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
-      "sha256": "c479813715479b0c412b211fe6362b83bb640fb7e04883555c2b4df38f169db1",
-      "bytes": 2063
+      "sha256": "735145dec49252d05321597fcac04413d9ea3fa009fefaccc8ed7451d8b21e46",
+      "bytes": 2221
     },
     {
       "path": "src/ui/canvas/SelectionRefinementMount.tsx",
@@ -14196,18 +14196,18 @@
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/OpenDocumentCloseReview.tsx",
-      "sha256": "633ea4933fc592da24834c2c80606bf5ccea1f5199b9a58bb9569bfd2d7edf43",
-      "bytes": 10247
+      "sha256": "5a11595e4aa1bf0474f96b13287f27380ad3ff14818ef404e0c2fec8e03991d5",
+      "bytes": 22869
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/documentCloseReviewCopy.ts",
-      "sha256": "747131f0c95e42a9aaf0d0a3f4fbcad2eb72648253f8aee1383db99410cfae37",
-      "bytes": 4308
+      "sha256": "d132dcc38b3c33ae8d0cc79ee9f650a173ba450cbe4b2b743268533e08a3c369",
+      "bytes": 5549
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/documentCloseReviewModel.ts",
-      "sha256": "5dbb5aae3238113c6f22c186627362344c38ccbe688ea4debd418e0b046e8a6d",
-      "bytes": 7738
+      "sha256": "02996833fdb73ac4d980868600d8af723ded0666e43d4e98d331f78eaa9cd1ca",
+      "bytes": 7814
     },
     {
       "path": "src/ui/canvas/document-close-review-lazy/useOpenDocumentCloseReview.ts",
