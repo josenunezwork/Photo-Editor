@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "42c2b877a2e0be320f7dce891409b2739c11a372",
-  "editorRevision": "42c2b877a2e0be320f7dce891409b2739c11a372",
+  "qualifiedBase": "7b2f4a9ed9a5fd7f3ee10d63d661b25f3adeeb06",
+  "editorRevision": "7b2f4a9ed9a5fd7f3ee10d63d661b25f3adeeb06",
   "files": [
     {
       "path": "index.html",
@@ -14656,8 +14656,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
-      "sha256": "55b9986e03aa727416f469bac9bdca6eb4cdfbd2150a6c515660de3b320607a8",
-      "bytes": 20899
+      "sha256": "d6ad3abd2b4a0964cbc8d1524718d98188cf9335ea102bf8997d1bf98d4094bd",
+      "bytes": 21914
     },
     {
       "path": "src/ui/canvas/overlay/PerfHud.tsx",
@@ -16226,8 +16226,8 @@
     },
     {
       "path": "src/ui/layout/LayerTransformFields.tsx",
-      "sha256": "9072df6bf4da7dd7af6dccf5f329066b4c42af678a501faa746d22e67b2a0d28",
-      "bytes": 8354
+      "sha256": "948e63e2aebc6c835cbe833691f00330aab3a0f243cb11129ca07a361a43cd80",
+      "bytes": 8640
     },
     {
       "path": "src/ui/layout/LayerTransformNumberInput.tsx",
@@ -16276,8 +16276,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "800cdbe0b5a306f0a76a6692a4d4bb4c90f473ef1f325a1da29907fbcc1d56fa",
-      "bytes": 114572
+      "sha256": "0ca6d82d306d5028b9b7b76cee507f08fb06d78276d50209b47c611aebd80981",
+      "bytes": 115208
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
