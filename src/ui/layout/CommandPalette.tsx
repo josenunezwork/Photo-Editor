@@ -53,6 +53,8 @@ import {
 } from '@/lib/shell/favoriteCommands';
 import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { Tooltip } from '@/ui/primitives';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { initialCommandPaletteNavigation, inspectedCommandPaletteNavigation, reconcileCommandPaletteNavigation } from './commandPaletteNavigation';
@@ -527,7 +529,7 @@ export function CommandPalette({
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
           aria-label={ASK_ENTRY_COPY.searchTitle}
-          className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
+          className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
           data-gimpshop-focus-layer="true"
           onEscapeKeyDown={(event) => {
             if (event.isComposing || composingRef.current || event.keyCode === 229) {
@@ -563,7 +565,7 @@ export function CommandPalette({
             {commandSearchDescription(__AGENT_RUNS__)}
           </DialogPrimitive.Description>
 
-          <div className="flex items-center gap-2 border-b border-border bg-panel-raised px-3">
+          <div className="flex items-center gap-2 border-b border-hairline px-3">
             <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
             <input
               aria-activedescendant={listRendered && activeIndex >= 0 ? `command-option-${activeIndex}` : undefined}
@@ -601,7 +603,7 @@ export function CommandPalette({
                 aria-hidden={hasQuery ? undefined : true}
                 aria-label={hasQuery ? clearMeta.ariaLabel : undefined}
                 className={clsx(
-                  'focus-ring grid h-7 w-7 shrink-0 place-items-center rounded border border-transparent text-muted transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary',
+                  'focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
                   !hasQuery && 'invisible pointer-events-none',
                 )}
                 onClick={() => {
@@ -616,13 +618,13 @@ export function CommandPalette({
                 <CircleX aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             </Tooltip>
-            <kbd className="numeric hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] text-muted sm:block">
+            <kbd className="numeric hidden rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted sm:block">
               Esc
             </kbd>
             <Tooltip content={closeMeta.tooltip} side="bottom">
               <DialogPrimitive.Close
                 aria-label={closeMeta.ariaLabel}
-                className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded border border-border text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                 type="button"
               >
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
@@ -630,23 +632,23 @@ export function CommandPalette({
             </Tooltip>
           </div>
 
-          {askDraftFailure ? <p role="status" className="border-b border-border px-3 py-2 text-[12px] leading-5 text-primary">{askDraftFailure}</p> : null}
+          {askDraftFailure ? <p role="status" className="border-b border-hairline px-3 py-2 text-[12px] leading-5 text-primary">{askDraftFailure}</p> : null}
 
           {selectionMissing ? (
-            <p className="border-b border-border px-3 py-2 text-[12px] leading-5 text-primary" data-command-palette-selection-missing="true">
+            <p className="border-b border-hairline px-3 py-2 text-[12px] leading-5 text-primary" data-command-palette-selection-missing="true">
               {missingSelectionNotice}
             </p>
           ) : null}
 
           {previousSearch && !hasQuery && groupFilter === null && !resumedSearch ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-3 py-2">
               <div className="min-w-0 flex-1 text-[11px] text-secondary">
                 <p>{COMMAND_PALETTE_CONTINUITY_COPY.previousSearch}</p>
                 <p className="max-h-20 overflow-y-auto break-words text-primary">{previousSearch.query || COMMAND_PALETTE_CONTINUITY_COPY.emptyQuery}</p>
                 {previousSearch.group !== null ? <p className="break-words">{COMMAND_PALETTE_CONTINUITY_COPY.previousScope(previousSearch.group)}</p> : null}
               </div>
               <button
-                className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
                   searchIntentRef.current = true;
                   setResumedSearch(true);
@@ -661,7 +663,7 @@ export function CommandPalette({
                 {COMMAND_PALETTE_CONTINUITY_COPY.resume}
               </button>
               <button
-                className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
                   inputRef.current?.focus();
                   setPreviousSearch(null);
@@ -688,7 +690,7 @@ export function CommandPalette({
                     : showFreshCanvasHome
                       ? 'Fresh canvas starting actions'
                       : 'Suggested next actions'}
-                  className="border-b border-border bg-panel px-3 py-3"
+                  className="border-b border-hairline px-3 py-3"
                 >
                   <div className="mb-2 flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -704,7 +706,7 @@ export function CommandPalette({
                           : 'Based on the current document. Choose one, or describe a different outcome above.'}
                       </p>
                     </div>
-                    <span className="shrink-0 rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 text-[10px] text-accent-hover">
+                    <span className="shrink-0 rounded-full bg-accent-surface px-2 py-0.5 text-[11px] text-accent">
                       {contextualSuggestions.length} ready
                     </span>
                   </div>
@@ -712,7 +714,7 @@ export function CommandPalette({
                     {contextualSuggestions.map((suggestion) => (
                       <button
                         aria-label={'Run suggested action ' + suggestion.command.title + '. ' + suggestion.rationale}
-                        className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded border border-border bg-input p-2.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover"
+                        className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-floating bg-control-fill p-2.5 text-left transition-[background,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-control-fill-hover"
                         data-contextual-command={suggestion.command.id}
                         key={suggestion.command.id}
                         onClick={() => runCommand(suggestion.command)}
@@ -725,10 +727,10 @@ export function CommandPalette({
                           <ArrowRight aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 ease-pro group-hover:translate-x-0.5 group-hover:text-accent-hover" />
                         </span>
                         <span className="mt-1 min-h-[32px] text-[11px] leading-4 text-secondary">{suggestion.rationale}</span>
-                        <span className="mt-auto flex w-full items-center justify-between gap-2 pt-2 text-[10px] text-muted">
+                        <span className="mt-auto flex w-full items-center justify-between gap-2 pt-2 text-[11px] text-muted">
                           <span className="truncate">{suggestion.command.group}</span>
                           {suggestion.command.shortcut ? (
-                            <kbd className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 leading-none">
+                            <kbd className="numeric shrink-0 rounded bg-elevated px-1 py-0.5 leading-none">
                               {shortcutGlyphLabel(suggestion.command.shortcut)}
                             </kbd>
                           ) : null}
@@ -742,10 +744,10 @@ export function CommandPalette({
           {!hasQuery && !showStarterHome && favoriteQuickActions.length > 0 ? (
             <div
               aria-label="Favorite commands"
-              className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
+              className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2"
               role="group"
             >
-              <span className="mr-1 inline-flex items-center gap-1 text-[10px] uppercase tracking-normal text-muted">
+              <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
                 <Star aria-hidden="true" className="h-3 w-3 fill-accent-hover text-accent-hover" />
                 Favorites
               </span>
@@ -755,10 +757,10 @@ export function CommandPalette({
                     aria-disabled={!command.enabled}
                     aria-label={commandPaletteFavoriteCommandAriaLabel(command)}
                     className={clsx(
-                      'focus-ring inline-flex max-w-full items-center gap-1.5 rounded border px-2 py-1 text-[11px] transition-colors duration-150 ease-pro',
+                      'focus-ring inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] transition-colors duration-150 ease-pro',
                       command.enabled
-                        ? 'border-border bg-input text-secondary hover:bg-hover hover:text-primary'
-                        : 'cursor-not-allowed border-border bg-input text-muted opacity-50',
+                        ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
+                        : 'cursor-not-allowed bg-control-fill text-muted opacity-50',
                     )}
                     data-command-palette-favorite-command={command.id}
                     onClick={() => runCommand(command)}
@@ -766,7 +768,7 @@ export function CommandPalette({
                     type="button"
                   >
                     <span className="max-w-[180px] truncate">{command.title}</span>
-                    <span className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[10px] leading-none text-muted">
+                    <span className="numeric shrink-0 text-[11px] leading-none text-muted">
                       {command.shortcut ? shortcutGlyphLabel(command.shortcut) : command.group}
                     </span>
                   </button>
@@ -778,20 +780,20 @@ export function CommandPalette({
           {!hasQuery && !showStarterHome && recentQuickActions.length > 0 ? (
             <div
               aria-label="Recent commands"
-              className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
+              className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2"
               role="group"
             >
-              <span className="mr-1 text-[10px] uppercase tracking-normal text-muted">Recent</span>
+              <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Recent</span>
               {recentQuickActions.map((item) => (
                 <Tooltip content={commandPaletteDisabledReasonLabel(item.command) ?? item.command.group} key={item.command.id} side="bottom">
                   <button
                     aria-disabled={!item.command.enabled}
                     aria-label={item.ariaLabel}
                     className={clsx(
-                      'focus-ring inline-flex max-w-full items-center gap-1.5 rounded border px-2 py-1 text-[11px] transition-colors duration-150 ease-pro',
+                      'focus-ring inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] transition-colors duration-150 ease-pro',
                       item.command.enabled
-                        ? 'border-border bg-input text-secondary hover:bg-hover hover:text-primary'
-                        : 'cursor-not-allowed border-border bg-input text-muted opacity-50',
+                        ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
+                        : 'cursor-not-allowed bg-control-fill text-muted opacity-50',
                     )}
                     data-command-palette-recent-command={item.command.id}
                     onClick={() => runCommand(item.command)}
@@ -799,7 +801,7 @@ export function CommandPalette({
                     type="button"
                   >
                     <span className="max-w-[180px] truncate">{item.command.title}</span>
-                    <span className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[10px] leading-none text-muted">
+                    <span className="numeric shrink-0 text-[11px] leading-none text-muted">
                       {item.caption}
                     </span>
                   </button>
@@ -808,7 +810,7 @@ export function CommandPalette({
               <Tooltip content="Clear recent commands" side="bottom">
                 <button
                   aria-label="Clear recent commands"
-                  className="focus-ring ml-auto inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="focus-ring ml-auto inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                   data-command-palette-clear-recent="true"
                   onClick={clearRecentQuickActions}
                   onKeyDown={(event) => event.stopPropagation()}
@@ -824,13 +826,13 @@ export function CommandPalette({
           {!hasQuery && !showStarterHome && suggestedQueries.length > 0 ? (
             <div
               aria-label="Suggested searches"
-              className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
+              className="flex flex-wrap items-center gap-1.5 border-b border-hairline px-3 py-2"
               role="group"
             >
               {suggestedQueries.map((item) => (
                 <button
                   aria-label={item.ariaLabel}
-                  className="focus-ring inline-flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="focus-ring inline-flex items-center gap-1.5 rounded-full bg-control-fill px-2.5 py-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                   data-command-palette-suggested-query={item.query}
                   key={item.query}
                   onClick={() => {
@@ -844,7 +846,7 @@ export function CommandPalette({
                   type="button"
                 >
                   <span>{item.label}</span>
-                  <span className="numeric rounded border border-border bg-panel px-1 py-0.5 text-[10px] leading-none text-muted">
+                  <span className="numeric text-[11px] leading-none text-muted">
                     {item.resultCount}
                   </span>
                 </button>
@@ -855,16 +857,16 @@ export function CommandPalette({
           ) : null}
 
           {queryInsight || groupFilter !== null ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2 text-[11px] text-secondary">
+            <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-3 py-2 text-[11px] text-secondary">
               {queryInsight ? <>
               <span className="min-w-0 truncate">
                 Best{' '}
                 <span className="font-medium text-primary">{queryInsight.primaryTitle}</span>
               </span>
-              <span className="max-w-[180px] truncate rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 leading-none text-accent-hover">
+              <span className="max-w-[180px] truncate rounded-full bg-accent-surface px-2 py-0.5 leading-none text-accent">
                 {queryInsight.matchSource}
               </span>
-              <span className="numeric rounded border border-border bg-input px-1.5 py-0.5 leading-none text-muted">
+              <span className="numeric leading-none text-muted">
                 {queryInsight.resultSummary}
               </span>
               </> : null}
@@ -874,10 +876,10 @@ export function CommandPalette({
                     aria-label={item.ariaLabel}
                     aria-pressed={item.active}
                     className={clsx(
-                      'focus-ring inline-flex max-w-[150px] items-center gap-1 truncate rounded border px-1.5 py-0.5 leading-none transition-colors duration-150 ease-pro',
+                      'focus-ring inline-flex max-w-[150px] items-center gap-1 truncate rounded-full px-2 py-1 leading-none transition-colors duration-150 ease-pro',
                       item.active
-                        ? 'border-accent-muted bg-accent-surface text-accent-hover'
-                        : 'border-border bg-input text-muted hover:bg-hover hover:text-primary',
+                        ? 'bg-accent-surface text-accent'
+                        : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
                     )}
                     data-command-palette-filter-chip={item.group ?? 'all'}
                     key={item.group ?? 'all'}
@@ -898,22 +900,27 @@ export function CommandPalette({
           ) : null}
 
           {showContextualHome ? null : !listRendered && emptyState ? (
-            <div className="px-4 py-8 text-center">
-              <p className="text-[13px] font-medium text-primary">{emptyState.title}</p>
-              <p className="mx-auto mt-1 max-w-[34ch] text-[12px] text-secondary">{emptyState.body}</p>
-              <button
-                className="focus-ring mt-3 min-h-7 rounded border border-border px-2.5 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-                onClick={() => {
-                  if (!missingGroup) setQuery('');
-                  setGroupFilter(null);
-                  resetSearchNavigation();
-                  inputRef.current?.focus();
-                }}
-                type="button"
-              >
-                {emptyState.actionLabel}
-              </button>
-            </div>
+            <DialogEmptyState
+              icon={Search}
+              message={emptyState.title}
+              action={(
+                <>
+                  <p className="mx-auto -mt-1 max-w-[34ch] text-[12px] text-secondary">{emptyState.body}</p>
+                  <button
+                    className={DIALOG_CANCEL_BUTTON_CLASS}
+                    onClick={() => {
+                      if (!missingGroup) setQuery('');
+                      setGroupFilter(null);
+                      resetSearchNavigation();
+                      inputRef.current?.focus();
+                    }}
+                    type="button"
+                  >
+                    {emptyState.actionLabel}
+                  </button>
+                </>
+              )}
+            />
           ) : (
             <div className="flex min-h-0 flex-1 overflow-y-auto p-1">
               <ul className="min-w-0 flex-1" id={LIST_ID} ref={listRef} role="listbox">
@@ -936,7 +943,7 @@ export function CommandPalette({
                       aria-selected={active}
                       className={clsx(
                         'flex min-h-9 cursor-pointer items-center rounded transition-colors duration-150 ease-pro',
-                        active && 'bg-active',
+                        active && 'bg-control-fill',
                       )}
                       data-active={active}
                       data-command-palette-agent-offer="true"
@@ -982,7 +989,7 @@ export function CommandPalette({
                         )}
                         <span className="flex max-w-[300px] shrink-0 items-center gap-2">
                           <span
-                            className="max-w-[126px] truncate rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 text-[10px] leading-none text-accent-hover"
+                            className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent"
                             data-command-palette-row-effect={agentOfferServed ? 'draft' : undefined}
                           >
                             {agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.draft : ASK_ENTRY_COPY.draftOnly}
@@ -1001,7 +1008,7 @@ export function CommandPalette({
                     aria-selected={active}
                     className={clsx(
                       'flex min-h-9 items-center rounded transition-colors duration-150 ease-pro',
-                      active && 'bg-active',
+                      active && 'bg-control-fill',
                       // Dropdown.tsx:70-74: dimming the whole row composited the
                       // unavailable-reason chip down to about 2.74 against the
                       // surface behind it, making the explanation of why a
@@ -1035,22 +1042,22 @@ export function CommandPalette({
                       <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(command.title, match.ranges)}</span>
                       <span className="flex max-w-[300px] shrink-0 items-center gap-2">
                         {match.recent ? (
-                          <span className="whitespace-nowrap rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
+                          <span className="whitespace-nowrap text-[11px] leading-none text-muted">
                             Recent
                           </span>
                         ) : null}
                         {match.matchHint?.kind === 'keyword' ? (
-                          <span className="max-w-[126px] truncate rounded border border-accent-muted bg-accent-surface px-1.5 py-0.5 text-[10px] leading-none text-accent-hover">
+                          <span className="max-w-[126px] truncate rounded-full bg-accent-surface px-2 py-0.5 text-[11px] leading-none text-accent">
                             Alias: {match.matchHint.label}
                           </span>
                         ) : null}
                         {disabledReasonLabel ? (
-                          <span className="max-w-[156px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">
+                          <span className="max-w-[156px] truncate rounded-full bg-control-fill px-2 py-0.5 text-[11px] leading-none text-secondary">
                             {disabledReasonLabel}
                           </span>
                         ) : commandPaletteRowAppliesAtOnce(command) ? (
                           <span
-                            className="whitespace-nowrap rounded border border-border px-1.5 py-0.5 text-[10px] leading-none text-muted"
+                            className="whitespace-nowrap text-[11px] leading-none text-muted"
                             data-command-palette-row-effect="applies"
                             title={COMMAND_PALETTE_EFFECT_COPY.appliesTitle}
                           >
@@ -1068,7 +1075,7 @@ export function CommandPalette({
               {/* The rail maps the rows: the agent-offer row cannot be pinned,
                   so it keeps an empty seat (when it is last, it needs none) and
                   the star column stays index-aligned with the list. */}
-              <div aria-label="Command result favorite controls" className="relative z-10 w-8 shrink-0 bg-panel" role="group">
+              <div aria-label="Command result favorite controls" className="relative z-10 w-8 shrink-0" role="group">
                 {(agentOfferInline ? displayMatches : matches).map((match, index) => {
                   if (match.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID) {
                     return <div aria-hidden="true" className="h-9 w-8" key={match.command.id} />;
@@ -1081,7 +1088,7 @@ export function CommandPalette({
                         + (favorite ? ' from favorites' : ' to favorites')}
                       aria-pressed={favorite}
                       className={clsx(
-                        'focus-ring grid h-9 w-8 place-items-center rounded border border-transparent transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary',
+                        'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
                         favorite ? 'text-accent-hover' : 'text-muted opacity-55',
                       )}
                       data-command-palette-favorite-toggle={match.command.id}
@@ -1122,7 +1129,7 @@ export function CommandPalette({
           {paginationMeta && !showContextualHome ? (
             <nav
               aria-label={COMMAND_PALETTE_PAGE_COPY.navigationAriaLabel}
-              className="flex items-center justify-between border-t border-border bg-panel px-3 py-1.5 text-[11px] text-secondary"
+              className="flex items-center justify-between border-t border-hairline px-3 py-1.5 text-[11px] text-secondary"
             >
               <span className="numeric">
                 {COMMAND_PALETTE_PAGE_COPY.summary(paginationMeta.start + 1, paginationMeta.end, scopedMatches.length)}
@@ -1130,7 +1137,7 @@ export function CommandPalette({
               <span className="flex items-center gap-1.5">
                 <button
                   aria-label={COMMAND_PALETTE_PAGE_COPY.previousAriaLabel}
-                  className="focus-ring rounded border border-border bg-input px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
+                  className="focus-ring rounded px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
                   disabled={paginationMeta.page === 0}
                   onClick={() => changeResultPage(Math.max(0, resultPage - 1))}
                   type="button"
@@ -1140,7 +1147,7 @@ export function CommandPalette({
                 <span className="numeric text-muted">{COMMAND_PALETTE_PAGE_COPY.pageLabel(paginationMeta.page + 1, paginationMeta.pageCount)}</span>
                 <button
                   aria-label={COMMAND_PALETTE_PAGE_COPY.nextAriaLabel}
-                  className="focus-ring rounded border border-border bg-input px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
+                  className="focus-ring rounded px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
                   disabled={paginationMeta.page >= paginationMeta.pageCount - 1}
                   onClick={() => changeResultPage(Math.min(paginationMeta.pageCount - 1, resultPage + 1))}
                   type="button"
@@ -1151,7 +1158,7 @@ export function CommandPalette({
             </nav>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border bg-panel-raised px-3 py-1.5 text-[11px] text-secondary">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-hairline bg-dialog-footer px-3 py-1.5 text-[11px] text-secondary">
             <span className="flex items-center gap-1">
               <CornerDownLeft aria-hidden="true" className="h-3 w-3" />
               {selectionMissing ? missingSelectionHint : showContextualHome
@@ -1167,7 +1174,7 @@ export function CommandPalette({
                     + (activeMatchFavorite ? ' from favorites' : ' to favorites')}
                   aria-pressed={activeMatchFavorite}
                   className={clsx(
-                    'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+                    'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
                     activeMatchFavorite ? 'text-accent-hover' : 'text-muted',
                   )}
                   data-command-palette-active-favorite-toggle={activeMatch.command.id}
