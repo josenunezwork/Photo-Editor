@@ -107,7 +107,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
       <DialogPrimitive.Content id={visit.token} data-gimpshop-focus-layer="true"
-        className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-24px)] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog bg-elevated p-4 text-primary shadow-dialog"
+        className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-24px)] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-dialog bg-elevated p-4 text-primary [box-shadow:var(--shadow-dialog)]"
         onOpenAutoFocus={event => {
           event.preventDefault();
           if (present(visit)) { xRef.current?.focus(); xRef.current?.select(); }

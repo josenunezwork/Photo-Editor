@@ -38,7 +38,7 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
   return createPortal(
     <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center" data-geometry-progress="true">
       <div ref={surface} tabIndex={-1} aria-label={geometryEditProgressTitle} aria-modal="true" role="dialog"
-        className="pointer-events-auto flex outline-none items-center gap-3 rounded-dialog bg-elevated px-4 py-3 text-[12px] font-medium text-primary shadow-dialog"
+        className="pointer-events-auto flex outline-none items-center gap-3 rounded-dialog bg-elevated px-4 py-3 text-[12px] font-medium text-primary [box-shadow:var(--shadow-dialog)]"
         onPointerDown={event => event.stopPropagation()}
         onKeyDown={event => {
           event.stopPropagation();
