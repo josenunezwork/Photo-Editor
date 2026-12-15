@@ -107,7 +107,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content aria-label={COPY.properties} side="left" align="start" sideOffset={8} collisionPadding={12}
-        className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-[312px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog">
+        className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-[312px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)]">
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 items-center gap-3">
             <DialogIconTile icon={SlidersHorizontal} tone="tool" />
