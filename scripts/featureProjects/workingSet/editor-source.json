@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f560262a64a2a3e9c4cc5d368a402ab754eb3521",
-  "editorRevision": "f560262a64a2a3e9c4cc5d368a402ab754eb3521",
+  "qualifiedBase": "f973065bbf390951266047d56fbdec8d33cef185",
+  "editorRevision": "f973065bbf390951266047d56fbdec8d33cef185",
   "files": [
     {
       "path": "index.html",
@@ -17866,8 +17866,8 @@
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
-      "sha256": "973b80ff347303b06978c601b1b68bf7862f491416f51c88f18037decb70e9b8",
-      "bytes": 36990
+      "sha256": "cdba4afbc4999849303b3587f86d00b3e445fb21bb721594026b329f7446c87a",
+      "bytes": 38722
     },
     {
       "path": "src/ui/projects/ProjectCleanupNotice.tsx",
