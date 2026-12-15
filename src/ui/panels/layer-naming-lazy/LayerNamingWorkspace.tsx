@@ -28,7 +28,7 @@ export interface LayerNamingWorkspaceProps {
 }
 
 const INLINE_CONTROL_BUTTON_CLASS =
-  'focus-ring inline-flex h-8 shrink-0 items-center justify-center rounded bg-elevated px-2.5 text-[12px] font-medium text-primary [box-shadow:0_1px_2px_rgba(0,0,0,0.16),0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex h-8 shrink-0 items-center justify-center rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const INPUT = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:opacity-70 aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--warn)] [@media(pointer:coarse)]:min-h-11';
 const NOTE = 'text-[11px] leading-4 text-secondary';
 
@@ -113,13 +113,13 @@ export function LayerNamingWorkspace({ review, documentName, phase, message, bin
           <section className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.selection(review.members.length)}</h3>
             <ol className="space-y-3">
-              {review.members.map((member, index) => <li className="min-w-0 space-y-1 text-[12px]" key={member.id}>
+              {review.members.map((member, index) => {
+                const changed = (draft.names[index] ?? '') !== member.originalName;
+                const originalId = fieldId + '-original-' + index.toString();
+                return <li className="min-w-0 space-y-1 text-[12px]" key={member.id}>
                 <p className="break-words text-[13px] font-medium text-primary" title={COPY.identity(member.id)}>{member.path}</p>
-                <p className={NOTE + ' whitespace-pre-wrap break-words'} id={fieldId + '-original-' + index.toString()}>
-                  {COPY.original}: {member.originalName || COPY.emptyOriginal}
-                </p>
                 <label className="sr-only" htmlFor={fieldId + '-name-' + index.toString()}>{COPY.proposed}</label>
-                <input aria-describedby={fieldId + '-hint ' + fieldId + '-original-' + index.toString()}
+                <input aria-describedby={changed ? fieldId + '-hint ' + originalId : fieldId + '-hint'}
                   aria-invalid={!draft.names[index]?.trim() || undefined} aria-label={COPY.field(member.path, member.id)}
                   className={INPUT} form="" id={fieldId + '-name-' + index.toString()}
                   onChange={(event) => {
@@ -130,7 +130,11 @@ export function LayerNamingWorkspace({ review, documentName, phase, message, bin
                 {member.hidden ? <p className={NOTE}>{COPY.hidden}</p> : null}
                 {member.collapsed ? <p className={NOTE}>{COPY.collapsed}</p> : null}
                 {member.locked ? <p className={NOTE}>{COPY.locked}</p> : null}
-              </li>)}
+                {changed ? <p className={NOTE + ' whitespace-pre-wrap break-words'} id={originalId}>
+                  {COPY.original}: {member.originalName || COPY.emptyOriginal}
+                </p> : null}
+              </li>;
+              })}
             </ol>
           </section>
           <div aria-atomic="true" role="status"
