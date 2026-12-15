@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "49179870ca1ab79090baa20d1ff5552efaefe2b7",
-  "editorRevision": "49179870ca1ab79090baa20d1ff5552efaefe2b7",
+  "qualifiedBase": "d4a852d79f341d74f876658d023228aad7b3be92",
+  "editorRevision": "d4a852d79f341d74f876658d023228aad7b3be92",
   "files": [
     {
       "path": "index.html",
@@ -15476,8 +15476,8 @@
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
-      "sha256": "d19eebe6dadc1eb635f4e79ad51d866fb2cb69b25ebc8826286ae1dc3d588155",
-      "bytes": 17361
+      "sha256": "6520851d3bc50c58df57beb8d0e1d8cbe13cc11e13479fc96a94c6ec659e6f6b",
+      "bytes": 18994
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
