@@ -116,3 +116,40 @@ it('writes no history when a commit leaves the mask unchanged', () => {
   commitField(COPY.density, '100');
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 });
+
+it('renders single-value slider rows with label left, inline value and unit right, and full-width slider below', () => {
+  const document = freshMask();
+  const view = render(<MaskProperties layer={document.layers[0]!} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+
+  for (const [kind, displayLabel, accessibleName, unit] of [
+    ['feather', 'Mask feather', COPY.feather, 'px'],
+    ['density', 'Mask density', COPY.density, '%'],
+  ] as const) {
+    const row = globalThis.document.querySelector(`[data-mask-properties-slider-row="${kind}"]`);
+    expect(row).not.toBeNull();
+    const header = row!.firstElementChild as HTMLElement;
+    const sliderWrap = header.nextElementSibling as HTMLElement;
+    const labelEl = screen.getByText(displayLabel);
+    const spin = screen.getByRole('spinbutton', { name: accessibleName });
+    const slider = screen.getByRole('slider', { name: accessibleName });
+    expect(header.contains(labelEl)).toBe(true);
+    expect(header.contains(spin)).toBe(true);
+    expect(header.textContent).toContain(unit);
+    expect(spin.className).toContain('bg-transparent');
+    expect(sliderWrap.contains(slider)).toBe(true);
+    expect(sliderWrap.contains(spin)).toBe(false);
+  }
+
+  // Double-clicking the label at default writes no History entry.
+  fireEvent.doubleClick(screen.getByText('Mask feather'));
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+  // Double-clicking the label after an edit resets to default in one History entry.
+  commitField(COPY.feather, '18');
+  view.rerender(<MaskProperties layer={useEditorStore.getState().document!.layers[0]!} documentId={document.id} maskActive />);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  fireEvent.doubleClick(screen.getByText('Mask feather'));
+  expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.feather).toBe(0);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+});
