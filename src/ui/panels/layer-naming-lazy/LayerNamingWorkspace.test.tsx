@@ -86,3 +86,16 @@ it('renders Number from Base Name as a quiet fill, not a bordered raised button'
 it('uses a real ellipsis in copy', () => {
   expect(JSON.stringify(COPY)).not.toContain('...');
 });
+
+it('runs on the shared Dialog: presents once with the surface bound and tagged', () => {
+  const bindContent = vi.fn();
+  const onPresent = vi.fn(() => true);
+  const doc = { ...createDocument({ height: 8, name: 'Stack', width: 8 }), layers: [createRasterLayer({ height: 8, id: 'a', name: 'Layer A', width: 8 })] };
+  render(<TooltipProvider><LayerNamingWorkspace bindContent={bindContent} documentName="Stack" message="" onApply={vi.fn()}
+    onClose={vi.fn()} onPresent={onPresent} phase="ready" review={buildLayerNamingReview(doc, ['a'])} /></TooltipProvider>);
+  const surface = screen.getByRole('dialog');
+  expect(onPresent).toHaveBeenCalledTimes(1);
+  expect(bindContent).toHaveBeenCalledWith(surface);
+  expect(surface.getAttribute('data-layer-naming-dialog')).toBe('true');
+  expect(surface.getAttribute('data-gimpshop-focus-layer')).toBe('true');
+});

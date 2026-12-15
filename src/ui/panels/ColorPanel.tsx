@@ -1,7 +1,7 @@
 import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
+import { Clipboard, ClipboardPaste, Code2, Copy, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
@@ -62,7 +62,8 @@ import {
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
 } from '@/lib/shell/toolbarColors';
-import { ColorSwatch as PickerSwatch, ConfirmDialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ColorSwatch as PickerSwatch, ConfirmDialog, Dropdown, IconButton, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
+import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
@@ -1748,14 +1749,40 @@ function SavedColorGrid({
   const sortMeta = savedPaletteActionMeta('sort', colors.length, activeColor, activeSaved);
   const saveMeta = savedPaletteActionMeta('save', colors.length, activeColor, activeSaved);
   const compactEmptyPalette = compactEmpty && colors.length === 0;
+  const moreTriggerRef = useRef<HTMLButtonElement>(null);
+  const moreTrigger = useMemo(() => (
+    <IconButton label="More palette actions" ref={moreTriggerRef} size="sm">
+      <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+    </IconButton>
+  ), []);
+  const moreItems: DropdownItem[] = [
+    {
+      label: EXTRACTED_PALETTE_WORKFLOW_COPY.launch,
+      disabled: !canExtract,
+      disabledReason: canExtract ? undefined : 'Open an image to extract its colors',
+      // The review is a dialog the menu's own close would pull focus out of; the workflow takes the
+      // "..." trigger as its opener once the menu has closed, so Cancel returns focus there.
+      managesFocusOnClose: true,
+      opensDialog: true,
+      onSelect: () => {
+        window.setTimeout(() => {
+          if (moreTriggerRef.current) onExtract(moreTriggerRef.current);
+        }, 0);
+      },
+    },
+    { label: pasteMeta.label, opensDialog: true, onSelect: withRememberedDialogOpener(onPaste) },
+    { label: copyMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyMeta.tooltip, onSelect: onCopy },
+    { label: copyCssTokensMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyCssTokensMeta.tooltip, onSelect: onCopyCssTokens },
+    { label: sortMeta.label, disabled: !canSort, disabledReason: canSort ? undefined : sortMeta.tooltip, onSelect: onSort },
+    { label: '-' },
+    { label: clearMeta.label, disabled: !canClear, disabledReason: canClear ? undefined : clearMeta.tooltip, opensDialog: true, onSelect: withRememberedDialogOpener(onClear) },
+  ];
 
   return (
     <div className="rounded-floating bg-control-fill p-2.5">
-      {/* Seven 28px actions and six 4px gaps are 220px; the SAVED eyebrow and the capacity badge
-          are ~80 more, against 246px of card. Every IconButton is `shrink-0`, so nothing gave and
-          the eyebrow was drawn on the extract-palette icon. Flex decides wrapping BEFORE it
-          decides shrinking, so the action group drops to a second line here (220 <= 246) and
-          `ml-auto` keeps it right-aligned there — and identical on one line at a widened dock. */}
+      {/* Two 28px actions (Add swatch and the "More palette actions" menu) and one 4px gap are 60px,
+          so they share a line with the SAVED eyebrow and the capacity badge (~80) in 246px of card.
+          The other six actions live in the menu; `flex-wrap` stays as the safety net. */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className={DIALOG_SECTION_LABEL_CLASS}>Saved</div>
@@ -1773,34 +1800,15 @@ function SavedColorGrid({
           </Tooltip>
         </div>
         <div className="ml-auto flex items-center gap-1">
-          <TooltipIconButton
-            disabled={!canExtract}
-            label={EXTRACTED_PALETTE_WORKFLOW_COPY.launch}
-            onClick={event => onExtract(event.currentTarget)}
-            side="bottom"
-            size="sm"
-            tooltip={EXTRACTED_PALETTE_WORKFLOW_COPY.tooltip}
-          >
-            <Palette aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton label={pasteMeta.label} onClick={onPaste} side="bottom" size="sm" tooltip={pasteMeta.tooltip}>
-            <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={!canClear} label={clearMeta.label} onClick={onClear} side="bottom" size="sm" tooltip={clearMeta.tooltip}>
-            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={!canCopy} label={copyMeta.label} onClick={onCopy} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
-            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={!canCopy} label={copyCssTokensMeta.label} onClick={onCopyCssTokens} side="bottom" size="sm" tooltip={copyCssTokensMeta.tooltip}>
-            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={!canSort} label={sortMeta.label} onClick={onSort} side="bottom" size="sm" tooltip={sortMeta.tooltip}>
-            <ArrowDownWideNarrow aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
           <TooltipIconButton disabled={activeSaved} label={saveMeta.label} onClick={onAdd} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
+          <Dropdown
+            align="end"
+            items={moreItems}
+            trigger={moreTrigger}
+            triggerTooltip="More palette actions"
+          />
         </div>
       </div>
       {compactEmptyPalette && !undoAvailable ? null : <Tooltip content={undoAvailable ? SAVED_PALETTE_UNDO_COPY.available : SAVED_PALETTE_UNDO_COPY.unavailable} side="bottom">
