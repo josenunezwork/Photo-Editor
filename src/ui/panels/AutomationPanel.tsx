@@ -171,6 +171,25 @@ function AutomationLatestReport({
   );
 }
 
+/**
+ * One-line recipe summary: "3 editable steps · 2 exports". Zero counts are
+ * dropped; a recipe with nothing countable reads "No steps".
+ */
+function automationRecipeStatsLine(stats: {
+  editableStepCount: number;
+  exportStepCount: number;
+  noteCount: number;
+  parameterCount: number;
+}): string {
+  const parts = [
+    stats.editableStepCount > 0 ? countNoun(stats.editableStepCount, 'editable step') : '',
+    stats.exportStepCount > 0 ? countNoun(stats.exportStepCount, 'export') : '',
+    stats.noteCount > 0 ? countNoun(stats.noteCount, 'note') : '',
+    stats.parameterCount > 0 ? countNoun(stats.parameterCount, 'parameter') : '',
+  ].filter((part) => part !== '');
+  return parts.length > 0 ? parts.join(' · ') : 'No steps';
+}
+
 function reportFileName(recipeId: string, suffix: string): string {
   const base = recipeId.trim().replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '') || 'automation';
 
@@ -2132,9 +2151,8 @@ export function AutomationPanel() {
         />
         <div className="mb-2 mt-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="truncate text-[12px] font-medium text-primary">{selectedRecipe.name}</div>
-            <div className="numeric mt-0.5 text-[11px] text-muted">
-              {stats.editableStepCount} editable / {stats.exportStepCount} export / {stats.noteCount} notes / {stats.parameterCount} params
+            <div className="numeric text-[11px] text-muted" data-automation-recipe-stats="ready">
+              {automationRecipeStatsLine(stats)}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -2358,6 +2376,7 @@ export function AutomationPanel() {
       <div data-automation-developer-integrations="ready">
         <DialogDetails summary="Developer &amp; Agent Integrations">
         <div className="space-y-3">
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="recipe-files">Recipe files</div>
       <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
         <TooltipIconButton label="Copy recipe JSON" onClick={copyRecipeJson} size="sm" tooltip="Copy recipe JSON"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
         <TooltipIconButton label="Download recipe JSON" onClick={downloadRecipe} size="sm" tooltip="Download recipe JSON"><FileJson aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
@@ -2402,6 +2421,7 @@ export function AutomationPanel() {
         </button>
       </div>
 
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="plan-jobs">Plan jobs</div>
       <div
         className="rounded-floating bg-control-fill p-3"
         data-automation-creative-brief="ready"
@@ -2555,6 +2575,7 @@ export function AutomationPanel() {
         </div>
       </div>
 
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="test-and-bridge">Test and bridge</div>
       <div
         className="rounded-floating bg-control-fill p-3"
         data-automation-bridge-methods={AUTOMATION_BROWSER_API_METHODS.length}
@@ -2795,6 +2816,7 @@ export function AutomationPanel() {
         ) : null}
       </div>
 
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="agent-commands">Agent commands</div>
       <div
         className="rounded-floating bg-control-fill p-3"
         data-automation-agent-command="ready"
@@ -2904,6 +2926,7 @@ export function AutomationPanel() {
         ) : null}
       </div>
 
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="prompts-and-docs">Prompts and docs</div>
       <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
         <button
           className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
