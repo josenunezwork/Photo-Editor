@@ -16,12 +16,16 @@ const ACTION_LABELS: Record<SelectionHudAction, string> = {
   invert: 'Invert selection',
 };
 
-function percentLabel(value: number): string {
+function percentLabel(value: number, mode: 'hud' | 'coverage' = 'hud'): string {
   if (value > 0 && value < 0.1) {
     return '<0.1%';
   }
 
-  const rounded = value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
+  if (mode === 'coverage' && value > 99.9 && value < 100) {
+    return '>99.9%';
+  }
+
+  const rounded = mode === 'coverage' || value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
   return Number.isInteger(rounded) ? rounded.toString() + '%' : rounded.toFixed(1) + '%';
 }
 
@@ -77,7 +81,7 @@ export function selectionStatusCopyText(selection: Selection | null | undefined)
     'Canvas: ' + dimensionText(selection.width, selection.height),
     'Bounds: x ' + bounds.x.toString() + ', y ' + bounds.y.toString() + ', ' + dimensionText(bounds.w, bounds.h),
     'Feather: ' + (selection.feather > 0 ? Math.round(selection.feather).toString() + ' px' : 'none'),
-    'Coverage: ' + compactNumber(coverage) + ' px weighted (' + compactNumber(coveragePercent) + '%)',
+    'Coverage: ' + compactNumber(coverage) + ' px weighted (' + percentLabel(coveragePercent, 'coverage') + ')',
   ].join('\n');
 }
 

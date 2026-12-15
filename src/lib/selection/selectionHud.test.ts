@@ -40,6 +40,8 @@ describe('selection HUD helpers', () => {
 
   it('formats tiny selection footprints without rounding them to zero', () => {
     expect(selectionBoundsFootprintPercent({ x: 0, y: 0, w: 1, h: 1 }, { width: 200, height: 200 })).toBe('<0.1%');
+    expect(selectionBoundsFootprintPercent({ x: 0, y: 0, w: 31, h: 40 }, { width: 100, height: 100 })).toBe('12%');
+    expect(selectionBoundsFootprintPercent({ x: 0, y: 0, w: 9996, h: 1 }, { width: 10000, height: 1 })).toBe('100%');
   });
 
   it('labels quick actions and includes shortcuts in tooltips', () => {
@@ -78,5 +80,43 @@ describe('selection HUD helpers', () => {
         'Coverage: 2.5 px weighted (62.5%)',
       ].join('\n'),
     );
+  });
+
+  it('reports tiny, near-full, boundary, and full coverage percentages honestly', () => {
+    const maskForPixels = (fullCount: number, partialWeight = 0): Float32Array => {
+      const data = new Float32Array(100 * 100);
+      data.fill(1, 0, fullCount);
+      if (partialWeight > 0 && fullCount < data.length) {
+        data[fullCount] = partialWeight;
+      }
+      return data;
+    };
+
+    const onePixel = createSelectionFromMask(100, 100, maskForPixels(1));
+    expect(selectionStatusCopyText(onePixel)).toContain('Coverage: 1 px weighted (<0.1%)');
+
+    const tenthPercent = createSelectionFromMask(100, 100, maskForPixels(10));
+    expect(selectionStatusCopyText(tenthPercent)).toContain('Coverage: 10 px weighted (0.1%)');
+
+    const oneDecimal = createSelectionFromMask(100, 100, maskForPixels(1234));
+    expect(selectionStatusCopyText(oneDecimal)).toContain('Coverage: 1234 px weighted (12.3%)');
+
+    const roundsToWhole = createSelectionFromMask(100, 100, maskForPixels(1204));
+    expect(selectionStatusCopyText(roundsToWhole)).toContain('Coverage: 1204 px weighted (12%)');
+
+    const exactWhole = createSelectionFromMask(100, 100, maskForPixels(5000));
+    expect(selectionStatusCopyText(exactWhole)).toContain('Coverage: 5000 px weighted (50%)');
+
+    const ninetyNinePointNine = createSelectionFromMask(100, 100, maskForPixels(9990));
+    expect(selectionStatusCopyText(ninetyNinePointNine)).toContain('Coverage: 9990 px weighted (99.9%)');
+
+    const nearFull = createSelectionFromMask(100, 100, maskForPixels(9996));
+    expect(selectionStatusCopyText(nearFull)).toContain('Coverage: 9996 px weighted (>99.9%)');
+
+    const nearFullFeathered = createSelectionFromMask(100, 100, maskForPixels(9999, 0.5));
+    expect(selectionStatusCopyText(nearFullFeathered)).toContain('Coverage: 9999.5 px weighted (>99.9%)');
+
+    const full = createSelectionFromMask(100, 100, maskForPixels(10000));
+    expect(selectionStatusCopyText(full)).toContain('Coverage: 10000 px weighted (100%)');
   });
 });
