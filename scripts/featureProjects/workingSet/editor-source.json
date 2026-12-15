@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "316ea996317c1bb65775eff271d77511f00cebc0",
-  "editorRevision": "316ea996317c1bb65775eff271d77511f00cebc0",
+  "qualifiedBase": "c16674eb17ca1a4d331250dd354627fea73c7850",
+  "editorRevision": "c16674eb17ca1a4d331250dd354627fea73c7850",
   "files": [
     {
       "path": "index.html",
@@ -2601,8 +2601,8 @@
     },
     {
       "path": "src/automationRuntime/creativePartner/assignmentCoordinator.ts",
-      "sha256": "9bf19a1e9d190b0a8b4d6be26905a497ae0780d96c88f61394c6b1d8ebe2f29b",
-      "bytes": 153856
+      "sha256": "906ee0d68823aef2c91e2748d4654a9fbc2d6244231963547b7c98192cc7e19c",
+      "bytes": 153988
     },
     {
       "path": "src/automationRuntime/creativePartner/assignmentInterruption.ts",
@@ -3926,8 +3926,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "3de0c7b07cf5d3b8fe47b3e7cba14d976d5bbb38d206f0fc9bbb60273acc5eca",
-      "bytes": 185745
+      "sha256": "557440bef784d29ca6823032a4a6613f23e65363f509a48582dfe5580b6d84d6",
+      "bytes": 186216
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
@@ -16181,8 +16181,8 @@
     },
     {
       "path": "src/ui/layout/DocumentNavigatorBody.tsx",
-      "sha256": "10e99df2efd1389c140de8ce5839d02303a7df370fe2d36d9cd7a79d695d3757",
-      "bytes": 13393
+      "sha256": "f1747056c78834b7505d02a8b6b350c8940cb5fd86ab90440308c28692a197d4",
+      "bytes": 13528
     },
     {
       "path": "src/ui/layout/DocumentNavigatorHost.tsx",
@@ -16326,8 +16326,8 @@
     },
     {
       "path": "src/ui/layout/documentNavigatorCopy.ts",
-      "sha256": "d7450501f716a7e9049b06249823c8e781a372f323ae0b6c53ac60d1e5c92032",
-      "bytes": 2575
+      "sha256": "b7c8a6df961928244498bfa765766e6ae2bc200ed9f2dc014cdc97955718e1a7",
+      "bytes": 2805
     },
     {
       "path": "src/ui/layout/documentNavigatorNavigation.ts",
