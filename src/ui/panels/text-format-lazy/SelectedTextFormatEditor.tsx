@@ -2,12 +2,14 @@ import { useId, useRef, useState } from 'react';
 import type { TextFormatSummary, TextRunFormatChange } from '@/lib/text/textRunFormatting';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Select } from '@/ui/primitives/Select';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { TEXT_FORMAT_COPY as COPY } from './textFormatCopy';
 import {
   EMPTY_TEXT_FORMAT_DRAFT, TEXT_FORMAT_NUMBERS, isTextFormatInvalid, textFormatChange, type TextFormatField, type TextFormatNumber,
 } from './textFormatModel';
 
+const SET_OPTIONS = [{ value: 'unchanged', label: COPY.unchanged }, { value: 'set', label: COPY.set }];
 const controlClass = 'focus-ring min-h-8 min-w-0 w-full rounded border border-control bg-input px-2 py-1 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
 const buttonClass = 'focus-ring min-h-8 rounded border border-control px-2 py-1 text-[12px] text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
 const labels = { fontSize: COPY.size, fontWeight: COPY.weight, fontStretch: COPY.width, letterSpacing: COPY.tracking };
@@ -48,12 +50,9 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
       <label className="text-[12px] text-primary" htmlFor={`${id}-${field}`}>{labels[field]}</label>
       <p className="text-[11px] text-secondary" id={`${id}-${field}-current`}>{current(summaryValue)}</p>
       <div className="grid grid-cols-2 gap-2">
-        <select aria-label={COPY.action(labels[field])} className={controlClass}
-          aria-describedby={field === 'fontStretch' ? `${id}-${field}-help` : undefined}
-          onChange={event => setDraft(previous => ({ ...previous, [field]: event.target.value === 'unchanged' ? null : String(initial) }))}
-          value={value === null ? 'unchanged' : 'set'}>
-          <option value="unchanged">{COPY.unchanged}</option><option value="set">{COPY.set}</option>
-        </select>
+        <Select disabled={disabled || draft.defaults} describedBy={field === 'fontStretch' ? `${id}-${field}-help` : undefined} label={COPY.action(labels[field])}
+          onChange={next => setDraft(previous => ({ ...previous, [field]: next === 'unchanged' ? null : String(initial) }))}
+          options={SET_OPTIONS} value={value === null ? 'unchanged' : 'set'} />
         <input {...invalidProps(field, `${id}-${field}-current ${id}-${field}-range${field === 'fontStretch' ? ` ${id}-${field}-help` : ''}`)} className={controlClass}
           disabled={value === null} id={`${id}-${field}`} max={bounds.max} min={bounds.min}
           onChange={event => setDraft(previous => ({ ...previous, [field]: event.target.value }))}
@@ -92,14 +91,11 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
       <p className="text-[11px] leading-5 text-secondary">{COPY.defaultsHelp}</p>
       <fieldset className="space-y-3 disabled:opacity-50" disabled={draft.defaults}>
         <div className="space-y-1">
-          <label className="text-[12px] text-primary" htmlFor={`${id}-font`}>{COPY.font}</label>
+          <span className="text-[12px] text-primary">{COPY.font}</span>
           <p className="break-words text-[11px] text-secondary">{current(summary.fontFamily)}</p>
-          <select aria-label={COPY.action(COPY.font)} className={controlClass} id={`${id}-font`}
-            aria-invalid={invalidField === 'fontFamily' ? true : undefined}
-            aria-describedby={invalidField === 'fontFamily' ? validationId : undefined} value={draft.fontFamily === null ? 'unchanged' : 'set'}
-            onChange={event => setDraft(previous => ({ ...previous, fontFamily: event.target.value === 'unchanged' ? null : summary.fontFamily ?? 'sans-serif' }))}>
-            <option value="unchanged">{COPY.unchanged}</option><option value="set">{COPY.set}</option>
-          </select>
+          <Select disabled={disabled || draft.defaults} describedBy={invalidField === 'fontFamily' ? validationId : undefined} invalid={invalidField === 'fontFamily'} label={COPY.action(COPY.font)}
+            onChange={next => setDraft(previous => ({ ...previous, fontFamily: next === 'unchanged' ? null : summary.fontFamily ?? 'sans-serif' }))}
+            options={SET_OPTIONS} value={draft.fontFamily === null ? 'unchanged' : 'set'} />
           {draft.fontFamily !== null ? <FontBrowser disabled={disabled || draft.defaults} value={draft.fontFamily}
             onChange={fontFamily => setDraft(previous => ({ ...previous, fontFamily }))} /> : null}
         </div>
@@ -107,10 +103,8 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
           <label className="text-[12px] text-primary" htmlFor={`${id}-color`}>{COPY.color}</label>
           <p className="text-[11px] text-secondary">{current(summary.color)}</p>
           <div className="grid grid-cols-2 gap-2">
-            <select aria-label={COPY.action(COPY.color)} className={controlClass} value={draft.color === null ? 'unchanged' : 'set'}
-              onChange={event => setDraft(previous => ({ ...previous, color: event.target.value === 'unchanged' ? null : /^#[0-9a-f]{6}$/i.test(summary.color ?? '') ? summary.color : '#000000' }))}>
-              <option value="unchanged">{COPY.unchanged}</option><option value="set">{COPY.set}</option>
-            </select>
+            <Select disabled={disabled || draft.defaults} label={COPY.action(COPY.color)} options={SET_OPTIONS} value={draft.color === null ? 'unchanged' : 'set'}
+              onChange={next => setDraft(previous => ({ ...previous, color: next === 'unchanged' ? null : /^#[0-9a-f]{6}$/i.test(summary.color ?? '') ? summary.color : '#000000' }))} />
             <input {...invalidProps('color', `${id}-color-help`)} className={controlClass} disabled={draft.color === null}
               id={`${id}-color`} onChange={event => setDraft(previous => ({ ...previous, color: event.target.value }))}
               type="text" value={draft.color ?? ''} />
@@ -120,12 +114,11 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
         {numericRow('fontSize')}
         {numericRow('fontWeight')}
         <div className="space-y-1">
-          <label className="text-[12px] text-primary" htmlFor={`${id}-italic`}>{COPY.italic}</label>
+          <span className="text-[12px] text-primary">{COPY.italic}</span>
           <p className="text-[11px] text-secondary">{current(summary.italic)}</p>
-          <select className={controlClass} id={`${id}-italic`} value={draft.italic === null ? 'unchanged' : draft.italic ? 'on' : 'off'}
-            onChange={event => setDraft(previous => ({ ...previous, italic: event.target.value === 'unchanged' ? null : event.target.value === 'on' }))}>
-            <option value="unchanged">{COPY.unchanged}</option><option value="on">{COPY.on}</option><option value="off">{COPY.off}</option>
-          </select>
+          <Select disabled={disabled || draft.defaults} label={COPY.italic} value={draft.italic === null ? 'unchanged' : draft.italic ? 'on' : 'off'}
+            onChange={next => setDraft(previous => ({ ...previous, italic: next === 'unchanged' ? null : next === 'on' }))}
+            options={[{ value: 'unchanged', label: COPY.unchanged }, { value: 'on', label: COPY.on }, { value: 'off', label: COPY.off }]} />
         </div>
         {numericRow('fontStretch')}
         {numericRow('letterSpacing')}

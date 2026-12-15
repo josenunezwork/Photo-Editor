@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
-import { ColorSwatch, Dialog } from '@/ui/primitives';
+import { ColorSwatch, Dialog, Select } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 interface Props {
@@ -37,14 +37,14 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
       }
     >
       <div className="space-y-3 text-[12px] text-primary">
-        <label className="flex flex-col gap-1.5">
-          {COPY.mode}
-          <select className="focus-ring min-h-9 rounded border border-control bg-input px-2" value={backdrop} onChange={event => setBackdrop(event.currentTarget.value)}>
-            <option value="white">{COPY.white}</option>
-            <option value="custom">{COPY.color}</option>
-            {!existingMask && <option value="none">{COPY.noFill}</option>}
-          </select>
-        </label>
+        <div className="flex flex-col gap-1.5">
+          <span>{COPY.mode}</span>
+          <Select label={COPY.mode} value={backdrop} onChange={setBackdrop} options={[
+            { value: 'white', label: COPY.white },
+            { value: 'custom', label: COPY.color },
+            ...(!existingMask ? [{ value: 'none', label: COPY.noFill }] : []),
+          ]} />
+        </div>
         {backdrop === 'custom' && (
           <div className="flex items-center justify-between gap-2">
             <ColorSwatch label={COPY.customColor} onChange={setColor} value={color} />

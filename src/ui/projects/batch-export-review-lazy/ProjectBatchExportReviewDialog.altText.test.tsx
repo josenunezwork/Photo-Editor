@@ -11,6 +11,18 @@ import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, BATCH_EXPORT_ALT_TEXT_TOKENS } 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
+/** The kit Select is a Radix popup, so read and choose its options by their words. */
+async function optionLabels(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement): Promise<string[]> {
+  await user.click(trigger);
+  const labels = (await screen.findAllByRole('option')).map(option => option.textContent ?? '');
+  await user.keyboard('{Escape}');
+  return labels;
+}
+async function chooseOption(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement, label: string): Promise<void> {
+  await user.click(trigger);
+  await user.click(await screen.findByRole('option', { name: label }));
+}
+
 const photos: LibraryDocumentRef[] = Array.from({ length: 3 }, (_, index) => ({
   id: `photo-${index}`, title: `Locker ${index}`, width: 1600, height: 1200, layerCount: 1, thumbnail: null, addedAt: 1,
   source: { kind: 'snapshot', tileDocumentId: `snap-${index}`, fidelity: 'editable' },
@@ -50,8 +62,8 @@ describe('alt text field', () => {
     expect(altField()).toBeNull();
     await user.click(csvBox());
     expect(altField()).not.toBeNull();
-    const insert = screen.getByRole<HTMLSelectElement>('combobox', { name: ALT_COPY.insertLabel });
-    expect([...insert.options].map(option => option.value)).toStrictEqual(['', ...BATCH_EXPORT_ALT_TEXT_TOKENS]);
+    const insert = screen.getByRole('combobox', { name: ALT_COPY.insertLabel });
+    expect(await optionLabels(user, insert)).toStrictEqual([ALT_COPY.insertPrompt, ...BATCH_EXPORT_ALT_TEXT_TOKENS.map(token => ALT_COPY.tokens[token])]);
     await user.click(csvBox());
     expect(altField()).toBeNull();
   });
@@ -63,7 +75,7 @@ describe('alt text field', () => {
     fireEvent.change(altField()!, { target: { value: '{title} on white, {width}x{height}' } });
     expect(previewRows()).toStrictEqual(['Locker 0 on white, 1600x1200', 'Locker 1 on white, 1600x1200']);
 
-    await user.selectOptions(screen.getByRole('combobox', { name: ALT_COPY.insertLabel }), 'sku');
+    await chooseOption(user, screen.getByRole('combobox', { name: ALT_COPY.insertLabel }), ALT_COPY.tokens.sku);
     expect(altField()!.value).toBe('{title} on white, {width}x{height}{sku}');
     expect(previewRows()[0]).toBe('Locker 0 on white, 1600x1200LK-1');
 

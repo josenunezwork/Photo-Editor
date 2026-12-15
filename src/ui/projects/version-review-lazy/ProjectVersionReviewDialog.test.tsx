@@ -232,8 +232,10 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     expect(splitCanvases[0]?.width).toBe(fitted.width);
     expect(splitCanvases[1]?.width).toBe(fitted.width);
     const slider = screen.getByRole('slider', { name: VERSION_REVIEW_COPY.splitSliderLabel });
-    fireEvent.change(slider, { target: { value: '30' } });
-    expect((slider as HTMLInputElement).value).toBe('30');
+    act(() => { slider.focus(); });
+    fireEvent.keyDown(slider, { key: 'Home' });
+    for (let step = 0; step < 30; step += 1) fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(slider.getAttribute('aria-valuenow')).toBe('30');
 
     const fitScale = computeFitScale(width, height, 520, 420);
     const justAboveFit = 100 * Math.log((2 / 1.2) / (fitScale + 0.004));

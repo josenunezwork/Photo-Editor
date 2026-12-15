@@ -8,6 +8,7 @@ import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner
 import { ImagePlus, Images, Plus, X } from 'lucide-react';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Switch } from '@/ui/primitives/Switch';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
@@ -234,7 +235,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           {state.outcomes.map(row => <li key={row.id} className="rounded border border-border p-2">
             <p className="break-words">{COPY.source(row.sourceIndex, row.sourceName)} · {row.target.name} · {COPY.dimensions(row.target.width, row.target.height)} · {row.state === 'ready' ? COPY.ready : row.state === 'held' ? COPY.held : COPY.pending}</p>
             {row.state === 'ready' ? <div className="flex flex-wrap items-center gap-2">
-              <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2"><input type="checkbox" aria-label={COPY.selectOutput(row.filename!)} disabled={locked || !ready.includes(row)} checked={selectedRows.includes(row)} onChange={event => toggle(row, event.target.checked)} /><span className="break-all">{row.filename}</span></label>
+<Checkbox aria-label={COPY.selectOutput(row.filename!)} checked={selectedRows.includes(row)} className="min-w-0 flex-1" disabled={locked || !ready.includes(row)} label={<span className="break-all">{row.filename}</span>} onChange={event => toggle(row, event.target.checked)} rowClassName="min-h-11" />
               <button className={`${button} ${activeId === row.id ? 'bg-active' : ''}`} aria-label={COPY.inspect(row.filename!)} type="button"
                 onKeyDown={event => {
                   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;

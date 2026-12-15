@@ -26,7 +26,7 @@ import {
   type SelectMetaOptionGroup,
 } from './selectMeta';
 
-export type SelectOption = SelectMetaOption & { disabled?: boolean };
+export type SelectOption = SelectMetaOption & { disabled?: boolean; /** The full text for a hover tooltip, when the label is shortened. */ title?: string };
 
 export type SelectOptionGroup = Omit<SelectMetaOptionGroup, 'options'> & { options: SelectOption[] };
 
@@ -62,6 +62,8 @@ interface SelectProps {
   triggerRef?: Ref<HTMLButtonElement>;
   /** The id of a line that explains this control; it joins the trigger's `aria-describedby`. */
   describedBy?: string;
+  /** Marks the trigger `aria-invalid`, for a field a form refuses. */
+  invalid?: boolean;
 }
 
 export function Select({
@@ -80,6 +82,7 @@ export function Select({
   tooltip,
   triggerRef,
   describedBy,
+  invalid = false,
   tooltipSide = 'bottom',
 }: SelectProps) {
   const previewEnabled = preview !== undefined;
@@ -264,6 +267,7 @@ export function Select({
       ref={triggerRef}
       aria-describedby={[describedBy, previewEnabled ? previewDescriptionId : undefined].filter(Boolean).join(' ') || undefined}
       aria-disabled={disabled ? 'true' : undefined}
+      aria-invalid={invalid ? true : undefined}
       aria-label={triggerLabel}
       className={triggerClassName}
       onClick={disabled ? preventSelectOpen : undefined}
@@ -417,9 +421,13 @@ function SelectItem({
 }) {
   return (
     <SelectPrimitive.Item
+      aria-label={option.ariaLabel}
+      // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
+      {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
       disabled={option.disabled}
       className="focus-ring relative flex h-7 cursor-default select-none items-center rounded-sm px-7 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
       onFocus={onFocus ? () => onFocus(option.value) : undefined}
+      title={option.title}
       value={option.value}
     >
       <SelectPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center">

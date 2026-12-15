@@ -1,9 +1,12 @@
+import { BoxSelect, Maximize2, Minimize2, Sparkles } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 
-import { DialogButtons, Dialog, DraftNumberInput } from '@/ui/primitives';
+import { DialogButtons, Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
 import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import { SELECTION_REFINEMENT_COPY as COPY, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
+
+const selectionAdjustIcons = { feather: Sparkles, grow: Maximize2, shrink: Minimize2, border: BoxSelect } as const;
 
 const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
   feather: 'Feather Selection',
@@ -85,27 +88,34 @@ export function SelectionAdjustDialog({
         {refinement ? <>
           <p className="break-words text-secondary">{refinement.name}</p>
           <p className="numeric text-[11px] text-secondary">{refinementSelectionText(selectionBounds, refinement.feather, refinement.hasSelection)}</p>
-          <label className="flex items-center gap-2 text-[12px] text-secondary">
-            {COPY.operation}
-            <select className="focus-ring min-h-8 rounded border border-control bg-input px-2 text-primary" value={kind}
-              onChange={(event) => refinement.onKindChange(event.target.value as SelectionAdjustKind)}>
-              {(Object.keys(selectionAdjustLabels) as SelectionAdjustKind[]).map((operation) => <option key={operation} value={operation}>{COPY.operations[operation]}</option>)}
-            </select>
-          </label>
+          <div className="flex items-center gap-2 text-[12px] text-secondary">
+            <span>{COPY.operation}</span>
+            <Select className="min-h-8" label={COPY.operation} value={kind}
+              options={(Object.keys(selectionAdjustLabels) as SelectionAdjustKind[]).map((operation) => ({ value: operation, label: COPY.operations[operation] }))}
+              onChange={(value) => refinement.onKindChange(value as SelectionAdjustKind)} />
+          </div>
         </> : null}
-        {refinement ? <SelectionRefinementNumberInput key={kind} inputRef={radiusInputRef} onCommit={onRadiusChange} value={radius} /> : <DraftNumberInput
-          key={kind}
-          inputRef={radiusInputRef}
-          label={COPY.radius}
-          max={1024}
-          min={0}
-          onClamp={(typed, committed) => setClampNotice(COPY.radiusClamped(typed, committed))}
-          onCommit={(next) => { setClampNotice(null); onRadiusChange(next); }}
-          value={radius}
-        />}
+        {refinement ? <SelectionRefinementNumberInput key={kind} inputRef={radiusInputRef} onCommit={onRadiusChange} value={radius} /> : <div className="space-y-1.5">
+          <p className="text-[12px] text-secondary">{COPY.radius}</p>
+          <div className="grid grid-cols-[1fr_84px] items-center gap-3">
+            <Slider label={COPY.radius} max={1024} min={0} onChange={(next) => { setClampNotice(null); onRadiusChange(next); }} step={1}
+              value={Number.isFinite(radius) ? Math.min(1024, Math.max(0, radius)) : 0} />
+            <DraftNumberInput
+              key={kind}
+              aria-label={COPY.radius}
+              inputRef={radiusInputRef}
+              label=""
+              max={1024}
+              min={0}
+              onClamp={(typed, committed) => setClampNotice(COPY.radiusClamped(typed, committed))}
+              onCommit={(next) => { setClampNotice(null); onRadiusChange(next); }}
+              value={radius}
+            />
+          </div>
+        </div>}
         {/* Why "5000" became 1024: shown before the next Enter applies it. */}
         {!refinement && clampNotice ? <p role="status" aria-atomic="true" className="numeric text-[11px] leading-4 text-secondary">{clampNotice}</p> : null}
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
+        <div className="rounded-floating bg-control-fill px-3 py-2.5 text-[11px] leading-5 text-secondary">
           <div className="text-muted">{COPY.guide}</div>
           <div className="numeric break-words text-primary">{refinement?.hasSelection && !selectionBounds ? COPY.empty : summary}</div>
         </div>
@@ -142,5 +152,5 @@ export function SelectionAdjustDialog({
       </form>
   );
   if (refinement) return open ? content : null;
-  return <Dialog initialFocusRef={radiusInputRef} open={open} onOpenChange={onOpenChange} title={title}>{content}</Dialog>;
+  return <Dialog icon={selectionAdjustIcons[kind]} initialFocusRef={radiusInputRef} open={open} onOpenChange={onOpenChange} title={title}>{content}</Dialog>;
 }
