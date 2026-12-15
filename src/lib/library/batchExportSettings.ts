@@ -1,4 +1,4 @@
-import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
+import { largestExportSquare } from '@/lib/export/exportSizeLimits';
 
 import {
   MAX_NAME_TEMPLATE_LENGTH,
@@ -83,7 +83,7 @@ export interface BatchExportSettings {
 export const BATCH_EXPORT_SETTINGS_STORAGE_KEY = 'gimpshop.batchExportSettings.v1';
 export const MIN_BATCH_EXPORT_LONG_EDGE_PX = 64;
 export const MAX_BATCH_EXPORT_LONG_EDGE_PX = 16_384;
-export const MAX_BATCH_EXPORT_SQUARE_EDGE_PX = Math.floor(Math.sqrt(MAX_RGBA8_BUFFER_BYTES / 4));
+export const MAX_BATCH_EXPORT_SQUARE_EDGE_PX = largestExportSquare({ formats: ['png', 'jpeg', 'webp'] });
 export const MIN_BATCH_EXPORT_QUALITY = 10;
 export const MAX_BATCH_EXPORT_QUALITY = 100;
 

@@ -10,6 +10,7 @@ import {
   MAX_EXPORT_QUEUE_ITEMS, suggestedExportSuffix, withExportSizeScale,
   type ExportSizeTarget,
 } from '@/lib/export/workspace';
+import type { ExportSizeLimits } from '@/lib/export/exportSizeLimits';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
 import type { ExportRemainingRevisionPlan } from './exportRemainingRevisionModel';
 import { EXPORT_WORKSPACE_COPY } from './exportWorkspaceCopy';
@@ -157,6 +158,14 @@ export function editExportQueue(draft: ExportQueueDraft, action: ExportQueueActi
   const remaining = draft.items.filter((item) => item.id !== action.id);
   const items = remaining.length === 1 ? [{ ...remaining[0]!, suffix: '' }] : remaining;
   return { ...draft, items, activeId: draft.activeId === action.id ? items[Math.min(index, items.length - 1)]!.id : draft.activeId };
+}
+
+/** The same draft when every size can be saved; otherwise only the sizes past the limits move, to the limits. */
+export function fitExportQueue(draft: ExportQueueDraft, { minScale, maxScale }: ExportSizeLimits): ExportQueueDraft {
+  if (draft.items.every(({ scale }) => scale >= minScale && scale <= maxScale)) return draft;
+  return { ...draft, items: draft.items.map((item) => ({
+    ...item, ...withExportSizeScale(item, Math.min(maxScale, Math.max(minScale, item.scale)), draft.items.length > 1),
+  })) };
 }
 
 export function projectExportQueue(

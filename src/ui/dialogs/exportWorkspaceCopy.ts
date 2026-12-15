@@ -147,6 +147,9 @@ export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' 
 
 export const exportUnavailableDimensionLabel = (label: string, reason: string) => label + '. ' + reason;
 
+/** Why a ready-made scale is not offered: this photo would be too large to save. */
+export const exportScaleOverLimit = (percent: string) => 'This photo can be exported at up to ' + percent + '.';
+
 export const exportActionLabel = (label: string, reason: string | null) => reason ? label + ' — ' + reason : label;
 
 export const exportRecoveryChoiceLabel = (label: string, fileName: string) => label + ' · “' + fileName + '”';

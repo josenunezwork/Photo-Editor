@@ -26,7 +26,7 @@ describe('width set copy', () => {
 describe('width set review names problems and enlargements', () => {
   const context = (width = 1152): ExportWidthSetContext => ({
     visit: { active: true }, review: null, queue: seedExportQueue(), scope: 'document',
-    width, height: 864, fileName: 'bottle', format: 'png', unavailableReason: null, isLive: () => true,
+    width, height: 864, fileName: 'bottle', format: 'png', maxScale: 8, unavailableReason: null, isLive: () => true,
   });
 
   it('names the entry it cannot read', () => {

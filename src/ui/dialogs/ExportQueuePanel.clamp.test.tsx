@@ -6,23 +6,25 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { exportSizeLimits } from '@/lib/export/exportSizeLimits';
+
 import { ExportQueuePanel } from './ExportQueuePanel';
 import { editExportQueue, projectExportQueue, seedExportQueue } from './exportWorkspaceModel';
 
 afterEach(cleanup);
 
-function Panel({ onEdit, edge }: { onEdit: () => void; edge: number }) {
+function Panel({ onEdit, edge, height }: { onEdit: () => void; edge: number; height: number }) {
   const [queue, setQueue] = useState(() => seedExportQueue([{ scale: 1, suffix: '' }]));
   return <TooltipProvider>
     <button onClick={() => setQueue(seedExportQueue([{ scale: 0.5, suffix: '' }]))} type="button">Preset</button>
-    <ExportQueuePanel deepColor={false} documentId="d" error={null} open queue={queue} rows={projectExportQueue(queue.items, 'photo', 'png', edge, edge)}
+    <ExportQueuePanel deepColor={false} documentId="d" error={null} open queue={queue} rows={projectExportQueue(queue.items, 'photo', 'png', edge, height)} limits={exportSizeLimits(edge, height, { formats: ['png'] })}
       onEdit={(action) => { onEdit(); setQueue((current) => editExportQueue(current, action)); }}
-      scaleInputRef={createRef()} source={{ width: edge, height: edge, unavailableReason: '' }} />
+      scaleInputRef={createRef()} source={{ width: edge, height, unavailableReason: '' }} />
   </TooltipProvider>;
 }
-function renderPanel(edge = 100) {
+function renderPanel(edge = 100, height = edge) {
   const onEdit = vi.fn();
-  render(<Panel edge={edge} onEdit={onEdit} />);
+  render(<Panel edge={edge} height={height} onEdit={onEdit} />);
   return onEdit;
 }
 const status = () => screen.queryAllByRole('status').filter((node) => node.tagName !== 'OUTPUT').map((node) => node.textContent ?? '').join('|');
@@ -44,11 +46,27 @@ describe('ExportQueuePanel clamp notices', () => {
   });
 
   it('names the number the field then shows, whichever limit a photo reaches first', async () => {
-    renderPanel(16_000);
-    await typeAndBlur('Long edge', '99999');
-    const shown = Number(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Long edge' }).value);
-    expect(shown).toBeGreaterThan(32_700);
-    expect(status()).toBe(`Long edge set to the ${shown.toLocaleString('en-US')} px maximum.`);
+    for (const [width, height, limit] of [[20_000, 500, '32,766'], [4000, 3000, '13,377'], [1200, 800, '9,600']] as const) {
+      renderPanel(width, height);
+      await typeAndBlur('Long edge', '999999');
+      expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Long edge' }).value).toBe(limit.replace(',', ''));
+      expect(status()).toBe(`Long edge set to the ${limit} px maximum.`);
+      cleanup();
+    }
+  });
+
+  it('says so when a typed size is under the smallest one', async () => {
+    renderPanel(1200, 800);
+    await typeAndBlur('Long edge', '0');
+    expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Long edge' }).value).toBe('12');
+    expect(status()).toBe('Long edge set to the 12 px minimum.');
+  });
+
+  it('does not offer a ready-made size that cannot be saved', () => {
+    renderPanel(8000, 6000);
+    const button = screen.getByRole('button', { name: /300%|3x/u });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.title).toBe('This photo can be exported at up to 167.21%.');
   });
 
   it('drops the reason when a preset changes the size', async () => {

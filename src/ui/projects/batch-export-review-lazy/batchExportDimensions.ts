@@ -1,5 +1,6 @@
 import type { EncodeOptions } from '@/lib/export/encode';
 import { exportResizeDimensions } from '@/lib/export/exportOptions';
+import { longestExportSide } from '@/lib/export/exportSizeLimits';
 import { resolveBatchExportLongEdgePx, type BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
@@ -11,12 +12,19 @@ interface PlannedOutput {
   readonly width: number;
   readonly height: number;
   readonly outcome: OutputOutcome;
+  /** The file format, not the chosen size, made this photo smaller. */
+  readonly formatLimited?: true;
 }
 
 export function plannedBatchExportOutput(width: number, height: number, settings: BatchExportSettings): PlannedOutput {
   const target = resolveBatchExportLongEdgePx(settings);
-  const resize: EncodeOptions['resize'] = target !== null && Math.max(width, height) > target
-    ? { mode: 'long-edge', value: target }
+  // A file size limit may lower the quality, so only an uncapped export is sure to be lossless.
+  const limit = longestExportSide({ formats: [settings.format], quality: settings.maxFileKb === undefined ? settings.quality / 100 : undefined });
+  const longEdge = Math.max(width, height);
+  const formatLimited = longEdge > limit && (target === null || target > limit);
+  const cap = formatLimited ? limit : target;
+  const resize: EncodeOptions['resize'] = cap !== null && longEdge > cap
+    ? { mode: 'long-edge', value: cap }
     : undefined;
   const fitted = resize ? exportResizeDimensions(width, height, resize) : { width, height };
   const squareEdge = settings.longEdgePreset === 'square' ? target : null;
@@ -26,6 +34,7 @@ export function plannedBatchExportOutput(width: number, height: number, settings
   return {
     ...(squareEdge === null ? fitted : { width: squareEdge, height: squareEdge, padToSquare: squareEdge }),
     ...(resize ? { resize } : {}),
+    ...(formatLimited ? { formatLimited } : {}),
     outcome,
   };
 }

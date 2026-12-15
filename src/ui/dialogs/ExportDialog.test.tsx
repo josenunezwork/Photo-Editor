@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DRAFT_SUBMIT_HELD_NOTICE } from '@/ui/primitives/useDraftSubmitGuard';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -696,23 +697,31 @@ describe('ExportDialog', () => {
     }
   });
 
-  it('shows one effective size while refusing a remembered target over the memory limit', () => {
+  it('opens a remembered scale past the memory limit at the largest size that saves, and says so', async () => {
+    const user = userEvent.setup({ delay: null });
     expect(saveLastExportPreset({ ...rememberedJpeg, size: { kind: 'scale', value: 8 } })).toBe(true);
     try {
       const { onSubmit } = renderExportDialog({ documentWidth: 2_000, documentHeight: 1_341, expandOptions: false });
-      const refusal = exportTargetValidationError(2_000, 1_341, 8)!;
-      expect(refusal).toContain('RGBA memory');
-      expect(sizeField(EXPORT_WORKSPACE_COPY.scale)).toHaveProperty('value', '800');
-      expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toHaveProperty('value', '16000');
-      expect(sizeField(EXPORT_WORKSPACE_COPY.height)).toHaveProperty('value', '10728');
-      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(16_000, 10_728));
-      const exportButton = screen.getByRole('button', { name: exportActionLabel(exportSelectedActionLabel(1), refusal) });
-      expect(exportButton).toHaveProperty('disabled', true);
-      fireEvent.click(exportButton);
-      expect(onSubmit).not.toHaveBeenCalled();
+      expect(exportTargetValidationError(2_000, 1_341, 8)).toContain('RGBA memory');
+      const width = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value), height = Number(sizeField(EXPORT_WORKSPACE_COPY.height).value);
+      expect(width).toBeGreaterThan(14_000);
+      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(width, height));
+      expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_000, width, 'px'))).toBeTruthy();
+      expect(loadLastExportPreset()?.size).toEqual({ kind: 'scale', value: 8 });
+      const exportButton = screen.getByRole('button', { name: exportSelectedActionLabel(1) });
+      expect(exportButton).toHaveProperty('disabled', false);
+      await user.click(exportButton);
+      expect(onSubmit).toHaveBeenCalledTimes(1);
     } finally {
       localStorage.removeItem('gimpshop:export-last-used:v1');
     }
+  });
+
+  it('reduces a WebP to a side WebP can hold', () => {
+    renderExportDialog({ documentWidth: 16_384, documentHeight: 1_000, initialFormat: 'webp', initialQuality: 0.82 });
+    const width = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value);
+    expect(width).toBe(16_382);
+    expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_384, width, 'px'))).toBeTruthy();
   });
 
   it('fits a bounded whole-image preview and offers a native region without encoding the full photograph', async () => {

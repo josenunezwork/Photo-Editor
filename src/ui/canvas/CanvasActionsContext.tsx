@@ -120,6 +120,8 @@ export interface NewDocumentRequest {
 
 /** Human-authored export content; intentionally absent from AutomationCanvasActions. */
 export interface InteractiveExportRequest extends ExportRequest {
+  /** No dialog showed this size: save the largest one that fits instead of failing, and say it was reduced. */
+  reduceToFit?: true;
   squareSize?: number;
   signal?: AbortSignal;
   maxBytes?: number;

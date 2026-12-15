@@ -25,7 +25,7 @@ import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { exportSelectedActionLabel } from './exportWorkspaceCopy';
 import type { ExportSubmission } from './exportWorkspaceModel';
 import { loadLastExportPreset, saveLastExportPreset } from '@/lib/export/quickPresets';
-import { MAX_EXPORT_SQUARE_EDGE } from '@/lib/export/workspace';
+import { largestExportSquare } from '@/lib/export/exportSizeLimits';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider, type CanvasActions, useCanvasActionsRegistry } from '@/ui/canvas/CanvasActionsContext';
@@ -95,6 +95,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); localStorage.clear(); });
 
+const MAX_EXPORT_SQUARE_EDGE = largestExportSquare({ formats: ['jpeg'] });
 const squareField = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: EXPORT_FLOW_COPY.square });
 const exportButton = () => screen.getByRole<HTMLButtonElement>('button', { name: exportSelectedActionLabel(1) });
 
