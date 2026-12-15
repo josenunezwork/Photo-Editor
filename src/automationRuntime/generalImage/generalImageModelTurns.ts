@@ -37,6 +37,9 @@ interface ModelTurnPorts<RequestToken> {
   readonly propose: GeneralImageWorkerPort['propose'];
 }
 
+/** A critic turn that has not answered by now is given up, so a stalled provider never leaves a draft on "Checking" until the task limit. */
+export const GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS = 90_000;
+
 export class ModelAdmissionError extends Error {
   constructor(
     message: string,
@@ -177,11 +180,17 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       reservedMicros: reservation.ceiling,
       ...(critic && request.role === 'critic' && reviewedCandidateId !== undefined ? { candidateId: reviewedCandidateId } : {}),
     });
+    const taskSignal = ports.signal();
+    const stall = critic ? new AbortController() : null;
+    const stallTimer = stall ? setTimeout(() => stall.abort(), GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS) : null;
     try {
-      const result = await ports.propose(request, ports.signal());
+      const result = await ports.propose(request, stall ? AbortSignal.any([taskSignal, stall.signal]) : taskSignal);
       reconcileModelReceipt(result.receipt, request, reservation, run);
       return result.proposal;
     } catch (error) {
+      if (stall?.signal.aborted && !taskSignal.aborted) {
+        throw new ModelAdmissionError(MODEL_COPY.providerUnavailable, 'provider-unavailable');
+      }
       if (
         error instanceof GeneralImageUnsentModelRequestError
         && ports.live(run)
@@ -231,6 +240,7 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       }
       throw error;
     } finally {
+      if (stallTimer !== null) clearTimeout(stallTimer);
       ports.endRequest(active);
     }
   };
