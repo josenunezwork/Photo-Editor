@@ -26,7 +26,7 @@ import {
   type SelectMetaOptionGroup,
 } from './selectMeta';
 
-export type SelectOption = SelectMetaOption & { disabled?: boolean };
+export type SelectOption = SelectMetaOption & { disabled?: boolean; /** The full text for a hover tooltip, when the label is shortened. */ title?: string };
 
 export type SelectOptionGroup = Omit<SelectMetaOptionGroup, 'options'> & { options: SelectOption[] };
 
@@ -62,6 +62,8 @@ interface SelectProps {
   triggerRef?: Ref<HTMLButtonElement>;
   /** The id of a line that explains this control; it joins the trigger's `aria-describedby`. */
   describedBy?: string;
+  /** Marks the trigger `aria-invalid`, for a field a form refuses. */
+  invalid?: boolean;
 }
 
 export function Select({
@@ -80,6 +82,7 @@ export function Select({
   tooltip,
   triggerRef,
   describedBy,
+  invalid = false,
   tooltipSide = 'bottom',
 }: SelectProps) {
   const previewEnabled = preview !== undefined;
@@ -264,6 +267,7 @@ export function Select({
       ref={triggerRef}
       aria-describedby={[describedBy, previewEnabled ? previewDescriptionId : undefined].filter(Boolean).join(' ') || undefined}
       aria-disabled={disabled ? 'true' : undefined}
+      aria-invalid={invalid ? true : undefined}
       aria-label={triggerLabel}
       className={triggerClassName}
       onClick={disabled ? preventSelectOpen : undefined}

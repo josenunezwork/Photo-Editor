@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
@@ -30,6 +30,16 @@ async function chooseSelectOption(
 ): Promise<void> {
   await user.click(screen.getByRole('combobox', { name: label }));
   await user.click(await screen.findByRole('option', { name: optionLabel }));
+}
+
+/** The quality slider is the kit's Radix Slider (a span), so drive it with the keys and read aria-valuenow. */
+function setQuality(target: number): void {
+  const slider = screen.getByRole('slider', { name: COPY.qualityLabel });
+  act(() => { slider.focus(); });
+  for (let guard = 0; guard < 200 && Number(slider.getAttribute('aria-valuenow')) !== target; guard += 1) {
+    fireEvent.keyDown(slider, { key: Number(slider.getAttribute('aria-valuenow')) < target ? 'ArrowRight' : 'ArrowLeft' });
+  }
+  expect(slider.getAttribute('aria-valuenow')).toBe(String(target));
 }
 
 /** Format is a set of choice cards (a radiogroup); a card's name starts with its format label. */
@@ -448,7 +458,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     await user.click(formatCard(COPY.formats.webp));
     await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.black);
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
-    fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '82' } });
+    setQuality(82);
     await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns['prefix-seq']);
     fireEvent.change(screen.getByLabelText(COPY.prefixLabel), { target: { value: 'lookbook' } });
     fireEvent.change(screen.getByLabelText(COPY.suffixLabel), { target: { value: 'listing' } });
@@ -1070,7 +1080,7 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     await user.click(formatCard(COPY.formats.webp));
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
-    fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '70' } });
+    setQuality(70);
     await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.black);
     await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.sku);
     await user.click(listCheckbox());

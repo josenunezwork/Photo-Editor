@@ -6,6 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { shortenName } from '@/lib/shell/copyFormat';
+import { Select } from '@/ui/primitives/Select';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
@@ -79,14 +80,8 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
     {destinations.length > 0 ? <details className="text-[12px] text-secondary">
       <summary className="focus-ring cursor-pointer rounded">{COPY.copyOpen}</summary>
       <div className="mt-2 flex gap-1">
-        <select aria-label={COPY.copyTo} value={destinationId} onChange={event => { setCopyTarget(event.target.value); setCopyResult(null); }}
-          className="focus-ring min-w-0 flex-1 rounded border border-control bg-input p-1 text-primary">
-          {destinations.map((candidate, index) => (
-            <option key={candidate.id} value={candidate.id} aria-label={`${index + 1}. ${candidate.name}`} title={candidate.name}>
-              {index + 1}. {shortenName(candidate.name)}
-            </option>
-          ))}
-        </select>
+        <Select className="min-w-0 flex-1" label={COPY.copyTo} value={destinationId} onChange={value => { setCopyTarget(value); setCopyResult(null); }}
+          options={destinations.map((candidate, index) => ({ value: candidate.id, label: `${index + 1}. ${shortenName(candidate.name)}`, title: candidate.name }))} />
         <button className={button} type="button" onClick={copyMask}>{COPY.copy}</button>
       </div>
       {copyResult ? <p role="status" data-mask-copy-result="" className="mt-1 text-primary">{copyResult}</p> : null}

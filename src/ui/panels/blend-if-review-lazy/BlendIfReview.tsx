@@ -11,6 +11,7 @@ import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIA
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
+import { Select } from '@/ui/primitives/Select';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BLEND_IF_EDITOR_COPY as COPY } from './blendIfReviewCopy';
 import { blendIfDraft, blendIfFieldName, boundedBlendIfText, resetBlendIfBand, reviewedBlendIf, reviewedBlendIfBand, type BlendIfDraft } from './blendIfReviewModel';
@@ -75,8 +76,6 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
         }
       }
     }
-    const channel = form.elements.namedItem('channel');
-    if (channel instanceof HTMLSelectElement) channel.value = next.channel;
     interactionRef.current.focus = null;
     setDraft(next);
     setFeedback('');
@@ -91,7 +90,7 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
       whiteFade: boundedBlendIfText(String(fields.get(blendIfFieldName(band, 'whiteFade')) ?? '')),
       whiteFull: boundedBlendIfText(String(fields.get(blendIfFieldName(band, 'whiteFull')) ?? '')),
     });
-    const channel = fields.get('channel');
+    const channel = draft.channel;
     if (!BLEND_IF_CHANNELS.some((entry) => entry === channel)) { setFeedback(COPY.invalid); return null; }
     return { channel: channel as BlendIfChannel, thisLayer: readBand('thisLayer'), underlying: readBand('underlying') };
   };
@@ -132,14 +131,10 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
         <div className={DIALOG_BODY_CLASS + ' space-y-4 pt-1'}>
           <form className="space-y-5" onSubmit={(event) => event.preventDefault()} ref={formRef}>
             <label className="flex items-center justify-between gap-3 text-[13px] text-secondary">{COPY.channel}
-              <select className="focus-ring h-8 min-w-[140px] rounded border-0 bg-control-fill px-2 text-[13px] text-primary hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11" defaultValue={original.channel}
-                disabled={!enabled} name="channel" onChange={(event) => {
-                  const channel = event.currentTarget.value;
-                  if (!enabled || interactionRef.current.finished || !BLEND_IF_CHANNELS.some((entry) => entry === channel)) return;
-                  setDraft((previous) => ({ ...previous, channel: channel as BlendIfChannel })); setFeedback('');
-                }}>
-                {BLEND_IF_CHANNELS.map((channel) => <option key={channel} value={channel}>{BLEND_IF_CHANNEL_LABEL[channel]}</option>)}
-              </select>
+              <Select className="min-w-[140px]" disabled={!enabled} label={COPY.channel} onChange={(channel) => {
+                if (!enabled || interactionRef.current.finished || !BLEND_IF_CHANNELS.some((entry) => entry === channel)) return;
+                setDraft((previous) => ({ ...previous, channel: channel as BlendIfChannel })); setFeedback('');
+              }} options={BLEND_IF_CHANNELS.map((channel) => ({ value: channel, label: BLEND_IF_CHANNEL_LABEL[channel] }))} value={draft.channel} />
             </label>
             {BLEND_IF_BANDS.map((band) => <fieldset className="min-w-0 space-y-3 border-0 p-0" disabled={!enabled} key={band}>
               <legend className="sr-only">{COPY.bands[band]}</legend>
