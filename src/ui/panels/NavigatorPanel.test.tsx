@@ -534,6 +534,17 @@ describe('NavigatorPanel', () => {
     expect(document.getElementById(id as string)?.textContent).toBe('Nothing remembered to forget.');
   });
 
+  it('uses borderless fills and keeps Forget View as a quiet icon button in the section header', () => {
+    installDocument();
+    const { container } = render(<NavigatorPanel />);
+    expect(container.innerHTML).not.toContain('bg-input');
+    expect(container.innerHTML).not.toContain('border-border');
+    const forget = screen.getByRole('button', { name: 'Forget View' });
+    expect(forget.textContent).toBe('');
+    expect(forget.closest('section')?.querySelector('h3')?.parentElement?.contains(forget)).toBe(true);
+    expect(screen.getByRole('button', { name: 'Remember View' }).className).toContain('bg-accent-surface');
+  });
+
   it('has no copy-summary or step-zoom buttons, keeping the slider, Fit and 100%', () => {
     installDocument();
     render(<NavigatorPanel />);
