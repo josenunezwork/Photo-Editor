@@ -1,12 +1,23 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { SquareDashedMousePointer } from 'lucide-react';
 
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { SelectionBounds } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { SELECTION_REFINEMENT_COPY as COPY } from '@/ui/canvas/selectionRefinementCopy';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import type { SelectionRefinementPanelProps } from './SelectionRefinementPanel';
 
 type Point = { x: number; y: number };
+
+const MARK_AREA_BUTTON_CLASS =
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center justify-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary ` +
+  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
+  'hover:bg-control-fill-hover ' +
+  'aria-pressed:bg-accent-surface aria-pressed:font-semibold aria-pressed:text-primary ' +
+  'disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100';
 
 export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelProps) {
   const host = globalThis.document.getElementById('canvas-workspace');
@@ -45,22 +56,51 @@ export function EdgeRefinementArea({ workflow, view }: SelectionRefinementPanelP
 
   const area = drawing ? draft : view.area;
   return (
-    <div className="my-3 space-y-2">
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" ref={armButton} disabled={!view.ready} aria-pressed={drawing}
-          className="focus-ring min-h-8 rounded border border-border bg-input px-2 hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className={DIALOG_SECTION_LABEL_CLASS}>Edge area</span>
+        <span className="numeric text-[11px] text-muted">
+          {area ? dimensionText(area.w, area.h) : 'Entire edge'}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          ref={armButton}
+          disabled={!view.ready}
+          aria-pressed={drawing}
+          className={drawing ? `${MARK_AREA_BUTTON_CLASS} [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]` : MARK_AREA_BUTTON_CLASS}
           onClick={() => {
             if (drawing) { complete(null); return; }
             const seed = view.bounds ?? { x: 0, y: 0, w: width, h: height };
             const w = Math.max(1, Math.round(seed.w / 3)), h = Math.max(1, Math.round(seed.h / 3));
             setDraft(view.area ?? { x: Math.round(seed.x + (seed.w - w) / 2), y: Math.round(seed.y + (seed.h - h) / 2), w, h });
             setDrawing(true);
-          }}>{COPY.markArea}</button>
-        {view.area && <button type="button" disabled={!view.ready}
-          className="focus-ring min-h-8 rounded border border-border px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-          onClick={() => { workflow.setArea(view.token, null); complete(null); }}>{COPY.clearArea}</button>}
+          }}
+        >
+          <SquareDashedMousePointer
+            aria-hidden="true"
+            className={`h-3.5 w-3.5 shrink-0 ${drawing ? 'text-accent' : 'text-secondary'}`}
+            strokeWidth={2}
+          />
+          <span>{COPY.markArea}</span>
+        </button>
+        {view.area && (
+          <button
+            type="button"
+            disabled={!view.ready}
+            className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap px-2.5`}
+            onClick={() => { workflow.setArea(view.token, null); complete(null); }}
+          >
+            {COPY.clearArea}
+          </button>
+        )}
       </div>
-      {drawing && <p className="text-secondary">{COPY.areaInstructions}</p>}
+      {drawing && (
+        <p className="rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary">
+          {COPY.areaInstructions}
+        </p>
+      )}
       {host && view.ready && area && createPortal(
         <div aria-hidden="true" className="pointer-events-none absolute z-[8] border-2 border-dashed border-accent"
           style={{ left: viewport.panX + area.x * viewport.zoom, top: viewport.panY + area.y * viewport.zoom, width: area.w * viewport.zoom, height: area.h * viewport.zoom }} />,
