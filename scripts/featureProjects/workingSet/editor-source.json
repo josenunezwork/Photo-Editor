@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9b0b4ffa9c6045b847db550d860eb205214be819",
-  "editorRevision": "9b0b4ffa9c6045b847db550d860eb205214be819",
+  "qualifiedBase": "4aef39fdf3a74d7076856205ff1f67a4ee891d51",
+  "editorRevision": "4aef39fdf3a74d7076856205ff1f67a4ee891d51",
   "files": [
     {
       "path": "index.html",
@@ -14971,8 +14971,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx",
-      "sha256": "67fe58f1eec7c9cf76cb8df08090353e5aa590644ce11feb7e9f4db1e5555f15",
-      "bytes": 19787
+      "sha256": "3984a54b7d4264b4628b9067b0d1d589ed3ac016d16c0616805277e508a4e880",
+      "bytes": 30786
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx",
