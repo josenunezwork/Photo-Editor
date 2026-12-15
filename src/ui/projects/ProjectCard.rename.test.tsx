@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The card's Rename Project… dialog keeps the typed name on failure and says why Rename is unavailable. */
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,14 +12,31 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
 }));
 vi.mock('./SyncControls', () => ({ ProjectCardSyncBadge: () => null }));
 
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CARD_RENAME_COPY, ProjectCard } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 
 const original = useLibraryStore.getState();
-const project: LibraryProject = { id: 'a', name: 'Spring', createdAt: 10, updatedAt: 10, documents: [] };
+const makeDoc = (id: string): LibraryDocumentRef => ({
+  id,
+  title: id,
+  width: 1200,
+  height: 900,
+  addedAt: 1,
+  layerCount: 1,
+  thumbnail: null,
+  source: { kind: 'snapshot', tileDocumentId: `tile-${id}` },
+});
+const makeProject = (name: string, count: number): LibraryProject => ({
+  id: 'a',
+  name,
+  createdAt: 10,
+  updatedAt: 10,
+  documents: Array.from({ length: count }, (_, idx) => makeDoc(`doc-${idx}`)),
+});
+const project: LibraryProject = makeProject('Spring', 0);
 const rename = vi.fn<(id: string, name: string) => Promise<unknown>>();
 
 beforeEach(() => {
@@ -42,6 +59,73 @@ async function openRename(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
 }
 
+describe('card Rename Project… shell and layout', () => {
+  it('renders Pencil DialogIconTile, saved project + photo count subtitle, borderless 13px input, and pinned footer', async () => {
+    const fourPhotos = makeProject('Studio Ceramics Fall', 4);
+    useLibraryStore.setState({ projects: [fourPhotos], renameProject: rename } as never);
+    render(<LiveCard />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Project actions for Studio Ceramics Fall' }));
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
+
+    const dialog = screen.getByRole('dialog', { name: PROJECT_RENAME_COPY.title });
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    expect(dialog.textContent).toContain('Studio Ceramics Fall · 4 photos');
+    expect(dialog.textContent).not.toContain(PROJECT_RENAME_COPY.description);
+
+    const field = await nameField();
+    expect(field.id).toBe('project-card-rename-name');
+    expect(field.getAttribute('data-project-card-rename-name')).toBe('true');
+    expect(field.className).toContain('bg-control-fill');
+    expect(field.className).toContain('text-[13px]');
+    expect(field.className).not.toContain('bg-input');
+    expect(field.className).not.toContain('border-border');
+    expect(document.activeElement).toBe(field);
+
+    // Subtitle tracks the saved project name, not the edited draft.
+    await user.clear(field);
+    await user.type(field, 'Studio Ceramics Winter');
+    expect(dialog.textContent).toContain('Studio Ceramics Fall · 4 photos');
+
+    const form = dialog.querySelector('form');
+    expect(form).not.toBeNull();
+    const submit = within(dialog).getByRole('button', { name: PROJECT_RENAME_COPY.rename });
+    const cancel = within(dialog).getByRole('button', { name: PROJECT_RENAME_COPY.cancel });
+    expect(form?.contains(submit)).toBe(false);
+    expect(form?.contains(cancel)).toBe(false);
+    expect(submit.getAttribute('form')).toBe(form?.id);
+  });
+
+  it('uses singular photo count in the subtitle for a 1-photo project', async () => {
+    const onePhoto = makeProject('Lookbook', 1);
+    useLibraryStore.setState({ projects: [onePhoto], renameProject: rename } as never);
+    render(<LiveCard />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Project actions for Lookbook' }));
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
+    expect(screen.getByRole('dialog').textContent).toContain('Lookbook · 1 photo');
+  });
+
+  it('ignores Enter during IME composition and submits once composition ends', async () => {
+    rename.mockResolvedValue({ status: 'updated', project: { ...project, name: 'Summer' } });
+    render(<LiveCard />);
+    const user = userEvent.setup();
+    await openRename(user);
+    const field = await nameField();
+    await user.clear(field);
+    await user.type(field, 'Summer');
+
+    fireEvent.compositionStart(field);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.submit(field.closest('form')!);
+    expect(rename).not.toHaveBeenCalled();
+
+    fireEvent.compositionEnd(field);
+    await user.type(field, '{Enter}');
+    await waitFor(() => expect(rename).toHaveBeenCalledWith('a', 'Summer'));
+  });
+});
+
 describe('card Rename Project… failures', () => {
   it('keeps the dialog open with the typed name and a visible reason when the save rejects', async () => {
     rename.mockRejectedValue(new Error('disk'));
@@ -54,7 +138,10 @@ describe('card Rename Project… failures', () => {
     await waitFor(() => expect(rename).toHaveBeenCalledWith('a', 'Summer'));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain(PROJECT_CARD_COPY.renameFailed('Spring'));
-    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(alert.getAttribute('data-project-card-rename-failure')).toBe('true');
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeTruthy();
+    expect(dialog.querySelector('[data-dialog-icon-tile="warn"]')).not.toBeNull();
     expect((await nameField()).value).toBe('Summer');
     expect(renameButton().getAttribute('aria-disabled')).not.toBe('true');
     expect(mocks.showToast).not.toHaveBeenCalled();

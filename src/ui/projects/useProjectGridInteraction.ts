@@ -19,6 +19,8 @@ interface GridPorts {
   pane: RefObject<HTMLDivElement>;
   selectionBarVisible: boolean;
   busy: boolean;
+  /** True while the page is busy only with ratings, flags or an Undo being saved: arrows and marks then go on, so a fast run loses none. */
+  savingMarks: () => boolean;
   select: (id: string) => void;
   selectRange: (id: string, shown: readonly LibraryDocumentRef[]) => void;
   open: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
@@ -34,6 +36,9 @@ interface Reveal { id: string; focus: boolean; block: ScrollLogicalPosition; att
 const EMPTY_RANGE: ProjectGridRange = { startRow: 0, endRow: 0 };
 const STICKY_HEADER = '[data-project-sticky-top]';
 const FLOATING_SELECTION = '[data-project-selection-floating]';
+
+/** The keys a person alternates quickly while reviewing: move, rate, flag. */
+export const isGridReviewKey = (key: string): boolean => /^(?:Arrow(?:Left|Right|Up|Down)|[1-5pPxX])$/u.test(key);
 
 function readPaneViewport(pane: HTMLElement) {
   const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
@@ -440,8 +445,8 @@ export function useProjectGridInteraction(ports: GridPorts) {
     reveal(nextIndex, false, 'nearest');
   };
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
-    if (ports.busy || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     const key = event.key;
+    if ((ports.busy && !(isGridReviewKey(key) && ports.savingMarks())) || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter', 'F2', '1', '2', '3', '4', '5', 'p', 'P', 'x', 'X'].includes(key)) return;
     event.preventDefault(); event.stopPropagation();
     const index = indexById.get(photo.id) ?? -1;

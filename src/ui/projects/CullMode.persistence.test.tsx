@@ -9,6 +9,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
   CULL_PERSISTENCE_CLOSE_NOW_LABEL,
+  cullPersistenceCloseNowDrops,
   cullPersistenceCloseNowLabel,
   cullPersistenceClosingAfterSave,
   cullPersistenceContinueLabel,
@@ -317,6 +318,59 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('second');
   });
 
+  it('saves every press still waiting before Escape closes', async () => {
+    const writes = Array.from({ length: 3 }, () => deferred<ProjectMutationResult>());
+    const setDocumentRating = vi.fn();
+    for (const write of writes) setDocumentRating.mockReturnValueOnce(write.promise);
+    open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
+    for (const key of ['5', '4', '3', 'Escape', '2']) fireEvent.keyDown(window, { key });
+    expect(screen.getByText(cullPersistenceCloseNowDrops(2))).toBeTruthy();
+    for (const write of writes) {
+      expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+      await act(async () => write.resolve(changed()));
+    }
+    expect(setDocumentRating.mock.calls).toEqual([['project', 'first', 5], ['project', 'second', 4], ['project', 'third', 3]]);
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it.each(['Retry', 'Continue'])('names the photo that could not be saved while closing, stays open, and saves the rest after %s', async choice => {
+    const setDocumentRating = vi.fn(async (_project: string, id: string) => {
+      if (id === 'second' && setDocumentRating.mock.calls.filter(call => call[1] === 'second').length === 1) throw new Error('offline');
+      return changed();
+    });
+    open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
+    await act(async () => { for (const key of ['5', '4', '3', 'Escape']) fireEvent.keyDown(window, { key }); });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Second photo'));
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    const label = choice === 'Retry' ? cullPersistenceRetryLabel : cullPersistenceContinueLabel;
+    fireEvent.click(screen.getByRole('button', { name: label('rating', 'Second photo') }));
+    await waitFor(() => expect(currentId()).toBe('fourth'));
+    expect(setDocumentRating.mock.calls.map(call => call[1])).toEqual(choice === 'Retry' ? ['first', 'second', 'second', 'third'] : ['first', 'second', 'third']);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it('closes after a waiting move that follows the last mark', async () => {
+    const first = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn(() => first.promise);
+    open(setDocumentRating, undefined, ['first', 'second', 'third'].map(documentRef));
+    for (const key of ['5', 'ArrowRight', 'Escape']) fireEvent.keyDown(window, { key });
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    await act(async () => first.resolve(changed()));
+    await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
+    expect(setDocumentRating).toHaveBeenCalledOnce();
+  });
+
+  it('closes without stopping at the summary when the last waiting press marks the last photo', async () => {
+    const first = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(changed());
+    open(setDocumentRating);
+    for (const key of ['5', '4', 'Escape']) fireEvent.keyDown(window, { key });
+    await act(async () => first.resolve(changed()));
+    await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
+    expect(setDocumentRating).toHaveBeenCalledTimes(2);
+  });
+
   it('reports a rejected write through the global notification after explicit Close Now', async () => {
     const pending = deferred<ProjectMutationResult>();
     const showToast = vi.fn();
@@ -559,30 +613,36 @@ describe('CullMode persistence', () => {
     expect(setDocumentFlag).not.toHaveBeenCalled();
   });
 
-  it('clears queued follow-up keys if an in-flight save fails so Retry applies only the failed write', async () => {
+  it.each(['Retry', 'Continue'] as const)('keeps the waiting presses when a save fails, and gives each to its own photo after %s', async (choice) => {
     const first = deferred<ProjectMutationResult>();
-    const retry = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn()
       .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(retry.promise);
+      .mockImplementation(async () => changed());
     const setDocumentFlag = vi.fn(async () => changed());
     open(setDocumentRating, setDocumentFlag, [
       documentRef('first'),
       documentRef('second'),
       documentRef('third'),
+      documentRef('fourth'),
     ]);
 
     fireEvent.keyDown(window, { key: '3' });
     fireEvent.keyDown(window, { key: 'p' });
+    fireEvent.keyDown(window, { key: '4' });
     await act(async () => first.reject(new Error('offline')));
 
     expect(currentId()).toBe('first');
     expect(setDocumentFlag).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: cullPersistenceRetryLabel('rating', 'First photo') }));
-    await act(async () => retry.resolve(changed()));
+    const name = choice === 'Retry' ? cullPersistenceRetryLabel('rating', 'First photo') : /^Continue without saving/i;
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(currentId()).toBe('fourth'));
 
-    expect(currentId()).toBe('second');
-    expect(setDocumentFlag).not.toHaveBeenCalled();
+    expect(setDocumentFlag).toHaveBeenCalledExactlyOnceWith('project', 'second', 'pick');
+    expect(setDocumentRating.mock.calls).toEqual([
+      ['project', 'first', 3],
+      ...(choice === 'Retry' ? [['project', 'first', 3]] : []),
+      ['project', 'third', 4],
+    ]);
   });
 
   it('opens the Keyboard shortcuts popover on ? and dismisses only the popover on Escape', async () => {

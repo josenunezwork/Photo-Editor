@@ -76,7 +76,7 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from '@/lib/library/types';
-import { recordProjectChange } from './projectChangeOrder';
+import { recordedWrite } from './projectChangeOrder';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -436,7 +436,7 @@ interface LibraryState {
    */
   setDocumentsMark: (projectId: string, refIds: readonly string[], mark: ReviewMark) =>
     Promise<{ result: ProjectMutationResult; receipt: ReviewMarkReceipt | null }>;
-  /** Puts back one recorded change in one write, leaving photos that hold a newer value alone. The caller retires the change. */
+  /** Puts back one recorded change in one write, leaving photos that hold a newer value alone. The caller holds the project's turn and retires the change. */
   undoProjectChange: (change: ProjectChange) => Promise<ProjectChangeUndo>;
   /**
    * Records a new saved version of a snapshot-backed document. The CALLER first
@@ -1156,31 +1156,27 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   setDocumentRating: async (projectId, refId, rating) => {
     let before = null as number | null;
-    const result = await mutateProjectDocument(projectId, refId, Date.now(), (document) => {
+    const { result, change: receipt } = await recordedWrite(projectId, () => mutateProjectDocument(projectId, refId, Date.now(), (document) => {
       before = document.rating ?? null;
       const updated: LibraryDocumentRef = { ...document };
       if (rating === null) delete updated.rating;
       else updated.rating = rating;
       return updated;
-    });
+    }), (written) => singleMarkReceipt(projectId, refId, written, 'rating', before, rating));
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    const receipt = singleMarkReceipt(projectId, refId, result, 'rating', before, rating);
-    recordProjectChange(receipt);
     return { ...result, receipt };
   },
 
   setDocumentFlag: async (projectId, refId, flag) => {
     let before = null as 'pick' | 'reject' | null;
-    const result = await mutateProjectDocument(projectId, refId, Date.now(), (document) => {
+    const { result, change: receipt } = await recordedWrite(projectId, () => mutateProjectDocument(projectId, refId, Date.now(), (document) => {
       before = document.flag ?? null;
       const updated: LibraryDocumentRef = { ...document };
       if (flag === null) delete updated.flag;
       else updated.flag = flag;
       return updated;
-    });
+    }), (written) => singleMarkReceipt(projectId, refId, written, 'flag', before, flag));
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    const receipt = singleMarkReceipt(projectId, refId, result, 'flag', before, flag);
-    recordProjectChange(receipt);
     return { ...result, receipt };
   },
 
@@ -1213,7 +1209,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
     const now = Date.now();
     let changes: ProjectChange['changes'] = [];
-    const result = await mutateProject(projectId, (project) => {
+    const { result, change: receipt } = await recordedWrite(projectId, () => mutateProject(projectId, (project) => {
       const current = new Map(project.documents.map((document) => [document.id, document.productFamily ?? null]));
       if (snapshots.size === 0 || [...snapshots.keys()].some((id) => !current.has(id))) return null;
       changes = [...snapshots].map(([id, after]) => ({ id, before: current.get(id) ?? null, after }))
@@ -1235,24 +1231,20 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           return updated;
         }),
       };
-    });
+    }), (written): ProjectChange | null => written.status === 'changed' && changes.length > 0
+      ? { projectId, createdAt: written.project.createdAt, field: 'productFamily', changes } : null);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
-    const receipt: ProjectChange | null = result.status === 'changed' && changes.length > 0
-      ? { projectId, createdAt: result.project.createdAt, field: 'productFamily', changes } : null;
-    recordProjectChange(receipt);
     return { ...result, receipt };
   },
 
   setDocumentsMark: async (projectId, refIds, mark) => {
-    let receipt: ReviewMarkReceipt | null = null;
-    const result = await mutateProject(projectId, (project) => {
+    let replaced = null as ReviewMarkReceipt | null;
+    const { result, change: receipt } = await recordedWrite(projectId, () => mutateProject(projectId, (project) => {
       const marked = markedProject(project, refIds, mark, Date.now());
-      receipt = marked?.receipt ?? null;
+      replaced = marked?.receipt ?? null;
       return marked?.project ?? null;
-    });
+    }), (written) => written.status === 'changed' ? replaced : null);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    if (result.status !== 'changed') return { result, receipt: null };
-    recordProjectChange(receipt);
     return { result, receipt };
   },
 

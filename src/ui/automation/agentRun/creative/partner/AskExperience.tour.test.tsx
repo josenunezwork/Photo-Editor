@@ -62,8 +62,8 @@ describe('Ask tour: a running request', () => {
 
   it('tells a person what they can do after a pause or a stop', () => {
     expect(askStageCopy(creativeAssignmentViewFixtureV1({ execution: 'paused' }))).toContain(ASK_COPY.resume);
-    // Until Continue, every new request is refused, so the line must not invite one.
-    expect(askStageCopy(creativeAssignmentViewFixtureV1({ execution: 'stopped' }))).toBe('Stopped. Choose Continue to go on.');
+    // Both work after Stop: new words start at once, and Continue goes back to what was stopped.
+    expect(askStageCopy(creativeAssignmentViewFixtureV1({ execution: 'stopped' }))).toBe('Stopped. Type a new request, or choose Continue to pick up where you left off.');
   });
 
   it('does not read a busy box as a failure', () => {

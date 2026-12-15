@@ -21,6 +21,21 @@ describe('direct grid review keys', () => {
     act(() => hook.result.current.rate('missing-photo', 4));
     await waitFor(() => expect(hook.result.current.status).toEqual({ error: true, message: COPY.metadataFailed }));
   });
+  it('sends a press made while the page is held, and keeps an earlier photo’s failure on screen', async () => {
+    const photo = (id: string, rating?: number) => ({ id, title: id, width: 8, height: 8, layerCount: 1, addedAt: 1, thumbnail: null,
+      source: { kind: 'placeholder' as const, reason: 'remote-pending' as const }, rating });
+    const rate = vi.fn(async (_project: string, id: string, rating: number | null) => {
+      if (id === 'a') throw new Error('storage unavailable');
+      return { status: 'changed' as const, project: { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: [photo(id, rating ?? undefined)] } };
+    });
+    useLibraryStore.setState({ setDocumentRating: rate });
+    const hook = renderHook(() => useProjectGridMetadata('p', () => null));
+    await act(async () => { hook.result.current.rate('a', 3); hook.result.current.rate('b', 4); });
+    expect(rate.mock.calls).toEqual([['p', 'a', 3], ['p', 'b', 4]]);
+    expect(hook.result.current.status).toEqual({ error: true, message: COPY.metadataFailed });
+    await act(async () => { hook.result.current.rate('b', 5); });
+    expect(hook.result.current.status).toEqual({ error: false, message: COPY.metadataSaved });
+  });
   it('shows write failures and releases the reservation', async () => {
     const finish = vi.fn();
     useLibraryStore.setState({ setDocumentFlag: vi.fn(async () => { throw new Error('storage unavailable'); }) });

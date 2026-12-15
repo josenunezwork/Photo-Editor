@@ -10,7 +10,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
@@ -240,6 +240,14 @@ export const CARD_RENAME_COPY = {
   unchangedRefusal: 'Type a different name to rename this project.',
 } as const;
 
+const CARD_RENAME_INPUT_CLASS =
+  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
+  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
+  + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
+
+const CARD_RENAME_SUBMIT_DISABLED_CLASS =
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+
 type CardRenameSave = (name: string) => Promise<string | null>;
 
 /**
@@ -247,17 +255,20 @@ type CardRenameSave = (name: string) => Promise<string | null>;
  * inline and keeps the typed name. Blank and unchanged names leave Rename
  * focusable but unavailable, with the reason beside it.
  */
-function CardRenameDialog({ name, onClose, onSave, returnFocus }: {
+function CardRenameDialog({ name, onClose, onSave, photoCount, returnFocus }: {
   name: string;
   onClose: () => void;
   onSave: CardRenameSave;
+  photoCount: number;
   returnFocus: () => HTMLElement | null;
 }) {
   const [draft, setDraft] = useState(name);
   const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState(null as string | null);
+  const composing = useRef(false);
   const savingRef = useRef(false);
   const input = useRef<HTMLInputElement>(null);
+  const formId = useId();
   const reasonId = useId();
   const failureId = useId();
   const trimmed = draft.trim();
@@ -275,28 +286,86 @@ function CardRenameDialog({ name, onClose, onSave, returnFocus }: {
     });
   };
   const describedBy = [refusal ? reasonId : null, failure ? failureId : null].filter(Boolean).join(' ') || undefined;
-  return <Dialog description={PROJECT_RENAME_COPY.description} initialFocusRef={input}
-    onOpenChange={(open) => { if (!open) onClose(); }} open returnFocusFallback={returnFocus} title={PROJECT_RENAME_COPY.title}>
-    <form aria-busy={saving} className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
-        <label className="text-[11px] text-muted" htmlFor="project-card-rename-name">{PROJECT_RENAME_COPY.name}</label>
-        <input aria-describedby={failure ? failureId : undefined}
-          className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary"
-          data-project-card-rename-name="true" id="project-card-rename-name" readOnly={saving} ref={input}
-          onChange={(event) => { setDraft(event.currentTarget.value); setFailure(null); }} value={draft} />
-      </div>
-      {failure ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary"
-        data-project-card-rename-failure="true" id={failureId} role="alert">{failure}</p> : null}
-      {refusal ? <p className="text-[11px] text-muted" data-project-card-rename-refusal="true" id={reasonId}>{refusal}</p> : null}
-      <div className={DIALOG_FOOTER_CLASS}>
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{PROJECT_RENAME_COPY.cancel}</button>
-        <button aria-busy={saving || undefined} aria-describedby={describedBy} aria-disabled={refusal !== null || saving || undefined}
-          className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} type="submit">
-          {saving ? PROJECT_RENAME_COPY.pending : PROJECT_RENAME_COPY.rename}
-        </button>
-      </div>
-    </form>
-  </Dialog>;
+  const footer = (
+    <>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{PROJECT_RENAME_COPY.cancel}</button>
+      <button
+        aria-busy={saving || undefined}
+        aria-describedby={describedBy}
+        aria-disabled={refusal !== null || saving || undefined}
+        className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${CARD_RENAME_SUBMIT_DISABLED_CLASS}`}
+        form={formId}
+        type="submit"
+      >
+        {saving ? PROJECT_RENAME_COPY.pending : PROJECT_RENAME_COPY.rename}
+      </button>
+    </>
+  );
+  return (
+    <Dialog
+      footer={footer}
+      icon={Pencil}
+      initialFocusRef={input}
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      open
+      returnFocusFallback={returnFocus}
+      subtitle={PROJECT_RENAME_COPY.subtitle(name, photoCount)}
+      title={PROJECT_RENAME_COPY.title}
+      tone={failure ? 'warn' : 'tool'}
+    >
+      <form
+        aria-busy={saving}
+        className="space-y-4"
+        id={formId}
+        onKeyDownCapture={(event) => {
+          if (event.key === 'Escape' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) {
+            event.stopPropagation();
+          }
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!composing.current) submit();
+        }}
+      >
+        <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
+          <label className="text-[12px] text-secondary" htmlFor="project-card-rename-name">{PROJECT_RENAME_COPY.name}</label>
+          <input
+            aria-describedby={failure ? failureId : undefined}
+            className={CARD_RENAME_INPUT_CLASS}
+            data-project-card-rename-name="true"
+            id="project-card-rename-name"
+            onChange={(event) => { setDraft(event.currentTarget.value); setFailure(null); }}
+            onCompositionEnd={() => { composing.current = false; }}
+            onCompositionStart={() => { composing.current = true; }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) {
+                if (event.key === 'Enter') event.preventDefault();
+                if (event.key === 'Escape') event.stopPropagation();
+              }
+            }}
+            readOnly={saving}
+            ref={input}
+            value={draft}
+          />
+          {refusal ? (
+            <p className="col-start-2 text-[11px] text-muted" data-project-card-rename-refusal="true" id={reasonId}>
+              {refusal}
+            </p>
+          ) : null}
+        </div>
+        {failure ? (
+          <p
+            className="rounded-floating bg-warn-surface p-3 text-[12px] leading-5 text-primary shadow-[inset_0_0_0_1px_var(--warn-border)]"
+            data-project-card-rename-failure="true"
+            id={failureId}
+            role="alert"
+          >
+            {failure}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
 }
 
 /**
@@ -622,7 +691,7 @@ export function ProjectCard({
         title={PROJECT_LIFECYCLE_COPY.deleteTitle} />
 
       {renaming ? <CardRenameDialog name={project.name} onClose={closeRename} onSave={handleRename}
-        returnFocus={() => menuTrigger.current} /> : null}
+        photoCount={documentCount} returnFocus={() => menuTrigger.current} /> : null}
 
       {/* Dashed-accent drop affordance while a file drag hovers the card, naming the project the drop adds to. */}
       {dropActive ? (

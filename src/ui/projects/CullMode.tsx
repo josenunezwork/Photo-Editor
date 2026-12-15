@@ -50,6 +50,7 @@ import {
   CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION,
   CULL_PERSISTENCE_CLOSE_NOW_LABEL,
   CULL_PERSISTENCE_CONTINUE_LABEL,
+  cullPersistenceCloseNowDrops,
   cullPersistenceCloseNowLabel,
   cullPersistenceClosingAfterSave,
   cullPersistenceContinueLabel,
@@ -313,7 +314,8 @@ export function CullMode() {
   const persistencePendingRef = useRef(false);
   const pendingMutationRef = useRef<{ mutation: CullPersistenceMutation; selectionEpoch: number } | null>(null);
   const persistenceFailureRef = useRef<CullPersistenceMutation | null>(null);
-  const queuedCloseRef = useRef<CullPersistenceMutation | null>(null);
+  /** Escape was pressed while marks were being saved: Cull closes once the last waiting one is saved. */
+  const closingRef = useRef(false);
   const focusQueuedFailureRef = useRef(false);
   const actionQueueRef = useRef<QueuedCullAction[]>([]);
   const selectionCommitRef = useRef<CullCommit | null>(null);
@@ -322,7 +324,7 @@ export function CullMode() {
 
   const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
   const [persistencePending, setPersistencePending] = useState<CullPersistenceMutation | null>(null);
-  const [queuedClose, setQueuedClose] = useState<CullPersistenceMutation | null>(null);
+  const [closing, setClosing] = useState(false);
   const [completedDocumentId, setCompletedDocumentId] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState('');
   const [liveStatusGeneration, setLiveStatusGeneration] = useState(0);
@@ -333,30 +335,33 @@ export function CullMode() {
   const isComplete = completedDocumentId === current?.id;
   const currentPending = persistencePending?.request === cullRequest ? persistencePending : null;
   const hasQueuedActions = actionQueueRef.current.length > 0;
+  const waitingMarks = actionQueueRef.current.filter(({ action }) => action.type !== 'navigate' && action.type !== 'zoom' && action.type !== 'compare' && action.type !== 'lock-zoom').length;
   const interactionBlocked = persistencePending !== null || hasQueuedActions || persistenceFailure !== null || isComplete;
 
-  // A pending close waits for its exact write; a failed write keeps the existing
+  const closeAfterSaves = useCallback((wanted: boolean) => {
+    closingRef.current = wanted;
+    setClosing(wanted);
+  }, []);
+
+  // A close waits for the running write and every press queued behind it; a failed write keeps the
   // Retry/Continue choice, while Close Now is the explicit way to leave early.
   const onClose = useCallback(() => {
     if (persistenceFailureRef.current && count > 0) {
       continueWithoutSavingRef.current?.focus();
       return;
     }
-    actionQueueRef.current = [];
     const pending = pendingMutationRef.current;
-    if (
+    if (count > 0 && (actionQueueRef.current.length > 0 || (
       pending
-      && count > 0
       && pending.mutation.request === cullRequestRef.current
       && pending.mutation.documentId === currentIdRef.current
       && pending.selectionEpoch === selectionEpochRef.current
-    ) {
-      queuedCloseRef.current = pending.mutation;
-      setQueuedClose(pending.mutation);
+    ))) {
+      closeAfterSaves(true);
       return;
     }
     closeCull();
-  }, [closeCull, count]);
+  }, [closeAfterSaves, closeCull, count]);
 
   const closeNow = useCallback(() => {
     actionQueueRef.current = [];
@@ -365,10 +370,9 @@ export function CullMode() {
       onClose();
       return;
     }
-    queuedCloseRef.current = null;
-    setQueuedClose(null);
+    closeAfterSaves(false);
     closeCull();
-  }, [closeCull, onClose]);
+  }, [closeAfterSaves, closeCull, onClose]);
 
   useLayoutEffect(() => {
     if (persistenceFailure && focusQueuedFailureRef.current) {
@@ -383,7 +387,7 @@ export function CullMode() {
       mountedRef.current = false;
       actionQueueRef.current = [];
       selectionCommitRef.current = null;
-      queuedCloseRef.current = null;
+      closingRef.current = false;
       focusQueuedFailureRef.current = false;
     };
   }, []);
@@ -395,11 +399,10 @@ export function CullMode() {
     selectionCommitRef.current = null;
     persistenceFailureRef.current = null;
     setPersistenceFailure(null);
-    queuedCloseRef.current = null;
-    setQueuedClose(null);
+    closeAfterSaves(false);
     focusQueuedFailureRef.current = false;
     setShortcutsOpen(false);
-  }, [cullRequest]);
+  }, [closeAfterSaves, cullRequest]);
 
   const commitSelection = useCallback((next: CullSelection) => {
     const visibleDocuments = documentsRef.current;
@@ -530,10 +533,8 @@ export function CullMode() {
       if (!currentMutation) {
         actionQueueRef.current = [];
       }
-      if (queuedCloseRef.current === mutation && currentMutation) {
-        actionQueueRef.current = [];
-        queuedCloseRef.current = null;
-        setQueuedClose(null);
+      if (closingRef.current && currentMutation && actionQueueRef.current.length === 0) {
+        closeAfterSaves(false);
         closeCull();
         return;
       }
@@ -549,12 +550,9 @@ export function CullMode() {
         }
       }
     } catch {
-      actionQueueRef.current = [];
-      const queuedCloseForMutation = queuedCloseRef.current === mutation;
-      if (queuedCloseForMutation) {
-        queuedCloseRef.current = null;
-        setQueuedClose(null);
-      }
+      // The waiting presses are kept: they go on once the person retries or skips this photo.
+      const wasClosing = closingRef.current;
+      if (wasClosing) closeAfterSaves(false);
       if (
         mountedRef.current
         && cullRequestRef.current === request
@@ -562,18 +560,15 @@ export function CullMode() {
         && currentIdRef.current === mutation.documentId
         && selectionEpochRef.current === selectionEpoch
       ) {
-        focusQueuedFailureRef.current = queuedCloseForMutation;
+        focusQueuedFailureRef.current = wasClosing;
         persistenceFailureRef.current = mutation;
         setPersistenceFailure(mutation);
       } else {
+        actionQueueRef.current = [];
         actions?.showToast(cullPersistenceFailure(mutation.action, mutation.documentTitle), 'error');
       }
     } finally {
       if (pendingMutationRef.current?.mutation === mutation) pendingMutationRef.current = null;
-      if (queuedCloseRef.current === mutation) {
-        queuedCloseRef.current = null;
-        setQueuedClose(null);
-      }
       persistencePendingRef.current = false;
       if (mountedRef.current && cullRequestRef.current === request) {
         setPersistencePending(null);
@@ -582,7 +577,7 @@ export function CullMode() {
         }
       }
     }
-  }, [actions, closeCull, navigate, setDocumentFlag, setDocumentRating]);
+  }, [actions, closeAfterSaves, closeCull, navigate, setDocumentFlag, setDocumentRating]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
     const request = cullRequestRef.current;
@@ -686,15 +681,14 @@ export function CullMode() {
       commitSelection({ index: safeIndex, comparison: null });
       return;
     }
-    if (actionQueueRef.current.length === 0 || persistencePendingRef.current) {
-      return;
-    }
-    if (
-      persistenceFailureRef.current !== null
-      || queuedCloseRef.current !== null
-      || completedDocumentId !== null
-    ) {
-      actionQueueRef.current = [];
+    if (persistencePendingRef.current || persistenceFailureRef.current !== null) return;
+    if (completedDocumentId !== null) actionQueueRef.current = [];
+    if (actionQueueRef.current.length === 0) {
+      // The last waiting press was a move or a zoom, or its photo has left the project.
+      if (closingRef.current) {
+        closeAfterSaves(false);
+        closeCull();
+      }
       return;
     }
     const next = actionQueueRef.current.shift();
@@ -794,7 +788,7 @@ export function CullMode() {
         // keymap can't set background layer opacity mid-cull. No state change.
         return;
       }
-      if (persistenceFailureRef.current !== null || queuedCloseRef.current !== null) {
+      if (persistenceFailureRef.current !== null || closingRef.current) {
         return;
       }
       const request = cullRequestRef.current;
@@ -1264,11 +1258,11 @@ export function CullMode() {
       ) : currentPending ? (
         <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-elevated px-3 py-1.5 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
           <span
-            aria-live={queuedClose === currentPending ? 'polite' : 'off'}
+            aria-live={closing ? 'polite' : 'off'}
             className="min-w-0 shrink truncate text-[12px] leading-4 text-secondary"
-            role={queuedClose === currentPending ? 'status' : undefined}
+            role={closing ? 'status' : undefined}
           >
-            {queuedClose === currentPending
+            {closing
               ? cullPersistenceClosingAfterSave(currentPending.action, currentPending.documentTitle)
               : cullPersistenceSaving(currentPending.action, currentPending.documentTitle)}
           </span>
@@ -1282,7 +1276,7 @@ export function CullMode() {
             {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
           </button>
           <span className="min-w-0 truncate text-[11px] leading-4 text-muted">
-            {CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
+            {waitingMarks > 0 ? cullPersistenceCloseNowDrops(waitingMarks) : CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION}
           </span>
         </div>
       ) : null}

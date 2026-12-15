@@ -42,8 +42,8 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
 
 // dialog-language.md "Controls": filled (`control-fill`), no border, 8px radius, right-aligned figures; hover lifts the
 // fill, focus draws the accent ring and keeps the fill.
-const FIELD_CLASS = 'h-7 w-full rounded bg-control-fill px-2 hover:bg-control-fill-hover disabled:hover:bg-control-fill';
-const INLINE_CLASS = 'h-6 w-[7ch] min-w-[3ch] max-w-[9ch] supports-[field-sizing:content]:w-auto [field-sizing:content] rounded bg-transparent px-1 text-secondary hover:bg-control-fill-hover focus:bg-control-fill focus:text-primary disabled:hover:bg-transparent';
+const FIELD_CLASS = 'h-7 w-full min-w-0 rounded bg-control-fill px-2 hover:bg-control-fill-hover disabled:hover:bg-control-fill';
+const INLINE_CLASS = 'h-6 w-[7ch] min-w-[4.5ch] max-w-[9ch] supports-[field-sizing:content]:w-auto [field-sizing:content] rounded bg-transparent px-1.5 text-secondary hover:bg-control-fill-hover focus:bg-control-fill focus:text-primary disabled:hover:bg-transparent';
 
 // Keys that step a number field; refused on an aria-disabled field so the value cannot move.
 const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown']);
@@ -72,7 +72,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   }, [inputRef]);
   const labelScrub = useLabelScrub(fieldRef, scrub && !disabled && label !== '');
   const inputClassName = clsx(
-    'control-field focus-ring numeric min-w-0 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+    'control-field focus-ring numeric text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
     variant === 'inline' ? INLINE_CLASS : FIELD_CLASS,
     disabled && 'cursor-not-allowed opacity-40',
     className,

@@ -14,7 +14,7 @@ import {
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordProjectChange } from '@/state/projectChangeOrder';
+import { recordedWrite } from '@/state/projectChangeOrder';
 import { FileSpreadsheet, Upload } from 'lucide-react';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -29,6 +29,7 @@ import {
 } from '@/ui/primitives/dialogParts';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { ProjectDocumentOutcome, ProjectDocumentTarget } from '@/ui/projects/projectDocumentBatch';
+import { ProjectUndoButton } from '@/ui/projects/ProjectUndoButton';
 
 import {
   formatCandidateOptionLabel,
@@ -72,8 +73,7 @@ type ParsePhase =
   | { readonly kind: 'matching' };
 
 /** Shows a landed product-details write and adds it to the undo order, also when the page was left meanwhile. */
-function publishProductDetails(result: ProjectMutationResult, receipt: ProductListSaveReceipt | null): void {
-  recordProjectChange(receipt);
+function publishProductDetails(result: ProjectMutationResult): void {
   if (result.status === 'missing') return;
   try { useLibraryStore.getState().applySyncProjectPostimage(result.project); }
   catch { /* Hydrated cache catches up on next store read. */ }
@@ -221,12 +221,12 @@ export function ProjectProductListDialog({
     setErrorMessage(null);
     setNoticeMessage(null);
     try {
-      const { result, receipt } = await saveProjectProductListMatches(
+      const { result: { result, receipt } } = await recordedWrite(
         project.id,
-        project.createdAt,
-        confirmedAssignments,
+        () => saveProjectProductListMatches(project.id, project.createdAt, confirmedAssignments),
+        (saved) => saved.receipt,
       );
-      publishProductDetails(result, receipt);
+      publishProductDetails(result);
       if (!mountedRef.current || !reservation.current()) return;
       if (result.status === 'changed' && receipt) {
         onSaved(receipt);
@@ -721,10 +721,11 @@ export interface ProjectProductListSavedNoticeProps {
   readonly busy: boolean;
   /** `null` once a newer change has to be undone first. */
   readonly onUndo: (() => void) | null;
+  readonly onUndoFocusLost: () => void;
   readonly onDismiss: () => void;
 }
 
-export function ProjectProductListSavedNotice({ count, busy, onUndo, onDismiss }: ProjectProductListSavedNoticeProps) {
+export function ProjectProductListSavedNotice({ count, busy, onUndo, onUndoFocusLost, onDismiss }: ProjectProductListSavedNoticeProps) {
   return (
     <div
       className="mt-2 flex flex-wrap items-center gap-2 rounded-floating bg-panel-raised px-3.5 py-2 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)]"
@@ -733,14 +734,9 @@ export function ProjectProductListSavedNotice({ count, busy, onUndo, onDismiss }
     >
       <span className="min-w-0 flex-1">{COPY.savedNotice(count)}</span>
       {onUndo ? (
-        <button
-          aria-disabled={busy || undefined}
-          className={SURFACE_ACTION_CLASS}
-          onClick={() => { if (!busy) onUndo(); }}
-          type="button"
-        >
+        <ProjectUndoButton busy={busy} className={SURFACE_ACTION_CLASS} onFocusLost={onUndoFocusLost} onUndo={onUndo}>
           {COPY.undo}
-        </button>
+        </ProjectUndoButton>
       ) : null}
       <button
         aria-disabled={busy || undefined}
@@ -758,11 +754,12 @@ export async function clearSelectedProductDetails(
   projectId: string,
   targets: readonly ProjectDocumentTarget[],
 ): Promise<{ outcomes: ProjectDocumentOutcome[]; receipt: ProductListSaveReceipt | null }> {
-  const { result: written, receipt } = await clearProjectProductDetails(
+  const { result: { result: written, receipt } } = await recordedWrite(
     projectId,
-    targets.map((target) => target.id),
+    () => clearProjectProductDetails(projectId, targets.map((target) => target.id)),
+    (cleared) => cleared.receipt,
   );
-  publishProductDetails(written, receipt);
+  publishProductDetails(written);
   const changed = new Set(receipt?.changes.map((change) => change.id));
   const present =
     written.status === 'missing'
