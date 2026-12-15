@@ -63,7 +63,9 @@ import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/project
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Download, FileImage, FileType2, Globe } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
+import { Slider } from '@/ui/primitives/Slider';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -91,6 +93,9 @@ import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 // dialog-language.md: filled fields (no border, no black well), 11 px section labels, tinted notes.
 const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+/** Radix items cannot carry an empty value, so a prompt row has its own; choosing it does nothing. */
+const INSERT_PROMPT = '__insert__';
+const PRESET_NONE = '__none__';
 const SELECT_CLASS = 'h-8 w-full text-[13px] [@media(pointer:coarse)]:min-h-11';
 const GROUP_CLASS = 'grid gap-2';
 const GROUP_LABEL_CLASS = DIALOG_SECTION_LABEL_CLASS;
@@ -237,7 +242,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
   const [status, setStatus] = useState<string | null>(null);
   const chosen = presets.find(preset => preset.id === chosenId) ?? null;
   const confirmingDelete = chosen !== null && confirmingId === chosen.id;
-  const selectRef = useRef<HTMLSelectElement>(null);
+  const selectRef = useRef<HTMLButtonElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
   // Keeping the preset brings the Delete button back; focus returns to it once it is mounted.
   const refocusDelete = useRef(false);
@@ -274,25 +279,22 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
   return (
     <div className="grid gap-1.5" data-batch-export-presets="true">
       <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
-        <label className={META_CLASS} htmlFor={`${id}-select`}>{COPY.presets.label}</label>
-        <select
-          className={`${FIELD_CLASS} !min-h-7 !w-auto min-w-36 max-w-56 text-[12px]`}
-          id={`${id}-select`}
-          onChange={(event) => {
-            const next = presets.find(preset => preset.id === event.target.value);
+        <span className={META_CLASS}>{COPY.presets.label}</span>
+        <Select
+          className="min-w-36 max-w-56"
+          label={COPY.presets.label}
+          onChange={(value) => {
+            const next = presets.find(preset => preset.id === value);
             setChosenId(next?.id ?? ''); setConfirmingId(null); setStatus(null);
             if (next) onApply(next);
           }}
-          ref={selectRef}
-          value={chosen ? chosen.id : ''}
-        >
-          <option value="">{COPY.presets.none}</option>
-          {presets.map(preset => (
-            <option key={preset.id} value={preset.id}>
-              {preset.id === chosenId && changed ? COPY.presets.changed(preset.name) : preset.name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: PRESET_NONE, label: COPY.presets.none },
+            ...presets.map(preset => ({ value: preset.id, label: preset.id === chosenId && changed ? COPY.presets.changed(preset.name) : preset.name })),
+          ]}
+          triggerRef={selectRef}
+          value={chosen ? chosen.id : PRESET_NONE}
+        />
         {chosen && canSave ? (
           <>
             {/* aria-disabled, not disabled: the button stays focusable and says why it does nothing. */}
@@ -1053,23 +1055,22 @@ export function ProjectBatchExportReviewDialog({
           ) : null}
         </div>
         {fixedExtras.length ? (
-          <label className="flex items-start gap-2">
-            <input
+          <Checkbox
               aria-describedby={`${formId}-fixed-help`}
               aria-labelledby={`${formId}-fixed-label`}
               checked={includeFixed}
-              className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
               data-batch-export-include-fixed="true"
               onChange={(event) => setIncludeFixed(event.currentTarget.checked)}
-              type="checkbox"
-            />
+            rowClassName="min-h-7 !items-start"
+            label={
             <span className="min-w-0">
               <span className="block text-[12px] font-medium text-primary" id={`${formId}-fixed-label`}>
                 {COPY.includeFixedLabel(fixedExtras.length)}
               </span>
               <span className={`block ${META_CLASS}`} id={`${formId}-fixed-help`}>{COPY.includeFixedHelp}</span>
             </span>
-          </label>
+            }
+          />
         ) : null}
         {canChooseSource ? (
           <div className="grid gap-1">
@@ -1169,9 +1170,9 @@ export function ProjectBatchExportReviewDialog({
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <div className="grid gap-1">
             <div className="flex items-center justify-between gap-2">
-              <label className={FIELD_LABEL_CLASS} htmlFor={`${formId}-quality`}>
+              <span className={FIELD_LABEL_CLASS}>
                 {COPY.qualityLabel}
-              </label>
+              </span>
               {supportsQuality ? (
                 <span className="numeric text-[12px] font-medium tabular-nums text-primary">
                   {qualityValue}
@@ -1179,20 +1180,19 @@ export function ProjectBatchExportReviewDialog({
               ) : null}
             </div>
             {supportsQuality ? (
-              <input
-                aria-valuetext={qualityValue}
-                className="focus-ring h-7 w-full accent-accent"
-                id={`${formId}-quality`}
+              <Slider
+                label={COPY.qualityLabel}
                 max={MAX_BATCH_EXPORT_QUALITY}
                 min={MIN_BATCH_EXPORT_QUALITY}
-                onChange={(event) =>
+                onChange={(next) =>
                   setDraft((current) => ({
                     ...current,
-                    quality: clampBatchExportQuality(Number(event.currentTarget.value)),
+                    quality: clampBatchExportQuality(next),
                   }))
                 }
-                type="range"
+                step={1}
                 value={draft.quality}
+                valueText={qualityValue}
               />
             ) : (
               <p className={`rounded-floating bg-control-fill px-3 py-2 ${META_CLASS}`}>
@@ -1307,20 +1307,19 @@ export function ProjectBatchExportReviewDialog({
                 type="text"
                 value={draft.nameTemplate ?? ''}
               />
-              <select
-                aria-label={COPY.template.insertLabel}
-                className={`${FIELD_CLASS} !w-auto shrink-0`}
-                onChange={(event) => {
-                  const token = NAME_TEMPLATE_TOKENS.find(item => item === event.target.value);
+              <Select
+                className="shrink-0"
+                label={COPY.template.insertLabel}
+                onChange={(next) => {
+                  const token = NAME_TEMPLATE_TOKENS.find(item => item === next);
                   if (token) insertToken(token);
                 }}
-                value=""
-              >
-                <option value="">{COPY.template.insertPrompt}</option>
-                {NAME_TEMPLATE_TOKENS.map(token => (
-                  <option key={token} value={token}>{COPY.template.tokens[token]}</option>
-                ))}
-              </select>
+                options={[
+                  { value: INSERT_PROMPT, label: COPY.template.insertPrompt },
+                  ...NAME_TEMPLATE_TOKENS.map(token => ({ value: token, label: COPY.template.tokens[token] })),
+                ]}
+                value={INSERT_PROMPT}
+              />
             </div>
             {templateProblem ? (
               <p className="text-[11px] leading-4 text-primary" id={`${formId}-template-help`} role="alert">{templateProblem}</p>
@@ -1416,10 +1415,8 @@ export function ProjectBatchExportReviewDialog({
           </p>
         ) : null}
 
-        <label className="flex items-start gap-2">
-          <input
+        <Checkbox
             checked={Boolean(draft.includeExportListCsv)}
-            className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
             data-batch-export-include-csv="true"
             onChange={(event) => {
               const checked = event.currentTarget.checked;
@@ -1428,15 +1425,16 @@ export function ProjectBatchExportReviewDialog({
                 includeExportListCsv: checked ? true : undefined,
               }));
             }}
-            type="checkbox"
-          />
+          rowClassName="min-h-7 !items-start"
+          label={
           <span className="min-w-0">
             <span className="block text-[12px] font-medium text-primary">
               {COPY.includeExportListLabel}
             </span>
             <span className={`block ${META_CLASS}`}>{COPY.includeExportListHelp}</span>
           </span>
-        </label>
+          }
+        />
         {draft.includeExportListCsv ? (
           <div className="grid gap-1 pl-6" data-batch-export-alt-text="true">
             <label className={FIELD_LABEL_CLASS} htmlFor={`${formId}-alt-text`}>{ALT_COPY.label}</label>
@@ -1452,20 +1450,19 @@ export function ProjectBatchExportReviewDialog({
                 type="text"
                 value={draft.altTextTemplate ?? ''}
               />
-              <select
-                aria-label={ALT_COPY.insertLabel}
-                className={`${FIELD_CLASS} !w-auto shrink-0`}
-                onChange={(event) => {
-                  const token = altTextTokens.find(item => item === event.target.value);
+              <Select
+                className="shrink-0"
+                label={ALT_COPY.insertLabel}
+                onChange={(next) => {
+                  const token = altTextTokens.find(item => item === next);
                   if (token) insertAltTextToken(token);
                 }}
-                value=""
-              >
-                <option value="">{ALT_COPY.insertPrompt}</option>
-                {altTextTokens.map(token => (
-                  <option key={token} value={token}>{ALT_COPY.tokens[token]}</option>
-                ))}
-              </select>
+                options={[
+                  { value: INSERT_PROMPT, label: ALT_COPY.insertPrompt },
+                  ...altTextTokens.map(token => ({ value: token, label: ALT_COPY.tokens[token] })),
+                ]}
+                value={INSERT_PROMPT}
+              />
             </div>
             {altTextProblem ? (
               <p className="text-[11px] leading-4 text-primary" id={`${formId}-alt-text-help`} role="alert">{altTextProblem}</p>
@@ -1485,18 +1482,16 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
 
-        <label className="flex items-start gap-2">
-          <input
+        <Checkbox
             aria-describedby={`${formId}-audit-help`}
             aria-labelledby={`${formId}-audit-label`}
             checked={draft.includeExportAuditCsv === true}
-            className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
             onChange={(event) => {
               const checked = event.currentTarget.checked;
               setDraft((current) => ({ ...current, includeExportAuditCsv: checked ? true : undefined }));
             }}
-            type="checkbox"
-          />
+          rowClassName="min-h-7 !items-start"
+          label={
           <span className="min-w-0">
             <span className="block text-[12px] font-medium text-primary" id={`${formId}-audit-label`}>
               {COPY.includeExportAuditLabel}
@@ -1505,7 +1500,8 @@ export function ProjectBatchExportReviewDialog({
               {COPY.includeExportAuditHelp}
             </span>
           </span>
-        </label>
+          }
+        />
         <ExportFileMetadataFields
           fieldClassName={FIELD_CLASS} format={draft.format} id={`${formId}-file-metadata`} labelClassName={FIELD_LABEL_CLASS}
           metaClassName={META_CLASS} values={draft}

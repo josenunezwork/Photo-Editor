@@ -15,7 +15,12 @@ const photos: LibraryDocumentRef[] = Array.from({ length: 5 }, (_, index) => ({
   source: { kind: 'snapshot', tileDocumentId: `snap-${index}`, fidelity: 'editable' },
 }));
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+  Element.prototype.scrollIntoView ??= () => undefined;
+});
 afterEach(cleanup);
 
 function renderDialog(onConfirm = vi.fn()) {
@@ -28,7 +33,12 @@ function renderDialog(onConfirm = vi.fn()) {
   return onConfirm;
 }
 
-const presetSelect = () => screen.getByRole('combobox', { name: COPY.presets.label }) as HTMLSelectElement;
+const presetSelect = () => screen.getByRole('combobox', { name: COPY.presets.label });
+const presetShown = () => presetSelect().textContent;
+async function choosePreset(user: ReturnType<typeof userEvent.setup>, optionLabel: string) {
+  await user.click(presetSelect());
+  await user.click(await screen.findByRole('option', { name: optionLabel }));
+}
 const formatSelect = () => screen.getByRole('radiogroup', { name: COPY.formatLabel }).querySelector('[aria-checked="true"]')!;
 
 async function saveAs(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -40,28 +50,28 @@ async function saveAs(user: ReturnType<typeof userEvent.setup>, name: string) {
 it('saves, chooses, marks changed, updates and deletes a preset by keyboard-reachable controls', async () => {
   const user = userEvent.setup();
   renderDialog();
-  expect(presetSelect().value).toBe('');
+  expect(presetShown()).toBe(COPY.presets.none);
   await saveAs(user, 'Site');
   expect(readBatchExportPresets()).toHaveLength(1);
-  expect(presetSelect().selectedOptions[0]!.textContent).toBe('Site');
+  expect(presetShown()).toBe('Site');
   expect(screen.getByRole('button', { name: COPY.presets.updateLabel('Site') }).getAttribute('aria-disabled')).toBe('true');
 
   // Edit the draft: the preset shows (changed) and Update turns on.
   const quality = screen.getAllByRole('slider')[0] ?? null;
   if (quality) quality.focus();
   await user.click(screen.getByRole('checkbox', { name: /list/i }).closest('label') ? screen.getByRole('checkbox', { name: /list/i }) : document.body);
-  expect(presetSelect().selectedOptions[0]!.textContent).toBe(COPY.presets.changed('Site'));
+  expect(presetShown()).toBe(COPY.presets.changed('Site'));
   const update = screen.getByRole('button', { name: COPY.presets.updateLabel('Site') });
   expect(update.getAttribute('aria-disabled')).toBeNull();
   await user.click(update);
   expect(readBatchExportPresets()[0]!.settings.includeExportListCsv).toBe(true);
-  expect(presetSelect().selectedOptions[0]!.textContent).toBe('Site');
+  expect(presetShown()).toBe('Site');
 
   // Deleting the stored preset (after confirming) keeps the draft.
   await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel('Site') }));
   await user.click(screen.getByRole('button', { name: COPY.presets.deleteConfirmLabel('Site') }));
   expect(readBatchExportPresets()).toHaveLength(0);
-  expect(presetSelect().value).toBe('');
+  expect(presetShown()).toBe(COPY.presets.none);
   expect((screen.getByRole('checkbox', { name: /list/i }) as HTMLInputElement).checked).toBe(true);
 });
 
@@ -87,7 +97,7 @@ it('after confirming, deletes the stored preset, says so and moves focus to the 
   expect(readBatchExportPresets()).toHaveLength(0);
   expect(screen.getByRole('status').textContent).toBe(COPY.presets.deleted('Site'));
   expect(document.activeElement).toBe(presetSelect());
-  expect(presetSelect().value).toBe('');
+  expect(presetShown()).toBe(COPY.presets.none);
 });
 
 it('an unchanged preset\'s Update is aria-disabled with a reason and saves nothing', async () => {
@@ -119,7 +129,7 @@ it('refuses an empty and a duplicate name in words and keeps the field open', as
   const user = userEvent.setup();
   renderDialog();
   await saveAs(user, 'Site');
-  await user.selectOptions(presetSelect(), '');
+  await choosePreset(user, COPY.presets.none);
   await user.click(screen.getByRole('button', { name: COPY.presets.save }));
   await user.click(screen.getByRole('button', { name: COPY.presets.nameSave }));
   expect(screen.getByRole('alert').textContent).toBe(COPY.presets.problems.empty);
@@ -135,9 +145,9 @@ it('choosing a preset fills the settings and leaves the conflict choice alone', 
   ]));
   const user = userEvent.setup();
   renderDialog();
-  await user.selectOptions(presetSelect(), 'p1');
+  await choosePreset(user, 'Market');
   expect(formatSelect().textContent).toContain('PNG');
-  expect(presetSelect().selectedOptions[0]!.textContent).toBe('Market');
+  expect(presetShown()).toBe('Market');
 });
 
 it('hides the row when storage is refused and there are no presets', () => {

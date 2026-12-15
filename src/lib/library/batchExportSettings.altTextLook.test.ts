@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import userEvent from '@testing-library/user-event';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
@@ -19,6 +20,14 @@ import {
   readRememberedBatchExportSettings,
   type BatchExportSettings,
 } from './batchExportSettings';
+
+/** The kit Select is a Radix popup, so read and choose its options by their words. */
+async function optionLabels(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement): Promise<string[]> {
+  await user.click(trigger);
+  const labels = (await screen.findAllByRole('option')).map(option => option.textContent ?? '');
+  await user.keyboard('{Escape}');
+  return labels;
+}
 
 const refs = [
   { id: 'a', title: 'Oak cabinet', product: { sku: 'OC-1', imagePosition: 1 } },
@@ -156,24 +165,26 @@ function renderDialog(settings: BatchExportSettings, lookName?: string) {
   return onConfirm;
 }
 const exportButton = () => document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!;
-const insertOptions = () => [...screen.getByRole<HTMLSelectElement>('combobox', { name: ALT_COPY.insertLabel }).options]
-  .map(option => option.value);
+const insertOptions = async () => {
+  const labels = await optionLabels(userEvent.setup(), screen.getByRole('combobox', { name: ALT_COPY.insertLabel }));
+  return labels.map(label => label === ALT_COPY.insertPrompt ? '' : (Object.keys(ALT_COPY.tokens) as (keyof typeof ALT_COPY.tokens)[]).find(token => ALT_COPY.tokens[token] === label) ?? label);
+};
 
 describe('{look} in the alt text, in the dialog', () => {
-  it('without a Look refuses the template with the name pattern’s reason and disables Export', () => {
+  it('without a Look refuses the template with the name pattern’s reason and disables Export', async () => {
     renderDialog({ ...listOn, altTextTemplate: lookTemplate });
     expect(screen.getByRole('alert').textContent).toBe(COPY.template.noLook);
     expect(exportButton().disabled).toBe(true);
     expect(exportButton().title).toBe(COPY.template.noLook);
     expect(document.querySelector('[data-batch-export-alt-text-preview]')).toBeNull();
-    expect(insertOptions()).toStrictEqual(['', ...BATCH_EXPORT_ALT_TEXT_TOKENS]);
+    expect(await insertOptions()).toStrictEqual(['', ...BATCH_EXPORT_ALT_TEXT_TOKENS]);
     fireEvent.change(screen.getByRole('textbox', { name: ALT_COPY.label }), { target: { value: '{title} on white' } });
     expect(exportButton().disabled).toBe(false);
   });
 
-  it('with a Look offers {look}, previews it and hands the Look to the export', () => {
+  it('with a Look offers {look}, previews it and hands the Look to the export', async () => {
     const onConfirm = renderDialog({ ...listOn, altTextTemplate: lookTemplate }, 'studio white');
-    expect(insertOptions()).toStrictEqual(['', ...BATCH_EXPORT_ALT_TEXT_TOKENS, 'look']);
+    expect(await insertOptions()).toStrictEqual(['', ...BATCH_EXPORT_ALT_TEXT_TOKENS, 'look']);
     const preview = document.querySelector('[data-batch-export-alt-text-preview]');
     expect([...preview!.querySelectorAll('li')].map(item => item.textContent))
       .toStrictEqual(['Oak cabinet, studio white look', 'Steel locker, studio white look']);

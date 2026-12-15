@@ -16,6 +16,12 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
+/** The kit Select is a Radix popup, so read and choose its options by their words. */
+async function chooseOption(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement, label: string): Promise<void> {
+  await user.click(trigger);
+  await user.click(await screen.findByRole('option', { name: label }));
+}
+
 type User = ReturnType<typeof userEvent.setup>;
 
 const photos: LibraryDocumentRef[] = Array.from({ length: 2 }, (_, index) => ({
@@ -34,7 +40,7 @@ const presets: BatchExportPreset[] = [
 
 const where = () => screen.getByRole('combobox', { name: COPY.whereLabel });
 const primary = () => document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!;
-const presetSelect = () => screen.getByRole('combobox', { name: COPY.presets.label }) as HTMLSelectElement;
+const presetSelect = () => screen.getByRole('combobox', { name: COPY.presets.label }) ;
 
 function show() {
   const onConfirm = vi.fn<(review: ConfirmedBatchExportReview) => void>();
@@ -53,7 +59,7 @@ async function tick(user: User, ...names: string[]) {
 }
 
 async function deletePreset(user: User, id: string, name: string) {
-  await user.selectOptions(presetSelect(), id);
+  await chooseOption(user, presetSelect(), name);
   await user.click(screen.getByRole('button', { name: COPY.presets.deleteLabel(name) }));
   await user.click(screen.getByRole('button', { name: COPY.presets.deleteConfirmLabel(name) }));
 }
@@ -97,7 +103,7 @@ describe('export dialog: several presets follow the preset row', () => {
     const user = userEvent.setup();
     const onConfirm = show();
     await tick(user, 'Site', 'Market');
-    await user.selectOptions(presetSelect(), 'market');
+    await chooseOption(user, presetSelect(), 'Market');
     await user.click(screen.getByRole('checkbox', { name: /list/i }));
     await user.click(screen.getByRole('button', { name: COPY.presets.updateLabel('Market') }));
     expect(readBatchExportPresets().find(preset => preset.id === 'market')!.settings.includeExportListCsv).toBe(true);
