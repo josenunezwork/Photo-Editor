@@ -103,7 +103,7 @@ export function Slider({
   const disabledTooltipContent = disabledTooltip ?? tooltip;
   // Pointer state for the detent and the fine drag. Both act only between a pointer-down and its release, so the
   // keyboard path (and `deferKeyboardCommit`) sees Radix's own values untouched.
-  const keyHeld = useRef(false);
+  const heldKeys = useRef(new Set<string>());
   const drag = useRef({ active: false, start: false, shift: false, lastRaw: null as number | null, virtual: 0 });
   const trackMin = trackSpan ? Math.max(min, Math.min(trackSpan[0], trackSpan[1])) : min;
   const trackMax = trackSpan ? Math.min(max, Math.max(trackSpan[0], trackSpan[1])) : max;
@@ -149,16 +149,14 @@ export function Slider({
         // The keys that could damage the document or the preview stay on the slider; tool letters still reach the editor.
         // Digits (and Shift+digits) would set layer opacity or fill behind the thumb. Cmd/Ctrl+Z and Y would undo or redo
         // under an open preview, so they are held back only while a gesture is in progress (pointer down, or a step key held).
-        if (!event.metaKey && !event.ctrlKey && !event.altKey && /^(Digit|Numpad)[0-9]$/.test(event.code || '')) {
-          event.stopPropagation();
-          return;
-        }
-        if (/^[0-9]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        // Decided on `event.key`, never `code`: with NumLock off a numpad key sends ArrowRight with code Numpad6.
+        // Shift+digit reports a symbol as `key`, so the top-row digit code is checked for it only (Numpad codes never are).
+        if ((/^[0-9]$/.test(event.key) || (event.shiftKey && /^Digit[0-9]$/.test(event.code || ''))) && !event.metaKey && !event.ctrlKey && !event.altKey) {
           event.stopPropagation();
           return;
         }
         if ((event.metaKey || event.ctrlKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())
-          && (drag.current.active || keyHeld.current)) {
+          && (drag.current.active || heldKeys.current.size > 0)) {
           event.stopPropagation();
           return;
         }
@@ -185,6 +183,7 @@ export function Slider({
         drag.current.start = false;
       }}
       onPointerUpCapture={endPointer}
+      onPointerCancelCapture={endPointer}
       onLostPointerCapture={endPointer}
       onValueCommit={(next) => {
         endPointer();
@@ -210,9 +209,9 @@ export function Slider({
         state.lastRaw = raw;
         onChange?.(sliderDetent(roundToStep(state.virtual, step, trackMin), origin, trackMin, trackMax));
       }}
-      onBlurCapture={() => { keyHeld.current = false; }}
+      onBlurCapture={() => { heldKeys.current.clear(); }}
       onKeyDown={(event) => {
-        if (keyboardSteps.includes(event.key)) keyHeld.current = true;
+        if (keyboardSteps.includes(event.key)) heldKeys.current.add(event.key);
         // Home and End reach the legal range, not the soft span's ends: the keyboard is the exact path. Taking the
         // key here keeps Radix from moving the value to the span's end; the keyup below (or the deferring host) commits.
         if (disabled || (trackMin === min && trackMax === max) || (event.key !== 'Home' && event.key !== 'End')) return;
@@ -221,7 +220,7 @@ export function Slider({
         if (target !== value) onChange?.(target);
       }}
       onKeyUp={(event) => {
-        if (keyboardSteps.includes(event.key)) keyHeld.current = false;
+        heldKeys.current.delete(event.key);
         if (
           !disabled
           && !deferKeyboardCommit

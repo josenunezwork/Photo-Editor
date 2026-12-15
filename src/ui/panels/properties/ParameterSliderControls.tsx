@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 
+import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { numberText } from '@/lib/shell/copyFormat';
 import { scrubValue, isScrubGesture } from '@/lib/shell/scrub';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -60,7 +61,8 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
         finish(true);
         return;
       }
-      if (!event.defaultPrevented && !event.nativeEvent.isComposing
+      // A history chord mid-gesture is the kit Slider's to ignore; committing here would turn it into a History entry.
+      if (!event.defaultPrevented && !event.nativeEvent.isComposing && !documentHistoryShortcut(event)
         && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
         && event.key.toLowerCase() === 'z' && (gesture.current.handle || gesture.current.refused)
         && gesture.current.keys.size > 0 && gesture.current.pointer === null) {
