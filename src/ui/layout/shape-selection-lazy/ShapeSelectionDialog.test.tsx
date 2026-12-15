@@ -22,7 +22,7 @@ describe('ShapeSelectionDialog mode radios', () => {
     for (const item of items) {
       const radio = screen.getByRole('radio', { name: item.label }) as HTMLInputElement;
       expect(radio.value).toBe(item.value);
-      expect(radio.getAttribute('title')).toBe(item.tooltip);
+      expect(radio.closest('label')?.getAttribute('title')).toBe(item.tooltip);
     }
     expect(screen.queryByRole('radio', { name: 'Replace' })).toBeNull();
   });

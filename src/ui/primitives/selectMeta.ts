@@ -1,6 +1,10 @@
 export interface SelectMetaOption {
   label: string;
   value: string;
+  /** Hover text for a label that may be shortened on screen: the full name. */
+  title?: string;
+  /** Accessible name when it should differ from `label` (for example an ordinal plus the full name). */
+  ariaLabel?: string;
 }
 
 export interface SelectMetaOptionGroup {

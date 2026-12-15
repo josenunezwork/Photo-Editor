@@ -150,7 +150,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
           <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.target}</legend>
           <div className="grid grid-cols-3 gap-2">
             {(['anchor', 'hIn', 'hOut'] as const).map(kind => <ChoiceControl key={kind} type="radio" name={id + '-target'} value={kind} checked={draft.kind === kind}
-              disabled={!targetPoint(source, kind)} onChange={() => choose(kind)}
+              disabled={!editable || !targetPoint(source, kind)} onChange={() => choose(kind)}
               className={'relative focus-ring-within [&_input:checked]:sr-only !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ' + (draft.kind === kind
                 ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')}
               rowClassName="min-h-8 w-full items-start"
@@ -171,7 +171,7 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
           </div>
           {valid ? null : <p id={id + '-invalid'} className="text-[11px] leading-4 text-secondary">{COPY.invalid}</p>}
           {draft.kind !== 'anchor' ? <div className="space-y-1">
-            <Checkbox checked={draft.aligned} label={COPY.aligned} onChange={event => {
+            <Checkbox checked={draft.aligned} disabled={!editable} label={COPY.aligned} onChange={event => {
               if (!visit.retired && !visit.busy && !composingRef.current) updateDraft({ ...draftRef.current, aligned: event.currentTarget.checked, decision: draftRef.current.decision + 1 });
             }} />
             <p className="text-[11px] leading-4 text-secondary">{COPY.tangent}</p>

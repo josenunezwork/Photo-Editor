@@ -43,10 +43,11 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
       {request.kind === 'copyTo' ? <div className="space-y-1.5">
         <p className="text-[12px] text-secondary">{COPY.destination}</p>
         <Select label={COPY.destination} triggerRef={selectRef} value={target} onChange={setTarget} className="min-h-9 w-full"
-          options={destinations.map(candidate => ({
-            value: candidate.id,
-            label: `${request.document.layers.indexOf(candidate) + 1}. ${shortenName(candidate.name)}`,
-          }))} />
+          disabled={destinations.length === 0}
+          options={destinations.map(candidate => {
+            const ordinal = request.document.layers.indexOf(candidate) + 1;
+            return { value: candidate.id, label: `${ordinal}. ${shortenName(candidate.name)}`, title: candidate.name, ariaLabel: `${ordinal}. ${candidate.name}` };
+          })} />
       </div> : <div className="space-y-1.5">
         <p className="text-[12px] text-secondary">{label}</p>
         <div className="grid grid-cols-[1fr_84px] items-center gap-3">
