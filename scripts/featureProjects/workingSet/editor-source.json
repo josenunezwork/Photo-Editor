@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "beb3c359c1a998335afa491f006802575f055bf3",
-  "editorRevision": "beb3c359c1a998335afa491f006802575f055bf3",
+  "qualifiedBase": "4f29fc9d0d55601920ad8378773248b51903f532",
+  "editorRevision": "4f29fc9d0d55601920ad8378773248b51903f532",
   "files": [
     {
       "path": "index.html",
@@ -15186,8 +15186,8 @@
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/EdgeRefinementArea.tsx",
-      "sha256": "aaaf802714d0b26fb55b9439d6d2fe893da7d1097e4569c11d0a6fa90f2623d7",
-      "bytes": 5675
+      "sha256": "e7548a2fd771ee4e7e3f331f1e48e25b0c2809a4c51d4ca128c9cae43fda363a",
+      "bytes": 7207
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/SelectionRefinementPanel.tsx",
