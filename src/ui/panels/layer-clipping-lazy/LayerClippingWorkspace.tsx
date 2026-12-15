@@ -1,11 +1,20 @@
 import { useId, useRef } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { ArrowRight, CornerDownRight, FolderOpen, Layers, Link2, Minus, TriangleAlert, Unlink, X } from 'lucide-react';
 
-import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
+import { IconButton } from '@/ui/primitives/IconButton';
+import { Tooltip } from '@/ui/primitives/Tooltip';
+import {
+  DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS,
+  DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass,
+} from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, DialogIconTile, type DialogChoice } from '@/ui/primitives/dialogParts';
 import type { ClippingPhase } from '@/ui/panels/useLayerClippingWorkflow';
 import { LAYER_CLIPPING_REVIEW_COPY as COPY } from './layerClippingReviewCopy';
 import { relationshipsEqual, type ClippingChoice, type ClippingRelationship, type ClippingReview, type ClippingRow } from './layerClippingReviewModel';
-import { ChoiceControl } from '@/ui/primitives/Checkbox';
 
 export { buildClippingReview, clippingReviewsEqual, clippingSuccessorMatches } from './layerClippingReviewModel';
 
@@ -23,39 +32,47 @@ export interface LayerClippingWorkspaceProps {
   readonly onClose: () => void;
 }
 
-const BUTTON = 'focus-ring min-h-11 rounded border border-control bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9 [@media(pointer:coarse)]:min-h-11';
-
 function scopeLabel(scope: ClippingRelationship['scope']): string {
   return scope === 'clipping-base' ? COPY.base : scope === 'group' ? COPY.group : COPY.backdrop;
 }
 
-function Relationship({ value, rows, adjustment }: { readonly value: ClippingRelationship; readonly rows: readonly ClippingRow[]; readonly adjustment: boolean }) {
+/** One plain line for a relationship: "Independent", or "Clipping Base: Layer name". */
+function relationshipText(value: ClippingRelationship, rows: readonly ClippingRow[], adjustment: boolean): string {
   const base = rows.find((row) => row.id === value.baseId);
-  return <div className="min-w-0 space-y-1 break-words text-[12px]">
-    <p className="text-primary">{value.clipped ? COPY.base : COPY.independent}</p>
-    {base ? <>
-      <p className="text-primary" title={COPY.identity(base.id)}>{base.path}</p>
-      <p className="text-secondary">{COPY.position(base.ordinal)}</p>
-    </> : null}
-    {adjustment ? <p className="text-secondary">{COPY.scope}: {scopeLabel(value.scope)}</p> : null}
-  </div>;
+  const lead = value.clipped ? (base ? `${COPY.base}: ${base.path}` : COPY.base) : COPY.independent;
+  return adjustment ? `${lead} · ${COPY.scope}: ${scopeLabel(value.scope)}` : lead;
 }
+
+const CLIP_CHOICES: readonly DialogChoice<ClippingChoice>[] = [
+  { value: 'clip', label: COPY.clip, hint: COPY.clipHint, icon: Link2 },
+  { value: 'release', label: COPY.release, hint: COPY.releaseHint, icon: Unlink },
+];
+const SCOPE_CHOICES: readonly DialogChoice<ClippingChoice>[] = [
+  { value: 'backdrop', label: COPY.backdrop, hint: COPY.backdropHint, icon: Layers },
+  { value: 'group', label: COPY.group, hint: COPY.groupHint, icon: FolderOpen },
+  { value: 'clipping-base', label: COPY.base, hint: COPY.baseHint, icon: Link2 },
+];
 
 /** Target and relationship choices remain detached from native selection until one explicit Apply. */
 export function LayerClippingWorkspace({ review, documentName, documentNameShortened, phase, message, bindContent, onPresent, onChoose, onApply, onRefresh, onClose }: LayerClippingWorkspaceProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const groupId = useId();
+  const closeTooltip = useQuietCloseTooltip(true);
+  const closeMeta = dialogCloseMeta(COPY.title);
   const enabled = phase === 'ready';
   const target = review.rows.find((row) => row.id === review.targetId);
-  const choices: readonly { readonly value: ClippingChoice; readonly label: string }[] = target?.type === 'adjustment'
-    ? [{ value: 'backdrop', label: COPY.backdrop }, { value: 'group', label: COPY.group }, { value: 'clipping-base', label: COPY.base }]
-    : [{ value: 'clip', label: COPY.clip }, { value: 'release', label: COPY.release }];
+  const choicesLocked = !enabled || Boolean(target?.locked);
+  const choices = (target?.type === 'adjustment' ? SCOPE_CHOICES : CLIP_CHOICES).map((choice) => ({ ...choice, disabled: choicesLocked }));
+  const status = message || review.reason || (review.choice ? '' : COPY.chooseAction);
+  const warning = Boolean(message || review.reason);
+  const showNoProposal = !review.proposalComplete && Boolean(review.choice) && !review.reason;
   return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) onClose(); }} open>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
-      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(860px,calc(100vw-24px))]' })}
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in" />
+      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(560px,calc(100vw-24px))]', className: 'data-[state=open]:animate-dialog-in' })}
         data-gimpshop-focus-layer="true" data-layer-clipping-workspace="true" ref={bindContent}
         onCloseAutoFocus={(event) => event.preventDefault()}
+        onKeyDownCapture={closeTooltip.wake} onPointerMove={closeTooltip.wake}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           if (onPresent()) closeRef.current?.focus({ preventScroll: true });
@@ -64,69 +81,88 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
         }}>
-        <div className={DIALOG_HEADER_CLASS}>
-          <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
-          <button className={BUTTON} onClick={onClose} ref={closeRef} type="button">{COPY.close}</button>
+        <div className={DIALOG_HEADER_RICH_CLASS}>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <DialogIconTile icon={CornerDownRight} tone="tool" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+              <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS} title={documentName}>{COPY.subtitle(documentName, review.rows.length)}</DialogPrimitive.Description>
+            </div>
+          </div>
+          <Tooltip content={closeMeta.tooltip} {...closeTooltip.tooltip} side="bottom">
+            <DialogPrimitive.Close asChild>
+              <IconButton label={closeMeta.ariaLabel} ref={closeRef} size="lg"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
+            </DialogPrimitive.Close>
+          </Tooltip>
         </div>
         <div className={DIALOG_BODY_CLASS + ' space-y-4'}>
-          <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.description}</DialogPrimitive.Description>
-          <p className="break-words text-[12px] text-primary">{documentName}</p>
-          {documentNameShortened ? <p className="text-[12px] text-secondary">{COPY.documentShortened}</p> : null}
-          <p className="text-[12px] leading-5 text-secondary">{COPY.limits}</p>
-          <p className="text-[12px] leading-5 text-secondary">{COPY.appearance}</p>
+          <p className="text-[12px] leading-5 text-secondary">{COPY.description}</p>
           <fieldset className="min-w-0 space-y-2" disabled={!enabled}>
-            <legend className="text-[12px] font-medium text-primary">{COPY.choose}</legend>
-            <div className="max-h-44 space-y-1 overflow-y-auto rounded border border-border bg-input p-1">
-              {review.rows.filter((row) => row.selectable).map((row) => <ChoiceControl checked={row.id === review.targetId}
-                className={'focus-ring-within flex rounded border px-2 ' + (row.id === review.targetId ? 'border-accent bg-accent-surface' : 'border-transparent hover:bg-hover')} form="" key={row.id}
-                label={<span className="block min-w-0 break-words text-primary">{row.path}
-                  <span className="block text-secondary" title={COPY.identity(row.id)}>{COPY.position(row.ordinal)}</span>
-                  {row.locked ? <span className="block text-secondary">{COPY.locked}</span> : null}
-                </span>}
-                name={groupId + '-target'} onChange={() => onChoose(row.id, null)} rowClassName="min-h-9 w-full py-1 [@media(pointer:coarse)]:min-h-11" type="radio" value={row.id} />)}
+            <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.choose}</legend>
+            <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-floating bg-control-fill p-1 shadow-[inset_0_0_0_1px_var(--hairline)]">
+              {review.rows.filter((row) => row.selectable).map((row) => {
+                const selected = row.id === review.targetId;
+                return <ChoiceControl checked={selected}
+                  className={'focus-ring-within !flex w-full rounded px-2 transition-colors duration-150 ease-pro ' + (selected ? 'bg-accent-surface shadow-[inset_0_0_0_1px_var(--accent)]' : 'hover:bg-control-fill-hover')} form="" key={row.id}
+                  label={<span className="block min-w-0 break-words text-[13px] font-medium text-primary">{row.path}
+                    <span className="block text-[11px] font-normal text-secondary" title={COPY.identity(row.id)}>{COPY.position(row.ordinal)}</span>
+                    {row.locked ? <span className="block text-[11px] font-normal text-secondary">{COPY.locked}</span> : null}
+                  </span>}
+                  name={groupId + '-target'} onChange={() => onChoose(row.id, null)} rowClassName="min-h-9 w-full py-1 [@media(pointer:coarse)]:min-h-11" type="radio" value={row.id} />;
+              })}
             </div>
           </fieldset>
-          {target ? <fieldset className="min-w-0 space-y-2" disabled={!enabled || target.locked}>
-            <legend className="text-[12px] font-medium text-primary">{COPY.choice}</legend>
-            <p className="break-words text-[12px] text-secondary">{COPY.target}: {target.path}</p>
-            <div className="flex flex-wrap gap-2">
-              {choices.map((choice) => <ChoiceControl checked={review.choice === choice.value}
-                className={'focus-ring-within rounded border px-3 ' + (choice.value === review.choice ? 'border-accent bg-accent-surface' : 'border-control bg-input hover:bg-hover')} form="" key={choice.value}
-                label={choice.label} name={groupId + '-choice'} onChange={() => onChoose(review.targetId, choice.value)} rowClassName="min-h-9 [@media(pointer:coarse)]:min-h-11" type="radio" value={choice.value} />)}
+          {target ? <div className="space-y-1.5">
+            <DialogChoiceCards choices={choices} label={COPY.choice}
+              onChange={(value: ClippingChoice | '') => { if (value && !choicesLocked) onChoose(review.targetId, value); }}
+              value={review.choice ?? ''} />
+            <p className="break-words text-[11px] leading-4 text-secondary">{COPY.target}: {target.path}</p>
+          </div> : null}
+          <div className="space-y-2">
+            <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.neighborhood(review.rows.length)} · {COPY.affected(review.changedCount)}</div>
+            <div aria-label={COPY.title} className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill py-0.5" role="group">
+              {review.rows.map((row) => {
+                const changed = !relationshipsEqual(row.before, row.after);
+                const adjustment = row.type === 'adjustment';
+                const Glyph = changed ? ArrowRight : Minus;
+                const flags = [row.hidden && COPY.hidden, row.collapsed && COPY.collapsed, row.inheritedHidden && COPY.inheritedHidden,
+                  row.inheritedCollapsed && COPY.inheritedCollapsed, row.shortened && COPY.shortened, !row.selectable && COPY.dependencyContext].filter(Boolean);
+                return <article className="flex min-w-0 gap-2.5 px-3 py-2" data-changed={changed || undefined} key={row.id}>
+                  <Glyph aria-hidden="true" className={'mt-1 h-3.5 w-3.5 shrink-0 ' + (changed ? 'text-accent' : 'text-muted')} strokeWidth={2} />
+                  <div className="min-w-0 flex-1 space-y-0.5 break-words">
+                    <h3 className="text-[13px] font-medium text-primary" title={COPY.identity(row.id)}>{row.path}</h3>
+                    <p className="text-[11px] leading-4 text-secondary">{COPY.position(row.ordinal)}{flags.length ? ' · ' + flags.join(' · ') : ''}</p>
+                    {changed ? <>
+                      <p className="text-[12px] leading-4 text-secondary"><span className="text-muted">{COPY.before}: </span>{relationshipText(row.before, review.rows, adjustment)}</p>
+                      <p className="text-[12px] leading-4 text-primary"><span className="text-muted">{COPY.after}: </span>{relationshipText(row.after, review.rows, adjustment)}</p>
+                    </> : <p className="text-[12px] leading-4 text-secondary">{COPY.unchanged} · {relationshipText(row.before, review.rows, adjustment)}</p>}
+                  </div>
+                </article>;
+              })}
             </div>
-          </fieldset> : null}
-          <p className="text-[12px] text-secondary">{COPY.neighborhood(review.rows.length)} · {COPY.affected(review.changedCount)}</p>
-          <div aria-label={COPY.title} className="space-y-2" role="group">
-            {review.rows.map((row) => {
-              const changed = !relationshipsEqual(row.before, row.after);
-              return <article className={'min-w-0 rounded border p-3 ' + (changed ? 'border-accent bg-accent-surface' : 'border-border bg-input')} key={row.id}>
-                <h3 className="break-words text-[12px] font-medium text-primary" title={COPY.identity(row.id)}>{row.path}</h3>
-                <p className="break-words text-[12px] text-secondary">{COPY.position(row.ordinal)}</p>
-                <p className="text-[12px] text-secondary">{changed ? COPY.changed : COPY.unchanged}{!row.selectable ? ' · ' + COPY.dependencyContext : ''}</p>
-                <div className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-secondary">
-                  {row.hidden ? <span>{COPY.hidden}</span> : null}
-                  {row.collapsed ? <span>{COPY.collapsed}</span> : null}
-                  {row.inheritedHidden ? <span>{COPY.inheritedHidden}</span> : null}
-                  {row.inheritedCollapsed ? <span>{COPY.inheritedCollapsed}</span> : null}
-                  {row.shortened ? <span>{COPY.shortened}</span> : null}
-                </div>
-                <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
-                  <div className="min-w-0"><h4 className="mb-1 text-[12px] font-medium text-secondary">{COPY.before}</h4><Relationship adjustment={row.type === 'adjustment'} rows={review.rows} value={row.before} /></div>
-                  <div className="min-w-0"><h4 className="mb-1 text-[12px] font-medium text-secondary">{COPY.after}</h4>{review.proposalComplete
-                    ? <Relationship adjustment={row.type === 'adjustment'} rows={review.rows} value={row.after} /> : <p className="text-[12px] text-secondary">{COPY.noProposal}</p>}</div>
-                </div>
-              </article>;
-            })}
+            {showNoProposal ? <p className="text-[12px] text-secondary">{COPY.noProposal}</p> : null}
           </div>
-          <p aria-atomic="true" className="min-h-5 break-words text-[12px] leading-5 text-primary" role="status">
-            {message || review.reason || (review.choice ? '' : COPY.chooseAction)}
-          </p>
-          <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-border bg-panel px-4 py-3">
-            <button className={BUTTON} onClick={onRefresh} type="button">{COPY.refresh}</button>
-            <button className={BUTTON} onClick={onClose} type="button">{COPY.close}</button>
-            <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9 [@media(pointer:coarse)]:min-h-11"
-              disabled={!enabled || !review.choice || Boolean(review.reason)} onClick={onApply} type="button">{COPY.apply}</button>
+          <div aria-atomic="true" className="min-h-5" role="status">
+            {status ? warning
+              ? <div className="flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary">
+                <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                <span className="min-w-0 break-words">{status}</span>
+              </div>
+              : <p className="break-words text-[12px] leading-5 text-secondary">{status}</p> : null}
           </div>
+          <DialogDetails summary={COPY.detailsSummary}>
+            <div className="space-y-2 text-[12px] leading-5 text-secondary">
+              <p>{COPY.limits}</p>
+              <p>{COPY.appearance}</p>
+              {documentNameShortened ? <p>{COPY.documentShortened}</p> : null}
+            </div>
+          </DialogDetails>
+        </div>
+        <div className={DIALOG_PINNED_FOOTER_CLASS}>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto'} onClick={onRefresh} type="button">{COPY.refresh}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.cancel}</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS}
+            disabled={!enabled || !review.choice || Boolean(review.reason)} onClick={onApply} type="button">{COPY.apply}</button>
         </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
