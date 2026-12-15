@@ -793,8 +793,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setPeekRequested(next);
   }, []);
   const replacementRefusal = (): string | null => {
-    const execution = sessionRef.current?.client.getView().execution;
-    if (execution === 'stopping' || execution === 'stopped') return ASK_DRAFT_REPLACEMENT_COPY.stopped;
     const refusal = requestDraftRefusal();
     if (refusal && refusal !== 'unsent-words') return refusal === 'composing' ? ASK_DRAFT_REPLACEMENT_COPY.composing
       : refusal === 'checking-source' ? ASK_DRAFT_REPLACEMENT_COPY.checking

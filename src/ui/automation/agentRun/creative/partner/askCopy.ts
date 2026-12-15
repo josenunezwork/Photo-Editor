@@ -333,14 +333,14 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
     interpreting: 'Reading your request…', proposing: 'Choosing a direction…', rendering: 'Making your draft…',
     evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
-    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: 'Stopping…', stopped: `Stopped. Choose ${ASK_COPY.resume} to go on.`,
+    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: 'Stopping…', stopped: `Stopped. Type a new request, or choose ${ASK_COPY.resume} to pick up where you left off.`,
   };
   return phases[view.execution];
 }
 
 /**
- * Why Ask refused. Stop reports itself as the refusal `cancelled`, and until Continue every new request is refused with
- * the same word, so while stopped the reason is the stage line, which names Continue.
+ * Why Ask refused. Stop reports itself as the refusal `cancelled`, and Keep is refused with the same word until Continue,
+ * so while stopped the reason is the stage line, which says what can be done next.
  */
 export function askRefusalLine(view: CreativeAssignmentViewV1, reason: CreativeAssignmentRefusalV1): string {
   return reason === 'cancelled' && askIsStopped(view) ? askStageCopy(view) : ASK_REFUSAL_COPY[reason];

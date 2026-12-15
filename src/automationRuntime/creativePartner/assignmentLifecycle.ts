@@ -75,8 +75,10 @@ export function assignmentActionAvailabilityV1(state: Omit<AssignmentLifecycleV1
     if (unavailable) return refused(unavailable);
     if (id === 'continue') return busy || committing ? refused('busy')
       : view.execution === 'paused' || view.execution === 'stopped' || view.decision?.kind === 'permission' ? { enabled: true } : refused('busy');
-    if (stopped) return refused('cancelled');
+    // Stopping is how a person asks for something else, so new words need no Continue first. They get no permission
+    // from it: Stop revoked the allowance, and the sharing boundary asks again before anything is sent.
     if (id === 'submit' || id === 'steer') return { enabled: true };
+    if (stopped) return refused('cancelled');
     // MAGIC1 L2: like a typed follow-up, a strength change may arrive while a draft renders and
     // supersedes it; it needs an unkept change to scale and never runs during a Keep.
     if (id === 'set-strength') return committing ? refused('busy') : view.strength !== null ? { enabled: true } : refused('needs-target');

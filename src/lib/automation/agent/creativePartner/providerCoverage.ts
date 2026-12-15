@@ -61,10 +61,12 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
      * approving it had already spent a request. Both ceilings are asked here.
      */
     admit(attempt, stage) {
+      const accounting = port.getSnapshot();
+      // Read before permission: after Stop the allowance is revoked, and a review could not fund this proposal either.
+      if (stage === 'propose' && (accounting.modelAttemptsSpent >= accounting.modelAttemptsLimit
+        || accounting.status === 'revoked' && accounting.requestsLimit - accounting.requestsSpent <= 2)) return { code: 'refused', reason: 'allowance-exhausted' };
       if (!current()) return { code: 'refused', reason: 'permission-required' };
       if (!attemptCurrent(attempt)) return { code: 'refused', reason: 'stale-attempt' };
-      const accounting = ledger!.getSnapshot();
-      if (stage === 'propose' && accounting.modelAttemptsSpent >= accounting.modelAttemptsLimit) return { code: 'refused', reason: 'allowance-exhausted' };
       return ledger!.canRequest(stage === 'propose' ? 'proposal' : 'review') ? { code: 'admitted' } : { code: 'refused', reason: 'allowance-exhausted' };
     },
     revoke() { live = false; invalidateHandles(); ledger?.stop(); },

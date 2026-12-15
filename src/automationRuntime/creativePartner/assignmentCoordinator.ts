@@ -155,6 +155,14 @@ const RESTORE_RUN: RunModeV1 = Object.freeze({ kind: 'restore' });
 /** Steps remembered for "less", "more" and "undo that"; older ones are forgotten, never undone. */
 const DRAFT_STEP_LIMIT = 16;
 
+/** What stood before a run began, so that a new request made after Stop starts there and not from the stopped work. */
+interface RunStartV1 {
+  readonly view: CreativeAssignmentViewV1;
+  readonly graph: CreativeAssignmentGraphV1 | null;
+  readonly steps: readonly DraftStep[];
+  readonly incumbentView: CreativeAssignmentViewV1 | null;
+}
+
 interface SelectionContext {
   readonly selection: Selection;
   readonly plane: Float32Array;
@@ -266,6 +274,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   /** MAGIC1 L2: the newest strength asked for while other work ran; only the latest is ever rendered. */
   let pendingStrength: number | null = null;
   let pendingCropReposition: Extract<import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentOperationValueV1, { kind: 'crop' }> | null = null;
+  /** The start of the run in hand; null once its result is on the view. */
+  let runStart: RunStartV1 | null = null;
+  /**
+   * What Stop cut short: where the unfinished run began, and any newer words that were still waiting. Continue picks up
+   * the newest words, or the unfinished run; a new request sets the unfinished run aside.
+   */
+  let interrupted: Readonly<{ from: RunStartV1 | null; next: AssignmentWorkInputV1 | null }> | null = null;
   let activeMode: RunModeV1 = TEXT_RUN;
   let lastMode: RunModeV1 = TEXT_RUN;
   /**
@@ -311,7 +326,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   const contextRefused = (reason: CreativeAssignmentContextInstallationRefusalV1): CreativeAssignmentContextInstallationResultV1 => Object.freeze({ code: 'refused', reason });
   const announce = (code: NonNullable<CreativeAssignmentViewV1['announcement']>['code']) =>
     Object.freeze({ id: `${state.view.sessionId}:${state.view.viewRevision + 1}`, code });
-  function update(view: Partial<CreativeAssignmentViewV1>, internal: Partial<Omit<AssignmentLifecycleV1, 'view' | 'program'>> = {}): void {
+  /** Changes the state without telling anyone; only for a change the caller's next `update` completes. */
+  function write(view: Partial<CreativeAssignmentViewV1>, internal: Partial<Omit<AssignmentLifecycleV1, 'view' | 'program'>> = {}): void {
     if (view.presentation !== undefined) ownPresentation = view.presentation;
     const { graph, ...lifecycle } = internal;
     const program = graph === undefined ? state.program : graph && readCreativeAssignmentProgramV1(graph);
@@ -319,6 +335,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       ...state, ...lifecycle, program, keptGraph: baselineGraph,
       view: Object.freeze({ ...state.view, ...('refusal' in view || view.currentDraft === null ? { retainedDraftAfterRefusal: undefined } : {}), ...view, viewRevision: state.view.viewRevision + 1 }),
     });
+  }
+  function update(view: Partial<CreativeAssignmentViewV1>, internal: Partial<Omit<AssignmentLifecycleV1, 'view' | 'program'>> = {}): void {
+    write(view, internal);
     // A listener may issue a new intent. No subsequent stage may rely on the pre-notification state.
     for (const listener of [...listeners]) { try { listener(); } catch { /* Presentation cannot prevent state settlement. */ } }
   }
@@ -382,7 +401,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   function discardUnkeptDraft(nextInput: AssignmentWorkInputV1 | null = null): void {
     // Discard restores the kept graph as a whole; step undo belongs to the conversation.
     forgetSteps();
-    reviewBeforeWork = null;
+    reviewBeforeWork = null; runStart = null; interrupted = null;
     lastDirectGraph = null; lastDirectParent = null;
     for (const item of retained.values()) release(item.attempt);
     retained.clear();
@@ -600,11 +619,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     finally { interruption.settle(candidate.attempt); drain(); }
   }
   // ── 5. Assignment run ──────────────────────────────────────────────
-  async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN, liveSelection: SelectionContext | null = null, incumbentView: CreativeAssignmentViewV1 | null = null): Promise<void> {
+  async function run(input: AssignmentWorkInputV1, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal, directGraph: CreativeAssignmentGraphV1 | null, contextSnapshot: AssignmentContextSnapshotV1, mode: RunModeV1 = TEXT_RUN, liveSelection: SelectionContext | null = null, incumbentView: CreativeAssignmentViewV1 | null = null, reshow: RetainedCandidate | null = null): Promise<void> {
     const parentSelections = state.view.currentDraft && draftSelections.get(state.view.currentDraft);
     const workAttempts: CreativeAssignmentAttemptV1[] = [attempt];
     let keptResources = false;
-    const incumbent = incumbentView?.currentDraft && retained.get(incumbentView.currentDraft.branchId);
+    let incumbent = incumbentView?.currentDraft && retained.get(incumbentView.currentDraft.branchId);
     const recovery: { restored: { shown: RetainedCandidate; reason: CreativeAssignmentRefusalV1 } | null } = { restored: null };
     async function refuseReplacement(reason: CreativeAssignmentRefusalV1): Promise<void> {
       if (!current(attempt)) return;
@@ -632,6 +651,15 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         return;
       }
       if (!current(attempt)) return;
+      if (reshow) {
+        // The stopped run had replaced this draft on the photo. Without it the photo is shown as it is, and the request
+        // still runs.
+        const shown = await showRetained(reshow, signal, attempt).catch(() => null);
+        if (!await boundary(attempt)) return;
+        if (shown && incumbent) incumbent = shown;
+        if (shown) update({ currentDraft: shown.draft, displayedFrame: shown.frame, presentation: 'exact-draft' });
+        if (!current(attempt)) return;
+      }
       // CP1 §5: an unmet clause stays listed across submissions, so this submission's brief starts
       // from the ones already there. R70 keeps track of which those were: they are what the person
       // still wants, not what they just asked for.
@@ -1085,6 +1113,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             : completeness.status === 'partial' && unresolved.length > 0 ? Object.freeze({ decisionId: `${attempt.attemptId}:partial`, kind: 'partial' as const,
               attempt: selected.attempt, branchIds: Object.freeze([selected.draft.branchId]), clauseIds: unresolved, delegatedResolutionAllowed: false }) : null;
       const settledRefusal = terminalRefusal ?? (clauseBudgetOverflow ? 'clause-budget' : null);
+      runStart = null;
       update({ refusal: settledRefusal, brief: assessedBrief, currentDraft: selected.draft, displayedFrame: selected.frame,
         retainedDrafts: Object.freeze([...retained.values()].map((item) => item.draft)), decision, execution: decision ? 'awaiting-choice' : 'idle',
         presentation: presentationDismissed ? 'live-document' : 'exact-draft', publication: 'none', publicationReview: null,
@@ -1102,6 +1131,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (!keptResources || ![...retained.values()].some((item) => item.attempt.attemptId === workAttempt.attemptId)) release(workAttempt);
       }
       if (interruption.settle(attempt)) {
+        runStart = null;
         if (presentationDismissed && !state.disposed && !state.publicationAttempt) discardUnkeptDraft(state.pendingInput);
         resumeStage = null;
         if (!state.disposed) {
@@ -1308,9 +1338,32 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     return Object.freeze({ code: 'accepted' });
   }
   // ── 7. Starting work ───────────────────────────────────────────────
-  function start(input: AssignmentWorkInputV1, directGraph: CreativeAssignmentGraphV1 | null = null, directParent: string | null = null, mode: RunModeV1 = TEXT_RUN): void {
+  /**
+   * Puts back what stood before the stopped run: its clauses, its partial draft and its steps go. Returns the earlier
+   * draft when the photo no longer shows it.
+   */
+  function setAsideStoppedRun(from: RunStartV1): RetainedCandidate | null {
+    const stopped = state.view;
+    const before = from.view;
+    const replaced = stopped.currentDraft !== before.currentDraft || stopped.displayedFrame !== before.displayedFrame;
+    steps = [...from.steps];
+    for (const candidate of [...retained.values()]) {
+      if (candidate.draft.branchId === before.currentDraft?.branchId || before.retainedDrafts.some(draft => draft.branchId === candidate.draft.branchId)) continue;
+      retained.delete(candidate.draft.branchId); release(candidate.attempt);
+    }
+    write({ brief: before.brief, currentDraft: before.currentDraft, reply: before.reply, strength: before.strength,
+      retainedDrafts: Object.freeze([...retained.values()].map(item => item.draft)),
+      ...(replaced ? { presentation: 'live-document' as const, displayedFrame: null } : {}) }, { graph: from.graph });
+    if (!replaced) return null;
+    options.stages.dismissPreview();
+    return before.presentation === 'exact-draft' && before.currentDraft ? retained.get(before.currentDraft.branchId) ?? null : null;
+  }
+  function start(input: AssignmentWorkInputV1, directGraph: CreativeAssignmentGraphV1 | null = null, directParent: string | null = null, mode: RunModeV1 = TEXT_RUN, stepsBefore: readonly DraftStep[] = steps): void {
     if (state.disposed || interruption.hasPending() || state.publicationAttempt || !state.view.source || !state.graph) return;
     if (!state.contextCurrent) return;
+    const stoppedFrom = interrupted?.from ?? null;
+    interrupted = null;
+    const reshow = stoppedFrom && setAsideStoppedRun(stoppedFrom);
     acceptedContext = selectedContext;
     const contextSnapshot = acceptedContext;
     const nextEpoch = state.workEpoch + 1;
@@ -1320,9 +1373,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (!attempt) { stageRefused('invalid-input'); return; }
     const signal = interruption.begin(attempt);
     if (!signal) return;
-    const incumbentView = attempt.origin === 'local' && mode.kind === 'text' && state.view.actions.keep.enabled
-      && state.view.displayedFrame?.attempt.origin === 'local'
-      ? state.view : null;
+    // Stop withdrew the earlier draft's review, so whether it could be kept is read from before the stopped run.
+    const incumbentView = attempt.origin !== 'local' || mode.kind !== 'text' ? null
+      : state.view.actions.keep.enabled && state.view.displayedFrame?.attempt.origin === 'local' ? state.view : stoppedFrom?.incumbentView ?? null;
+    runStart = stoppedFrom ?? Object.freeze({ view: state.view, graph: state.graph, steps: Object.freeze([...stepsBefore]), incumbentView });
     presentationDismissed = false;
     lastDirectGraph = directGraph; lastDirectParent = directParent; pendingDemonstration = null;
     activeMode = mode; lastMode = mode;
@@ -1332,7 +1386,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       inputContext: Object.freeze({ sourceDigest: attempt.source.sourceDigest, intentRevision: attempt.intentRevision,
         workEpoch: nextEpoch, parentBranchId: attempt.parentBranchId, decisionId: null }) },
     { workEpoch: nextEpoch, intentRevision: attempt.intentRevision, lastInput: input, pendingInput: null });
-    void run(input, attempt, signal, directGraph, contextSnapshot, mode, selectionContext(), incumbentView);
+    void run(input, attempt, signal, directGraph, contextSnapshot, mode, selectionContext(), incumbentView, reshow);
   }
   /**
    * MAGIC1 L2: the newest unkept request's change at `percent` of its own values, through the same
@@ -1373,7 +1427,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (canonicalStableJson(nextGraph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === canonicalStableJson(state.graph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
       return true;
     }
-    const step = unkeptStep();
+    const step = unkeptStep(), stepsBefore = [...steps];
     if (step) {
       const updateCrop = (g: CreativeAssignmentGraphV1): CreativeAssignmentGraphV1 => {
         const idx = g.operations.findIndex(op => op.kind === 'crop' && op.scope.kind === 'whole-photo');
@@ -1389,7 +1443,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         basis: Object.freeze({ ...step.basis, after: stepProgram(updateCrop(writeCreativeAssignmentGraphV1(step.basis.after))) }),
       });
     }
-    start({ type: 'submit', text: step?.text ?? state.view.brief.originalText, context: context() }, nextGraph, draft.branchId, Object.freeze({ kind: 'strength', percent: step?.percent ?? 100 }));
+    start({ type: 'submit', text: step?.text ?? state.view.brief.originalText, context: context() }, nextGraph, draft.branchId, Object.freeze({ kind: 'strength', percent: step?.percent ?? 100 }), stepsBefore);
     return true;
   }
   function drain(): void {
@@ -1409,7 +1463,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       pendingStrength = null;
       const successorContext = input.context ?? context();
       update({ successor: Object.freeze({ text: input.text, context: successorContext, status: 'queued' }),
-        ...(state.view.execution === 'paused' ? { execution: 'interpreting' as const } : {}) }, { pendingInput: input });
+        ...(state.view.execution === 'paused' ? { execution: 'interpreting' as const } : {}),
+        // These words answer the Stop: they start once the stopped run, or the Keep being saved, has settled.
+        ...(state.view.execution === 'stopping' ? { execution: state.publicationAttempt ? 'idle' as const : 'interpreting' as const, refusal: null } : {}) }, { pendingInput: input });
       if (!state.publicationAttempt) { interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null; }
       return Object.freeze({ code: 'queued' });
     }
@@ -1426,6 +1482,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     pendingDemonstration = null;
     sourceAdmissionFresh = next !== null;
     if (next && state.view.source && state.view.sourceStatus === 'current' && assignmentSourcesMatchV1(next, state.view.source)) return;
+    runStart = null; interrupted = null;
     interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null;
     options.coverage.revoke();
     options.stages.dismissPreview();
@@ -1436,7 +1493,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   }
   function invalidateSource(available: boolean): void {
     if (state.publicationAttempt) { publicationInvalidation = available; return; }
-    pendingDemonstration = null;
+    pendingDemonstration = null; runStart = null; interrupted = null;
     sourceAdmissionFresh = false;
     interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null;
     options.coverage.revoke(); options.stages.dismissPreview();
@@ -1472,7 +1529,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const hadWork = state.view.brief !== null || interruption.hasPending();
     selectedContext = next;
     acceptedContext = null;
-    pendingDemonstration = null; lastDirectGraph = null; lastDirectParent = null; forgetSteps();
+    pendingDemonstration = null; lastDirectGraph = null; lastDirectParent = null; forgetSteps(); runStart = null; interrupted = null;
     interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null;
     options.coverage.revoke(); options.stages.dismissPreview();
     for (const candidate of retained.values()) release(candidate.attempt);
@@ -1501,6 +1558,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null;
     options.coverage.revoke();
     const partial = state.view.decision?.kind === 'partial' ? state.view.decision : null;
+    // A second Stop, before the first has settled, must not lose where that run began.
+    interrupted = Object.freeze({ from: interrupted?.from ?? (interruption.hasPending() ? runStart : null), next: state.pendingInput });
     update({ execution: interruption.hasPending() || state.publicationAttempt ? 'stopping' : 'stopped',
       successor: null, decision: partial, ...withdrawAssignmentPublicationReviewV1(state.view.publication), allowance: options.coverage.getSnapshot(),
       refusal: 'cancelled', announcement: announce('stopped') }, { workEpoch: state.workEpoch + 1, pendingInput: null });
@@ -1599,7 +1658,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       case 'continue': {
         if (!state.view.source) return refused('needs-source');
-        if (state.view.decision?.kind === 'permission' && state.view.allowance.allowanceId === null) return refused('permission-required');
+        // Continue answers a sharing review only once it is approved. Approval alone makes the allowance current, so a
+        // review raised after Stop can never be passed by restoring the allowance Stop revoked.
+        if (state.view.decision?.kind === 'permission' && options.coverage.getSnapshot().status !== 'current') return refused('permission-required');
         if (state.view.allowance.allowanceId !== null) {
           const admitted = options.coverage.continue(state.view.source);
           syncAllowance();
@@ -1609,7 +1670,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const resume = resumeStage; resumeStage = null;
           update({ execution: 'interpreting', decision: null, refusal: null,
             inputContext: Object.freeze({ ...context(), decisionId: null }), announcement: announce('working') }); resume(true);
+        } else if (interrupted?.next) {
+          start({ ...interrupted.next, context: context() });
         } else {
+          interrupted = null;
           const unfinished = state.lastInput && state.view.currentDraft?.intentRevision !== state.intentRevision;
           const partial = state.view.decision?.kind === 'partial';
           update({ execution: partial ? 'awaiting-choice' : 'idle', refusal: null,
@@ -1627,7 +1691,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const nextGraph = parseCreativeAssignmentGraphV1({ version: 'creative-assignment-graph-v1', sourceDigest: input.source.sourceDigest,
           operations: [], regions: [], protection: null });
         if (!nextGraph) return refused('invalid-input');
-        baselineGraph = nextGraph; keptInSession = false; forgetSteps();
+        baselineGraph = nextGraph; keptInSession = false; forgetSteps(); interrupted = null;
         update({ sourceStatus: 'current', currentDraft: null, retainedDrafts: [], displayedFrame: null, reply: null, strength: null,
           publication: 'none', publicationReview: null, successor: null, decision: null, scope: Object.freeze({ kind: 'whole-photo' }),
           brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze([]) }) : null,
@@ -1970,7 +2034,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (!restoredBrief) return false;
       update({ brief: restoredBrief });
       steps = restored; keptDepth = 0; triedDirections = []; keptIsNewest = false;
-      start({ type: 'submit', text: held.text, context: context() }, graph, null, RESTORE_RUN);
+      start({ type: 'submit', text: held.text, context: context() }, graph, null, RESTORE_RUN, []);
       if (interruption.hasPending()) return true;
       forgetSteps();
       return false;

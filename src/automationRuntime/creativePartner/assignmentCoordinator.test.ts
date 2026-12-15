@@ -1951,3 +1951,148 @@ describe('comparative steering across draft turns', () => {
     expect(backedOff).toBeLessThan(picked);
   });
 });
+
+describe('a new request after Stop', () => {
+  function local() {
+    const f = fixture();
+    f.stages.interpret.mockImplementation(async request => interpretCreativeAssignmentLocallyV1(request));
+    return f;
+  }
+  const kinds = (f: ReturnType<typeof fixture>) => f.controller.client.getView().currentDraft?.graph.operations.map(operation => operation.kind);
+  /** Leaves a run stopped with its draft already on the photo: it was rendered and was being checked. */
+  async function stopWhileChecking(f: ReturnType<typeof fixture>, text: string) {
+    const checking = deferred<Awaited<ReturnType<CreativeAssignmentStagePortsV1['evaluate']>>>();
+    f.stages.evaluate.mockReturnValueOnce(checking.promise);
+    f.send(text);
+    await until(f.controller, view => view.execution === 'evaluating');
+    expect(f.controller.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
+    return { draft: f.controller.client.getView().currentDraft!, settle: () => checking.resolve({ code: 'refused', reason: 'cancelled' }) };
+  }
+
+  it('starts without Continue, from the photo and not from the stopped draft', async () => {
+    const f = local();
+    const stopped = await stopWhileChecking(f, 'brighten it');
+    stopped.settle();
+    await until(f.controller, view => view.execution === 'stopped');
+    expect(f.controller.client.getView().currentDraft).toBe(stopped.draft);
+    expect(f.send('make it warmer')).toEqual({ code: 'accepted' });
+    expect(f.controller.client.getView()).toMatchObject({ currentDraft: null, displayedFrame: null, presentation: 'live-document', refusal: null });
+    expect(f.stages.dismissPreview).toHaveBeenCalledTimes(1);
+    expect(f.stages.release).toHaveBeenCalledWith(expect.objectContaining({ attemptId: 'attempt-1' }));
+    await finished(f.controller);
+    expect(kinds(f)).toEqual(['temperature']);
+    const view = f.controller.client.getView();
+    expect(view.brief?.originalText).toBe('make it warmer');
+    expect(view.brief?.clauses).toHaveLength(1);
+    expect(view.retainedDrafts).toEqual([view.currentDraft]);
+    expect(f.coverage.continue).not.toHaveBeenCalled();
+    // Continue belonged to the stopped request, and that request is gone.
+    expect(view.actions.continue.enabled).toBe(false);
+  });
+
+  it('puts back the earlier draft the stopped run had replaced, and builds on it', async () => {
+    const f = local();
+    f.send('brighten it'); await finished(f.controller);
+    const earlier = f.controller.client.getView().currentDraft!;
+    const stopped = await stopWhileChecking(f, 'add contrast');
+    expect(stopped.draft.branchId).not.toBe(earlier.branchId);
+    stopped.settle();
+    await until(f.controller, view => view.execution === 'stopped');
+    const interpreting = deferred<void>();
+    f.stages.interpret.mockImplementationOnce(async request => { await interpreting.promise; return interpretCreativeAssignmentLocallyV1(request); });
+    f.send('make it warmer');
+    await until(f.controller, view => view.presentation === 'exact-draft');
+    expect(f.controller.client.getView().currentDraft).toEqual(earlier);
+    expect(f.controller.client.getView().displayedFrame?.branchId).toBe(earlier.branchId);
+    interpreting.resolve();
+    await finished(f.controller);
+    expect(kinds(f)?.sort()).toEqual(['exposure', 'temperature']);
+  });
+
+  it('keeps a finished draft: a new request after Stop builds on it', async () => {
+    const f = local();
+    f.send('brighten it'); await finished(f.controller);
+    f.controller.client.dispatch({ type: 'stop' });
+    f.send('make it warmer'); await finished(f.controller);
+    expect(kinds(f)?.sort()).toEqual(['exposure', 'temperature']);
+    expect(f.stages.dismissPreview).not.toHaveBeenCalled();
+  });
+
+  it('waits for the stopped run to settle, and nothing that run returns late is used', async () => {
+    const f = local();
+    const old = deferred<CreativeAssignmentNativeResultV1>();
+    let first: Parameters<CreativeAssignmentStagePortsV1['render']>[0] | null = null;
+    f.stages.render.mockImplementationOnce(async request => { first = request; return old.promise; });
+    f.send('brighten it');
+    await until(f.controller, view => view.execution === 'rendering');
+    f.controller.client.dispatch({ type: 'stop' });
+    expect(f.controller.client.getView().execution).toBe('stopping');
+    expect(f.send('make it warmer')).toEqual({ code: 'queued' });
+    expect(f.controller.client.getView()).toMatchObject({ execution: 'interpreting', refusal: null });
+    old.resolve(prepared(first!));
+    await until(f.controller, view => view.execution === 'idle' && view.currentDraft !== null);
+    expect(kinds(f)).toEqual(['temperature']);
+    expect(f.controller.client.getView().displayedFrame?.attempt.attemptId).toBe('attempt-2');
+  });
+
+  it('can be stopped straight away; Continue then runs the newest words, not the ones stopped first', async () => {
+    const f = local();
+    const stopped = await stopWhileChecking(f, 'brighten it');
+    expect(f.send('make it warmer')).toEqual({ code: 'queued' });
+    expect(f.controller.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
+    stopped.settle();
+    await until(f.controller, view => view.execution === 'stopped');
+    expect(f.controller.client.dispatch({ type: 'stop' })).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(f.stages.interpret).toHaveBeenCalledTimes(1);
+    expect(f.controller.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
+    await finished(f.controller);
+    expect(f.stages.interpret.mock.calls.map(([request]) => request.text)).toEqual(['brighten it', 'make it warmer']);
+    expect(kinds(f)).toEqual(['temperature']);
+  });
+
+  it('is the one stopped when Stop lands on it, and the next request starts clean again', async () => {
+    const f = local();
+    (await stopWhileChecking(f, 'brighten it')).settle();
+    await until(f.controller, view => view.execution === 'stopped');
+    (await stopWhileChecking(f, 'add contrast')).settle();
+    await until(f.controller, view => view.execution === 'stopped');
+    f.send('make it warmer'); await finished(f.controller);
+    expect(kinds(f)).toEqual(['temperature']);
+    expect(f.controller.client.getView().brief?.clauses).toHaveLength(1);
+  });
+
+  it('typed while a Keep is being saved, starts from the kept photo once the Keep settles', async () => {
+    const f = local();
+    f.send('brighten it'); await finished(f.controller);
+    const review = beginKeep(f.controller);
+    f.controller.client.dispatch({ type: 'stop' });
+    expect(f.send('make it warmer')).toEqual({ code: 'queued' });
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    await until(f.controller, view => view.execution === 'idle' && view.currentDraft?.intentRevision === 2);
+    expect(f.stages.render.mock.calls[1]![0].attempt.source.sourceDigest).toBe('b'.repeat(64));
+    expect(kinds(f)?.sort()).toEqual(['exposure', 'temperature']);
+  });
+
+  it('is refused while a Keep is uncertain, as any request is', async () => {
+    const f = local();
+    f.send('brighten it'); await finished(f.controller);
+    const review = beginKeep(f.controller);
+    f.controller.client.dispatch({ type: 'stop' });
+    f.controller.host.notify({ type: 'publication-settled', outcome: { code: 'uncertain', reviewId: review.reviewId } });
+    expect(f.send('make it warmer')).toEqual({ code: 'refused', reason: 'recovery-required' });
+  });
+
+  it('brings back a keepable draft when the new request fails', async () => {
+    const f = local();
+    f.send('brighten it'); await finished(f.controller);
+    const earlier = f.controller.client.getView().currentDraft!;
+    prepareReview(f.controller);
+    (await stopWhileChecking(f, 'add contrast')).settle();
+    await until(f.controller, view => view.execution === 'stopped');
+    f.stages.render.mockResolvedValueOnce({ code: 'refused', reason: 'proof-unavailable' });
+    f.send('make it warmer');
+    await until(f.controller, view => view.execution === 'idle' && view.refusal === 'proof-unavailable');
+    expect(f.controller.client.getView()).toMatchObject({ currentDraft: earlier, presentation: 'exact-draft', retainedDraftAfterRefusal: true });
+  });
+});

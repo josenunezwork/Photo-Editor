@@ -1174,7 +1174,7 @@ export function AskExperience(props: AskExperienceProps) {
   // The view revision is part of the key: the same request can fail again, and that failure gets its own retry.
   const retriedFor = useRef<string | null>(null);
   const retryKey = `${replyRequestKey}:${view.viewRevision.toString()}`;
-  // While stopped only Continue is accepted, so there is nothing to send again.
+  // While stopped, Continue already runs the same words again, so a second button for it is not shown.
   const retryRefused = !askIsStopped(view) && (failureOutcome === ASK_REFUSAL_COPY['internal-failure'] || failureOutcome === ASK_REFUSAL_COPY['provider-unavailable']
     || failureOutcome === ASK_REFUSAL_COPY.cancelled) && latestWords.trim().length > 0
     // Words the box would route elsewhere (Keep, a project request or review) are not resent from here.

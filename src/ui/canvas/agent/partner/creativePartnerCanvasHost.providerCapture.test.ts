@@ -409,4 +409,86 @@ describe('mounted model route capture and evidence seams', () => {
     expect(f.session.provider.getView().review).toBeNull();
     expect(f.allowance()).toMatchObject({ requestsSpent: 3, modelAttemptsSpent: 3 });
   });
+
+  /**
+   * A new request after Stop takes the same permission step as any request. Stop revoked the agreement, so even the
+   * words it had covered are reviewed again; nothing is sent first, and what was spent stays spent.
+   */
+  it.each(['Make it cooler', 'Make it warmer'])('asks again before sending "%s" after Stop, and carries the spending over', async words => {
+    let open!: () => void;
+    const answering = new Promise<void>(resolve => { open = resolve; });
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request),
+      { before: async () => { if (f.requests.length === 1) await answering; } });
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+    const { allowanceId } = f.allowance();
+    expect(f.session.client.dispatch({ type: 'stop' }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    expect(f.allowance()).toMatchObject({ status: 'revoked', requestsSpent: 1 });
+
+    await f.submit(words);
+    await vi.waitFor(() => expect(f.session.client.getView().decision?.kind).toBe('permission'));
+    // The stopped request's answer arrives now: it draws nothing.
+    open();
+    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    expect(f.session.client.getView().currentDraft).toBeNull();
+    // Continue is not an approval, whether the review is still being prepared or is on screen.
+    expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'refused', reason: 'permission-required' });
+    expect(f.allowance()).toMatchObject({ allowanceId, status: 'revoked', requestsSpent: 1 });
+    expect(f.purposes()).toBe('proposal');
+
+    await f.approveSharing(1);
+    await f.settled('proposal,proposal,review');
+    expect(f.requests.slice(1).map(request => request.text)).toEqual([words, words]);
+    expect(f.allowance()).toMatchObject({ allowanceId, status: 'current', requestsSpent: 3, requestsLimit: 6, modelAttemptsSpent: 1 });
+    expect(f.adapter.native.prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('never restores the revoked agreement while the new review is still being prepared', async () => {
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request));
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await f.settled('proposal,review');
+    f.session.client.dispatch({ type: 'stop' });
+    const tried: unknown[] = [];
+    const unsubscribe = f.session.client.subscribe(() => {
+      if (f.session.client.getView().decision?.kind === 'permission' && tried.length === 0) tried.push(f.session.client.dispatch({ type: 'continue' }));
+    });
+    await f.submit('Make it warmer');
+    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    unsubscribe();
+    expect(tried).toEqual([{ code: 'refused', reason: 'permission-required' }]);
+    expect(f.purposes()).toBe('proposal,review');
+  });
+
+  it('names a used-up allowance after Stop instead of raising a review it cannot fund', async () => {
+    const f = await fixture(request => request.purpose === 'review' ? review(request)
+      : { version: 'creative-partner-proposal-v1', requestId: request.requestId,
+        candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: request.text === 'Make it warmer' ? 180 : 100, tintPermille: 0 }] }] });
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await f.settled('proposal,review');
+    await f.submit('Make it a little less warm');
+    await f.approveSharing(2);
+    await f.settled('proposal,review,proposal,review');
+    f.session.client.dispatch({ type: 'stop' });
+    await f.submit('Make it cooler');
+    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('allowance-exhausted'));
+    expect(f.session.provider.getView().review).toBeNull();
+    expect(f.requests).toHaveLength(4);
+    expect(f.allowance().requestsSpent).toBe(4);
+  });
+
+  it('offers Keep again when Continue goes back to a checked draft', async () => {
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request));
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await f.settled('proposal,review');
+    await vi.waitFor(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
+    f.session.client.dispatch({ type: 'stop' });
+    expect(f.session.client.getView().actions.keep.enabled).toBe(false);
+    f.session.client.dispatch({ type: 'continue' });
+    await vi.waitFor(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
+  });
 });
