@@ -53,6 +53,7 @@ import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
+import { croppedLayerRefusal, layerAlignTargetBounds, type LayerAlignTarget } from '@/lib/layer/layerAlign';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
@@ -115,7 +116,7 @@ import { requestLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewStore'
 import { closeLayerMaskReview, ownsLayerMaskReviewMenuClose, requestLayerMaskReview, retireLayerMaskReviewFromPanel } from '@/ui/dialogs/layerMaskReviewStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LayerMoveDialog } from './LayerMoveDialog';
-import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
+import { LAYER_MOVE_COPY, layerMoveEndRefusal, layerMoveTitle } from './layerMoveCopy';
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
 import { useLayerDragWorkflow } from './useLayerDragWorkflow';
 import { LayerSelectionWorkspace } from './LayerSelectionWorkspace';
@@ -344,6 +345,11 @@ function pixelEditKindReason(layer: Layer, verb: 'fit' | 'fill' | 'crop', textRe
   return null;
 }
 
+function cropDisabledReason(document: Document, layer: Layer, target: LayerAlignTarget): string | null {
+  return pixelEditKindReason(layer, 'crop')
+    ?? (layer.locked ? 'Unlock the layer first' : croppedLayerRefusal(layer, layerAlignTargetBounds(document, target), target));
+}
+
 /** Why a move, rotate, flip or reset is unavailable, naming an adjustment layer as one. */
 function placementKindReason(layer: Layer, adjustmentReason = "Adjustment layers can't be moved"): string | null {
   if (layer.type === 'adjustment') return adjustmentReason;
@@ -374,6 +380,9 @@ function contextMenuItems(
   const selectionLayerAnchorDisabledReason = !hasSelection
     ? 'Make a selection first'
       : layerAnchorDisabledReason;
+  const cropCanvasReason = cropDisabledReason(document, layer, 'canvas');
+  // The crop's own reason comes first: a selection would not help a rotated layer.
+  const cropSelectionReason = cropDisabledReason(document, layer, 'selection') ?? (hasSelection ? null : 'Make a selection first');
   const canClip = canLayerClipToBelow(document.layers, layer.id);
   const parentIsGroup = Boolean(
     layer.parentId
@@ -611,22 +620,14 @@ function contextMenuItems(
     {
       label: 'Crop Layer to Canvas',
       action: 'crop-layer-canvas',
-      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
-      disabledReason: pixelEditKindReason(layer, 'crop')
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : undefined),
+      disabled: cropCanvasReason !== null,
+      disabledReason: cropCanvasReason ?? undefined,
     },
     {
       label: 'Crop Layer to Selection',
       action: 'crop-layer-selection',
-      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
-      disabledReason: pixelEditKindReason(layer, 'crop')
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : !hasSelection
-            ? 'Make a selection first'
-            : undefined),
+      disabled: cropSelectionReason !== null,
+      disabledReason: cropSelectionReason ?? undefined,
     },
     {
       label: 'Copy Layer Position CSS',
@@ -1495,10 +1496,8 @@ export function LayersPanel() {
         tooltip: 'Delete ' + selectionCount.toString() + ' selected layers',
       }
     : layerPanelFooterActionMeta('delete', footerActionContext);
-  const moveSiblings = document?.layers.filter(layer => layer.parentId === activeLayer?.parentId) ?? [];
-  const moveSiblingIndex = moveSiblings.findIndex(layer => layer.id === activeLayer?.id);
-  const canMoveLayerDown = moveSiblingIndex > 0;
-  const canMoveLayerUp = moveSiblingIndex >= 0 && moveSiblingIndex < moveSiblings.length - 1;
+  const canMoveLayerDown = Boolean(document && activeLayer && !layerMoveEndRefusal(document.layers, activeLayer, -1));
+  const canMoveLayerUp = Boolean(document && activeLayer && !layerMoveEndRefusal(document.layers, activeLayer, 1));
   // Reorder controls appear only where there is somewhere to move. Move down/up stay mounted at the ends of the stack,
   // refused with the reason as their name, so a press that reaches the end keeps focus.
   const showMoveControls = Boolean(activeLayer) && ((document?.layers.length ?? 0) > 1 || layerFilterActive);

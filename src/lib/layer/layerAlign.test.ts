@@ -29,7 +29,7 @@ describe('crop layer refuses rotated and perspective layers', () => {
   it('refuses a rotated layer instead of keeping the wrong half', () => {
     const rotated = createRasterLayer({ name: 'Turned', width: 100, height: 100, offset: { x: -50, y: 0 }, rotation: Math.PI / 2 });
     expect(croppedLayerRect(rotated, CANVAS)).toBeNull();
-    expect(croppedLayerRefusal(rotated)).toBe('Crop Layer works on unrotated layers. Reset the rotation first.');
+    expect(croppedLayerRefusal(rotated, CANVAS, 'canvas')).toBe("Rotated layers can't be cropped; reset the rotation first");
   });
 
   it('refuses a layer with a perspective quad', () => {
@@ -37,12 +37,20 @@ describe('crop layer refuses rotated and perspective layers', () => {
     const quad = { corners: [{ x: -50, y: 0 }, { x: 60, y: 10 }, { x: 50, y: 100 }, { x: -40, y: 90 }] } as NonNullable<typeof base.quad>;
     const bent = { ...base, quad };
     expect(croppedLayerRect(bent, CANVAS)).toBeNull();
-    expect(croppedLayerRefusal(bent)).not.toBeNull();
+    // A perspective layer can have no rotation at all, so its reason must not send the person to reset one.
+    expect(croppedLayerRefusal(bent, CANVAS, 'canvas')).toBe("Layers with perspective can't be cropped; reset the layer transform first");
+  });
+
+  it('crops a layer turned all the way round, and still refuses a half turn', () => {
+    const turned = (rotation: number) => createRasterLayer({ name: 'Turned', width: 100, height: 100, offset: { x: -50, y: 0 }, rotation });
+    expect(croppedLayerRefusal(turned(Math.PI * 2), CANVAS, 'canvas')).toBeNull();
+    expect(croppedLayerRect(turned(Math.PI * 2), CANVAS)?.size).toEqual({ w: 50, h: 100 });
+    expect(croppedLayerRefusal(turned(Math.PI), CANVAS, 'canvas')).not.toBeNull();
   });
 
   it('crops an axis-aligned layer exactly as before', () => {
     const flat = createRasterLayer({ name: 'Flat', width: 100, height: 100, offset: { x: -50, y: 0 }, rotation: 1e-12 });
-    expect(croppedLayerRefusal(flat)).toBeNull();
+    expect(croppedLayerRefusal(flat, CANVAS, 'canvas')).toBeNull();
     expect(croppedLayerRect(flat, CANVAS)).toEqual({
       offset: { x: 0, y: 0 },
       size: { w: 50, h: 100 },

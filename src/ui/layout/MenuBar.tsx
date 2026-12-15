@@ -62,6 +62,7 @@ import { documentStatusCopyText } from '@/lib/document/documentStats';
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
+import { croppedLayerRefusal, layerAlignTargetBounds } from '@/lib/layer/layerAlign';
 import { layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
@@ -163,6 +164,7 @@ import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
+import { layerMoveEndRefusal } from '@/ui/panels/layerMoveCopy';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
 import type { SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
@@ -1159,6 +1161,13 @@ export function MenuBar() {
   const hasSelection = Boolean(document?.selection?.bounds);
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
+  const cropRefusal = (target: LayerAlignTarget): string | null => document && activeLayer && canFitPixelLayer
+    ? croppedLayerRefusal(activeLayer, layerAlignTargetBounds(document, target), target)
+    : null;
+  const cropCanvasReason = cropRefusal('canvas');
+  const cropSelectionReason = cropRefusal('selection');
+  const moveUpReason = document && activeLayer ? layerMoveEndRefusal(document.layers, activeLayer, 1) : null;
+  const moveDownReason = document && activeLayer ? layerMoveEndRefusal(document.layers, activeLayer, -1) : null;
   const canFitViewToSelection = hasDocument && hasSelection;
   const canFitViewToActiveLayer = activeLayer !== null && activeLayer.type !== 'group';
   const canCombineTextWithSelection = canTextToSelection && hasSelection;
@@ -2662,6 +2671,8 @@ export function MenuBar() {
     // of those values is consulted.
     const paletteDisabledReasonContext: PaletteDisabledReasonContext = {
       activeLayer,
+      cropCanvasReason,
+      cropSelectionReason,
       hasActiveGroup: activeGroup !== null,
       hasDocument,
       hasRasterBelow,
@@ -3129,10 +3140,10 @@ export function MenuBar() {
           {
             label: 'Arrange',
             children: [
-              { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
-              { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
-              { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
-              { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
+              { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer || moveUpReason !== null, disabledReason: moveUpReason ?? undefined, onSelect: () => moveActiveLayer(1) },
+              { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer || moveDownReason !== null, disabledReason: moveDownReason ?? undefined, onSelect: () => moveActiveLayer(-1) },
+              { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer || moveUpReason !== null, disabledReason: moveUpReason ?? undefined, onSelect: () => moveActiveLayerToBoundary(1) },
+              { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer || moveDownReason !== null, disabledReason: moveDownReason ?? undefined, onSelect: () => moveActiveLayerToBoundary(-1) },
             ],
           },
           {
@@ -3232,14 +3243,14 @@ export function MenuBar() {
               {
                 label: 'Crop Layer to Canvas',
                 sideEffect: 'destructive',
-                disabled: !canFitPixelLayer,
+                disabled: !canFitPixelLayer || cropCanvasReason !== null,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
                 onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId)),
               },
               {
                 label: 'Crop Layer to Selection',
                 sideEffect: 'destructive',
-                disabled: !canFitPixelLayerToSelection,
+                disabled: !canFitPixelLayerToSelection || cropSelectionReason !== null,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Selection'),
                 onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId, 'selection')),
               },
@@ -4002,13 +4013,13 @@ export function MenuBar() {
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
     copyLastPickedColor, copyLayerStackSummary, copyLlmAutomationPrompt, copyNavigatorViewSummary,
     copyRecentColorCssTokens, copyRecentColors, copySavedPalette, copySavedPaletteCssTokens,
-    copySelectionStatus, copySingleColorCssToken, copyWorkspaceSummary, cropLayerToBounds,
+    copySelectionStatus, copySingleColorCssToken, copyWorkspaceSummary, cropCanvasReason, cropLayerToBounds, cropSelectionReason,
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasGuides, hasRasterBelow, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
-    layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
+    layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary, moveDownReason, moveUpReason,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,

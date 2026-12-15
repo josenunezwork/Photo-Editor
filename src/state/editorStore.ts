@@ -165,6 +165,7 @@ import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
+  croppedLayerRefusal,
   layerAlignTargetBounds,
   LAYER_CROP_LABELS,
   type LayerFitTarget,
@@ -5652,24 +5653,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const cropped = croppedLayerRect(layer, bounds);
+      const cropped = croppedLayerRefusal(layer, bounds, target) === null ? croppedLayerRect(layer, bounds) : null;
 
       if (!cropped) {
-        return;
-      }
-
-      if (
-        layer.offset.x === cropped.offset.x &&
-        layer.offset.y === cropped.offset.y &&
-        layer.size.w === cropped.size.w &&
-        layer.size.h === cropped.size.h &&
-        layer.sourceSize.w === cropped.sourceSize.w &&
-        layer.sourceSize.h === cropped.sourceSize.h &&
-        Math.abs(cropped.sourceRect.x) < 1e-6 &&
-        Math.abs(cropped.sourceRect.y) < 1e-6 &&
-        Math.abs(cropped.sourceRect.w - layer.sourceSize.w) < 1e-6 &&
-        Math.abs(cropped.sourceRect.h - layer.sourceSize.h) < 1e-6
-      ) {
         return;
       }
 

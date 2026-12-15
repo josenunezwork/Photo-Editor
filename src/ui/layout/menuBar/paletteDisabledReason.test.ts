@@ -18,6 +18,8 @@ const FALLBACK = 'Not available right now';
 
 const EMPTY: PaletteDisabledReasonContext = {
   activeLayer: null,
+  cropCanvasReason: null,
+  cropSelectionReason: null,
   hasActiveGroup: false,
   hasDocument: false,
   hasRasterBelow: false,
@@ -171,6 +173,8 @@ describe('paletteDisabledReason', () => {
     expect(paletteDisabledReason('Layer', 'Fit Layer to Canvas', { ...LIVE, activeLayer: raster({ locked: true }) }))
       .toBe('Unlock the active pixel layer first');
     expect(paletteDisabledReason('Layer', 'Crop Layer to Selection', LIVE)).toBe(SELECTION);
+    expect(paletteDisabledReason('Layer', 'Crop Layer to Selection', { ...LIVE, cropSelectionReason: 'Turned' })).toBe('Turned');
+    expect(paletteDisabledReason('Layer', 'Fit Layer to Canvas', { ...LIVE, cropCanvasReason: 'Turned' })).toBe('Select an unlocked pixel layer first');
     expect(paletteDisabledReason('Layer', 'Crop Layer to Canvas', LIVE)).toBe('Select an unlocked pixel layer first');
   });
 

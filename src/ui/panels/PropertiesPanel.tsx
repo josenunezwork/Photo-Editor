@@ -1,5 +1,6 @@
 import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { croppedLayerRefusal, layerAlignTargetBounds } from '@/lib/layer/layerAlign';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
@@ -1690,6 +1691,12 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
 
 // ── 4. Geometry and layout frames ────────────────────────────────────────────
 
+function cropDisabledReason(document: Document | null, layer: Layer, target: LayerAlignTarget, hasSelection: boolean): string | null {
+  return pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'crop')
+    ?? (document ? croppedLayerRefusal(layer, layerAlignTargetBounds(document, target), target) : null)
+    ?? pixelLayerFitDisabledReason(layer, target, hasSelection, 'crop');
+}
+
 function LayerPositionSection({
   handoffOpen,
   hasSelection,
@@ -1721,8 +1728,8 @@ function LayerPositionSection({
   const fitSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection);
   const fillCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'fill');
   const fillSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection, 'fill');
-  const cropCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'crop');
-  const cropSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection, 'crop');
+  const cropCanvasDisabledReason = useEditorStore((state) => cropDisabledReason(state.document, layer, 'canvas', hasSelection));
+  const cropSelectionDisabledReason = useEditorStore((state) => cropDisabledReason(state.document, layer, 'selection', hasSelection));
   const canvasDisabled = Boolean(canvasDisabledReason);
   const cssClassName = layerCssClassName(layer.name);
   const handoffPayload = layerClipboardPayload(handoffFormat, layer);
