@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "faa1a06a4bc43c9a9ad8c2eeb506ef6db0fe3925",
-  "editorRevision": "faa1a06a4bc43c9a9ad8c2eeb506ef6db0fe3925",
+  "qualifiedBase": "b360c68bb6c71371b8389dcc3320b560195f0de8",
+  "editorRevision": "b360c68bb6c71371b8389dcc3320b560195f0de8",
   "files": [
     {
       "path": "index.html",
@@ -15421,8 +15421,8 @@
     },
     {
       "path": "src/ui/dialogs/RecentFilesDialog.tsx",
-      "sha256": "21505f97f7f98a038c60dfd778fb11abb3535302960c7773f6c07dd665f43942",
-      "bytes": 16961
+      "sha256": "9100bf12cd45989a7e734c8a151aad6ba4c6ec508b4db807aa06183748120302",
+      "bytes": 16250
     },
     {
       "path": "src/ui/dialogs/RenameLayerDialog.copy.ts",
