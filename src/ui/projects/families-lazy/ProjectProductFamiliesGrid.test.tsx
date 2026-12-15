@@ -500,7 +500,7 @@ it('pairs two ungrouped photos in one all-or-nothing batch write and surfaces fa
   expect((await screen.findByRole('alert')).textContent).toBe(COPY.failedCorrection);
 });
 
-it('shows a toast line with Undo after family overrides and restores exact prior overrides on click or Cmd+Z', async () => {
+it('shows a toast line with Undo after family overrides and restores exact prior overrides, naming the value it replaces', async () => {
   const doorSilver = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
   const doorBlack: LibraryDocumentRef = {
     ...makePhoto('d2', '31-custom-door-engraving-black.jpg'),
@@ -539,32 +539,33 @@ it('shows a toast line with Undo after family overrides and restores exact prior
     />,
   );
 
-  // Pull out a photo with no prior override -> Undo restores `null` via the single-photo guarded write.
+  // Pull out a photo with no prior override -> Undo restores `null`.
   await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(doorSilver.title) }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.notThisProduct }));
   expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', { kind: 'loose' });
   expect(screen.getByText(COPY.savedCorrection)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: COPY.undo }));
-  expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', null);
-  expect(screen.getByText(COPY.undoneCorrection)).toBeTruthy();
+  expect(setDocumentsProductFamilyMock).toHaveBeenLastCalledWith('proj', [{ refId: 'd1', productFamily: null, expected: { kind: 'loose' } }]);
+  expect(await screen.findByText(COPY.undoneCorrection)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.undo })).toBeNull();
 
-  // Pair a photo that had `{ kind: 'loose' }` with one that had no override -> Cmd+Z restores both in one batch write.
+  // Pair a photo that had `{ kind: 'loose' }` with one that had no override -> Undo restores both in one batch write.
   screen.getByRole('button', { name: PROJECT_GRID_COPY.details(loosePriorOverride.title) }).focus();
   await user.keyboard('{Enter}');
   (await screen.findByRole('menuitem', { name: COPY.moveTo })).focus();
   await user.keyboard('{ArrowRight}');
   await user.click(await screen.findByRole('menuitem', { name: COPY.newFamilyWith(looseClean.title) }));
-  expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1);
+  expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('button', { name: COPY.undo })).toBeTruthy();
 
-  fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+  const pair = setDocumentsProductFamilyMock.mock.lastCall![1] as readonly { refId: string; productFamily: unknown }[];
+  await user.click(screen.getByRole('button', { name: COPY.undo }));
   await waitFor(() => {
-    expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(2);
+    expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(3);
   });
   expect(setDocumentsProductFamilyMock).toHaveBeenLastCalledWith('proj', [
-    { refId: 'u2', productFamily: null },
-    { refId: 'u1', productFamily: { kind: 'loose' } },
+    { refId: 'u2', productFamily: null, expected: pair[0]!.productFamily },
+    { refId: 'u1', productFamily: { kind: 'loose' }, expected: pair[1]!.productFamily },
   ]);
 });
 
@@ -918,9 +919,10 @@ describe('famwindow', () => {
     expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', { kind: 'family', id: 'destination', label: 'Destination' });
     await waitFor(() => expect(fixture.container.querySelector('[data-product-family-undo]')).toBeTruthy());
     fireEvent.click(fixture.container.querySelector('[data-product-family-undo]')!);
-    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(2));
-    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', { kind: 'family', id: 'window', label: 'Window' });
-    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1));
+    expect(setDocumentsProductFamilyMock).toHaveBeenLastCalledWith('proj', [{ refId: 'w0',
+      productFamily: { kind: 'family', id: 'window', label: 'Window' }, expected: { kind: 'family', id: 'destination', label: 'Destination' } }]);
+    expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(fixture.photos)).toBe(before);
   });
 
@@ -1046,8 +1048,9 @@ describe('famwindow', () => {
     f.reveal('w0');
     expect(f.container.querySelector('[data-product-family-tile="w0"]')!.closest('[data-product-family-body]')).not.toBe(f.body);
     fireEvent.click(f.container.querySelector('[data-product-family-undo]')!);
-    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(2));
-    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', null);
+    await waitFor(() => expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1));
+    expect(setDocumentsProductFamilyMock).toHaveBeenLastCalledWith('proj', [{ refId: 'w0', productFamily: null,
+      expected: { kind: 'family', id: 'destination', label: 'Destination' } }]);
   });
 
   it.each(['pointermove', 'drop', 'dragend'])('j3 flushes from window %s when the source dragend is missing', async kind => {

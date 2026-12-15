@@ -462,6 +462,25 @@ describe('useLibraryStore', () => {
     });
   });
 
+  it('setDocumentsProductFamily with an expected grouping leaves photos grouped again since, or gone, alone', async () => {
+    const project = await useLibraryStore.getState().createProject('Groups');
+    for (const id of ['a', 'b']) {
+      await useLibraryStore.getState().addDocumentToProject(project.id, { id, title: id, width: 8, height: 8, layerCount: 1,
+        thumbnail: null, source: { kind: 'snapshot', tileDocumentId: `tile-${id}` }, addedAt: 1 });
+    }
+    const loose = { kind: 'loose' } as const;
+    const newer = { kind: 'family', id: 'lock', label: 'Lock' } as const;
+    const write = useLibraryStore.getState().setDocumentsProductFamily;
+    await write(project.id, [{ refId: 'a', productFamily: loose }, { refId: 'b', productFamily: newer }]);
+    const undo = ['a', 'b', 'gone'].map(refId => ({ refId, productFamily: null, expected: loose }));
+
+    expect((await write(project.id, undo)).status).toBe('changed');
+    const stored = (await loadProject(project.id))!.documents;
+    expect('productFamily' in stored.find(ref => ref.id === 'a')!).toBe(false);
+    expect(stored.find(ref => ref.id === 'b')!.productFamily).toEqual(newer);
+    expect((await write(project.id, undo)).status).toBe('no-op');
+  });
+
   it('setDocumentRating/Flag are no-ops for unknown project or ref ids', async () => {
     const project = await useLibraryStore.getState().createProject('NoOp');
     const before = useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt;

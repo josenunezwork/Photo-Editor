@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { useLibraryStore } from '@/state/libraryStore';
+import { useLibraryStore, type SingleMarkResult } from '@/state/libraryStore';
 import { documentFlag, documentRating } from './browserModel';
 import { cycleDocumentFlag, nextRatingForStarClick } from './detailModel';
+import { recordProjectGridMark } from './projectGridUndo';
 import type { ProjectPhotoQuery } from './projectPhotoQueryModel';
 import {
   captureProjectTileCullTarget, classifyProjectTileCullResult, projectTileCullNeighbor, projectTileCullViewKey,
@@ -116,9 +116,11 @@ export function useProjectTileCullWorkflow(bindings: Ports) {
     if (document.activeElement === destination) revealInPane(pane, destination);
   });
 
-  const settle = async (attempt: Attempt, mutation: Promise<ProjectMutationResult>, query: ProjectPhotoQuery) => {
+  const settle = async (attempt: Attempt, mutation: Promise<SingleMarkResult>, query: ProjectPhotoQuery) => {
     try {
-      attempt.outcome = classifyProjectTileCullResult(attempt.outcome.target, attempt.outcome.edit, await mutation, query);
+      const written = await mutation;
+      recordProjectGridMark(written.receipt);
+      attempt.outcome = classifyProjectTileCullResult(attempt.outcome.target, attempt.outcome.edit, written, query);
     } catch {
       attempt.outcome = { ...attempt.outcome, status: 'unconfirmed', excluded: false };
     } finally {

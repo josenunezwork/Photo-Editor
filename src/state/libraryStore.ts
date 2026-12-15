@@ -91,6 +91,13 @@ import type {
 export interface DocumentProductFamilyUpdate {
   readonly refId: string;
   readonly productFamily: LibraryProductFamilyOverride | null;
+  /** Undo only: the grouping this replaces. A photo that now has another one, or is gone, is left alone. */
+  readonly expected?: LibraryProductFamilyOverride | null;
+}
+
+function sameProductFamily(a: LibraryProductFamilyOverride | null | undefined, b: LibraryProductFamilyOverride | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return a.kind === 'family' ? b.kind === 'family' && a.id === b.id && a.label === b.label : b.kind === a.kind;
 }
 
 export type ProjectSubsetCreationOutcome =
@@ -420,7 +427,8 @@ interface LibraryState {
   /**
    * Remembers (or, with `null`, clears) manual product-family assignments for one
    * or more photos in one all-or-nothing project write. If any listed photo is
-   * absent from the project, nothing is written and `no-op` is returned.
+   * absent from the project, nothing is written and `no-op` is returned. Entries
+   * with `expected` are skipped one by one instead, and `no-op` means none matched.
    */
   setDocumentsProductFamily: (
     projectId: string,
@@ -1203,20 +1211,24 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
     const now = Date.now();
     const result = await mutateProject(projectId, (project) => {
-      if (snapshots.size === 0) {
-        return null;
-      }
-      const existingIds = new Set(project.documents.map((document) => document.id));
-      for (const targetId of snapshots.keys()) {
-        if (!existingIds.has(targetId)) {
+      const current = new Map(project.documents.map((document) => [document.id, document.productFamily]));
+      const targets = new Set<string>();
+      for (const entry of updates) {
+        if (entry.expected === undefined && !current.has(entry.refId)) {
           return null;
         }
+        if (entry.expected === undefined || (current.has(entry.refId) && sameProductFamily(current.get(entry.refId), entry.expected))) {
+          targets.add(entry.refId);
+        }
+      }
+      if (targets.size === 0) {
+        return null;
       }
       return {
         ...project,
         updatedAt: bumpedUpdatedAt(project, now),
         documents: project.documents.map((document) => {
-          if (!snapshots.has(document.id)) {
+          if (!targets.has(document.id)) {
             return document;
           }
           const snapshot = snapshots.get(document.id) ?? null;

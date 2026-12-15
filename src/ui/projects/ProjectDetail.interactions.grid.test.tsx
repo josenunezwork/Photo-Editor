@@ -652,7 +652,9 @@ describe('photo manager grid', () => {
       useLibraryStore.setState({ projects: [updated] });
       return { status: 'changed' as const, project: updated };
     });
-    useLibraryStore.setState({ projects: [shown], setDocumentsMark, undoDocumentsMark, setDocumentProductFamily });
+    const setDocumentsProductFamily = vi.fn(async (id: string, updates: readonly { refId: string; productFamily: LibraryDocumentRef['productFamily'] | null }[]) =>
+      setDocumentProductFamily(id, updates[0]!.refId, updates[0]!.productFamily));
+    useLibraryStore.setState({ projects: [shown], setDocumentsMark, undoDocumentsMark, setDocumentProductFamily, setDocumentsProductFamily });
     writeProjectGridView(shown.id, { groupByProduct: true, selected: ['d-1'], selectionMode: true });
 
     const user = userEvent.setup();

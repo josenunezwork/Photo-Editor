@@ -70,6 +70,7 @@ import { sharedMenuMarks } from './projectMenuMarks';
 import { ProjectGridTile, projectMenuMarkRoute, type ProjectGridTileHost } from './ProjectGridTile';
 import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
+import { useProjectGridUndo, type ProductFamilyUndoPort } from './useProjectGridUndo';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
@@ -808,25 +809,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
   const photoRename = useProjectPhotoRename(project, selection.reserveWork);
-  // Undo in the grid takes back the most recent family override, selection mark or rename, then the remaining ones.
-  const familyUndoRef = useRef<(() => void) | null>(null);
-  const gridUndoOrderRef = useRef<('family' | 'marks' | 'rename')[]>([]);
-  const pushGridUndo = (kind: 'family' | 'marks' | 'rename') => {
-    gridUndoOrderRef.current = [kind, ...gridUndoOrderRef.current.filter(entry => entry !== kind)];
-  };
-  useEffect(() => { familyUndoRef.current = null; gridUndoOrderRef.current = []; }, [project.id]);
-  useEffect(() => { if (photoRename.receipt) pushGridUndo('rename'); }, [photoRename.receipt]);
-  useEffect(() => { if (selection.markReceipt) pushGridUndo('marks'); }, [selection.markReceipt]);
-  const gridUndo = () => {
-    const next = gridUndoOrderRef.current.find(kind =>
-      kind === 'family' ? familyUndoRef.current !== null
-        : kind === 'marks' ? selection.markReceipt !== null
-          : photoRename.canUndo)
-      ?? (familyUndoRef.current ? 'family' : selection.markReceipt !== null ? 'marks' : photoRename.canUndo ? 'rename' : null);
-    if (next === 'family') familyUndoRef.current?.();
-    else if (next === 'marks') void selection.undoMarks();
-    else if (next === 'rename') photoRename.undo();
-  };
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
@@ -835,9 +817,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: (ref, opener) => openGridPhoto(ref, opener),
-    rename: photoRename.begin, undo: gridUndo,
+    rename: photoRename.begin,
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
+  });
+  const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
+  useProjectGridUndo({
+    project, busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
+    isCurrentView: selection.isCurrentView, reserve: selection.reserveWork, families: familyUndoPort,
+    undoStored: change => void selection.undoMarks(change), undoRename: photoRename.undo,
   });
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
@@ -2499,7 +2487,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
         onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
-        notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} /></Suspense> : null;
+        notice={selection.markNotice} onUndo={selection.canUndoResult ? () => void selection.undoMarks() : undefined} /></Suspense> : null;
   return (
     <div
       className="relative min-h-0 flex-1 overflow-y-auto p-4"
@@ -3131,7 +3119,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               else selection.selectOnly(ref.id);
             }}
             onFlagPhoto={(ref, value) => gridMetadata.flag(ref.id, value)}
-            onFamilyUndoChange={undo => { familyUndoRef.current = undo; if (undo) pushGridUndo('family'); }}
             onLoadClose={() => grid.setGroupByProduct(false)}
             onMakeFamilyConsistent={(familyPhotos, opener) => {
               if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
@@ -3147,7 +3134,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               if (extendRange) selection.selectRange(ref.id, ordered, true);
               else selection.toggle(ref.id);
             }}
-            onUndo={gridUndo}
+            undoPort={familyUndoPort}
             photos={visibleDocuments}
             projectId={project.id}
             selectedIds={selection.ids}

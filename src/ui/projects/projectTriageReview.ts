@@ -8,6 +8,7 @@ import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
+import { recordProjectGridChange } from './projectGridUndo';
 import { finishTriageReview, startTriageReview } from './projectTriageActions';
 
 // Ask's project photo review and its undoable flags, loaded at first use behind `projectTriageActions`.
@@ -76,6 +77,7 @@ export async function flagProjectTriage(undo = false): Promise<void> {
     const result = await mutateProject(view.projectId, current => applyTriageFlagChange(current, change, undo));
     if (result.status !== 'changed') throw new Error('Flag targets changed.');
     refreshProject(result.project);
+    if (!undo) recordProjectGridChange({ kind: 'triage', receipt: { projectId: view.projectId, createdAt: view.createdAt, change } });
     useProjectTriageStore.setState(state => state.view?.token === view.token ? { view: { ...state.view, busy: false, undo: undo ? null : change,
       message: undo ? PHOTO_TRIAGE_COPY.flagsUndone : PHOTO_TRIAGE_COPY.flagsSaved } } : {});
   } catch { useProjectTriageStore.setState(state => state.view?.token === view.token ? { view: { ...state.view, busy: false,

@@ -34,5 +34,6 @@ export const PRODUCT_FAMILY_COPY = {
   savedCorrection: 'Product grouping updated.',
   undoneCorrection: 'Product grouping undone.',
   failedCorrection: 'Couldn’t save the grouping. Try again.',
+  nothingToUndo: 'Nothing to undo: these photos were grouped again since.',
   undo: 'Undo',
 } as const;

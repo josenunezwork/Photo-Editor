@@ -25,7 +25,6 @@ interface GridPorts {
   rename: (photos: readonly LibraryDocumentRef[]) => void;
   rate: (photo: LibraryDocumentRef, value: number) => void;
   flag: (photo: LibraryDocumentRef, value: 'pick' | 'reject') => void;
-  undo: () => void;
 }
 
 /** The grid's content width and the pane's viewport in the grid's own coordinates. */
@@ -441,10 +440,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     reveal(nextIndex, false, 'nearest');
   };
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
-    if (ports.busy || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
-      if (!ports.busy && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); ports.undo(); }
-      return;
-    }
+    if (ports.busy || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     const key = event.key;
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter', 'F2', '1', '2', '3', '4', '5', 'p', 'P', 'x', 'X'].includes(key)) return;
     event.preventDefault(); event.stopPropagation();

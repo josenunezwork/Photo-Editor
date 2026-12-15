@@ -183,7 +183,7 @@ it('rates a 1,000-photo selection in one store write and undoes it in one more',
   expect(after.slice(0, 10).every(ref => ref.rating === 2)).toBe(true);
   expect(after.slice(10).every(ref => ref.rating === undefined)).toBe(true);
   expect(result.current.result).toBeNull();
-  expect(result.current.markReceipt).toBeNull();
+  expect(result.current.canUndoResult).toBe(false);
   expect(result.current.markNotice).toBeTruthy();
 });
 

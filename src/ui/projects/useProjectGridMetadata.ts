@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
+import { recordProjectGridMark } from './projectGridUndo';
 
 interface Reservation { current: () => boolean; finish: () => void }
 type Edit = { rating: number } | { flag: 'pick' | 'reject' };
@@ -30,6 +31,7 @@ export function useProjectGridMetadata(projectId: string, reserve: () => Reserva
     try {
       const store = useLibraryStore.getState();
       const result = await ('rating' in edit ? store.setDocumentRating(projectId, id, edit.rating) : store.setDocumentFlag(projectId, id, edit.flag));
+      recordProjectGridMark(result.receipt);
       const ref = result.status === 'missing' ? undefined : result.project.documents.find(photo => photo.id === id);
       const confirmed = ref && ('rating' in edit ? ref.rating === edit.rating : ref.flag === edit.flag);
       if (request.current()) {
