@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "81a0d276c5846794d8d559f2edac083ef04f3e68",
-  "editorRevision": "81a0d276c5846794d8d559f2edac083ef04f3e68",
+  "qualifiedBase": "ddcc13a6efa721a55c1a6df03b832637297c287e",
+  "editorRevision": "ddcc13a6efa721a55c1a6df03b832637297c287e",
   "files": [
     {
       "path": "index.html",
@@ -18471,8 +18471,8 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectProductListDialog.tsx",
-      "sha256": "8564e965697dcd2e0c0fddb57f743a3037baa0050745c24c554a4ec776a0ff2e",
-      "bytes": 32075
+      "sha256": "d5fe27f05f25ff322eabea5f3da0579b0bc41f6be01ed242fa5785eb0b73eca5",
+      "bytes": 35342
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectSubsetDialog.tsx",
