@@ -473,7 +473,7 @@ it('carries the local check count into settings and updates the measured margin'
   const done = () => screen.queryByText(COPY.sampleCheckProgress(3, 3), { exact: false });
   for (let index = 0; index < 10 && !done(); index++) workers.at(-1)!.finish({ ...found, framing });
   expect(done()).toBeTruthy();
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '12');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('12');
   expect(screen.getByText(new RegExp(COPY.measuredMargin))).toBeTruthy();
   expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
 });
@@ -768,10 +768,11 @@ it('uses original subject bounds for defaults and retries only the enlargement r
     for (let index = 0; index < 3; index++) workers[0]!.finish({ ...found, framing });
     fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
     expect(selectValueText(COPY.resultSizeLabel)).toContain(COPY.sameAsPhotos(1000, 1000));
-    expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '12');
+    expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('12');
     expect(screen.getByText(new RegExp(COPY.measuredMargin))).toBeTruthy();
 
-    fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '5' } });
+    const marginThumb = screen.getByRole('slider', { name: COPY.margin });
+    for (let step = 0; step < Math.round((12 - 5) / 0.5); step += 1) fireEvent.keyDown(marginThumb, { key: 'ArrowLeft' });
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.fixSampleMargin(12) }));
     await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
@@ -1261,7 +1262,9 @@ it('keeps the logo when the person chose Keep it and then changed the margin', a
   await continueToLookSettings(true);
   const group = within(await screen.findByRole('group', { name: COPY.logoSectionTitle }));
   fireEvent.click(group.getByRole('radio', { name: COPY.logoKeep }));
-  fireEvent.change(screen.getByRole('slider', { name: new RegExp(COPY.margin) }), { target: { value: '12' } });
+  const marginThumb = screen.getByRole('slider', { name: new RegExp(COPY.margin) });
+  const marginSteps = Math.round((12 - Number(marginThumb.getAttribute('aria-valuenow'))) / 0.5);
+  for (let step = 0; step < Math.abs(marginSteps); step += 1) fireEvent.keyDown(marginThumb, { key: marginSteps > 0 ? 'ArrowRight' : 'ArrowLeft' });
   fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
   await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
   expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'keep' });

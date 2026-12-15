@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
@@ -34,6 +34,10 @@ interface SliderProps {
   fineDrag?: boolean;
   /** Double-click on the thumb. */
   onThumbDoubleClick?: () => void;
+  /** The id of a line that explains this control; it sets `aria-describedby` on the thumb. */
+  describedBy?: string;
+  /** The focusable thumb element, for callers that move focus here programmatically. */
+  thumbRef?: Ref<HTMLSpanElement>;
 }
 
 // UX9 G4 class 3: the thumb IS the element the census names `Opacity for layer …`, and it
@@ -93,6 +97,8 @@ export function Slider({
   trackSpan,
   fineDrag = false,
   onThumbDoubleClick,
+  describedBy,
+  thumbRef,
 }: SliderProps) {
   const disabledTooltipContent = disabledTooltip ?? tooltip;
   // Pointer state for the detent and the fine drag. Both act only between a pointer-down and its release, so the
@@ -217,6 +223,8 @@ export function Slider({
       </SliderPrimitive.Track>
       {tick}
       <SliderPrimitive.Thumb
+        ref={thumbRef}
+        aria-describedby={describedBy}
         aria-disabled={refused ? 'true' : undefined}
         aria-label={refused ? sliderDisabledLabel(label, ariaLabel, displayValue) : ariaLabel ?? label}
         aria-valuemax={max}
