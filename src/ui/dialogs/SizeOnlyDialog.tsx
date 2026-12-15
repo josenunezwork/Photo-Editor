@@ -311,7 +311,6 @@ export function SizeOnlyDialog({
       onOpenChange={onOpenChange}
       open={open}
       subtitle={subtitle}
-      surfaceClassName="outline-none"
       title={title}
       tone="tool"
     >

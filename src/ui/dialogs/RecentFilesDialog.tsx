@@ -172,7 +172,6 @@ export function RecentFilesDialog({
             coarse-pointer floor, so no height is passed through `className`. */}
         {entries.length > 0 || attempt ? (
           <SearchInput
-            className="!border-transparent !bg-control-fill hover:!bg-control-fill-hover [&>span]:text-[11px]"
             clearLabel="Clear recent search"
             countLabel={recentSearch.trim() ? `${filteredEntries.length.toString()}/${entries.length.toString()}` : undefined}
             countTooltip="Recent files matching your search"

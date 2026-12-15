@@ -288,13 +288,11 @@ function PreferenceCheck({
   label: string;
   onChange: () => void;
 }) {
-  // ChoiceControl indents descriptions by 24 px (for a 16 px checkbox + 8 px gap);
-  // a 30 px switch + 8 px gap needs 38 px so helper copy aligns flush with its label.
   return (
     <div className="px-3 py-2">
       <Switch
         checked={checked}
-        className="w-full [&>span]:-mt-0.5 [&>span]:pb-0 [&>span]:pl-[38px] [&>span]:text-muted"
+        className="w-full [&>span]:-mt-0.5 [&>span]:pb-0 [&>span]:text-muted"
         description={description}
         label={label}
         onChange={onChange}
