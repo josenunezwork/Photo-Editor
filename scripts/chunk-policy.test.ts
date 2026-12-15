@@ -49,6 +49,7 @@ describe('isAgentRunOnDemandChunkName', () => {
   it('admits only reviewed exact chunk names', () => {
     expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'agent-run',
+      'agent-leaf',
       'agent-reviewed-areas',
       'agent-ask-context',
       'agent-ask-draft',

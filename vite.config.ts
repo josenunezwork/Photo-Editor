@@ -19,6 +19,8 @@ import {
   AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS,
   RECORDED_RUN_ON_DEMAND_SOURCE_PATHS,
   WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS,
+  AGENT_LEAF_SOURCE_PATHS,
+  AGENT_PROJECT_CONTRACT_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
@@ -417,6 +419,17 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  // Ahead of every `agent-run` pin: the first match wins, and the folder prefixes below would take these back.
+  ...AGENT_LEAF_SOURCE_PATHS.map((path) => ({ chunk: 'agent-leaf' as const, match: 'exact' as const, path })),
+  { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/lib/library/providerKeyStore.ts' },
+  ...AGENT_PROJECT_CONTRACT_SOURCE_PATHS.map((path) => ({ chunk: 'agent-project' as const, match: 'exact' as const, path })),
+  // The provider request and its transports sit with the provider stage that calls them; in `agent-run` they closed an
+  // import cycle. The Node transports exist only in the agentic artifact.
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/agentBrowserProviderTurn.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/boundedJsonResponse.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/hostedAgentTurnLimits.ts' },
+  { chunk: 'agent-provider', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/provider/geminiNodeTransport.ts' },
+  { chunk: 'agent-provider', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/provider/openaiNodeTransport.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   // Worker entries stay separate from UI barrels; a shared entry would install and execute the whole workspace.
   { chunk: 'askPreparation.worker', match: 'exact', path: 'src/ui/canvas/agent/partner/askPreparation.worker.ts' },
@@ -597,9 +610,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/logoPlacementCopy.ts' },
   // Engine-connection copy names the look planners; a leaf here keeps agent-run from statically pulling agent-image-task.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodAuthoringLimits.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/askMarkedSpotCanvas.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/generalImage/markedSpotHeal.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
+  // Ask imports these statically, so in `agent-ask-draft` they made every Ask open download the draft and Keep code.
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/askMarkedSpotCanvas.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
   // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
   // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it. The four
   // the image task reads statically sit in project-method-engine, not project-method: project-method would pull the
@@ -701,8 +714,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/automationCurrentRunCopy.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/recipe/agentRecipeActionLimits.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/recipe/agentTextContentUpdate.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSelectionContext.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderDeclarationBudget.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/shell/projectContextHandoff.ts' },
@@ -838,7 +849,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     match: 'exact' as const,
     path,
   })),
-  { chunk: 'agent-run', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/lib/library/providerKeyStore.ts' },
   ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS.map((path) => ({
     chunk: 'agent-run' as const,
     match: 'exact' as const,
@@ -902,18 +912,18 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativePartnerBrowserTurn.ts' },
   // The creative-partner provider stage (request, response, validation, coverage, ledger) is what
   // creativePartnerBrowserTurn above runs; every importer of this chunk already reaches agent-run, so moving it here
-  // shrinks the agent-run chunk without changing any first-use closure. Hosted keeps its frozen placement.
-  // providerPrompt.ts and providerStageComposition.ts stay in agent-run: each reads an assignmentValidation.ts
-  // constant (agent-run) while it loads, and agent-run statically imports agent-provider, so a cold agent-run load
-  // evaluated agent-provider first and hit that binding in TDZ (w-fixchunkeval, 2026-12-11).
+  // shrinks the agent-run chunk without changing any first-use closure. The shared rules it reads while it loads
+  // (assignmentValidation.ts) are in agent-leaf. providerStageComposition.ts stays in agent-run: Ask's host calls it,
+  // and this chunk must not import agent-run, which statically imports it.
   ...([
     'src/lib/automation/agent/creativePartner/providerAdapter.ts',
     'src/lib/automation/agent/creativePartner/providerCoverage.ts',
     'src/lib/automation/agent/creativePartner/providerLedger.ts',
+    'src/lib/automation/agent/creativePartner/providerPrompt.ts',
     'src/lib/automation/agent/creativePartner/providerRequest.ts',
     'src/lib/automation/agent/creativePartner/providerResponse.ts',
     'src/lib/automation/agent/creativePartner/providerValidation.ts',
-  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-provider', match: 'exact', modes: ['standalone', 'agentic'], path })),
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-provider', match: 'exact', path })),
   // CR9 (2026-09-04, north-star §11 item 7 — the orchestrator's per-wave pin commit): the
   // rollout plan and the library-version output are reached only through the grant-gated
   // coordinator's dynamic import; unpinned, Rollup dropped them into a precached `assets/`
@@ -1402,8 +1412,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts' },
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextSelectionReview.ts' },
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useSavedContextWordsReview.ts' },
-  // Ask's colour words; the batch fill does not read them.
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
   // ResourceManager reaches the codec only through its fixed dynamic import;
@@ -1491,7 +1499,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts' },
   // Draft-only controls load when Ask has a draft, after the workspace opens.
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
   // The workspace imports project export only after a matching request.
   { chunk: 'agent-ask-export', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx' },
   { chunk: 'agent-ask-export', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts' },
@@ -1508,24 +1515,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // Ask reads the engine fail-fast pause and its line before any image task exists.
     'src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts',
     'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageConnection.ts',
     'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageMoney.ts',
     'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts',
     'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
     'src/lib/automation/generalImage/candidateOptions.ts',
-    'src/lib/automation/generalImage/discovery.ts',
     'src/lib/automation/generalImage/glassContentsIntent.ts',
-    'src/lib/automation/generalImage/localFrameRequest.ts',
-    'src/lib/automation/generalImage/money.ts',
-    // The route offer's two pure rules: Ask reads them before any image task exists.
-    'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
-    'src/automationRuntime/generalImage/imageRouteAvailability.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
