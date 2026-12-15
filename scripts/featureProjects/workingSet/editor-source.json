@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5a80013e45ec1ce275b7919850d71ee471d159d2",
-  "editorRevision": "5a80013e45ec1ce275b7919850d71ee471d159d2",
+  "qualifiedBase": "2041780964850d7cc32ce07b8b463c8ee2f61647",
+  "editorRevision": "2041780964850d7cc32ce07b8b463c8ee2f61647",
   "files": [
     {
       "path": "index.html",
@@ -10186,8 +10186,8 @@
     },
     {
       "path": "src/lib/platform/runFinishNotice.ts",
-      "sha256": "ba5f39dfb6638fe608a45f9975ade3276371f3af825bb276e7ac73ba2056f96b",
-      "bytes": 12192
+      "sha256": "9ed6f6937bdf3309f036a32ce95c897e9291b07810c03705c502f9ec673ec202",
+      "bytes": 12826
     },
     {
       "path": "src/lib/platform/runProgressNotice.ts",
@@ -10201,8 +10201,8 @@
     },
     {
       "path": "src/lib/platform/scheduledRunNotice.ts",
-      "sha256": "88551d01e87918f23e102aeace1ae00bbefd79e9496f2877a8a978460a5aff05",
-      "bytes": 3634
+      "sha256": "4e7781babfd5f933dc6bdb819a7e152fd4963dd97fe46ae197b36706cc24a9a5",
+      "bytes": 3630
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
