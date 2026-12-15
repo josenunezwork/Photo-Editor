@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2edbf07c5cd5fc55e94fbf649f9f50142fde176e",
-  "editorRevision": "2edbf07c5cd5fc55e94fbf649f9f50142fde176e",
+  "qualifiedBase": "beb3c359c1a998335afa491f006802575f055bf3",
+  "editorRevision": "beb3c359c1a998335afa491f006802575f055bf3",
   "files": [
     {
       "path": "index.html",
@@ -15406,8 +15406,8 @@
     },
     {
       "path": "src/ui/dialogs/MaskCommandDialog.tsx",
-      "sha256": "6c8c138c113e64338c00cb1152e6277f26289cbbc3bfc063bc35e1621142acb0",
-      "bytes": 4596
+      "sha256": "7616ccdb3a434901dd2f96a1e7a95e46e2a25e3b8e82a756daf5c8df680590dc",
+      "bytes": 15625
     },
     {
       "path": "src/ui/dialogs/NewGroupDialog.tsx",
