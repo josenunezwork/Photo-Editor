@@ -23,11 +23,14 @@ const canvasActionsMock = vi.hoisted(() => ({
 
 const dialogPropsMock = vi.hoisted(() => ({
   current: null as null | {
+    documentName?: string | null;
     onOpenChange: (open: boolean) => void;
     onSettingsChange: (patch: Partial<ColorRangeSettings>) => void;
     onSubmit: () => void;
     open: boolean;
     previewBounds: { x: number; y: number; w: number; h: number } | null;
+    previewReady?: boolean;
+    previewSelection?: import('@/model/Selection').Selection | null;
     settings: ColorRangeSettings;
     submitError: string | null;
   },
@@ -149,7 +152,10 @@ describe('ColorRangeDialogHost', () => {
     });
 
     expect(sampleMergedPixels).toHaveBeenCalledTimes(1);
+    expect(dialogPropsMock.current?.documentName).toBe('Color range host');
     expect(dialogPropsMock.current?.previewBounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(dialogPropsMock.current?.previewReady).toBe(true);
+    expect(dialogPropsMock.current?.previewSelection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
 
     // A second command while already open starts a new seeded session. The
     // previous PixelBuffer must not survive merely because `open` stayed true.
@@ -231,6 +237,8 @@ describe('ColorRangeDialogHost', () => {
     });
     expect(useColorRangeDialogStore.getState().open).toBe(false);
     expect(useColorRangeDialogStore.getState().previewBounds).toBeNull();
+    expect(dialogPropsMock.current?.previewSelection).toBeNull();
+    expect(dialogPropsMock.current?.previewReady).toBe(false);
     const previewCalls = previewSelectionOverlay.mock.calls;
     expect(previewCalls[previewCalls.length - 1]?.[0]).toBeNull();
 
@@ -323,6 +331,8 @@ describe('ColorRangeDialogHost', () => {
     });
     expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(2);
     expect(dialogPropsMock.current?.previewBounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(dialogPropsMock.current?.previewReady).toBe(true);
+    expect(dialogPropsMock.current?.previewSelection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
 
     act(() => {
       dialogPropsMock.current?.onSubmit();
@@ -392,7 +402,10 @@ describe('ColorRangeDialogHost', () => {
     act(() => { openColorRangeDialog(); });
     await act(async () => { vi.advanceTimersByTime(200); });
     expect(sampleMergedPixels).toHaveBeenCalledTimes(1);
+    expect(dialogPropsMock.current?.documentName).toBe('Sync before');
     expect(dialogPropsMock.current?.previewBounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(dialogPropsMock.current?.previewReady).toBe(true);
+    expect(dialogPropsMock.current?.previewSelection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
 
     act(() => { useEditorStore.setState({ document: createBlankDocument(16, 8, 'Sync after') }); });
     act(() => { dialogPropsMock.current?.onSubmit(); });

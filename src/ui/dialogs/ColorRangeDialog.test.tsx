@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
+import { createSelectionFromNormalizedMask, type Selection, type SelectionBounds } from '@/model/Selection';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorRangeDialog } from './ColorRangeDialog';
@@ -12,19 +13,43 @@ afterEach(cleanup);
 
 const SETTINGS: ColorRangeSettings = { antialias: true, color: '#ff0000', criterion: 'composite', feather: 4, mode: 'replace', threshold: 32 };
 
-function renderDialog({ documentWidth = 800 as number | null, onSettingsChange = vi.fn(), onSubmit = vi.fn() } = {}) {
-  render(<TooltipProvider><ColorRangeDialog documentHeight={documentWidth === null ? null : 600} documentWidth={documentWidth}
-    onOpenChange={vi.fn()} onSettingsChange={onSettingsChange} onSubmit={onSubmit} open
-    previewBounds={{ x: 0, y: 0, w: 40, h: 30 }} settings={SETTINGS} /></TooltipProvider>);
+function renderDialog({
+  documentName = 'studio-ceramic' as string | null,
+  documentWidth = 800 as number | null,
+  onSettingsChange = vi.fn(),
+  onSubmit = vi.fn(),
+  previewBounds = { x: 0, y: 0, w: 40, h: 30 } as SelectionBounds | null,
+  previewReady = false,
+  previewSelection = null as Selection | null,
+} = {}) {
+  render(
+    <TooltipProvider>
+      <ColorRangeDialog
+        documentHeight={documentWidth === null ? null : 600}
+        documentName={documentWidth === null ? null : documentName}
+        documentWidth={documentWidth}
+        onOpenChange={vi.fn()}
+        onSettingsChange={onSettingsChange}
+        onSubmit={onSubmit}
+        open
+        previewBounds={previewBounds}
+        previewReady={previewReady}
+        previewSelection={previewSelection}
+        settings={SETTINGS}
+      />
+    </TooltipProvider>,
+  );
   return { dialog: screen.getByRole('dialog'), onSettingsChange };
 }
 
 it('keeps its controls and drops the result-guide box that restated them', () => {
-  renderDialog();
+  const { dialog } = renderDialog();
   expect(screen.getByRole('button', { name: 'Select Colors' })).toBeTruthy();
   expect(screen.getByLabelText('Color range reference color')).toBeTruthy();
   expect(screen.queryByText('Color range result guide')).toBeNull();
-  expect(screen.getByRole('dialog').querySelector('[data-color-range-summary]')).toBeNull();
+  expect(dialog.querySelector('[data-color-range-summary]')).toBeNull();
+  expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+  expect(dialog.textContent).toContain('studio-ceramic · 800 × 600 · all visible layers');
 });
 
 it('describes itself in plain words, without "merged image"', () => {
@@ -33,22 +58,68 @@ it('describes itself in plain words, without "merged image"', () => {
   expect(dialog.textContent).not.toMatch(/merged image/i);
 });
 
+describe('Match preview', () => {
+  it('renders a proportional preview from previewBounds when no pixel mask is passed', () => {
+    const { dialog } = renderDialog({ previewBounds: { x: 10, y: 20, w: 200, h: 150 } });
+    const preview = dialog.querySelector('[data-color-range-preview]');
+    expect(preview).not.toBeNull();
+    expect(preview?.querySelector('[data-color-range-preview-thumb="svg"]')).not.toBeNull();
+    expect(preview?.textContent).toContain('6% bounds area');
+    expect(preview?.textContent).toContain('200 × 150 px');
+    expect(preview?.textContent).toContain('At (10, 20)');
+  });
+
+  it('estimates pixel coverage from an in-memory Selection mask without extra worker work', () => {
+    const mask = new Float32Array(16 * 8);
+    for (let y = 0; y < 8; y += 1) {
+      for (let x = 0; x < 8; x += 1) {
+        mask[y * 16 + x] = 1;
+      }
+    }
+    const selection = createSelectionFromNormalizedMask(16, 8, mask, 0, { x: 0, y: 0, w: 8, h: 8 });
+    const { dialog } = renderDialog({
+      documentWidth: 16,
+      previewBounds: selection.bounds,
+      previewReady: true,
+      previewSelection: selection,
+    });
+    const preview = dialog.querySelector('[data-color-range-preview]');
+    expect(preview?.textContent).toContain('50% of canvas');
+    expect(preview?.textContent).toContain('8 × 8 px');
+  });
+
+  it('reports when a resolved preview matches no pixels', () => {
+    const { dialog } = renderDialog({ previewBounds: null, previewReady: true, previewSelection: null });
+    const preview = dialog.querySelector('[data-color-range-preview]');
+    expect(preview?.querySelector('[data-color-range-preview-thumb="empty"]')).not.toBeNull();
+    expect(preview?.textContent).toContain('No matching pixels');
+  });
+});
+
 describe('Threshold and Feather', () => {
-  it('sit on the 88 px label grid as a slider plus a number field, Feather in px', () => {
+  it('pair each slider with an inline click-to-type number field, Feather in px', () => {
     const { dialog } = renderDialog();
     for (const [name, value, unit] of [['Threshold', 32, ''], ['Feather', 4, 'px']] as const) {
       const slider = screen.getByRole('slider', { name });
       const field = screen.getByRole('spinbutton', { name }) as HTMLInputElement;
       expect(slider.getAttribute('aria-valuenow')).toBe(String(value));
       expect(field.value).toBe(String(value));
-      const row = field.closest('.grid-cols-\\[88px_1fr\\]');
+      const row = field.closest(`[data-color-range-slider-row="${name.toLowerCase()}"]`);
       expect(row).not.toBeNull();
       expect(row?.contains(slider)).toBe(true);
-      expect(row?.firstElementChild?.textContent).toBe(name);
-      expect(row?.lastElementChild?.lastElementChild?.textContent).toBe(unit);
+      expect(row?.firstElementChild?.firstElementChild?.textContent).toBe(name);
+      if (unit) {
+        expect(row?.firstElementChild?.lastElementChild?.lastElementChild?.textContent).toBe(unit);
+      } else {
+        expect(row?.textContent).not.toContain('px');
+      }
     }
-    // Every row of settings shares the one label grid.
-    expect(dialog.querySelectorAll('form > .grid-cols-\\[88px_1fr\\]').length).toBe(6);
+    // Combine and Edge toggle groups shrink-wrap instead of stretching across empty track.
+    const groups = Array.from(dialog.querySelectorAll('.control-segmented'));
+    expect(groups.length).toBe(2);
+    for (const group of groups) {
+      expect(group.parentElement?.className).toContain('justify-self-start');
+    }
   });
 
   it('moves each setting from its slider', () => {
