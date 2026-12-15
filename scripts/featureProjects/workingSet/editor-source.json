@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d56f6438e38e28cd24ac4eef6b09f13fe22993c8",
-  "editorRevision": "d56f6438e38e28cd24ac4eef6b09f13fe22993c8",
+  "qualifiedBase": "1f0b5612f7b5bcb4ee6763b96502de802b0aa640",
+  "editorRevision": "1f0b5612f7b5bcb4ee6763b96502de802b0aa640",
   "files": [
     {
       "path": "index.html",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "7d68ed329d39f67dbc4f614532542f76d73de4ee0e53390a0b7688c03797eb7a",
-      "bytes": 64470
+      "sha256": "f69cca3c76b2334a0dcac66b213699781016cfc21695b817246cca7b1c179af4",
+      "bytes": 64882
     },
     {
       "path": "scripts/ci-unit-gate.ts",
