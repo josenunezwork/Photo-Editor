@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1037439246f28e2a0e455c6d53d29b7b2d2602d4",
-  "editorRevision": "1037439246f28e2a0e455c6d53d29b7b2d2602d4",
+  "qualifiedBase": "b8b2c602c2b3f20024a1ecaf84816288189ee0e7",
+  "editorRevision": "b8b2c602c2b3f20024a1ecaf84816288189ee0e7",
   "files": [
     {
       "path": "index.html",
@@ -18461,13 +18461,13 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectCollectionAppendDialog.tsx",
-      "sha256": "aa407a0310c4a4e416c29a9d7df25236710d35d3d615b236113388dcaf004278",
-      "bytes": 9798
+      "sha256": "d3369ef25a1d9afe227da4a361722c2daf9a520f65ff3199afc58d6b946e0ce3",
+      "bytes": 19709
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectImportResultDialog.tsx",
-      "sha256": "c4840e6cbc74bb1d8df11a81089e0f5eb34d22b599e6380acc4ac75e0d1c50c0",
-      "bytes": 10329
+      "sha256": "e76c4f59871e86a22f066d163c60c85c2f430846f7eba3e43ec92ed2218816d6",
+      "bytes": 17777
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectImportUpgradeDialog.tsx",
@@ -18481,8 +18481,8 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectSubsetDialog.tsx",
-      "sha256": "2d91b3b92f609903afa119f031f7f40a23a786a2894a97c6111c0af1c8eb4d6b",
-      "bytes": 3630
+      "sha256": "c01bf9ccaf4faa0522b5568d872726a4c9771201f7f21e60ff965ff2ad4e0756",
+      "bytes": 8956
     },
     {
       "path": "src/ui/projects/organization-lazy/projectImportUpgradeFlow.tsx",
@@ -19286,8 +19286,8 @@
     },
     {
       "path": "src/ui/projects/projectImportResultCopy.ts",
-      "sha256": "18eab2c11cc64f2fe4f801b1f84069ba69fde94e80b0fe5b2fdae89bd82a26b0",
-      "bytes": 7655
+      "sha256": "42ed28a1b3192757dc8e81371de2a701fbee981ee820e2d3294dff577ab165ce",
+      "bytes": 7920
     },
     {
       "path": "src/ui/projects/projectImportResultModel.ts",
@@ -19411,8 +19411,8 @@
     },
     {
       "path": "src/ui/projects/projectSubsetCopy.ts",
-      "sha256": "ab355170b4fbfea4a181ea98d13905951bfa2260def47d6d3d7bbbf438e2c42d",
-      "bytes": 2018
+      "sha256": "90978450b45487fde1aef0d1e8096b58e1129929555e24415607ef87f0575a69",
+      "bytes": 2823
     },
     {
       "path": "src/ui/projects/projectTileCullCopy.ts",
