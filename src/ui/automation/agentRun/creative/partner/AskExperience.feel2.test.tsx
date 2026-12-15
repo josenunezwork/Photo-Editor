@@ -60,10 +60,8 @@ describe('Ask feel: the working line can be read', () => {
     // Once the first line has had its time, the line is the stage the work is at now; the one in between is never shown.
     act(() => { vi.advanceTimersByTime(400); });
     expect(line()).toBe(askStageCopy(running('rendering')));
-    // The last line stays its own 400 ms once the work ends, then leaves.
+    // The answer takes the line's place, so a line that stayed on would only hold the answer back.
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
-    expect(line()).toBe(askStageCopy(running('rendering')));
-    act(() => { vi.advanceTimersByTime(400); });
     expect(line()).toBeNull();
   });
 
@@ -81,9 +79,6 @@ describe('Ask feel: the working line can be read', () => {
     act(() => { vi.advanceTimersByTime(160); });
     expect(line()).not.toBeNull();
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
-    act(() => { vi.advanceTimersByTime(100); });
-    expect(line()).not.toBeNull();
-    act(() => { vi.advanceTimersByTime(300); });
     expect(line()).toBeNull();
   });
 });

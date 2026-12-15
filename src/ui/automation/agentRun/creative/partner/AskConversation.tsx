@@ -173,15 +173,15 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
   </div>;
 }
 
-/** How long a working line stays before the next replaces it, and at least how long it stays once shown. */
+/** How long a working line stays before the next one replaces it. */
 const ASK_WORKING_LINE_HOLD_MS = 400;
 /** A request that answers faster than this never shows a working line: a line that flashes reads as a glitch. */
 const ASK_WORKING_LINE_DELAY_MS = 150;
 
 /**
  * The working line as shown. A run that starts while Ask is open shows it only after `ASK_WORKING_LINE_DELAY_MS`, then each sentence
- * (and the line itself) stays at least `ASK_WORKING_LINE_HOLD_MS`, so a fast run shows nothing and a slow one reads as
- * calm steps instead of a flicker.
+ * stays at least `ASK_WORKING_LINE_HOLD_MS` before the next, so a fast run shows nothing and a slow one reads as calm
+ * steps instead of a flicker. The end of the run is not held: the reply waits for this line to leave.
  */
 export function useAskWorkingLine(line: string | null): string | null {
   // Work already running when Ask opens is said at once: only a run started while watching waits to show its line.
@@ -192,7 +192,7 @@ export function useAskWorkingLine(line: string | null): string | null {
   useEffect(() => {
     if (line === shown) return undefined;
     const settle = () => { since.current = performance.now(); setShown(latest.current); };
-    const wait = shown === null ? ASK_WORKING_LINE_DELAY_MS : since.current + ASK_WORKING_LINE_HOLD_MS - performance.now();
+    const wait = line === null ? 0 : shown === null ? ASK_WORKING_LINE_DELAY_MS : since.current + ASK_WORKING_LINE_HOLD_MS - performance.now();
     if (wait <= 0) { settle(); return undefined; }
     const timer = window.setTimeout(settle, wait);
     return () => window.clearTimeout(timer);
