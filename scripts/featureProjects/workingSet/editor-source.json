@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7b2f4a9ed9a5fd7f3ee10d63d661b25f3adeeb06",
-  "editorRevision": "7b2f4a9ed9a5fd7f3ee10d63d661b25f3adeeb06",
+  "qualifiedBase": "b540183036094b1740aca36ad49cf9801a069418",
+  "editorRevision": "b540183036094b1740aca36ad49cf9801a069418",
   "files": [
     {
       "path": "index.html",
@@ -16501,8 +16501,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "55d287ad61b10b1f9c26dce9f77ba9eaebc09c6a89aabee1e60bff5e1b042a9a",
-      "bytes": 91630
+      "sha256": "05fc7107ad859bfc0f96f81a6c5cc31c4bb03ac46750434c483a1f6ea89a238b",
+      "bytes": 92207
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -16671,8 +16671,8 @@
     },
     {
       "path": "src/ui/panels/color/ColorPanelMore.tsx",
-      "sha256": "c06d3d43ad9a1f2a4387814c6f2a548fd008d96a898298847eefce2cf86d130c",
-      "bytes": 2222
+      "sha256": "b32c574ec499406a2de4cf7b1ee7f3d9317e275d53c235e23382876ddd9635fe",
+      "bytes": 2221
     },
     {
       "path": "src/ui/panels/color/ExtractedPaletteLauncher.tsx",
@@ -17891,8 +17891,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "7d8d4dafec2a70a2aedf30cda78de42f2f9b52b5585abfaf88dd04c036d0e7ca",
-      "bytes": 237436
+      "sha256": "13bea4191e52328beeafd841258364d65aa0fe82c2fec595d2096e572c9df788",
+      "bytes": 236854
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -18496,8 +18496,8 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectCollectionAppendDialog.tsx",
-      "sha256": "d3369ef25a1d9afe227da4a361722c2daf9a520f65ff3199afc58d6b946e0ce3",
-      "bytes": 19709
+      "sha256": "8868af91c717cb0837ba6db15315991a4b9984079c5279e2aff2f1b6f30c83ac",
+      "bytes": 20066
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectImportResultDialog.tsx",
@@ -18516,8 +18516,8 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectSubsetDialog.tsx",
-      "sha256": "c01bf9ccaf4faa0522b5568d872726a4c9771201f7f21e60ff965ff2ad4e0756",
-      "bytes": 8956
+      "sha256": "ef44149323d8d2111fc5ba24dda1e558aa8e1a5eec7b1b46c57faafe9ca7350d",
+      "bytes": 9448
     },
     {
       "path": "src/ui/projects/organization-lazy/projectImportUpgradeFlow.tsx",
@@ -19201,8 +19201,8 @@
     },
     {
       "path": "src/ui/projects/projectCollectionAppendCopy.ts",
-      "sha256": "950738448f4812138c5155ffdd6c50e858aa1c76820ce6d735efb7dcfca22323",
-      "bytes": 3918
+      "sha256": "10d415e5b62a1d476e90a18cadaa93b9081ff75bddc075e6c3a7c81050badc0e",
+      "bytes": 3938
     },
     {
       "path": "src/ui/projects/projectCollectionSaveState.ts",
