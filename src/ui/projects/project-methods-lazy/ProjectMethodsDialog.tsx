@@ -30,8 +30,10 @@ import { saveTextFile } from '@/lib/export/encode';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, SwatchBook, Trash2, UserCog } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
+import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_METHODS_LAUNCH, rememberClosedProjectMethodRun, rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
@@ -1266,7 +1268,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0} onClick={() => void run()} type="button">{COPY.run}</button>
   </div> : undefined;
 
-  if (view === 'role') return <Dialog open title={ROLE_COPY.heading} description={ROLE_COPY.description}
+  if (view === 'role') return <Dialog open icon={UserCog} title={ROLE_COPY.heading} description={ROLE_COPY.description}
     initialFocusRef={stepContent} surfaceClassName={FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} onOpenChange={open => { if (!open) onClose(); }}>
     <div className="focus-ring grid gap-3 py-3" ref={stepContent} tabIndex={-1}>
       {roleReturnView ? <button className={GHOST} type="button" onClick={() => setView(roleReturnView)}>
@@ -1285,6 +1287,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const stepTitle = view === 'samples' ? COPY.samplesTitle : view === 'request' ? (base && settingsFromTeach ? COPY.handTitle : COPY.requestTitle)
     : view === 'proof' ? COPY.proofTitle : view === 'run' ? COPY.runTitle : null;
   // Review needs its height for photo pairs, so its Back joins the dialog title bar instead of taking a row.
+  // Review keeps the plain one-row title bar (Back, title, close): no tile, so the pairs keep that height too.
   const backInTitleBar = view === 'review';
   const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={GHOST}
         disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {
@@ -1320,7 +1323,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         }
         setView(back);
       }} type="button"><ChevronLeft aria-hidden="true" className="h-4 w-4" />{noSpareSample && back === 'request' ? COPY.editLookSettings : COPY.back}</button> : null;
-  return <Dialog open title={makeConsistent ? PROJECT_METHODS_LAUNCH : COPY.title} description={scoped || !firstScreen ? undefined : COPY.description} initialFocusRef={stepContent}
+  return <Dialog open icon={backInTitleBar ? undefined : SwatchBook} title={makeConsistent ? PROJECT_METHODS_LAUNCH : COPY.title} subtitle={scoped || !firstScreen ? undefined : COPY.description} initialFocusRef={stepContent}
     surfaceClassName={backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
     returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'request' ? <div className="w-full" ref={setRequestFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
@@ -1829,13 +1832,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               {runScopeOptions.length <= 3
                 ? <div><ToggleGroup items={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} label={COPY.runScopeLabel}
                   onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }} value={effectiveRunScope} /></div>
-                : <fieldset className="grid gap-1 text-[12px] text-primary">
-                  {runScopeOptions.map(({ scope, label }) => <label className="flex items-center gap-1.5" key={scope}>
-                    <input checked={effectiveRunScope === scope} className="focus-ring accent-accent" name="project-method-scope"
-                      onChange={() => { pendingAutoNewScope.current = false; setRunScope(scope); }} type="radio" />
-                    {label}
-                  </label>)}
-                </fieldset>}
+                : <RadioGroup hideLabel label={COPY.runScopeLabel} name="project-method-scope" value={effectiveRunScope}
+                  onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }}
+                  options={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} />}
             </div> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
@@ -1943,10 +1942,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
     </div>
-    {deleting ? <Dialog description={COPY.deleteConfirm(deleting.definition.name, deleting.version)} onOpenChange={open => { if (!open) setDeleting(null); }} open role="alertdialog" title={COPY.deleteTitle}>
+    {deleting ? <Dialog description={COPY.deleteConfirm(deleting.definition.name, deleting.version)} icon={Trash2} onOpenChange={open => { if (!open) setDeleting(null); }} open role="alertdialog" title={COPY.deleteTitle} tone="danger">
       <div className="flex justify-end gap-2 pt-3">
-        <button className={BUTTON} onClick={() => setDeleting(null)} type="button">{COPY.cancel}</button>
-        <button className={`${BUTTON} hover:border-danger`} onClick={() => { const target = deleting; setDeleting(null); void deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); }); }} type="button">{COPY.deleteAction}</button>
+        <button className={CONFIRM_CANCEL_BUTTON_CLASS} onClick={() => setDeleting(null)} type="button">{COPY.cancel}</button>
+        <button className={CONFIRM_DANGER_BUTTON_CLASS} onClick={() => { const target = deleting; setDeleting(null); void deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); }); }} type="button">{COPY.deleteAction}</button>
       </div>
     </Dialog> : null}
     {proofSheetMethod ? (
