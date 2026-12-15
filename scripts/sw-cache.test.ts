@@ -420,6 +420,24 @@ describe('a host that edits the page', () => {
     expect(await browser.text('./', 'navigate')).toBe(edited);
   });
 
+  it('keeps the altered page when the exact one comes by a redirect, which browsers refuse for a navigation', async () => {
+    deployed = makeBuild('A');
+    const altered = pageOf('A').replace('<body>', '<body><p>Notice</p>');
+    intercept = answerPage(altered);
+    const browser = makeBrowser();
+    await browser.update();
+    intercept = (path, response) => {
+      if (path) return false;
+      response.writeHead(302, { Location: '/index.html' }).end();
+      return true;
+    };
+    expect(await browser.text('./', 'navigate')).toBe(altered);
+    expect(await browser.text('./', 'navigate')).toBe(altered);
+    intercept = null;
+    await browser.get('./', 'navigate');
+    expect(await browser.text('./', 'navigate')).toBe(pageOf('A'));
+  });
+
   it('cannot slip another build’s page in, nor disturb a newer build that is waiting', async () => {
     deployed = makeBuild('A');
     const alteredA = pageOf('A').replace('<body>', '<body><p>Notice</p>');
