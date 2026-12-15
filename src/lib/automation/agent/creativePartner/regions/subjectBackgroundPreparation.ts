@@ -51,16 +51,28 @@ export interface WorkingSubjectCutout {
   readonly backgroundFeatureless: boolean;
 }
 
-function replacementMatteDetails(
+async function replacementMatteDetails(
   work: WorkingSubjectCutout,
   pixels: Uint8Array | null,
   hasFace: boolean,
 ) {
-  if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null };
+  if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null, most: null };
+  // Arms and hair around a face enclose skin-toned and blurred background that colour cannot settle.
+  const backdrop = hasFace ? null
+    : (await import('./replacementSubjectMatte')).findBackdropInMatte(work.width, work.height, pixels, work.alpha);
+  const shadow = extractGroundedContactShadowAlpha8(work.width, work.height, pixels, backdrop?.lifted ?? work.alpha, { hasFace });
+  if (shadow && backdrop) for (let i = 0; i < shadow.length; i += 1) if (backdrop.openings[i]) shadow[i] = 0;
   return {
     tightened: tightenSubjectEdgeSpill(work.width, work.height, pixels, work.alpha),
-    shadow: extractGroundedContactShadowAlpha8(work.width, work.height, pixels, work.alpha, { hasFace }),
+    shadow,
+    most: backdrop?.most ?? null,
   };
+}
+
+/** Lowers the product's share to `most`, where the matte covered backdrop. */
+function releaseBackdrop(subject: Uint8Array, most: Uint8Array | null): Uint8Array {
+  if (most) for (let i = 0; i < subject.length; i += 1) if (most[i]! < subject[i]!) subject[i] = most[i]!;
+  return subject;
 }
 
 function limitReplacementSpill(subject: Uint8Array, tightened: Uint8Array): Uint8Array {
@@ -330,6 +342,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           return;
         }
         if (!isCurrent()) return;
+        // Loaded while the cut-out runs, so the first background request does not wait for it.
+        void import('./replacementSubjectMatte').catch(() => undefined);
         const [rawOutcome, { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 }] = await Promise.all([
           ports.cutout(workingSource, rgba, abort.signal),
           import('./subjectCutoutRefinement'),
@@ -626,8 +640,9 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           : ports.capturePreview?.(expected);
         if (!current()) return null;
         const pixels = preview?.width === width && preview.height === height ? preview.data : null;
-        const { tightened, shadow } = replacementMatteDetails(work, pixels, faceGrid !== null);
-        subject = limitReplacementSpill(work.alpha, tightened);
+        const { tightened, shadow, most } = await replacementMatteDetails(work, pixels, faceGrid !== null);
+        if (!current()) return null;
+        subject = releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most);
         if (shadow) {
           for (let i = 0; i < subject.length; i += 1) subject[i] = Math.max(subject[i]!, shadow[i]!);
         }
@@ -655,13 +670,14 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const large = !regionGridIsAdmittedV1(expected.width, expected.height);
       const preview = (large || expected.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(expected) : null;
       const workingPixels = preview ? preview.data : ports.capture(expected);
-      const { tightened, shadow } = replacementMatteDetails(work, workingPixels, faceGrid !== null);
+      const { tightened, shadow, most } = await replacementMatteDetails(work, workingPixels, faceGrid !== null);
 
       let subjectFull = await preparation.forKeep('subject', 'local', signal);
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
 
       const tightenedFull = upsampleAlpha8Bilinear(tightened, work.width, work.height, expected.width, expected.height);
       subjectFull = subjectFull ? limitReplacementSpill(subjectFull, tightenedFull) : tightenedFull;
+      releaseBackdrop(subjectFull, most && upsampleAlpha8Bilinear(most, work.width, work.height, expected.width, expected.height));
       if (shadow) {
         const shadowFull = upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height);
         for (let i = 0; i < subjectFull.length; i += 1) {
