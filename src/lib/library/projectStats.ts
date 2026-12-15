@@ -101,7 +101,7 @@ export function formatMegapixels(totalPixels: number): string {
   const pixels = Number.isFinite(totalPixels) && totalPixels > 0 ? totalPixels : 0;
   const megapixels = pixels / 1_000_000;
   const tenths = Math.round(megapixels * 10) / 10;
-  const label = tenths >= 10 || tenths === 0 ? Math.round(tenths).toString() : tenths.toFixed(1);
+  const label = tenths >= 10 || tenths === 0 ? Math.round(megapixels).toString() : tenths.toFixed(1);
   return `${label} MP`;
 }
 

@@ -126,6 +126,14 @@ describe('formatMegapixels', () => {
     expect(formatMegapixels(12_340_000)).toBe('12 MP');
   });
 
+  it('does not double-round megapixel counts in [N.45, N.50) for N >= 10', () => {
+    expect(formatMegapixels(10_460_000)).toBe('10 MP');
+    expect(formatMegapixels(10_500_000)).toBe('11 MP');
+    expect(formatMegapixels(12_480_000)).toBe('12 MP');
+    expect(formatMegapixels(24_450_000)).toBe('24 MP');
+    expect(formatMegapixels(24_500_000)).toBe('25 MP');
+  });
+
   it('clamps non-finite / negative input to zero', () => {
     expect(formatMegapixels(Number.NaN)).toBe('0 MP');
     expect(formatMegapixels(-5)).toBe('0 MP');

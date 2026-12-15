@@ -14,6 +14,13 @@ describe('project triage requests and evidence', () => {
     expect(PHOTO_TRIAGE_COPY.faceUnavailable(1)).toContain('it was');
     expect(PHOTO_TRIAGE_COPY.faceUnavailable(2)).toContain('they were');
   });
+  it('agrees with countNoun singularity for floored non-integer and invalid counts', () => {
+    expect(PHOTO_TRIAGE_COPY.unavailable(1.5)).toBe('1 photo could not be measured and was excluded.');
+    expect(PHOTO_TRIAGE_COPY.faceUnavailable(1.5)).toContain('for 1 photo; it was');
+    expect(PHOTO_TRIAGE_COPY.unavailable(0)).toBe('0 photos could not be measured and were excluded.');
+    expect(PHOTO_TRIAGE_COPY.unavailable(Number.NaN)).toBe('0 photos could not be measured and were excluded.');
+    expect(PHOTO_TRIAGE_COPY.faceUnavailable(0)).toContain('for 0 photos; they were');
+  });
   it('routes the requested questions locally, leaving editing instructions to the compiler', () => {
     expect(parsePhotoTriageRequest('pick the best 5 portraits')).toEqual({ kind: 'best', count: 5, portraits: true });
     expect(parsePhotoTriageRequest('which photos are blurry or badly exposed?')).toEqual({ kind: 'blur-exposure' });
