@@ -157,7 +157,9 @@ export function createAskSetPreviewTabs(getActions: () => CanvasActions) {
         if (any) onClosed();
       };
       const grace = new Promise(resolve => { setTimeout(resolve, ASK_SET_PREPARATION_GRACE_MS); });
-      earlierSheets = earlierSheets.then(() => Promise.all([run, Promise.race([preparation, grace])])).then(close).catch(() => undefined);
+      // This sheet's own work only: in StrictMode the next mount adds a preparation that waits for this turn to end.
+      const pending = preparation;
+      earlierSheets = earlierSheets.then(() => Promise.all([run, Promise.race([pending, grace])])).then(close).catch(() => undefined);
       // A preparation that outlives the grace can still open one tab. A sheet mounted by then may be using that tab,
       // so it takes it over.
       void preparation.then(() => earlierSheets).then(async () => {
