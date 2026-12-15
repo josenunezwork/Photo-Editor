@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e0b9da948e30167ae483497a62c504ad1163843d",
-  "editorRevision": "e0b9da948e30167ae483497a62c504ad1163843d",
+  "qualifiedBase": "c124d0fa6c6e165f607c476ff43ba81385afb6f4",
+  "editorRevision": "c124d0fa6c6e165f607c476ff43ba81385afb6f4",
   "files": [
     {
       "path": "index.html",
@@ -15451,8 +15451,8 @@
     },
     {
       "path": "src/ui/dialogs/SavedSelectionLoadWorkflowHost.tsx",
-      "sha256": "2e5e7df733935ae7b0f9bbbbe34fa658ba6c358651d6627fca48d1e323f5a18a",
-      "bytes": 13018
+      "sha256": "e5e53b7fc2af4b7a1bac1d1bce47e2a5d5bcd736c797e7b209b4bc62df701591",
+      "bytes": 14136
     },
     {
       "path": "src/ui/dialogs/SavedSelectionManagementHost.tsx",
@@ -15801,13 +15801,13 @@
     },
     {
       "path": "src/ui/dialogs/saved-selection-reuse-lazy/SavedSelectionLoadReview.tsx",
-      "sha256": "092befe037c04442d876a31936d57224b97d88df4d8d25e3b902b97a45167194",
-      "bytes": 3971
+      "sha256": "bb45f63901eb1a91f059e5edc44b7817d87ef28ca8d1875e87f6e6ad9d211e8a",
+      "bytes": 15605
     },
     {
       "path": "src/ui/dialogs/saved-selection-reuse-lazy/savedSelectionLoadReviewCopy.ts",
-      "sha256": "d4a9be8cb676dd7305cb09de602bf4f03451a11eee26114e8f7f4323bc7a8d8d",
-      "bytes": 1579
+      "sha256": "2d388fb3cb975ac876c54a356788a3bdc747b72c917a91d5eef5e42975bf3a74",
+      "bytes": 2337
     },
     {
       "path": "src/ui/dialogs/saved-selection-reuse-lazy/savedSelectionLoadReviewModel.ts",
