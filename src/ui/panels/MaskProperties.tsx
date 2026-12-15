@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Link2, SlidersHorizontal, Unlink2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
@@ -37,6 +37,18 @@ function MaskNumber({
 }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [dragValue, setDragValue] = useState<number | null>(null);
+  // The stored value wins whenever it changes (a commit, Undo, Redo or an outside edit), so a drag preview that never
+  // got its commit (PageUp/PageDown, a drag back to its start, a cancelled pointer) cannot shadow the document.
+  const [seenValue, setSeenValue] = useState(value);
+  if (seenValue !== value) { setSeenValue(value); setDragValue(null); }
+  // Radix commits on keydown and Slider commits again on keyup: a commit equal to the stored value is a no-op.
+  const stored = useRef(value);
+  stored.current = value;
+  const commit = (next: number) => {
+    if (next === stored.current) return;
+    stored.current = next;
+    onCommit(next);
+  };
   const name = label.split(' (')[0]!;
   const shown = dragValue ?? value;
   const sliderValue = Number.isFinite(shown) ? Math.min(max, Math.max(0, shown)) : 0;
@@ -49,8 +61,8 @@ function MaskNumber({
           max={max}
           min={0}
           onChange={(next) => { setNotice(null); setDragValue(next); }}
-          onCommit={(next) => { setDragValue(null); setNotice(null); onCommit(next); }}
-          onThumbDoubleClick={() => { setDragValue(null); setNotice(null); onCommit(defaultValue); }}
+          onCommit={(next) => { setDragValue(null); setNotice(null); commit(next); }}
+          onThumbDoubleClick={() => { setDragValue(null); setNotice(null); commit(defaultValue); }}
           step={1}
           value={sliderValue}
           valueText={`${sliderValue} ${unit}`}
