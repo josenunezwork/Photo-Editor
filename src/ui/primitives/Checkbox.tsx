@@ -71,10 +71,12 @@ export function ChoiceControl({
     </label>
   );
   // The description and the reason sit outside the <label>, so they describe the input instead of joining its name.
+  // A switch track is 30px (index.css) plus the 0.5rem (gap-2) row gap; checkboxes and radios keep pl-6 (16px + 8px).
+  const descriptionIndent = role === 'switch' ? 'pl-[calc(30px+0.5rem)]' : 'pl-6';
   return (
     <div className={clsx('inline-flex flex-col', className)}>
       {reason ? <Tooltip content={reason} side="top">{row}</Tooltip> : row}
-      {description ? <span className={clsx('-mt-1 pb-1 pl-6 text-[11px] leading-snug text-secondary', disabled && 'opacity-40')} id={descriptionId}>{description}</span> : null}
+      {description ? <span className={clsx('-mt-1 pb-1 text-[11px] leading-snug text-secondary', descriptionIndent, disabled && 'opacity-40')} id={descriptionId}>{description}</span> : null}
       {reason ? <span className="sr-only" id={reasonId}>{reason}</span> : null}
     </div>
   );
