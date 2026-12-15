@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "82dadc194489e639cb55e7661e2e8f68c2d46070",
-  "editorRevision": "82dadc194489e639cb55e7661e2e8f68c2d46070",
+  "qualifiedBase": "92d2530682f3d0bda1907dced8ac0cd9f056cbc3",
+  "editorRevision": "92d2530682f3d0bda1907dced8ac0cd9f056cbc3",
   "files": [
     {
       "path": "index.html",
@@ -16491,8 +16491,8 @@
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
-      "sha256": "fcc5b47ab3c4429a3d79a42326b14b228e0ec04a1c704a4543151ac54f6aed79",
-      "bytes": 132450
+      "sha256": "170cd63ab4fc9171ab5059649ca9bdafec71bcf598046f0405b21a81d1642d9f",
+      "bytes": 133831
     },
     {
       "path": "src/ui/panels/ChannelsPanel.tsx",
