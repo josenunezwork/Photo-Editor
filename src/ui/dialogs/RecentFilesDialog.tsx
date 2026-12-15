@@ -9,11 +9,11 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Box, FileUp, RotateCcw, Search } from 'lucide-react';
+import { Box, Clock, FileUp, RotateCcw, Search } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
-import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
+import { formatRecentRelativeTime, recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
 import {
   filterRecentFiles,
   recentFileKindLabel,
@@ -26,7 +26,12 @@ import {
 import { useLibraryStore } from '@/state/libraryStore';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 import { recentFilePickAgainLabel, recentFileReopenAction, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
 import { useRecentFileReopenWorkflow } from './useRecentFileReopenWorkflow';
@@ -75,6 +80,9 @@ export function RecentFilesDialog({
   const emptyState = reviewEntries.length === 0
     ? recentFilesEmptyState({ hasEntries: entries.length > 0, query: recentSearch })
     : null;
+  const subtitle = overview
+    ? (overview.kindBreakdown || overview.countLabel)
+    : 'No recent files yet';
 
   // Pull the thumbnail/handle side-table on first mount so rows can show
   // previews + Reopen even in Essentials, where the (Pro-only) ProjectPanel
@@ -104,37 +112,69 @@ export function RecentFilesDialog({
     }
   }, [entries.length, clearPresentation]);
 
+  // Clear Recent shows only when there is something to clear.
+  const footer = (
+    <>
+      {entries.length > 0 ? (
+        <button
+          aria-disabled={busy}
+          className={`focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto shrink-0 whitespace-nowrap rounded px-2 text-[12px] font-medium text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:no-underline`}
+          onClick={() => {
+            if (reopenWorkflow.isPending()) return;
+            // Only asks: the caller may confirm first, and a cancelled
+            // confirm must leave the failure and focus where they were.
+            onClear();
+          }}
+          type="button"
+        >
+          Clear Recent
+        </button>
+      ) : null}
+      <button
+        className={DIALOG_CANCEL_BUTTON_CLASS}
+        onClick={() => reopenWorkflow.changeOpen(false)}
+        type="button"
+      >
+        Close
+      </button>
+      <button
+        aria-disabled={busy}
+        className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`}
+        onClick={reopenWorkflow.pickAgain}
+        ref={openActionRef}
+        type="button"
+      >
+        Open…
+      </button>
+    </>
+  );
+
   return (
-    <Dialog initialFocusRef={entries.length > 0 ? searchRef : openActionRef} open={open} onOpenChange={reopenWorkflow.changeOpen} title="Open Recent">
-      <div className="space-y-4">
+    <Dialog
+      footer={footer}
+      icon={Clock}
+      initialFocusRef={entries.length > 0 ? searchRef : openActionRef}
+      onOpenChange={reopenWorkflow.changeOpen}
+      open={open}
+      subtitle={subtitle}
+      surfaceWidthClass="w-[min(520px,calc(100vw-24px))]"
+      title="Open Recent"
+      tone="tool"
+    >
+      <div className="space-y-3">
         {fsAccess ? null : (
-          <div className="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary">
+          <div className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary">
             Your browser asks you to choose a file again before the editor can read it.
           </div>
         )}
-        {overview ? (
-          <Tooltip content={overview.tooltip} side="bottom">
-            {/* The StatusBar pattern: a roleless div is role=generic, where ARIA 1.2
-                prohibits naming, so the overview sentence used to be dropped. The
-                abbreviated readout is hidden and the sentence sits beside it as
-                content, which no role prohibits. Visible text is unchanged. */}
-            <div className="grid gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary sm:grid-cols-[auto_1fr]">
-              <span className="sr-only">{overview.ariaLabel}</span>
-              <div aria-hidden="true" className="numeric rounded border border-border bg-input px-2 py-1 text-primary">{overview.countLabel}</div>
-              <div aria-hidden="true" className="min-w-0 space-y-0.5">
-                <div className="truncate">{overview.kindBreakdown}</div>
-                <div className="truncate text-muted">{overview.newestLabel}</div>
-              </div>
-            </div>
-          </Tooltip>
-        ) : null}
         {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
             field that fills the frame, the named clear button and the
             coarse-pointer floor, so no height is passed through `className`. */}
         {entries.length > 0 || attempt ? (
           <SearchInput
+            className="!border-transparent !bg-control-fill hover:!bg-control-fill-hover [&>span]:text-[11px]"
             clearLabel="Clear recent search"
-            countLabel={filteredEntries.length.toString() + '/' + entries.length.toString()}
+            countLabel={recentSearch.trim() ? `${filteredEntries.length.toString()}/${entries.length.toString()}` : undefined}
             countTooltip="Recent files matching your search"
             inputRef={searchRef}
             label="Search recent files"
@@ -160,7 +200,10 @@ export function RecentFilesDialog({
             state={emptyState}
           />
         ) : (
-          <div className="max-h-[260px] overflow-y-auto rounded border border-border bg-input" data-recent-files-list="true">
+          <ul
+            className="max-h-[280px] overflow-y-auto divide-y divide-hairline rounded-floating bg-control-fill"
+            data-recent-files-list="true"
+          >
             {reviewEntries.map((entry) => {
               const pickMeta = recentFilePickAgainMeta(entry);
               const asset = recentAssets[recentAssetId(entry.name, entry.kind)];
@@ -173,68 +216,92 @@ export function RecentFilesDialog({
               const link = capturedHandle ? undefined : recentLibraryLink(entry, projects);
               const retained = attempt?.entry.id === entry.id && attempt.entry.timestamp === entry.timestamp;
               const retry = retained && !busy;
+              const canReopen = Boolean(handle || link || retained);
               const reopenMeta = recentFileReopenAction(entry.name, retry);
+              const relativeTime = formatRecentRelativeTime(entry.timestamp);
+              const fullTime = formatRecentTime(entry.timestamp);
+              const isoTime = Number.isFinite(entry.timestamp) ? new Date(entry.timestamp).toISOString() : undefined;
+
+              const activateRow = () => {
+                if (canReopen) {
+                  if (retained) reopenWorkflow.retry();
+                  else if (handle) void reopenWorkflow.reopen(entry, { handle });
+                  else if (link) void reopenWorkflow.reopen(entry, { link });
+                  return;
+                }
+                reopenWorkflow.pickAgain();
+              };
 
               return (
-                <div
-                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border px-3 py-2 last:border-b-0 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:gap-3"
+                <li
                   data-recent-entry={entry.kind}
                   key={`${entry.kind}-${entry.name}-${entry.timestamp}`}
                 >
-                  <div className="row-span-2 grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded border border-border bg-panel sm:row-span-1">
-                    {thumbnail ? (
-                      <img alt="" aria-hidden="true" className="h-full w-full object-cover" src={thumbnail} />
-                    ) : (
-                      <Box aria-hidden="true" className="h-4 w-4 text-muted" />
-                    )}
-                  </div>
-                  <div className="col-start-2 row-start-1 min-w-0 sm:col-auto sm:row-auto">
-                    <div className="truncate text-[12px] text-primary">{entry.name}</div>
-                    <div className="mt-0.5 text-[10px] uppercase tracking-normal text-muted">{recentFileKindLabel(entry.kind)}</div>
-                  </div>
-                  <div className="numeric col-start-2 row-start-2 min-w-0 truncate text-[11px] text-muted sm:col-auto sm:row-auto sm:text-right">{formatRecentTime(entry.timestamp)}</div>
-                  {handle || link || retained ? (
-                    <Tooltip content={reopenMeta.tooltip} side="left">
-                      <button
-                        aria-disabled={busy}
-                        aria-label={reopenMeta.ariaLabel}
-                        className="focus-ring col-start-3 row-span-2 row-start-1 inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:col-auto sm:row-auto sm:row-span-1 [@media(pointer:coarse)]:h-11"
-                        data-recent-action="reopen"
-                        onClick={() => {
-                          if (retained) reopenWorkflow.retry();
-                          else if (handle) void reopenWorkflow.reopen(entry, { handle });
-                          else if (link) void reopenWorkflow.reopen(entry, { link });
-                        }}
-                        type="button"
-                      >
-                        <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-                        {retry ? recentFileReopenCopy.retry : recentFileReopenCopy.reopen}
-                      </button>
-                    </Tooltip>
-                  ) : (
-                    <Tooltip content={pickMeta.tooltip} side="left">
-                      <button
-                        aria-disabled={busy}
-                        aria-label={pickMeta.ariaLabel}
-                        className="focus-ring col-start-3 row-span-2 row-start-1 inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:col-auto sm:row-auto sm:row-span-1"
-                        data-recent-action="pick"
-                        onClick={reopenWorkflow.pickAgain}
-                        type="button"
-                      >
-                        <FileUp aria-hidden="true" className="h-3.5 w-3.5" />
-                        {pickMeta.label}
-                      </button>
-                    </Tooltip>
-                  )}
-                  <div className={retained && attempt ? 'col-span-full min-w-0 space-y-2 rounded border border-border bg-panel px-3 py-2 text-[11px] leading-4 text-secondary' : 'sr-only'}>
-                    <div aria-atomic="true" role="status" className="break-words">{retained && attempt ? recentFileReopenMessage(entry.name, attempt.phase) : null}</div>
+                  <button
+                    aria-disabled={busy}
+                    aria-label={canReopen ? reopenMeta.ariaLabel : pickMeta.ariaLabel}
+                    className="group focus-ring focus-visible:-outline-offset-2 flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-14"
+                    data-recent-action={canReopen ? 'reopen' : 'pick'}
+                    onClick={activateRow}
+                    type="button"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded bg-inset shadow-[inset_0_0_0_1px_var(--hairline)]"
+                    >
+                      {thumbnail ? (
+                        <img alt="" className="h-full w-full object-cover" src={thumbnail} />
+                      ) : (
+                        <Box className="h-4 w-4 text-muted" />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium leading-5 text-primary" title={entry.name}>
+                        {entry.name}
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-muted">
+                        <span className="shrink-0">{recentFileKindLabel(entry.kind)}</span>
+                        <span aria-hidden="true">·</span>
+                        {fullTime ? (
+                          <Tooltip content={fullTime} side="bottom">
+                            <time className="numeric truncate" dateTime={isoTime}>{relativeTime}</time>
+                          </Tooltip>
+                        ) : (
+                          <span className="numeric truncate">{relativeTime}</span>
+                        )}
+                      </span>
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro group-hover:text-primary">
+                      {canReopen ? (
+                        <>
+                          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                          {retry ? recentFileReopenCopy.retry : recentFileReopenCopy.reopen}
+                        </>
+                      ) : (
+                        <>
+                          <FileUp aria-hidden="true" className="h-3.5 w-3.5" />
+                          {pickMeta.label}
+                        </>
+                      )}
+                    </span>
+                  </button>
+                  <div
+                    className={
+                      retained && attempt
+                        ? `mx-3 mb-2.5 space-y-2 rounded-floating px-3 py-2 text-[11px] leading-4 ${busy ? 'bg-elevated text-secondary' : 'bg-warn-surface text-primary'}`
+                        : 'sr-only'
+                    }
+                  >
+                    <div aria-atomic="true" className="break-words" role="status">
+                      {retained && attempt ? recentFileReopenMessage(entry.name, attempt.phase) : null}
+                    </div>
                     {retained && attempt ? (
                       <>
-                        {retainedOutsideSearch ? <p>{recentFileReopenCopy.retainedOutsideSearch}</p> : null}
-                        {busy ? <p>{recentFileReopenCopy.pendingLifetime}</p> : (
+                        {retainedOutsideSearch ? <p className="text-secondary">{recentFileReopenCopy.retainedOutsideSearch}</p> : null}
+                        {busy ? <p className="text-secondary">{recentFileReopenCopy.pendingLifetime}</p> : (
                           <button
                             aria-label={recentFilePickAgainLabel(entry.name)}
-                            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1 rounded border border-border bg-input px-3 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+                            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1.5 rounded bg-elevated px-3 text-[12px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover`}
                             data-recent-action="pick-again"
                             onClick={reopenWorkflow.pickAgain}
                             type="button"
@@ -246,47 +313,11 @@ export function RecentFilesDialog({
                       </>
                     ) : null}
                   </div>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
-        {/* Clear Recent shows only when there is something to clear. */}
-        <div className={entries.length > 0 ? DIALOG_SPLIT_FOOTER_CLASS : DIALOG_FOOTER_CLASS}>
-          {entries.length > 0 ? (
-            <button
-              aria-disabled={busy}
-              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60`}
-              onClick={() => {
-                if (reopenWorkflow.isPending()) return;
-                // Only asks: the caller may confirm first, and a cancelled
-                // confirm must leave the failure and focus where they were.
-                onClear();
-              }}
-              type="button"
-            >
-              Clear Recent
-            </button>
-          ) : null}
-          <div className="flex gap-2">
-            <button
-              className={DIALOG_CANCEL_BUTTON_CLASS}
-              onClick={() => reopenWorkflow.changeOpen(false)}
-              type="button"
-            >
-              Close
-            </button>
-            <button
-              aria-disabled={busy}
-              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-60`}
-              onClick={reopenWorkflow.pickAgain}
-              ref={openActionRef}
-              type="button"
-            >
-              Open…
-            </button>
-          </div>
-        </div>
       </div>
     </Dialog>
   );
@@ -299,29 +330,28 @@ function RecentFilesEmptyStateView({
   onAction: () => void;
   state: RecentFilesEmptyState;
 }) {
-  const Icon = state.kind === 'clear-search' ? Search : Box;
-
   return (
-    <div className="rounded border border-dashed border-border bg-input px-3 py-6 text-center">
-      <Icon aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-      <div className="text-[12px] font-medium text-secondary">{state.title}</div>
-      <div className="mx-auto mt-1 max-w-[300px] text-[11px] leading-4 text-muted">{state.body}</div>
-      {state.actionLabel ? (
-        <button
-          className={`focus-ring mt-3 ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
-          onClick={onAction}
-          type="button"
-        >
-          {state.actionLabel}
-        </button>
-      ) : null}
-    </div>
+    <DialogEmptyState
+      action={
+        state.actionLabel ? (
+          <button
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover`}
+            onClick={onAction}
+            type="button"
+          >
+            {state.actionLabel}
+          </button>
+        ) : undefined
+      }
+      icon={state.kind === 'clear-search' ? Search : Clock}
+      message={state.body}
+    />
   );
 }
 
-function formatRecentTime(timestamp: number): string {
+function formatRecentTime(timestamp: number): string | null {
   if (!Number.isFinite(timestamp)) {
-    return '-';
+    return null;
   }
 
   return new Intl.DateTimeFormat(undefined, {
