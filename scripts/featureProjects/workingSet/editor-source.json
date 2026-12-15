@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6e3a41f65cfba46ca23a0df4aeb3c9f35c4622c3",
-  "editorRevision": "6e3a41f65cfba46ca23a0df4aeb3c9f35c4622c3",
+  "qualifiedBase": "c8845b44ef6aa93dfc29ea7760a2a18197d27240",
+  "editorRevision": "c8845b44ef6aa93dfc29ea7760a2a18197d27240",
   "files": [
     {
       "path": "index.html",
@@ -16536,8 +16536,8 @@
     },
     {
       "path": "src/ui/panels/LayerMoveDialog.tsx",
-      "sha256": "bfa8454efb3b7a3ebf5dc8f8cfd76181a849162a78c8d17b6b7c6ec5c90ac60c",
-      "bytes": 8010
+      "sha256": "5762bbc5576898151263c5557ead47af82025ba1fc9f9cbdbcf0ce99b0948873",
+      "bytes": 14960
     },
     {
       "path": "src/ui/panels/LayerOpacityControl.tsx",
@@ -16981,8 +16981,8 @@
     },
     {
       "path": "src/ui/panels/layerMoveCopy.ts",
-      "sha256": "1d652323ab748998227834b559a8d14441262c7e065435c3802414e544bc2348",
-      "bytes": 2963
+      "sha256": "42ef4e90e7123183db66342804e18521085fa610fe83cfdfe0bba27b67f06881",
+      "bytes": 3336
     },
     {
       "path": "src/ui/panels/layerMoveWorkflow.ts",
@@ -18521,8 +18521,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/FindLargerOriginalsDialog.tsx",
-      "sha256": "41ca61632c1b37689d766094df57b565f006ea26db396bb86c4faf878792449d",
-      "bytes": 4106
+      "sha256": "3da56c307a2b746fc634139067855f9ad17a3e7e132ee534e6af022d7c1b4e95",
+      "bytes": 8410
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectContextLearnedPanel.tsx",
@@ -18626,8 +18626,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProofSheetDialog.tsx",
-      "sha256": "87256ecb4823619da9754afeea32f0b60ed93f031793a0dc39278d4f6f239acb",
-      "bytes": 15488
+      "sha256": "9353bddd6d570b240d77fb876f437aee2f4ce7cdbea3a78a70b00ec9223985f9",
+      "bytes": 18850
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRecoveredReceipt.tsx",
