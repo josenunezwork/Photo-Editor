@@ -198,7 +198,7 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
   const max = shown(spec.max);
   const step = displayScale?.step ?? spec.step;
   const suffix = displayScale?.suffix ?? '';
-  const format = displayScale ? formatScaledEntry : formatNumber;
+  const format = displayScale ? formatScaledEntry : (next: number) => formatNumber(next, step);
   // Why a typed figure became the range's min or max, until the next typed commit.
   const [clampNotice, setClampNotice] = useState(null as string | null);
   const update = (next: number) => {
