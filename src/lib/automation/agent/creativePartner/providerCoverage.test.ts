@@ -227,3 +227,16 @@ it('covers nothing once the chosen provider or model is another one, and covers 
     expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'covered' });
   }
 });
+
+it('gives nothing back to Continue on a photo it does not cover, even once the covered photo returns', () => {
+  let covered = true;
+  const host = { sourceIsCovered: () => covered, imageIsCurrentAndCovered: () => true, attemptIsCurrent: () => true, contextIsCurrent: () => true, recipientIsCurrent: () => true };
+  const coverage = createCreativePartnerCoverageV1(scope(), host)!;
+  coverage.approve(coverage.getReview()!.token);
+  coverage.port.revoke();
+  covered = false;
+  expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'refused', reason: 'permission-required' });
+  covered = true;
+  expect(coverage.port.admit(request().attempt, 'propose')).toEqual({ code: 'refused', reason: 'permission-required' });
+  expect(coverage.port.getSnapshot().status).toBe('revoked');
+});
