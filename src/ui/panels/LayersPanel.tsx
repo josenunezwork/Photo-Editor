@@ -2329,7 +2329,7 @@ export function LayersPanel() {
   } : null), [document, hasSelection, rowHandlers, selectionCount, selectedLayerIdSet]);
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col gap-1 p-2" data-testid="drive-layers-panel" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
+    <div className={clsx('relative flex h-full min-h-0 flex-col gap-1 p-2', (findToolsShown || layerToolActive) && 'overflow-y-auto overscroll-contain')} data-testid="drive-layers-panel" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       {/* `shrink-0`: a short panel body scrolls to this strip; the column must not crush it to a rule. */}
       <div className="relative shrink-0" data-selected-layer-strip="true">
         <div className={clsx('grid items-center gap-2', headerActions ? 'grid-cols-[minmax(0,1fr)_104px]' : 'grid-cols-[minmax(0,1fr)_104px_auto]')}>
@@ -2345,7 +2345,7 @@ export function LayersPanel() {
       </div>
 
       {headerActions ? createPortal(headerButtons, headerActions) : null}
-      <div className={clsx('absolute inset-x-2 top-[44px] z-20 max-h-[calc(100%-52px)] flex-col gap-1 overflow-y-auto rounded border border-border bg-panel p-2 shadow-xl', !findToolsShown && !layerToolActive ? 'hidden' : 'flex')}
+      <div className={clsx('absolute inset-x-2 top-[44px] z-20 flex-col gap-1 rounded border border-border bg-panel p-2 shadow-xl', !findToolsShown && !layerToolActive ? 'hidden' : 'flex')}
         onKeyDown={(event) => { if (event.key === 'Escape' && !layerToolActive) { event.stopPropagation(); hideFindLayers(); } }}
         data-layer-find-surface="true" hidden={!findToolsShown && !layerToolActive}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
