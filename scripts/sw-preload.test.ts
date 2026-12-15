@@ -158,8 +158,8 @@ describe('worker activation', () => {
     const worker = rewriteServiceWorkerVersion(readFileSync('public/sw.js', 'utf8'), version);
     runInNewContext(worker, {
       self: { addEventListener: (type: string, handler: (event: { waitUntil: (promise: Promise<void>) => void }) => void) => handlers.set(type, handler),
-        registration: { scope }, clients: { claim } },
-      caches: { keys: async () => [...keys], delete: remove },
+        registration: { scope }, clients: { claim, matchAll: async () => [] } },
+      caches: { keys: async () => [...keys], delete: remove, open: async () => ({ put: async () => undefined }) }, Response, URL,
     });
     const activate = handlers.get('activate');
     if (!activate) throw new Error('Expected a worker activation handler');
