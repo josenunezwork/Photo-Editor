@@ -8,6 +8,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { BrandKitsDialog } from '@/ui/hub/BrandKitsDialog';
 import { BRAND_KITS_COPY as COPY } from '@/ui/hub/brandKitsCopy';
+import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
+import { automationJobStatCounts } from '@/ui/automation/jobs/AutomationJobsDialog';
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -67,4 +69,45 @@ it('Activity, Looks and Accounts keep the redesigned header and controls', () =>
   const accounts = source('src/ui/dialogs/accounts/DesktopAccountsDialog.tsx');
   expect(accounts).toContain('icon={UserRoundCog} tone="ask"');
   expect(accounts).not.toContain('bg-input');
+});
+
+// ── Fix round 4 (orchestrator) ─────────────────────────────────────────────
+
+it('Brand Kits: secondary buttons are filled on the elevated surface, never the white lifted fill', () => {
+  render(<TooltipProvider><BrandKitsDialog onOpenChange={vi.fn()} open readLooks={async () => []} storage={memoryStorage()} /></TooltipProvider>);
+  const open = screen.getByRole('button', { name: COPY.openFile });
+  expect(open.className).toContain('bg-control-fill');
+  expect(open.className).not.toContain('control-button-fill-on-panel');
+});
+
+it('Brand Kits: the swatch preview never joins the colours field\'s accessible name', async () => {
+  render(<TooltipProvider><BrandKitsDialog onOpenChange={vi.fn()} open readLooks={async () => []} storage={memoryStorage()} /></TooltipProvider>);
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  const name = `${COPY.swatchesLabel} ${COPY.swatchesHint}`;
+  const field = await screen.findByRole('textbox', { name });
+  fireEvent.change(field, { target: { value: '#112233, #ffffff' } });
+  expect(screen.getByRole('textbox', { name })).toBe(field);
+  expect(screen.getByRole('img', { name: '#112233' })).toBeTruthy();
+});
+
+it('Looks: the run-scope label is written once, and the Apply step\'s stepper is not held to the narrow column', () => {
+  const looks = source('src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx');
+  expect(looks).not.toContain('<RadioGroup hideLabel label={COPY.runScopeLabel}');
+  expect(looks.match(/\{COPY\.runScopeLabel\}<\/p>/gu)?.length ?? 0).toBeLessThanOrEqual(1);
+  expect(looks).toContain("run: '[&>*:not([data-project-method-step-header])]:mx-auto");
+});
+
+it('Activity: the stat row counts are the outcome label\'s counts', () => {
+  const job = {
+    status: 'succeeded', plan: { kind: 'project-batch-v1', recipeSnapshot: { steps: [{ type: 'export' }] } }, artifacts: [],
+    batchSummary: { total: 48, completed: 48, processed: 45, skipped: 3, needsCheck: 1, exported: 45, nextOrdinal: 48,
+      activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' },
+  } as unknown as Parameters<typeof automationJobOutcomeLabel>[0];
+  const label = automationJobOutcomeLabel(job);
+  expect(label).toBe('Done: 45 processed, 2 skipped, 1 needs a check');
+  expect(automationJobStatCounts(job as never)).toEqual({ processed: 45, skipped: 2, needsCheck: 1, exported: 45 });
+  const failed = { status: 'failed', plan: job.plan, batchSummary: job.batchSummary,
+    artifacts: [{ kind: 'report', metrics: { processed: 7, skipped: 1, exported: 6 } }] };
+  expect(automationJobStatCounts(failed as never)).toEqual({ processed: 7, skipped: 1, needsCheck: 0, exported: 6 });
+  expect(source('src/ui/automation/jobs/AutomationJobsDialog.tsx')).toContain('const statCounts = automationJobStatCounts(job);');
 });

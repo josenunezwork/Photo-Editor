@@ -569,6 +569,33 @@ export function automationJobsMayFocusAfterRefresh(
   );
 }
 
+export interface AutomationJobStatCounts {
+  readonly processed: number;
+  readonly skipped: number;
+  readonly needsCheck: number;
+  readonly exported: number;
+}
+
+/**
+ * The stat row's numbers, read from the same counts the card's words use, so the two never disagree: a failed or
+ * cancelled batch with a report reads the report's metrics (as `automationJobOutcomeSummary` does); otherwise the
+ * batch summary, then the report (as `automationJobOutcomeLabel` does), with "needs a check" split out of skipped.
+ */
+export function automationJobStatCounts(
+  job: Pick<AutomationJobRecord, 'status' | 'artifacts' | 'batchSummary'>,
+): AutomationJobStatCounts | null {
+  if (job.status === 'queued') return null;
+  const report = job.artifacts.find((artifact): artifact is Extract<AutomationJobArtifact, { kind: 'report' }> =>
+    artifact.kind === 'report' && Boolean(artifact.metrics));
+  const metrics = report?.metrics;
+  if ((job.status === 'failed' || job.status === 'cancelled') && metrics)
+    return { processed: metrics.processed, skipped: metrics.skipped, needsCheck: 0, exported: metrics.exported };
+  const counts = job.batchSummary ?? metrics;
+  if (!counts) return null;
+  const needsCheck = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
+  return { processed: counts.processed, skipped: counts.skipped - needsCheck, needsCheck, exported: counts.exported };
+}
+
 function statusClass(status: AutomationJobStatus): string {
   if (status === 'running')
     return 'border-accent bg-accent-surface text-accent-hover';
@@ -1024,10 +1051,12 @@ function JobRow({
   const requiresReview = automationJobRequiresReview(job);
   const isLook = job.plan.kind === 'project-method-v1';
   // A started batch shows its counts as numbers (docs/design/dialog-language.md, "Stat row"); the sentence stays below.
-  const batchStats = job.batchSummary && job.status !== 'queued' ? [
-    { label: 'Done', value: `${job.batchSummary.completed}/${job.batchSummary.total}` },
-    { label: 'Skipped', value: String(job.batchSummary.skipped) },
-    ...(isLook ? [] : [{ label: 'Exported', value: String(job.batchSummary.exported) }]),
+  const statCounts = automationJobStatCounts(job);
+  const batchStats = statCounts ? [
+    { label: 'Done', value: String(statCounts.processed) },
+    { label: 'Skipped', value: String(statCounts.skipped) },
+    ...(statCounts.needsCheck > 0 ? [{ label: 'Need a check', value: String(statCounts.needsCheck) }] : []),
+    ...(isLook ? [] : [{ label: 'Exported', value: String(statCounts.exported) }]),
   ] : null;
   // Notices are rows with a glyph by meaning, not tinted paragraphs; every sentence stays whole.
   const noticeRows: (DialogFact | null)[] = [
