@@ -114,14 +114,15 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
   if (!shown) return null;
 
   const pending = shown.phase === 'pending';
-  const created = shown.outcome?.status === 'created';
+  const createdOutcome = shown.outcome?.status === 'created' ? shown.outcome : null;
+  const created = createdOutcome !== null;
   const settledError = shown.phase === 'settled' && !created;
 
   const tone: DialogTone = created ? 'success' : settledError ? 'warn' : 'tool';
   const HeaderIcon = created ? CheckCircle2 : settledError ? TriangleAlert : FolderPlus;
   const title = created ? COPY.title : COPY.dialogTitle(shown.count);
   const subtitle = COPY.subtitle(sourceProject?.name ?? null);
-  const hasMessage = Boolean(shown.message) || Boolean(created && !shown.outcome?.cached);
+  const hasMessage = Boolean(shown.message) || Boolean(createdOutcome && !createdOutcome.cached);
 
   const footer = (
     <>
@@ -230,7 +231,7 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
           ) : null}
           <div className="min-w-0 flex-1 space-y-1">
             {shown.message ? <p>{shown.message}</p> : null}
-            {created && !shown.outcome?.cached ? <p className="text-secondary">{COPY.cacheFailed}</p> : null}
+            {createdOutcome && !createdOutcome.cached ? <p className="text-secondary">{COPY.cacheFailed}</p> : null}
           </div>
         </div>
 
