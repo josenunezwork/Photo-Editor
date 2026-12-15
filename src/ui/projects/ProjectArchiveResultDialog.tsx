@@ -1,7 +1,9 @@
+import { Archive, TriangleAlert } from 'lucide-react';
 import { useRef } from 'react';
 
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DialogChecklist, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 
 import { archiveCountLabel, archiveResultSummary, type ArchiveResultItem } from './projectArchiveResultModel';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
@@ -19,6 +21,18 @@ interface ProjectArchiveResultDialogProps {
   open: boolean;
   requestStatus?: 'ready' | 'requested' | 'failed';
   title: string;
+}
+
+function receiptFacts(receipt: ProjectArchiveReceipt): DialogFact[] {
+  const facts: DialogFact[] = receipt.detailsAvailable ? [] : [{ label: COPY.unavailableDetails, tone: 'warn' }];
+  facts.push(
+    { label: receipt.projectName ?? COPY.unavailableName, tone: 'muted' },
+    { label: receipt.filename, tone: 'muted' },
+    { label: projectArchiveSourceCounts(receipt), tone: 'muted' },
+    { label: COPY.scope, tone: 'muted' },
+    { label: COPY.prepared, tone: 'success' },
+  );
+  return facts;
 }
 
 /** Accessible, bounded detail surface for an incomplete backup. */
@@ -47,7 +61,8 @@ export function ProjectArchiveResultDialog({
           ? COPY.emptyDescription
           : projectArchiveCountSummary(archiveCountLabel(includedCount, 'photo'), archiveCountLabel(excluded.length, 'photo'), excluded.length)
       }
-      descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
+      descriptionClassName="text-[12px] leading-5 text-secondary"
+      icon={isEmpty || shownExcluded.length > 0 ? TriangleAlert : Archive}
       initialFocusRef={cancelRef}
       onOpenChange={onOpenChange}
       open={open}
@@ -55,14 +70,18 @@ export function ProjectArchiveResultDialog({
       showCloseButton={false}
       surfaceWidthClass="w-[min(32rem,calc(100vw-2rem))]"
       title={title}
+      tone={isEmpty || shownExcluded.length > 0 ? 'warn' : 'success'}
     >
-      {receipt ? <div className="mt-3 space-y-2 break-words text-[12px] text-secondary">
-        <p>{receipt.projectName ?? COPY.unavailableName}</p>
-        <p>{receipt.filename} · {projectArchiveByteCount(receipt.byteCount)}</p>
-        <p>{projectArchiveSourceCounts(receipt)}</p>
-        <p>{COPY.scope}</p>
-        {!receipt.detailsAvailable ? <p className="text-primary">{COPY.unavailableDetails}</p> : null}
-        <p>{COPY.prepared}</p>
+      {receipt ? <div className="mt-3 space-y-3 break-words">
+        <DialogStatRow
+          label="Backup totals"
+          stats={[
+            { label: 'Backed up', value: receipt.includedCount.toString() },
+            { label: 'Skipped', value: receipt.excludedCount.toString() },
+            { label: 'Size', value: projectArchiveByteCount(receipt.byteCount) },
+          ]}
+        />
+        <DialogChecklist label="Backup details" facts={receiptFacts(receipt)} />
       </div> : null}
       {included.length > 0 ? (
         <section className="mt-3" aria-label={COPY.addedPhotos}>
