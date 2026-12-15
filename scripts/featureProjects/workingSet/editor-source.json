@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4a05f0b47f7d99b47005ec3db6ec6dc2f2c197ab",
-  "editorRevision": "4a05f0b47f7d99b47005ec3db6ec6dc2f2c197ab",
+  "qualifiedBase": "c8845b44ef6aa93dfc29ea7760a2a18197d27240",
+  "editorRevision": "c8845b44ef6aa93dfc29ea7760a2a18197d27240",
   "files": [
     {
       "path": "index.html",
@@ -16536,8 +16536,8 @@
     },
     {
       "path": "src/ui/panels/LayerMoveDialog.tsx",
-      "sha256": "bfa8454efb3b7a3ebf5dc8f8cfd76181a849162a78c8d17b6b7c6ec5c90ac60c",
-      "bytes": 8010
+      "sha256": "5762bbc5576898151263c5557ead47af82025ba1fc9f9cbdbcf0ce99b0948873",
+      "bytes": 14960
     },
     {
       "path": "src/ui/panels/LayerOpacityControl.tsx",
@@ -16981,8 +16981,8 @@
     },
     {
       "path": "src/ui/panels/layerMoveCopy.ts",
-      "sha256": "1d652323ab748998227834b559a8d14441262c7e065435c3802414e544bc2348",
-      "bytes": 2963
+      "sha256": "42ef4e90e7123183db66342804e18521085fa610fe83cfdfe0bba27b67f06881",
+      "bytes": 3336
     },
     {
       "path": "src/ui/panels/layerMoveWorkflow.ts",
