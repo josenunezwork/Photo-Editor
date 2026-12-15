@@ -199,4 +199,17 @@ describe('ProjectQuickLook before and after', () => {
     expect(onClose).toHaveBeenCalledOnce();
     await screen.findByText(COPY.previewUnavailable);
   });
+
+  it('names the photo in the header subtitle and keeps Close a quiet footer action', async () => {
+    open(kept('studio-plate'));
+    const dialog = screen.getByRole('dialog', { name: COPY.quickLook });
+    expect(dialog.textContent).toContain('studio-plate');
+    const close = screen.getByRole('button', { name: COPY.quickLookClose });
+    expect(document.activeElement).toBe(close);
+    expect(close.className).not.toMatch(/\bborder\b|bg-input/);
+    expect(close.closest('.bg-dialog-footer')).toBeTruthy();
+    expect(toggle().closest('.bg-dialog-footer')).toBeTruthy();
+    expect(dialog.querySelector('[data-project-quick-look]')?.className).not.toMatch(/\bborder\b/);
+    await screen.findByText(COPY.previewUnavailable);
+  });
 });
