@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2570f3df1643d62079555b9be87e024709e42ff1",
-  "editorRevision": "2570f3df1643d62079555b9be87e024709e42ff1",
+  "qualifiedBase": "fe7c762afe8ce3262a5d416473f4e7be5c415693",
+  "editorRevision": "fe7c762afe8ce3262a5d416473f4e7be5c415693",
   "files": [
     {
       "path": "index.html",
@@ -16181,8 +16181,8 @@
     },
     {
       "path": "src/ui/layout/DocumentNavigatorBody.tsx",
-      "sha256": "62b1804d68bfe97b82da276dc03fe5cad8d4a166edee84e8c9847b4158d23fd1",
-      "bytes": 13003
+      "sha256": "10e99df2efd1389c140de8ce5839d02303a7df370fe2d36d9cd7a79d695d3757",
+      "bytes": 13393
     },
     {
       "path": "src/ui/layout/DocumentNavigatorHost.tsx",
@@ -16326,8 +16326,8 @@
     },
     {
       "path": "src/ui/layout/documentNavigatorCopy.ts",
-      "sha256": "e860882d322ff8b609946973aed7e675604fa272eea880488c7bbdba10981eb4",
-      "bytes": 2511
+      "sha256": "d7450501f716a7e9049b06249823c8e781a372f323ae0b6c53ac60d1e5c92032",
+      "bytes": 2575
     },
     {
       "path": "src/ui/layout/documentNavigatorNavigation.ts",
