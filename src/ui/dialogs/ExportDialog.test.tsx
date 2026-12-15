@@ -811,6 +811,21 @@ describe('ExportDialog', () => {
     ]);
   });
 
+  it('keeps Close and Save Preset in the focus order while a file is being saved, and refuses them', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { onOpenChange } = renderExportDialog({ onSubmit: vi.fn(() => new Promise<void>(() => undefined)) });
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    for (const name of [EXPORT_IMAGE_COPY.close, EXPORT_FLOW_COPY.savePreset]) {
+      const button = screen.getByRole<HTMLButtonElement>('button', { name });
+      expect(button.disabled).toBe(false);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      await user.click(button);
+    }
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.queryByText(EXPORT_FLOW_COPY.presetSaved)).toBeNull();
+  });
+
   it('replaces the square preset label when a scale edit produces different dimensions', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 1000, documentHeight: 1000 });
@@ -1460,7 +1475,8 @@ describe('ExportDialog', () => {
     const close = screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }) as HTMLButtonElement;
     expect(encoding.disabled).toBe(true);
     expect(cancel.disabled).toBe(false);
-    expect(close.disabled).toBe(true);
+    expect(close.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(close);
 
     fireEvent.submit(encoding.closest('form')!);
     fireEvent.keyDown(document, { key: 'Escape' });
@@ -1539,7 +1555,7 @@ describe('ExportDialog', () => {
     await screen.findByRole('button', { name: exportActionLabel(exportBatchEncodingLabel(2, 8), EXPORT_WORKSPACE_COPY.exportPending) });
     // The header close stays shut: a half-written batch must not vanish before
     // it has reported what it wrote.
-    expect((screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }).getAttribute('aria-disabled')).toBe('true');
 
     const stop = screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }) as HTMLButtonElement;
     expect(stop.disabled).toBe(false);
