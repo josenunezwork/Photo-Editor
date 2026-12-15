@@ -9,6 +9,7 @@ export const GENERAL_IMAGE_FAILURE_CARD_COPY = Object.freeze({
   checkingResult: 'Checking the result',
   /** The review of a shown draft ended without a verdict: say so, and never call the step done. */
   notChecked: 'Not checked',
+  notCheckedSentence: 'This draft was not checked.',
   checkUnfinished: 'The check of this draft could not finish.',
   keepAndHeal: 'Keep and Finish with Healing Brush',
   keepAndClone: 'Keep and Finish with Clone',

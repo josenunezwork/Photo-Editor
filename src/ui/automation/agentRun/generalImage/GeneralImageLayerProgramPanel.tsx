@@ -91,7 +91,7 @@ function intentRowStatus(
   }
   // A review that ended without a verdict on any step (failed, held, timed out) never reads as done.
   if (verdict) {
-    return verdict.state === 'partial' && verdict.doubts.length === 0
+    return verdict.reviewIncomplete === true || (verdict.state === 'partial' && verdict.doubts.length === 0)
       ? { label: FAILURE_COPY.notChecked, tone: 'text-muted', Icon: Clock3, key: 'unchecked' }
       : { label: COPY.intentDone, tone: 'text-success', Icon: CheckCircle2, key: 'done' };
   }

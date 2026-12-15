@@ -67,11 +67,12 @@ describe('a draft whose critic never answers', () => {
     expect(during.phase).toBe('reviewing');
     await vi.advanceTimersByTimeAsync(CRITIC_LIMIT_MS + 5_000);
     const after = controller.getSnapshot();
-    console.info(`reviewStuck after ${CRITIC_LIMIT_MS + 5_000} ms: phase=${after.phase} verdict=${after.layerProgramVerdict?.state ?? 'null'} candidates=${after.candidates.length}`);
+    console.info(`reviewStuck after ${CRITIC_LIMIT_MS + 5_000} ms: phase=${after.phase} verdict=${after.layerProgramVerdict?.state ?? 'null'} candidates=${after.candidates.length} summary=${after.summary} stop=${after.delivery?.stopReason} incomplete=${after.layerProgramVerdict?.reviewIncomplete} unmet=${JSON.stringify(after.unmet)} reason=${after.terminalReason}`);
     expect(after.phase).not.toBe('reviewing');
     expect(after.candidates.length).toBe(1);
     expect(after.layerProgramVerdict).not.toBeNull();
     expect(after.layerProgramVerdict?.state).not.toBe('clean');
+    expect(after.layerProgramVerdict?.reviewIncomplete).toBe(true);
     await started;
   });
 });

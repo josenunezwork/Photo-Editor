@@ -302,4 +302,14 @@ describe('GeneralImageLayerProgramPanel review states for a shown draft', () => 
     expect(status().getAttribute('data-general-image-intent-status')).toBe('unchecked');
     expect(status().textContent).not.toContain(COPY.intentDone);
   });
+
+  it('an unfinished review marks only the steps it did not cover as Not checked', () => {
+    const two = sampleProgram;
+    const measured: Doubt = { layerId: 'l-badge', primitive: 'seam', about: 'what', from: 'measured', gating: false, note: 'Edge halo.' };
+    render(<GeneralImageLayerProgramPanel program={two} verdict={{ state: 'look', doubts: [measured], reviewIncomplete: true }} hasDraft />);
+    const rows = [...document.querySelectorAll('[data-general-image-intent-id]')];
+    expect(rows[0]!.getAttribute('data-general-image-intent-status')).toBe('look');
+    expect(rows[1]!.getAttribute('data-general-image-intent-status')).toBe('unchecked');
+    expect(rows[1]!.textContent).not.toContain(COPY.intentDone);
+  });
 });

@@ -2536,6 +2536,22 @@ describe('a layer-program draft', () => {
       try { await run(); } finally { act(() => useEditorStore.setState({ document: before.document })); }
     }
 
+    it('a finished task with no verdict says the draft was not checked, never that a check is running', () => withDocument(async () => {
+      await pairTask(controller(partial({ layerProgramVerdict: null, summary: '', unmet: [] })));
+      const text = document.querySelector('[data-general-image-attention]')?.textContent ?? '';
+      expect(text).toBe(FAILURE_COPY.notCheckedSentence);
+      expect(screen.queryByText(FAILURE_COPY.checkingResult)).toBeNull();
+    }));
+
+    it('the snapshot a stalled critic leaves says the check could not finish, not the draft note', () => withDocument(async () => {
+      const lookDoubt: Doubt = { ...doubt, from: 'measured', note: 'Visual review could not complete. Inspect the draft before keeping.' };
+      await pairTask(controller(partial({
+        layerProgramVerdict: { state: 'look', doubts: [lookDoubt], reviewIncomplete: true }, summary: 'This is the best draft I could make.', unmet: [lookDoubt.note],
+        delivery: { candidateId: 'candidate-1', basis: 'best-effort', source: 'controller', stopReason: 'repair-failed', gate: { pass: true, failures: [], measured: [] }, rank: [] },
+      }, { id: 'candidate-1' })));
+      expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(FAILURE_COPY.checkUnfinished);
+    }));
+
     it('keeps the partial sentence, Keep and both Keep-and-Finish buttons in view and tucks only the diagnostic away', () => withDocument(async () => {
       await pairTask(controller(partial()));
       const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
