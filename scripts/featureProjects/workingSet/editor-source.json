@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "62fb54959b76d5dc2718e8b7ce76e1cdee71451f",
-  "editorRevision": "62fb54959b76d5dc2718e8b7ce76e1cdee71451f",
+  "qualifiedBase": "132145347d82844a41cebca8bd8921467a87986d",
+  "editorRevision": "132145347d82844a41cebca8bd8921467a87986d",
   "files": [
     {
       "path": "index.html",
@@ -15441,8 +15441,8 @@
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.tsx",
-      "sha256": "125302b6eda5bf3ed7264122874a97e187c69fef4c84d5e8adbfe5189138e831",
-      "bytes": 8946
+      "sha256": "45ba24a7f2e1cf932c9232d80a9d61b9513d093ec3b5393fadf1fabf0302a893",
+      "bytes": 12428
     },
     {
       "path": "src/ui/dialogs/SavedSelectionDialog.tsx",
