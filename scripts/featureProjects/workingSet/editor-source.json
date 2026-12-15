@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2321acfefdee016593a0f05b154b257cbb37da7b",
-  "editorRevision": "2321acfefdee016593a0f05b154b257cbb37da7b",
+  "qualifiedBase": "b6f97ccc02a0c24c4245d7ec391c941f5fc4d23f",
+  "editorRevision": "b6f97ccc02a0c24c4245d7ec391c941f5fc4d23f",
   "files": [
     {
       "path": "index.html",
@@ -15356,8 +15356,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportPresetPanel.tsx",
-      "sha256": "50d3de84b755d22d187ca6784dbb7dd2fd13c35da8318d6d96a8fe21531f1f92",
-      "bytes": 8000
+      "sha256": "48bb5da344099b53bb1a195f7e2edf852acfa74a75bbafa5dd33e6d35a348cca",
+      "bytes": 8038
     },
     {
       "path": "src/ui/dialogs/ExportQueuePanel.tsx",
@@ -15366,8 +15366,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportRunManifest.tsx",
-      "sha256": "487bb042752037462161d15e79652d8bdc5b7e9a6a8f1eea040536ffd7483f57",
-      "bytes": 7559
+      "sha256": "cead9ee2f884e129e86959e4fc1d0832de7c52ec49bc37978eed4921e847e395",
+      "bytes": 7616
     },
     {
       "path": "src/ui/dialogs/ExportWidthSetOwner.tsx",
@@ -15566,8 +15566,8 @@
     },
     {
       "path": "src/ui/dialogs/export-comparison-lazy/ExportEncodingComparison.tsx",
-      "sha256": "7898d4e2095a9be9c4588695d20d391cf14e729dcfb09f73efb1bdcd3b20c129",
-      "bytes": 6615
+      "sha256": "730c930f17899854d026ece47c5fa4fd161a237eecad6c0d6e4a0b8b0c374595",
+      "bytes": 7388
     },
     {
       "path": "src/ui/dialogs/export-comparison-lazy/exportEncodingComparisonCopy.ts",
