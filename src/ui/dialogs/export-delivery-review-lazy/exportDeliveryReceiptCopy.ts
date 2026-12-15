@@ -1,4 +1,5 @@
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { formatDpi } from '@/lib/document/documentStats';
+import { countNoun, dimensionText, percentText } from '@/lib/shell/copyFormat';
 import type { ExportDeliveryReceipt, ExportDeliveryReceiptFile } from '@/ui/dialogs/exportDeliveryReceiptModel';
 
 export const EXPORT_DELIVERY_RECEIPT_COPY = {
@@ -38,14 +39,14 @@ export const exportReceiptOutcome = (outcome: ExportDeliveryReceipt['outcome']) 
     : outcome === 'source-changed' ? EXPORT_DELIVERY_RECEIPT_COPY.changed : EXPORT_DELIVERY_RECEIPT_COPY.failed;
 export const exportReceiptSource = (source: NonNullable<ExportDeliveryReceipt['details']>['source']) =>
   '“' + source.documentName + '” · Version ' + source.documentRevision.toString()
-    + ' · ' + dimensionText(source.documentWidth, source.documentHeight) + ' · ' + source.documentDpi.toString() + ' dpi'
+    + ' · ' + dimensionText(source.documentWidth, source.documentHeight) + ' · ' + formatDpi(source.documentDpi) + ' dpi'
     + (source.activeLayerName ? ' · Layer “' + source.activeLayerName + '”' : '');
 export const exportReceiptScope = (scope: NonNullable<ExportDeliveryReceipt['details']>['scope']) =>
   scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Document';
 export const exportReceiptFileSettings = (file: ExportDeliveryReceiptFile) =>
   (file.format === 'webp' ? 'WebP' : file.format.toUpperCase()) + ' · ' + file.bitDepth.toString() + '-bit'
     + ' · Background: ' + file.background + (file.quality === undefined ? '' : ' · Quality: ' + Math.round(file.quality * 100).toString() + '%')
-    + ' · Scale: ' + (file.scale * 100).toString() + '%' + (file.suffix ? ' · Suffix: “' + file.suffix + '”' : '');
+    + ' · Scale: ' + percentText(file.scale, 2) + (file.suffix ? ' · Suffix: “' + file.suffix + '”' : '');
 export const exportReceiptByteLimit = (maximum: number | undefined) => maximum === undefined
   ? EXPORT_DELIVERY_RECEIPT_COPY.noLimit : 'Files up to ' + countNoun(maximum, 'byte');
 export const exportReceiptFileCount = (total: number, queued: number) =>

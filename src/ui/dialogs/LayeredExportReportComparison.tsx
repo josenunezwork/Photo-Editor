@@ -1,5 +1,5 @@
 import type { LayeredExportDetails } from '@/lib/project/layeredExportWorkflow';
-import { formatBytes } from '@/lib/dimensions';
+import { formatBytes } from '@/lib/document/documentStats';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { LAYERED_EXPORT_DIALOG_COPY as COPY } from './layeredExportCopy';
 
