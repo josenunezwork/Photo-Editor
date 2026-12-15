@@ -76,6 +76,8 @@ export interface ProjectProductFamiliesGridProps {
   readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject') => void;
   /** Lets the page's one Cmd+Z take back a grouping through this view while it is shown. */
   readonly undoPort?: Ref<ProductFamilyUndoPort>;
+  /** The page's Undo: it waits for the project's turn, then calls back through `undoPort`. */
+  readonly onUndo: (change: ProjectChange) => void;
   readonly onOrderChange?: (photos: readonly LibraryDocumentRef[] | null) => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
 }
@@ -117,6 +119,7 @@ export function ProjectProductFamiliesGrid({
   onRatePhoto,
   onFlagPhoto,
   undoPort,
+  onUndo,
   onOrderChange,
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
@@ -487,7 +490,6 @@ export function ProjectProductFamiliesGrid({
   };
 
   const undoOverride = async (change: ProjectChange) => {
-    if (working || savingRef.current) return;
     const hadFocusInside = Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
     setSaving(true);
@@ -504,7 +506,7 @@ export function ProjectProductFamiliesGrid({
       setSaving(false);
     }
   };
-  useImperativeHandle(undoPort, () => ({ saving: () => savingRef.current, undo: change => void undoOverride(change) }));
+  useImperativeHandle(undoPort, () => ({ undo: undoOverride }));
 
   // One reason feeds both a refused control's name and its tooltip (see refusedProjectControlCopy).
   const busyRefusal = working || saving ? PROJECT_BUSY_REFUSAL : null;
@@ -909,7 +911,7 @@ export function ProjectProductFamiliesGrid({
                 aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
                 className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                 data-product-family-undo="true"
-                onClick={() => { if (busyRefusal === null) void undoOverride(undoable); }}
+                onClick={() => { if (busyRefusal === null) onUndo(undoable); }}
                 type="button"
               >
                 {COPY.undo}

@@ -25,6 +25,7 @@ export function useProjectProductListWorkflow(
   busy: boolean,
   reserveWork: () => { current: () => boolean; finish: () => void } | null,
   onUndo: (change: ProductListSaveReceipt) => void,
+  onUndoFocusLost: () => void,
 ) {
   const [openForProjectId, setOpenForProjectId] = useState<string | null>(null);
   const [savedState, setSavedState] = useState<{
@@ -55,6 +56,7 @@ export function useProjectProductListWorkflow(
         count={saved.changes.length}
         onDismiss={() => setSavedState(null)}
         onUndo={changes[0] === saved ? () => onUndo(saved) : null}
+        onUndoFocusLost={onUndoFocusLost}
       />
     ) : null,
     dialog: open ? (

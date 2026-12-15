@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
-import { Profiler } from 'react';
+import { Profiler, useRef, type ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordProjectChange } from '@/state/projectChangeOrder';
+import { recordedWrite } from '@/state/projectChangeOrder';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
-import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
+import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
+import { ProjectProductFamiliesGrid as FamiliesGrid } from './ProjectProductFamiliesGrid';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import * as windowGeometry from './productFamilyWindow';
 import { groupProductFamilies } from './productFamilies';
@@ -30,15 +31,21 @@ vi.mock('./projectFamilyScan', () => ({
   scanProjectFamilyShapes: vi.fn(),
 }));
 
+/** The grid on a page whose Undo goes straight back to it. */
+function ProjectProductFamiliesGrid(props: Omit<ComponentProps<typeof FamiliesGrid>, 'onUndo'>) {
+  const port = useRef<ProductFamilyUndoPort>(null);
+  return <FamiliesGrid onUndo={change => void port.current!.undo(change)} undoPort={port} {...props} />;
+}
+
 const setDocumentProductFamilyMock = vi.fn();
 const setDocumentsProductFamilyMock = vi.fn();
 const undoProjectChangeMock = vi.fn();
 type Grouping = LibraryDocumentRef['productFamily'] | null;
 /** Records the change, as the store does when a grouping lands. */
-function grouped(updates: readonly { refId: string; productFamily: Grouping }[]) {
+async function grouped(updates: readonly { refId: string; productFamily: Grouping }[]) {
   const receipt: ProjectChange = { projectId: 'proj', createdAt: 1, field: 'productFamily',
     changes: updates.map(({ refId, productFamily }) => ({ id: refId, before: null, after: productFamily ?? null })) };
-  recordProjectChange(receipt);
+  await recordedWrite('proj', async () => null, () => receipt);
   return { status: 'changed', receipt };
 }
 

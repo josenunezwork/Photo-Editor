@@ -35,7 +35,7 @@ function makeProject(): LibraryProject {
 const undoChange = vi.fn(() => new Promise<void>(resolve => { hold.undone = resolve; }));
 
 function Host({ project }: { project: LibraryProject }) {
-  const rename = useProjectPhotoRename(project, () => ({ finish: () => undefined, current: () => true }), undoChange);
+  const rename = useProjectPhotoRename(project, () => ({ finish: () => undefined, current: () => true }), undoChange, () => undefined);
   return <TooltipProvider>
     <button type="button" onClick={() => rename.begin([ref])}>Begin</button>
     {rename.notice}

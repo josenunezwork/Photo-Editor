@@ -1,6 +1,6 @@
 import { rememberProjectPhotoSelection, subscribeProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
 import type { ProjectExportReservation } from './useProjectBatchExportWorkflow';
@@ -9,8 +9,10 @@ import { useEditorStore } from '@/state/editorStore';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { getProjectDocumentLink } from './projectDocumentLinkState';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { newestProjectChange, useProjectChanges } from '@/state/projectChangeOrder';
+import { inProjectTurn, newestProjectChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectChangeOrder';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { undoProjectGridChange } from './projectGridUndo';
+import type { ProductFamilyUndoPort } from './useProjectGridUndo';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
@@ -19,7 +21,7 @@ export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reser
   progress: (done: number) => void) => Promise<ControlledProjectExportResult | null>;
 
 interface BatchOwner { projectId: string; active: boolean; }
-interface SelectionWorkPorts { claim: () => boolean; release: () => void; busy: () => boolean; }
+interface SelectionWorkPorts { claim: () => boolean; release: () => void; busy: () => boolean; families?: RefObject<ProductFamilyUndoPort>; }
 
 function isLibraryDetail(projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
   return library.hubSection === 'projects'
@@ -29,13 +31,15 @@ function isProjectDetail(projectId: string): boolean {
   return useEditorStore.getState().hubOpen && isLibraryDetail(projectId, useLibraryStore.getState());
 }
 
-function selectionEscapeFocusTarget(origin: Element): HTMLElement | null {
-  const pane = origin.closest('[data-project-detail]');
-  const tile = origin.closest('[data-project-doc-tile]');
-  return tile?.querySelector<HTMLElement>('[data-project-photo-target]')
-    ?? pane?.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]')
+function gridFocusTarget(pane: Element | null): HTMLElement | null {
+  return pane?.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]')
     ?? pane?.querySelector<HTMLElement>('[data-project-detail-back]')
     ?? null;
+}
+
+function selectionEscapeFocusTarget(origin: Element): HTMLElement | null {
+  return origin.closest('[data-project-doc-tile]')?.querySelector<HTMLElement>('[data-project-photo-target]')
+    ?? gridFocusTarget(origin.closest('[data-project-detail]'));
 }
 
 function restoredSelection(projectId: string) {
@@ -89,7 +93,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);
   // What the shown result changed. Its Undo is offered only while that is the newest change: taking an older one back
   // first would make a later Cmd+Z restore a value from before the result.
-  const [resultChange, setResultChange] = useState<ProjectChange | null>(null);
+  const [resultChange, showResultChange] = useState<ProjectChange | null>(null);
+  // An undo that waited for this result's own write was asked for before the result rendered.
+  const latestResultChange = useRef<ProjectChange | null>(null);
+  const setResultChange = useCallback((change: ProjectChange | null) => {
+    latestResultChange.current = change;
+    showResultChange(change);
+  }, []);
   const newestChange = useProjectChanges(projectId)[0];
   const undoable = resultChange !== null && newestChange === resultChange ? resultChange : null;
   // `newest` is the change left on top by the undo: the notice goes once another change is saved.
@@ -123,7 +133,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       if (owner.current?.projectId === projectId) owner.current.active = false;
       unsubscribe(); unsubscribeEditor();
     };
-  }, [projectId]);
+  }, [projectId, setResultChange]);
 
   useLayoutEffect(() => {
     const available = new Set(documents.map(ref => ref.id));
@@ -282,25 +292,54 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     }
     return false;
   };
-  /** Undoes the shown result's change, or the given one, which must be the newest. */
-  const undoMarks = async (change: ProjectChange | null = undoable): Promise<boolean> => {
-    if (!change || change.projectId !== projectId) return false;
-    const request = reserveWork();
-    if (!request) return false;
-    const { createdAt } = change;
-    const say = (message: string) => setMarkNotice({ projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
-    try {
-      const message = await undoProjectGridChange(change);
-      if (!request.current()) return false;
-      if (change === resultChange) setResult(null);
-      say(message);
-      return true;
-    } catch (error) {
-      if (request.current()) say(projectDocumentFailureMessage(error));
-      return false;
-    } finally {
-      request.finish();
-    }
+  /**
+   * Every Undo of the page: Cmd+Z takes back the newest change, a button the change it was shown for. It waits for
+   * writes already on their way, and a button whose change is no longer the newest by then undoes nothing.
+   */
+  const undoMarks = (asked?: ProjectChange): Promise<boolean> => {
+    const pressed = visitRef.current;
+    const held = reserveWork();
+    return inProjectTurn(projectId, async () => {
+      // A write of this page held the reservation; it lets go just after its turn ends.
+      if (!held) await new Promise(resolve => setTimeout(resolve));
+      const request = held ?? (pressed === visitRef.current ? reserveWork() : null);
+      if (!request) return false;
+      try {
+        const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
+        if (!request.current() || createdAt === undefined || (asked && projectChangeUndone(asked))) return false;
+        const say = (message: string) => setMarkNotice({ projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
+        const change = newestProjectChange(projectId, createdAt);
+        if (asked && change !== asked) { say(PROJECT_DOCUMENT_SELECTION_COPY.undoNewerFirst); return false; }
+        if (!change) {
+          if (takeUndoLimitNotice(projectId, createdAt)) say(PROJECT_DOCUMENT_SELECTION_COPY.undoLimit);
+          return false;
+        }
+        const families = change.field === 'productFamily' ? ports.current.families?.current : null;
+        if (families) { await families.undo(change); return true; }
+        try {
+          const message = await undoProjectGridChange(change);
+          if (!request.current()) return false;
+          if (change === latestResultChange.current) setResult(null);
+          say(message);
+          return true;
+        } catch (error) {
+          if (request.current()) say(projectDocumentFailureMessage(error));
+          return false;
+        }
+      } finally {
+        request.finish();
+      }
+    });
+  };
+  const isCurrentView = () => mounted.current && visit === visitRef.current && isProjectDetail(projectId)
+    && useLibraryStore.getState().projects.some(project => project.id === projectId);
+  /** Where focus goes when the control that had it is gone: a selected photo, else the photo Tab would reach. */
+  const focusPhotos = () => {
+    if (!isCurrentView()) return;
+    const pane = document.querySelector('[data-project-detail]');
+    const selected = [...pane?.querySelectorAll<HTMLElement>('[data-project-photo-target]') ?? []]
+      .filter(target => ids.has(target.dataset.projectPhotoTarget ?? ''));
+    (selected.find(target => target.tabIndex === 0) ?? selected[0] ?? gridFocusTarget(pane))?.focus();
   };
   const capture = (ordered: readonly LibraryDocumentRef[]) => ordered.filter(ref => ids.has(ref.id));
   const requestRemoval = (targets: ProjectDocumentTarget[]) => {
@@ -409,12 +448,12 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     clear,
     capture, run, retry, requestRemoval,
     reserveWork,
-    isCurrentView: () => mounted.current && visit === visitRef.current && isProjectDetail(projectId)
-      && useLibraryStore.getState().projects.some(project => project.id === projectId),
+    isCurrentView, focusPhotos,
     confirmRemoval: () => removal?.projectId === projectId ? execute({ kind: 'remove' }, removal.targets) : Promise.resolve(false),
     closeRemoval: () => { if (!owner.current) setRemoval(null); },
     dismiss: () => { if (!owner.current) { setResult(null); setMarkNotice(null); } },
-    canUndoResult: undoable !== null,
+    /** The shown result's change while it can be undone. */
+    undoable,
     undoMarks,
     markNotice: markNotice?.projectId === projectId && newestProjectChange(projectId, markNotice.createdAt) === markNotice.newest ? markNotice.message : null,
     removal: removal?.projectId === projectId ? removal : null,

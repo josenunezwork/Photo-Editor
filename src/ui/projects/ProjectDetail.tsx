@@ -705,6 +705,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [triageResult, photoQuery.visibleDocuments]);
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const batchExportReview = useProjectBatchExportReview(project.id, project.name);
+  const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
       if (documentWorkRef.current) return false;
@@ -713,6 +714,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     release: () => setWorking(false),
     busy: () => documentWorkRef.current,
+    families: familyUndoPort,
   });
   const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {
     reserveWork: selection.reserveWork,
@@ -800,7 +802,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const VersionReviewBody = versionReview.view?.Body;
   const [versionReviewFooterHost, setVersionReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork,
-    change => void selection.undoMarks(change));
+    change => void selection.undoMarks(change), selection.focusPhotos);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen || productList.open;
@@ -809,7 +811,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
-  const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks);
+  const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks, selection.focusPhotos);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
@@ -822,10 +824,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     rate: (ref, value) => gridMetadata.rate(ref.id, value),
     flag: (ref, value) => gridMetadata.flag(ref.id, value),
   });
-  const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
   useProjectGridUndo({
-    project, busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
-    isCurrentView: selection.isCurrentView, families: familyUndoPort, undo: change => void selection.undoMarks(change),
+    covered: versionInspectionBlocked || restoreTarget !== null || photoRename.open,
+    isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(),
   });
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
@@ -2487,7 +2488,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
         onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
-        notice={selection.markNotice} onUndo={selection.canUndoResult ? () => void selection.undoMarks() : undefined} /></Suspense> : null;
+        notice={selection.markNotice} onUndoFocusLost={selection.focusPhotos}
+        onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
   return (
     <div
       className="relative min-h-0 flex-1 overflow-y-auto p-4"
@@ -2962,7 +2964,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
 
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
-        reserve={selection.reserveWork} onUndo={change => void selection.undoMarks(change)}
+        onUndo={change => void selection.undoMarks(change)} onUndoFocusLost={selection.focusPhotos}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
 
       {/* The batch bar exports the projection; reject removal always names its whole-project scope.
@@ -3135,6 +3137,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               if (extendRange) selection.selectRange(ref.id, ordered, true);
               else selection.toggle(ref.id);
             }}
+            onUndo={change => void selection.undoMarks(change)}
             undoPort={familyUndoPort}
             photos={visibleDocuments}
             projectId={project.id}

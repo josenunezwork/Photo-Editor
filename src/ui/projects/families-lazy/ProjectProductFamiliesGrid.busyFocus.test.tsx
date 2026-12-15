@@ -47,7 +47,7 @@ describe('product family busy controls', () => {
     vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map(photos.map(photo => [photo.id, shape])));
     const user = userEvent.setup();
     render(
-      <ProjectProductFamiliesGrid methodsRefusal={null} onActivatePhoto={vi.fn()} onMakeFamilyConsistent={vi.fn()} onOpenPhoto={vi.fn()}
+      <ProjectProductFamiliesGrid methodsRefusal={null} onUndo={vi.fn()} onActivatePhoto={vi.fn()} onMakeFamilyConsistent={vi.fn()} onOpenPhoto={vi.fn()}
         onQuickLookPhoto={vi.fn()} onRenamePhoto={vi.fn()} onToggleCheckPhoto={vi.fn()} photos={photos} projectId="proj"
         selectedIds={new Set()} selectionMode={false} square={true} tileSize={{ width: 168, height: 168 }} working={false} />,
     );

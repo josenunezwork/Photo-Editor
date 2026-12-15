@@ -9,6 +9,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import { useLibraryStore } from '@/state/libraryStore';
+import { recordedWrite } from '@/state/projectChangeOrder';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -20,6 +21,16 @@ import { writeProjectGridView } from './projectGridViewState';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { installProjectDetailHarness, project, RoutedProjectDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
+/** Holds or fails the next project writes once they reach storage, so a test can act while one is in flight. */
+const storage = vi.hoisted(() => ({ next: null as null | ((write: () => Promise<unknown>) => Promise<unknown>) }));
+vi.mock('@/lib/library/libraryDb', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/library/libraryDb')>();
+  return { ...real, mutateProject: (...args: Parameters<typeof real.mutateProject>) => {
+    const through = storage.next;
+    storage.next = null;
+    return through ? through(() => real.mutateProject(...args)) : real.mutateProject(...args);
+  } };
+});
 vi.mock('./SyncControls', () => ({ CloudBackupSection: () => null, PlaceholderDownloadButton: () => null, ProjectCardSyncBadge: () => null }));
 vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/library/projectDocuments')>()), snapshotBytesForRefs: vi.fn(async () => 0),
@@ -39,7 +50,7 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 
 installProjectDetailHarness();
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
-afterEach(() => { useProjectTriageStore.setState({ view: null }); vi.unstubAllGlobals(); });
+afterEach(() => { storage.next = null; useProjectTriageStore.setState({ view: null }); vi.unstubAllGlobals(); });
 
 let sequence = 0;
 async function open(grid: Parameters<typeof writeProjectGridView>[1] = {}) {
@@ -90,6 +101,13 @@ async function flagBoth(user: ReturnType<typeof userEvent.setup>) {
   (await screen.findByRole('menuitem', { name: SELECTION.flagSubmenu })).focus();
   await user.keyboard('{ArrowRight}');
   await user.click(await screen.findByRole('menuitem', { name: SELECTION.pick }));
+}
+/** The next project write lands in storage at once, but its caller hears about it only after `answer`. */
+function holdNextWrite() {
+  let answer!: (error?: Error) => void;
+  const held = new Promise<void>((resolve, reject) => { answer = error => error ? reject(error) : resolve(); });
+  storage.next = async write => { const result = await write(); await held; return result; };
+  return (error?: Error) => act(async () => { answer(error); });
 }
 const BOTH = { selected: ['a', 'b'], selectionMode: true };
 
@@ -332,17 +350,20 @@ describe('one undo order in the project grid', () => {
     await reaches(id, [[null, null], [null, 'reject']]);
   });
 
-  it('does nothing on Cmd+Z while Ask is saving flags', async () => {
+  it('waits on Cmd+Z while Ask is saving flags, then takes those flags back', async () => {
     const id = await open();
     await press('a', '3');
     await reaches(id, [[3, null], [null, null]]);
     await idle();
     await review(id, ['b']);
+    const answer = holdNextWrite();
     fireEvent.click(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.flag }));
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
     await reaches(id, [[3, null], [null, 'reject']]);
     await settle();
     expect(await marks(id)).toEqual([[3, null], [null, 'reject']]);
+    await answer();
+    await reaches(id, [[3, null], [null, null]]);
   });
 
   it('takes back a flag set in Cull before the older change made in the grid', async () => {
@@ -423,19 +444,17 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await press('b', '3');
     await reaches(id, [[null, null], [3, null]]);
     await idle();
-    const write = useLibraryStore.getState().setDocumentProductFamily;
-    let land!: () => void;
-    const held = new Promise<void>(resolve => { land = resolve; });
-    act(() => useLibraryStore.setState({ setDocumentProductFamily: async (...args) => { await held; return write(...args); } }));
+    const answer = holdNextWrite();
     await user.click(await screen.findByRole('button', { name: PROJECT_GRID_COPY.details('Alpha') }));
     await user.click(await screen.findByRole('menuitem', { name: PRODUCT_FAMILY_COPY.notThisProduct }));
+    await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual({ kind: 'loose' }));
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
     await settle();
+    expect((await stored(id, 'a')).productFamily).toEqual({ kind: 'loose' });
     expect(await marks(id)).toEqual([[null, null], [3, null]]);
-    await act(async () => { land(); });
-    await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual({ kind: 'loose' }));
+    await answer();
+    await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual({ kind: 'family', id: 'door', label: 'Door' }));
     expect(await marks(id)).toEqual([[null, null], [3, null]]);
-    act(() => useLibraryStore.setState({ setDocumentProductFamily: write }));
   });
 
   it('leaves the project alone for Cmd+Z in Ask, in an open dialog, with Shift, or already handled', async () => {
@@ -549,5 +568,156 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await waitFor(async () => expect((await stored(id, 'a')).title).toBe('Alpha'));
     expect((await stored(id, 'b')).title).toBe('Mine');
     expect(await screen.findByText('Earlier names restored. Skipped 1 photo changed again since.')).toBeTruthy();
+  });
+
+  it('waits for a write in flight on the same photo, then takes that one back and keeps the person’s own change', async () => {
+    const id = await open();
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    await idle();
+    const answer = holdNextWrite();
+    act(() => { void useLibraryStore.getState().setDocumentRating(id, 'a', 5); });
+    await reaches(id, [[5, null], [null, null]]);
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    await settle();
+    expect(screen.queryByText(SELECTION.marksNothingToUndo)).toBeNull();
+    await answer();
+    await reaches(id, [[3, null], [null, null]]);
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+  });
+
+  it('goes on to the change before when the write it waited for fails', async () => {
+    const id = await open();
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    await idle();
+    let fail!: () => void;
+    storage.next = () => new Promise((_, reject) => { fail = () => reject(new Error('storage unavailable')); });
+    act(() => { useLibraryStore.getState().setDocumentRating(id, 'b', 5).catch(() => undefined); });
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    await settle();
+    expect(await marks(id)).toEqual([[3, null], [null, null]]);
+    await act(async () => { fail(); });
+    await reaches(id, [[null, null], [null, null]]);
+  });
+
+  it('counts every press when Cmd+Z is pressed faster than a write lands', async () => {
+    const id = await open();
+    await press('a', '2');
+    await reaches(id, [[2, null], [null, null]]);
+    await press('b', '4');
+    await reaches(id, [[2, null], [4, null]]);
+    await idle();
+    await press('a', '5');
+    for (let time = 0; time < 2; time += 1) fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    await reaches(id, [[2, null], [null, null]]);
+    await settle();
+    expect(await marks(id)).toEqual([[2, null], [null, null]]);
+  });
+
+  /** Each Undo button of the page with focus on it, and the photo that should get focus once the button goes. */
+  const undoButtons = {
+    'the batch result': async (user: ReturnType<typeof userEvent.setup>) => {
+      const id = await open({ selected: ['b'], selectionMode: true });
+      await flagBoth(user);
+      await reaches(id, [[null, null], [null, 'pick']]);
+      return { id, photo: 'b', button: await screen.findByRole('button', { name: SELECTION.undoMarks }) };
+    },
+    'Undo Rename': async (user: ReturnType<typeof userEvent.setup>) => {
+      const id = await open({ selected: ['b'] });
+      await renameTo(user, 'b', 'Door');
+      return { id, photo: 'b', button: await screen.findByRole('button', { name: PROJECT_GRID_COPY.undo }) };
+    },
+    'Ask’s Undo': async (user: ReturnType<typeof userEvent.setup>) => {
+      const id = await open();
+      await review(id, ['b']);
+      await user.click(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.flag }));
+      return { id, photo: 'b', button: await screen.findByRole('button', { name: PHOTO_TRIAGE_COPY.undo }) };
+    },
+  };
+  it.each(Object.entries(undoButtons))('moves focus to a photo once %s was used, or is gone because something else was saved', async (_name, arrange) => {
+    const user = userEvent.setup();
+    const { id, photo, button } = await arrange(user);
+    await idle();
+    button.focus();
+    await act(async () => { await useLibraryStore.getState().setDocumentRating(id, 'a', 2); });
+    await waitFor(() => expect(button.isConnected).toBe(false));
+    expect(document.activeElement).toBe(tile(photo));
+    await undoKey();
+    await waitFor(async () => expect((await stored(id, 'a')).rating).toBeUndefined());
+    const again = await screen.findByRole('button', { name: button.textContent! });
+    await user.click(again);
+    await waitFor(() => expect(again.isConnected).toBe(false));
+    expect(document.activeElement).toBe(tile(photo));
+  });
+
+  it('leaves focus alone when the person moved it before the Undo button went', async () => {
+    const user = userEvent.setup();
+    const { id, button } = await undoButtons['the batch result'](user);
+    await idle();
+    button.focus();
+    const search = screen.getByLabelText(PROJECT_PHOTO_QUERY_COPY.titleLabel);
+    search.focus();
+    await act(async () => { await useLibraryStore.getState().setDocumentRating(id, 'a', 2); });
+    await waitFor(() => expect(button.isConnected).toBe(false));
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('says that flagging failed when Flag these is used again after its flags were undone', async () => {
+    const user = userEvent.setup();
+    const id = await open();
+    await review(id, ['b']);
+    await user.click(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.flag }));
+    await screen.findByText(PHOTO_TRIAGE_COPY.flagsSaved);
+    await idle();
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+    await waitFor(() => expect(screen.queryByText(PHOTO_TRIAGE_COPY.flagsSaved)).toBeNull());
+    await elsewhere(id, 'b', { flag: 'pick' });
+    await user.click(await screen.findByRole('button', { name: PHOTO_TRIAGE_COPY.flag }));
+    expect(await screen.findByText(PHOTO_TRIAGE_COPY.flagFailed)).toBeTruthy();
+  });
+
+  it('says once that older changes are gone when the limit dropped them, even under a result still on screen', async () => {
+    const user = userEvent.setup();
+    const id = await open(BOTH);
+    await flagBoth(user);
+    await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    await screen.findByRole('button', { name: SELECTION.undoMarks });
+    const values = Array.from({ length: 100_000 }, (_, index) => ({ id: `p${index}`, before: null, after: 1 }));
+    await act(async () => { await recordedWrite('another-project', async () => null, () => ({ projectId: 'another-project', createdAt: 1, field: 'rating', changes: values })); });
+    expect(screen.queryByRole('button', { name: SELECTION.undoMarks })).toBeNull();
+    await undoKey();
+    expect(await screen.findByText(SELECTION.undoLimit)).toBeTruthy();
+    expect(await marks(id)).toEqual([[null, 'pick'], [null, 'pick']]);
+    await press('a', '2');
+    await reaches(id, [[2, 'pick'], [null, 'pick']]);
+    await waitFor(() => expect(screen.queryByText(SELECTION.undoLimit)).toBeNull());
+    await undoKey();
+    await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    await undoKey();
+    await settle();
+    expect(screen.queryByText(SELECTION.undoLimit)).toBeNull();
+  });
+
+  it('undoes nothing from a button whose change stopped being the newest while it waited, and says so', async () => {
+    const user = userEvent.setup();
+    const id = await open(BOTH);
+    await flagBoth(user);
+    await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    const button = await screen.findByRole('button', { name: SELECTION.undoMarks });
+    await idle();
+    const answer = holdNextWrite();
+    act(() => { void useLibraryStore.getState().setDocumentRating(id, 'a', 5); });
+    await reaches(id, [[5, 'pick'], [null, 'pick']]);
+    fireEvent.click(button);
+    await answer();
+    expect(await screen.findByText(SELECTION.undoNewerFirst)).toBeTruthy();
+    expect(await marks(id)).toEqual([[5, 'pick'], [null, 'pick']]);
+    await undoKey();
+    await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
   });
 });
