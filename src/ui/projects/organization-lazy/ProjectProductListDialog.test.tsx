@@ -136,6 +136,7 @@ describe('ProjectProductListDialog', () => {
     expect(screen.getByText(COPY.ambiguousHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.unmatchedHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.absentHeading(1))).toBeTruthy();
+    expect(document.querySelector('[data-product-list-absent="true"]')).not.toBeNull();
 
     // Exact filename and stem-equals rows are ticked by default; contained-SKU and index-prefixed rows start unticked in their own group.
     const imgCheck = screen.getByRole<HTMLInputElement>('checkbox', {
@@ -182,6 +183,19 @@ describe('ProjectProductListDialog', () => {
     // A 44px touch target on coarse pointers, and the product-list pick hook, both survive the Select swap.
     expect(pickCombobox.className).toContain('[@media(pointer:coarse)]:min-h-11');
     expect(pickCombobox.closest('[data-product-list-pick]')).not.toBeNull();
+    // Unselected ambiguous rows display the "Choose a product…" placeholder on the Select trigger.
+    expect(pickCombobox.textContent?.trim()).toBe(COPY.pickPlaceholder);
+    await userEvent.click(pickCombobox);
+    await userEvent.click(await screen.findByRole('option', { name: /sloping/i }));
+    expect(screen.getByRole('button', { name: COPY.confirmSave(3) })).toBeTruthy();
+
+    // Re-selecting the placeholder clears the choice back to unassigned without inflating the save count.
+    await userEvent.click(pickCombobox);
+    await userEvent.click(await screen.findByRole('option', { name: COPY.pickPlaceholder }));
+    expect(pickCombobox.textContent?.trim()).toBe(COPY.pickPlaceholder);
+    expect(screen.getByRole('button', { name: COPY.confirmSave(2) })).toBeTruthy();
+
+    // Pick the sloping-hood SKU again before saving.
     await userEvent.click(pickCombobox);
     await userEvent.click(await screen.findByRole('option', { name: /sloping/i }));
 
@@ -212,6 +226,56 @@ describe('ProjectProductListDialog', () => {
       title: 'Sloping Hood Locker Gray',
     });
     expect(byId.get('doc-3')).toBeUndefined();
+  });
+
+  it('hides sections whose match count is 0', async () => {
+    const base = useLibraryStore.getState().projects[0]!;
+    const fourPhotoProject: LibraryProject = {
+      ...base,
+      documents: base.documents.filter((doc) => doc.id !== 'doc-3' && doc.id !== 'doc-prefixed'),
+    };
+    await saveProject(fourPhotoProject);
+    useLibraryStore.setState({ hydrated: true, projects: [fourPhotoProject] });
+
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectProductListDialog
+          busy={false}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+          open={true}
+          project={fourPhotoProject}
+          reserveWork={() => ({ current: () => true, finish: () => undefined })}
+        />
+      </TooltipPrimitive.Provider>,
+    );
+
+    const input = document.querySelector<HTMLInputElement>('[data-product-list-file-input="true"]')!;
+    const allMatchedCsv = [
+      'Handle,Title,Variant SKU,Image Src,Image Position',
+      'custom-pedestal,Deluxe Mailbox Post,MB-POST-09,https://shop.example/files/09-deluxe-post-custom-shot.jpg?v=2,2',
+      'std-locker-blue,Standard Metal Locker Blue,63362BL-A,,',
+      'std-locker-gray,Standard Metal Locker Gray,61362GY-A,,',
+      'sloping-locker-gray,Sloping Hood Locker Gray,S-61362GY-A,,',
+    ].join('\n');
+    fireEvent.change(input, { target: { files: [new File([allMatchedCsv], 'products.csv', { type: 'text/csv' })] } });
+
+    await waitFor(() => expect(screen.getByText(COPY.matchedHeading(2))).toBeTruthy());
+    expect(screen.getByText(COPY.containedSkuHeading(1))).toBeTruthy();
+    expect(screen.getByText(COPY.ambiguousHeading(1))).toBeTruthy();
+    expect(screen.queryByText(COPY.unmatchedHeading(0))).toBeNull();
+    expect(document.querySelector('[data-product-list-group="unmatched"]')).toBeNull();
+
+    // Now upload a CSV that matches nothing: only the unmatched section should show.
+    const noMatchCsv = ['Handle,Title,Variant SKU', 'unmatched-sku,Other Item,OTHER-999'].join('\n');
+    fireEvent.change(input, { target: { files: [new File([noMatchCsv], 'other.csv', { type: 'text/csv' })] } });
+
+    await waitFor(() => expect(screen.getByText(COPY.unmatchedHeading(4))).toBeTruthy());
+    expect(screen.queryByText(COPY.matchedHeading(0))).toBeNull();
+    expect(document.querySelector('[data-product-list-group="matched"]')).toBeNull();
+    expect(screen.queryByText(COPY.ambiguousHeading(0))).toBeNull();
+    expect(document.querySelector('[data-product-list-group="ambiguous"]')).toBeNull();
+    expect(document.querySelector('[data-product-list-group="sku-in-name"]')).toBeNull();
   });
 
   it('says plainly when a chosen file is not a product list', async () => {
