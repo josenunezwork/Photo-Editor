@@ -57,7 +57,6 @@ export function cullTally(flags: Iterable<CullIdentity['flag']>): CullTally {
   return { picks, rejects, unflagged };
 }
 
-/** `'3 picks · 1 reject · 2 unflagged'`, leaving out parts that are zero. */
 /**
  * Heading of the end-of-cull band. "Sorted" only when no photo is left
  * unflagged; otherwise a neutral end marker and the tally carries the counts.
@@ -67,6 +66,7 @@ export function cullCompleteHeading(total: number, tally: CullTally): string {
   return total === 1 ? '1 photo sorted' : `All ${countNoun(total, 'photo')} sorted`;
 }
 
+/** `'3 picks · 1 reject · 2 unflagged'`, leaving out parts that are zero. */
 export function cullTallySummary(tally: CullTally): string {
   const parts: string[] = [];
   if (tally.picks > 0) parts.push(countNoun(tally.picks, 'pick'));

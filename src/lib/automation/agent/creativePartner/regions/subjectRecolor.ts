@@ -502,17 +502,6 @@ function neutralFinishSwatch(target: Rgb, reference: number): Rgb {
   return peak > PAINT_LIT_MAX ? [byte(rgb[0] * PAINT_LIT_MAX / peak), byte(rgb[1] * PAINT_LIT_MAX / peak), byte(rgb[2] * PAINT_LIT_MAX / peak)] : rgb;
 }
 
-/**
- * A white, grey or black object has no hue to shift, so a hue-matched recolour would take only its few tinted pixels
- * (a warm reflection, the floor at its edge). Instead the neutral surface is painted by its luma: the finish's lit
- * tone lands on the named colour (as that finish would show it, see `neutralFinishSwatch`), the shader's two-layer
- * branch keeps the shading and holds the gloss at its own level and the light's colour (`finishLayers`), pale tinted
- * parts take the colour by their own luma and saturated details keep theirs. A pale finish (white or cream under warm
- * light, `PALE_FINISH_FLOOR_LUMA`) is painted the same way, its lit half included, where the hue path would cut the
- * washed-out half out of the paint along a ragged chroma line. Returns undefined when the mark is neither mostly
- * neutral nor pale (the ordinary hue path decides), and null for an unlit black silhouette, which has no shading to
- * carry a colour.
- */
 /** The marked pixels' luma histogram away from the mark's border and its luma edges (see PALE_FINISH_EDGE_RADIUS). */
 function paleInteriorHistogram({ width, height, data: rgba }: FinishSample, subject: Uint8Array): Readonly<{ histogram: Float64Array; total: number }> {
   const inMark = (i: number) => subject[i] !== 0 && rgba[i * 4 + 3] !== 0;
@@ -537,6 +526,17 @@ function paleInteriorHistogram({ width, height, data: rgba }: FinishSample, subj
   return { histogram, total };
 }
 
+/**
+ * A white, grey or black object has no hue to shift, so a hue-matched recolour would take only its few tinted pixels
+ * (a warm reflection, the floor at its edge). Instead the neutral surface is painted by its luma: the finish's lit
+ * tone lands on the named colour (as that finish would show it, see `neutralFinishSwatch`), the shader's two-layer
+ * branch keeps the shading and holds the gloss at its own level and the light's colour (`finishLayers`), pale tinted
+ * parts take the colour by their own luma and saturated details keep theirs. A pale finish (white or cream under warm
+ * light, `PALE_FINISH_FLOOR_LUMA`) is painted the same way, its lit half included, where the hue path would cut the
+ * washed-out half out of the paint along a ragged chroma line. Returns undefined when the mark is neither mostly
+ * neutral nor pale (the ordinary hue path decides), and null for an unlit black silhouette, which has no shading to
+ * carry a colour.
+ */
 function prepareNeutralFinishRecolor(
   request: SubjectRecolorRequest,
   sample: FinishSample,
