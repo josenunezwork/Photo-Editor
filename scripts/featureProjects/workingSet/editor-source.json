@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0f4ae03db2f849e26066264ac5caefa9c4cf9641",
-  "editorRevision": "0f4ae03db2f849e26066264ac5caefa9c4cf9641",
+  "qualifiedBase": "d81baf6ad5f3929bf41150cfa20a57512c0f8d0b",
+  "editorRevision": "d81baf6ad5f3929bf41150cfa20a57512c0f8d0b",
   "files": [
     {
       "path": "index.html",
@@ -15286,8 +15286,8 @@
     },
     {
       "path": "src/ui/dialogs/ClearHistoryDialog.tsx",
-      "sha256": "cbf7ca45715266c731eb4edf9dce7d5ffc9565c65c52feaa67b521cbd7e9a766",
-      "bytes": 6080
+      "sha256": "80876220903abaec9e9f3fb70be93f503fbad76e59a9b0bea9b2141c1db271c7",
+      "bytes": 6133
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.copy.ts",
@@ -15296,8 +15296,8 @@
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.tsx",
-      "sha256": "1cb08678ceb55248281bcb187772810bc3735e067bc7e9e30a776b2cccee4e79",
-      "bytes": 7472
+      "sha256": "7fd5f5481bd5001eb31538f98f3616d4e4155eb047fb82edfa45454cf8677edc",
+      "bytes": 7290
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
@@ -15476,8 +15476,8 @@
     },
     {
       "path": "src/ui/dialogs/SavedSelectionDialog.tsx",
-      "sha256": "fcf40fd3f55d1741b355cc988626435e17fb99bbfac1eeb7d9aee55f40366adf",
-      "bytes": 27972
+      "sha256": "e0a2307db0b7eb1626b4342cbd590d08f463d6577584d7b8393b3b129bd62a08",
+      "bytes": 27881
     },
     {
       "path": "src/ui/dialogs/SavedSelectionLoadWorkflowHost.tsx",
