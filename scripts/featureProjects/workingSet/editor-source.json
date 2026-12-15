@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0653739655e4f486a243393ef418dbee99ced685",
-  "editorRevision": "0653739655e4f486a243393ef418dbee99ced685",
+  "qualifiedBase": "ed0fe8145682e005586f58f3de83149e1b43773f",
+  "editorRevision": "ed0fe8145682e005586f58f3de83149e1b43773f",
   "files": [
     {
       "path": "index.html",
@@ -17826,8 +17826,8 @@
     },
     {
       "path": "src/ui/projects/ExportDepartureConfirm.tsx",
-      "sha256": "71b8f7c4a4bb919193004cc8f4c9e7ce3d037f48b0805f4ff6ae2192f84894a2",
-      "bytes": 1647
+      "sha256": "25be32263c9e360ad0a84fe880dbf564bafd7b46f6331d8c66d86c47fac4ba32",
+      "bytes": 2138
     },
     {
       "path": "src/ui/projects/HotFolderPanel.tsx",
@@ -17866,8 +17866,8 @@
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
-      "sha256": "cdba4afbc4999849303b3587f86d00b3e445fb21bb721594026b329f7446c87a",
-      "bytes": 38722
+      "sha256": "d26ad3a4127157c547a69e8dec4da535f98522df05b6cf9e3c4b8fcadd713177",
+      "bytes": 39151
     },
     {
       "path": "src/ui/projects/ProjectCleanupNotice.tsx",
@@ -17941,8 +17941,8 @@
     },
     {
       "path": "src/ui/projects/ProjectGridViewControls.tsx",
-      "sha256": "a33d5a4589e4f9d147798039142bfb28c7a4eba9d40b7133db4c998134e1efbe",
-      "bytes": 3110
+      "sha256": "41a5911f334dbade4c660d289ccee7cf55451990d0cf0e9ed19bee92cc28d59f",
+      "bytes": 3407
     },
     {
       "path": "src/ui/projects/ProjectImportResultNotice.tsx",
@@ -17956,8 +17956,8 @@
     },
     {
       "path": "src/ui/projects/ProjectLifecycleArea.tsx",
-      "sha256": "f682add6d4aadca0a161e25097a1ea050e6ef2d824430467c3df3af195a73e92",
-      "bytes": 11795
+      "sha256": "3d72d201896413ebea73bcbc57e6e5c532d10f3cad5d80d16b2ed8ff263dfd44",
+      "bytes": 12291
     },
     {
       "path": "src/ui/projects/ProjectOpenSessionActions.tsx",
@@ -17996,8 +17996,8 @@
     },
     {
       "path": "src/ui/projects/ProjectQuickLook.tsx",
-      "sha256": "e8ebd7e0841bd7b3474e0f979c27b7daecd1bcfa7365941ac30b492f4e18a9e2",
-      "bytes": 10092
+      "sha256": "b67f3fa6c10810b24f68f72d22faca83ba935656350bfcebd24f4c4c95f896fa",
+      "bytes": 10078
     },
     {
       "path": "src/ui/projects/ProjectRejectRemovalResultDialog.tsx",
