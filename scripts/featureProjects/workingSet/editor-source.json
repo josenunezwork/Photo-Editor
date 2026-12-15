@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1aa51efe1b8b35dfef3637754a23d90d9831264e",
-  "editorRevision": "1aa51efe1b8b35dfef3637754a23d90d9831264e",
+  "qualifiedBase": "c4f9905aab06f5d460eb190d37a9599949c58596",
+  "editorRevision": "c4f9905aab06f5d460eb190d37a9599949c58596",
   "files": [
     {
       "path": "index.html",
@@ -12751,8 +12751,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageLayerProgramPanel.tsx",
-      "sha256": "863c2a80df8b692bf0e28f18c0b1f2cd87f867569323e305a14ef3fc0a2737f2",
-      "bytes": 22256
+      "sha256": "3a97450306b8fa8e3811a80fa5641824561ba4160565e80015bce38ddfe9f186",
+      "bytes": 22821
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageMethodCompatibility.tsx",
