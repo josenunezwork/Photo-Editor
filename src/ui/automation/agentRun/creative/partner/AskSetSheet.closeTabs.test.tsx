@@ -15,7 +15,8 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from '@/ui/canvas/hooks/useDocumentIO';
 import { TooltipProvider } from '@/ui/primitives';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
-import { ASK_SET_CLOSE_RETRY_WINDOW_MS, AskSetSheet, closeAskSetPreviewTabs, type AskSetOpenedTab } from './AskSetSheet';
+import { AskSetSheet } from './AskSetSheet';
+import { ASK_SET_CLOSE_RETRY_WINDOW_MS, ASK_SET_PREPARATION_GRACE_MS, closeAskSetPreviewTabs, type AskSetOpenedTab } from './askSetPreviewTabs';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 import type { KeptAskLook } from './askSetLook';
 
@@ -188,7 +189,7 @@ const look: KeptAskLook = { name: 'Warm look', sourceDocumentId: 'kept', sourceL
   operations: [{ kind: 'exposure', exposureMilliEv: 200 }], target: analysePhotoStatistics(new Uint8Array(8 * 8 * 4).fill(128))! };
 
 /** The sheet over the real tab lifecycle; only reading a photo from storage and drawing its preview are stand-ins. */
-function setupSheet(previewAskSetLook?: (document: Document) => Promise<unknown>) {
+function setupSheet(previewAskSetLook?: (document: Document) => Promise<unknown>, beforeOpen: (title: string) => Promise<void> = async () => {}) {
   const project: LibraryProject = { id: 'project', name: 'Spring', createdAt: 1, updatedAt: 1,
     documents: ['One', 'Two'].map(title => ({ id: title, title, addedAt: 1, width: 8, height: 8, layerCount: 1, thumbnail: null,
       source: { kind: 'snapshot', tileDocumentId: title } })) };
@@ -201,11 +202,13 @@ function setupSheet(previewAskSetLook?: (document: Document) => Promise<unknown>
   const { result } = renderHook(() => useDocumentLifecycle(ports));
   const actions = {
     openLibrarySnapshotInTab: async (_id: string, title: string) => {
+      await beforeOpen(title);
       const tabs = useDocumentTabsStore.getState();
       const parked = useEditorStore.getState().captureDocumentSession();
       useEditorStore.getState().setDocument(createBlankDocument(8, 8, title), { dirty: false });
+      const id = tabs.tabs.some(tab => tab.id === title) ? `${title} again` : title;
       tabs.publish([...tabs.tabs.map(tab => tab.id === tabs.activeTabId ? sessionTab(tab.id, parked) : tab),
-        sessionTab(title, useEditorStore.getState().captureDocumentSession())], title);
+        sessionTab(id, useEditorStore.getState().captureDocumentSession())], id);
       return { opened: true };
     },
     previewAskSetLook: previewAskSetLook ?? (async (document: Document) => ({ before: document, after: { ...document, layers: [...document.layers] },
@@ -213,10 +216,12 @@ function setupSheet(previewAskSetLook?: (document: Document) => Promise<unknown>
     switchDocumentTab: (id: string) => result.current.switchDocumentTab(id),
     closeDocumentTab: (id: string, observer?: (observation: DocumentTabTransitionObservation) => void) => result.current.closeDocumentTab(id, observer),
   } as unknown as CanvasActions;
-  const sheet = render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={vi.fn()} /></TooltipProvider>);
+  const onClose = vi.fn();
+  const open = () => render(<TooltipProvider><AskSetSheet look={look} actions={actions} onClose={onClose} /></TooltipProvider>);
+  const sheet = open();
   const tabIds = () => useDocumentTabsStore.getState().tabs.map(tab => tab.id);
   const ready = () => waitFor(() => expect(screen.getByRole('button', { name: COPY.keepCount(2) }).hasAttribute('disabled')).toBe(false));
-  return { sheet, ports, result, tabIds, ready };
+  return { sheet, open, onClose, actions, ports, result, tabIds, ready };
 }
 const pause = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
 
@@ -261,4 +266,131 @@ it('keeps a preview that was really edited and undone, with its redo step', asyn
   t.sheet.unmount();
   await waitFor(() => expect(t.tabIds()).toEqual(['source', 'One']));
   expect(useDocumentTabsStore.getState().tabs.find(tab => tab.id === 'One')?.session?.history.redoStack).toHaveLength(1);
+});
+
+it('closes a tab that only finishes opening after the sheet is gone', async () => {
+  let open = () => {};
+  const t = setupSheet(undefined, () => new Promise(resolve => { open = resolve; }));
+  await pause();
+  t.sheet.unmount();
+  await pause();
+  expect(t.tabIds()).toEqual(['source']);
+  await act(async () => { open(); });
+  await pause();
+  await waitFor(() => expect(t.tabIds()).toEqual(['source']));
+  expect(useEditorStore.getState().document?.name).toBe('Source');
+});
+
+const drawn = (document: Document) => ({ before: document, after: { ...document, layers: [...document.layers] }, url: 'data:image/png;base64,', plainUrl: '', operations: look.operations });
+async function keepBoth(t: ReturnType<typeof setupSheet>) {
+  vi.mocked(saveProjectEdit).mockResolvedValue(undefined as never);
+  await t.ready();
+  fireEvent.click(screen.getByRole('button', { name: COPY.keepCount(2) }));
+  await screen.findByRole('button', { name: COPY.close });
+  expect(screen.getByText(COPY.savedSummary(2, 2, 0))).toBeTruthy();
+}
+
+it('lets a second sheet keep every photo when the first was still preparing one', async () => {
+  let finish = () => {};
+  let first = true;
+  const t = setupSheet(document => first ? new Promise(resolve => { first = false; finish = () => resolve(null); }) : Promise.resolve(drawn(document)));
+  await waitFor(() => expect(t.tabIds()).toEqual(['source', 'One']));
+  t.sheet.unmount();
+  await pause();
+  t.open();
+  await pause();
+  await act(async () => { finish(); });
+  await keepBoth(t);
+  expect(useEditorStore.getState().document?.name).toBe('Source');
+});
+
+it('lets a second sheet keep every photo when the first was still saving one', async () => {
+  let refuseSave = () => {};
+  vi.mocked(saveProjectEdit).mockImplementation(() => new Promise((_resolve, reject) => { refuseSave = () => reject(new Error('stopped')); }));
+  const t = setupSheet();
+  await t.ready();
+  fireEvent.click(screen.getByRole('button', { name: COPY.keepCount(2) }));
+  await waitFor(() => expect(t.ports.tabOperationBusyRef.current).toBe(false));
+  await pause();
+  t.sheet.unmount();
+  t.open();
+  await pause();
+  await act(async () => { refuseSave(); });
+  await keepBoth(t);
+});
+
+it('hands a tab that opens very late to the sheet that is open by then', async () => {
+  let open = () => {};
+  let first = true;
+  const t = setupSheet(undefined, () => first ? new Promise(resolve => { first = false; open = resolve; }) : Promise.resolve());
+  await pause();
+  t.sheet.unmount();
+  const second = t.open();
+  await waitFor(() => expect(screen.getByRole('button', { name: COPY.keepCount(2) }).hasAttribute('disabled')).toBe(false), { timeout: ASK_SET_PREPARATION_GRACE_MS + 2_000 });
+  await act(async () => { open(); });
+  await pause();
+  expect(t.tabIds()).toEqual(['source', 'One', 'Two', 'One again']);
+  expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
+  second.unmount();
+  await waitFor(() => expect(t.tabIds()).toEqual(['source']));
+});
+
+it('closes previews after a bounded wait when a preparation never ends, and leaves a person who moved on alone', async () => {
+  let finish = () => {};
+  const t = setupSheet(document => document.name === 'One' ? Promise.resolve(drawn(document)) : new Promise(resolve => { finish = () => resolve(null); }));
+  await waitFor(() => expect(t.tabIds()).toEqual(['source', 'One', 'Two']));
+  const mine = createBlankDocument(8, 8, 'Mine');
+  const state = useDocumentTabsStore.getState();
+  state.publish([...state.tabs, sessionTab('mine', { ...state.tabs[0]!.session!, document: mine })], state.activeTabId!);
+  t.sheet.unmount();
+  await act(() => t.result.current.switchDocumentTab('mine'));
+  await waitFor(() => expect(t.tabIds()).toEqual(['source', 'mine']), { timeout: ASK_SET_PREPARATION_GRACE_MS + 2_000 });
+  expect(useDocumentTabsStore.getState().activeTabId).toBe('mine');
+  await act(async () => { finish(); });
+  await pause();
+  expect(useDocumentTabsStore.getState().activeTabId).toBe('mine');
+  expect(useEditorStore.getState().document).toBe(mine);
+});
+
+it('leaves open a preview the person went to after the sheet was gone', async () => {
+  let finish = () => {};
+  const t = setupSheet(document => document.name === 'One' ? Promise.resolve(drawn(document)) : new Promise(resolve => { finish = () => resolve(null); }));
+  await waitFor(() => expect(t.tabIds()).toEqual(['source', 'One', 'Two']));
+  t.sheet.unmount();
+  await act(() => t.result.current.switchDocumentTab('One'));
+  await act(async () => { finish(); });
+  await waitFor(() => expect(t.tabIds()).toEqual(['source', 'One']));
+  expect(useDocumentTabsStore.getState().activeTabId).toBe('One');
+});
+
+it('a double click on Keep keeps the photos: its second click reaches neither Stop nor Done', async () => {
+  vi.mocked(saveProjectEdit).mockResolvedValue(undefined as never);
+  const t = setupSheet();
+  await t.ready();
+  const button = screen.getByRole('button', { name: COPY.keepCount(2) });
+  button.focus();
+  fireEvent.click(button, { detail: 1 });
+  expect(button.textContent).toBe(COPY.stop);
+  fireEvent.click(button, { detail: 2 });
+  expect(button.textContent).toBe(COPY.stop);
+  await waitFor(() => expect(button.textContent).toBe(COPY.close));
+  expect(screen.getByText(COPY.savedSummary(2, 2, 0))).toBeTruthy();
+  expect(window.document.activeElement).toBe(button);
+  fireEvent.click(button, { detail: 2 });
+  expect(t.onClose).not.toHaveBeenCalled();
+  fireEvent.click(button, { detail: 1 });
+  expect(t.onClose).toHaveBeenCalledTimes(1);
+});
+
+it.each([['a click', 1], ['the keyboard', 0]])('a deliberate Stop by %s right after Keep stops at once; a held Enter does not press it', async (_label, detail) => {
+  const t = setupSheet();
+  await t.ready();
+  const button = screen.getByRole('button', { name: COPY.keepCount(2) });
+  fireEvent.click(button, { detail });
+  expect(button.textContent).toBe(COPY.stop);
+  expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+  fireEvent.click(button, { detail });
+  expect(button.textContent).toBe(COPY.stopping);
+  await waitFor(() => expect(button.textContent).toBe(COPY.close));
 });

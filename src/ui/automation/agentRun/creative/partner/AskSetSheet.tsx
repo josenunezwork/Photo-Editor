@@ -10,97 +10,23 @@ import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { openAskSetProjectPhoto } from './askSetProject';
 import { initialAskSetScope } from './askSetProjectScope';
 import type { SnapshotFidelity } from '@/lib/library/types';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import { Switch } from '@/ui/primitives/Switch';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import type { HistoryState } from '@/state/history';
 import { commandPublishedForDocument, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 import { applyAskSet, reconcileAskSetSelection, type AskSetMode, type AskSetOutcome, type AskSetTarget, type KeptAskLook } from './askSetLook';
+import { createAskSetPreviewTabs } from './askSetPreviewTabs';
 import { saveAskSetRecipe } from './askSetRecipe';
 
 /** Shown on a photo with no preview: it is never ticked, counted or run. */
 export const ASK_SET_LEFT_OUT = 'Preview failed, so this photo is left out.';
-
-/** What a preview tab held when the sheet opened it: closing is allowed only while it still holds exactly this. */
-export interface AskSetOpenedTab {
-  readonly document: Document;
-  readonly history: HistoryState | undefined;
-}
-
-/** How long an unmounted sheet keeps retrying closes another tab operation refused as busy. */
-export const ASK_SET_CLOSE_RETRY_WINDOW_MS = 10_000;
-const ASK_SET_CLOSE_RETRY_PAUSE_MS = 100;
-
-/** The document and History a tab holds now (the live editor for the active tab), or null when it is gone. */
-export function askSetTabSession(tabId: string): AskSetOpenedTab | null {
-  const tabs = useDocumentTabsStore.getState();
-  const tab = tabs.tabs.find(item => item.id === tabId);
-  if (!tab) return null;
-  if (tabId === tabs.activeTabId) {
-    const editor = useEditorStore.getState();
-    return editor.document ? { document: editor.document, history: editor.history } : null;
-  }
-  return tab.session?.document ? { document: tab.session.document, history: tab.session.history } : null;
-}
-
-function sameStack(a: readonly unknown[], b: readonly unknown[]) {
-  return a.length === b.length && a.every((entry, index) => entry === b[index]);
-}
-
-/** True while the tab holds the opened document and no undo or redo entry was made after opening. */
-function stillAsOpened(tabId: string, opened: AskSetOpenedTab) {
-  const current = askSetTabSession(tabId);
-  if (!current || current.document !== opened.document) return false;
-  if (current.history === opened.history) return true;
-  if (!current.history || !opened.history) return false;
-  return sameStack(current.history.undoStack, opened.history.undoStack) && sameStack(current.history.redoStack, opened.history.redoStack);
-}
-
-/** Resolves once no tab operation is published as busy, then after a short pause, or at the deadline. */
-function waitForTabsToSettle(deadline: number) {
-  return new Promise<void>(resolve => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let unsubscribe = () => {};
-    const pause = () => {
-      unsubscribe();
-      clearTimeout(timer);
-      timer = setTimeout(resolve, Math.max(0, Math.min(ASK_SET_CLOSE_RETRY_PAUSE_MS, deadline - Date.now())));
-    };
-    if (!useDocumentTabsStore.getState().busy) { pause(); return; }
-    unsubscribe = useDocumentTabsStore.subscribe(state => { if (!state.busy) pause(); });
-    timer = setTimeout(() => { unsubscribe(); resolve(); }, Math.max(0, deadline - Date.now()));
-  });
-}
-
-/**
- * Closes the preview tabs the sheet itself opened, one at a time (closes refuse while another is in flight).
- * A tab is skipped when it is gone or no longer holds exactly what the sheet opened (kept, edited, or edited and
- * undone). A close refused as busy is retried once the other tab operation settles, for a bounded time; the
- * check above runs again before every attempt.
- */
-export async function closeAskSetPreviewTabs(opened: ReadonlyMap<string, AskSetOpenedTab>, actions: CanvasActions) {
-  const deadline = Date.now() + ASK_SET_CLOSE_RETRY_WINDOW_MS;
-  for (const [tabId, openedTab] of opened) {
-    for (;;) {
-      if (!stillAsOpened(tabId, openedTab)) break;
-      let busy = false as boolean;
-      try {
-        await actions.closeDocumentTab(tabId, observation => {
-          if (observation.phase === 'settled') busy = observation.outcome.disposition === 'refused' && observation.outcome.code === 'busy';
-        });
-      } catch { break; /* A tab that refuses to close stays open for the person. */ }
-      if (!busy || Date.now() >= deadline) break;
-      await waitForTabsToSettle(deadline);
-    }
-  }
-}
 
 /** Ask's composer when it is on screen and can take focus; the sheet hands focus back to it on close. */
 export function askComposerForFocus(): HTMLElement | null {
@@ -120,6 +46,11 @@ function returnFocusToComposerIfUnclaimed() {
       && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
     if (!claimed) askComposerForFocus()?.focus();
   });
+}
+
+/** A held Enter presses a button again and again. */
+function ignoreHeldEnter(event: KeyboardEvent) {
+  if (event.repeat && event.key === 'Enter') event.preventDefault();
 }
 
 export interface AskSetSheetProps {
@@ -159,38 +90,31 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   actionsRef.current = actions;
   const busyRef = useRef(false);
   const knownTargets = useRef<ReadonlySet<string>>(new Set());
-  // Preview tabs this sheet opened (tab id -> the document and History it opened with); a tab already open before stays out.
-  const openedBySheet = useRef(new Map<string, AskSetOpenedTab>());
-  // Every preparation and run this sheet started. An aborted one still finishes the photo in hand, then switches back to
-  // the starting tab; closing before that is refused (the photo is held) or leaves the person on another tab.
-  const work = useRef<Promise<unknown>>(Promise.resolve());
-  useEffect(() => () => {
-    run.current?.abort();
-    const opened = openedBySheet.current;
-    openedBySheet.current = new Map();
-    void work.current.then(async () => {
-      if (!opened.size) return;
-      await closeAskSetPreviewTabs(opened, actionsRef.current);
-      returnFocusToComposerIfUnclaimed();
-    });
-  }, []);
+  const [previewTabs] = useState(() => createAskSetPreviewTabs(() => actionsRef.current));
+  useEffect(() => {
+    previewTabs.mount();
+    return () => {
+      run.current?.abort();
+      previewTabs.leave(returnFocusToComposerIfUnclaimed);
+    };
+  }, [previewTabs]);
   useEffect(() => {
     const abort = new AbortController();
-    // Held for the whole preparation: a tab that finishes opening after the sheet is gone still joins the tabs to close.
-    const openedTabs = openedBySheet.current;
     setPreparing(true); setOutcomes(null);
-    const tabs = useDocumentTabsStore.getState();
-    const live = useEditorStore.getState().document;
-    const projectSnapshot = useLibraryStore.getState().projects.find(item => item.id === projectId);
-    const selectedIds = new Set(projectId ? projectPhotoSelection(projectId) : []);
-    const documents = scope === 'tabs' ? tabs.tabs.flatMap(tab => {
-      const document = tab.id === tabs.activeTabId ? live : tab.session?.document;
-      return document && document.id !== look.sourceDocumentId ? [{ id: tab.id, name: tab.title, document }] : [];
-    }) : [];
-    const sourceRefId = getProjectDocumentLink(look.sourceDocumentId)?.refId;
-    const refs = scope !== 'tabs' ? projectSnapshot?.documents.filter(ref => ref.id !== sourceRefId && (scope === 'project' || selectedIds.has(ref.id))) ?? [] : [];
     setTargets([]);
     const preparation = (async () => {
+      await previewTabs.start();
+      if (abort.signal.aborted) return;
+      const tabs = useDocumentTabsStore.getState();
+      const live = useEditorStore.getState().document;
+      const projectSnapshot = useLibraryStore.getState().projects.find(item => item.id === projectId);
+      const selectedIds = new Set(projectId ? projectPhotoSelection(projectId) : []);
+      const documents = scope === 'tabs' ? tabs.tabs.flatMap(tab => {
+        const document = tab.id === tabs.activeTabId ? live : tab.session?.document;
+        return document && document.id !== look.sourceDocumentId ? [{ id: tab.id, name: tab.title, document }] : [];
+      }) : [];
+      const sourceRefId = getProjectDocumentLink(look.sourceDocumentId)?.refId;
+      const refs = scope !== 'tabs' ? projectSnapshot?.documents.filter(ref => ref.id !== sourceRefId && (scope === 'project' || selectedIds.has(ref.id))) ?? [] : [];
       const prepared: AskSetTarget[] = [];
       try {
         try { await actionsRef.current.prepareAskSetPaging?.(); } catch { /* Native tab admission reports unavailable paging per photo. */ }
@@ -199,11 +123,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           if (abort.signal.aborted) return;
           let target: AskSetTarget;
           try {
-            const tabsBefore = new Set(useDocumentTabsStore.getState().tabs.map(tab => tab.id));
-            const item = entry.document ? { ...entry, document: entry.document } : await openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current);
-            if (!entry.document && !tabsBefore.has(item.id)) {
-              openedTabs.set(item.id, { document: item.document, history: askSetTabSession(item.id)?.history });
-            }
+            const item = entry.document ? { ...entry, document: entry.document }
+              : await previewTabs.open(() => openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current));
             if (abort.signal.aborted) return;
             const briefRules = mapProjectBriefRules(projectSnapshot?.brief);
             if (briefRules.protectLabelColours || briefRules.protectWhiteBackground) throw new Error(briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked : ASK_PROJECT_COPY.whiteBlocked);
@@ -224,27 +145,25 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
         knownTargets.current = new Set(ids);
         setSelected(current => reconcileAskSetSelection(ids, known, current));
       } finally {
-        if (scope !== 'tabs' && tabs.activeTabId && useDocumentTabsStore.getState().tabs.some(tab => tab.id === tabs.activeTabId)) {
-          try { await actionsRef.current.switchDocumentTab(tabs.activeTabId); } catch { /* Opened previews remain available in their tabs. */ }
-        }
+        // Once the sheet is gone, leaving it goes back instead, in its turn.
+        if (!abort.signal.aborted) await previewTabs.returnHome();
         if (!abort.signal.aborted) { setPreparedKey(`${scope}:${mode}:${refresh}`); setPreparing(false); }
       }
     })();
-    work.current = Promise.allSettled([work.current, preparation]);
+    previewTabs.trackPreparation(preparation);
     return () => abort.abort();
-  }, [look, mode, refresh, scope, projectId]);
+  }, [look, mode, previewTabs, refresh, scope, projectId]);
 
   const apply = async () => {
     if (busyRef.current || !ready || adding || outcomes) return;
     busyRef.current = true; setRunning(true); setStopped(false);
     const controller = new AbortController();
     run.current = controller;
-    const sourceTab = useDocumentTabsStore.getState().activeTabId;
     try {
       const result = await applyAskSet(look, keepTargets, controller.signal, {
         switchTo: async id => {
           if (!useDocumentTabsStore.getState().tabs.some(tab => tab.id === id)) throw new Error(COPY.missing);
-          await actionsRef.current.switchDocumentTab(id);
+          await previewTabs.switchTo(id);
           if (useDocumentTabsStore.getState().activeTabId !== id) throw new Error(COPY.loadFailed);
         },
         current: () => useEditorStore.getState().document,
@@ -286,9 +205,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       });
       setOutcomes(result);
     } finally {
-      try {
-        if (sourceTab && useDocumentTabsStore.getState().tabs.some(tab => tab.id === sourceTab)) await actionsRef.current.switchDocumentTab(sourceTab);
-      } catch { /* Applied documents remain reviewable if the original tab cannot be restored. */ }
+      await previewTabs.returnHome();
       run.current = null; busyRef.current = false; setRunning(false); setStopping(null);
     }
   };
@@ -329,12 +246,13 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
       <p role="status" className="mr-auto text-[12px] text-secondary">{running ? stopping ? COPY.stoppingAfter(stopping.name) : COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
         : outcomes ? summary : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
-      {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps. */}
+      {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps.
+          The rest of the press that swapped it (the second click of a double click, a held Enter) must not act on the new label. */}
       {running ? <button className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={stopping ? true : undefined}
-          onClick={stop}>{stopping ? COPY.stopping : COPY.stop}</button>
-        : outcomes ? <button className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button>
+          onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) stop(); }}>{stopping ? COPY.stopping : COPY.stop}</button>
+        : outcomes ? <button className={ASK_CONTROL_CLASS} onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) onClose(); }}>{COPY.close}</button>
         : <button className={`${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
-          onClick={() => { if (!adding) work.current = Promise.allSettled([work.current, apply()]); }}>{COPY.keepCount(previewCount)}</button>}
+          onKeyDown={ignoreHeldEnter} onClick={() => { if (!adding) previewTabs.trackRun(apply()); }}>{COPY.keepCount(previewCount)}</button>}
     </>}>
     <div className="grid gap-4" data-ask-set-sheet="true">
       <p className="text-[13px] text-primary">{COPY.lookLabel}: {look.name}</p>
