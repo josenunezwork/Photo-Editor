@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
@@ -58,7 +59,7 @@ it('ask send history: sent to A, then B refused: says nothing this time, earlier
   render(<RecordedAskModelCard automation={automation()} contexts={contexts} documentId="d1" onDecided={() => undefined} raster={null} />);
   await clickSend();
   expect(body()).toMatch(/Sent to CLI-A\..*save without sending again/u);
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'other' } });
+  chooseSelectOption(screen.getByRole('combobox'), /CLI-B/u);
   state.result = { status: 'refused', turns: 0, reason: 'consent-required' };
   await clickSend(2);
   expect(body()).toMatch(/Nothing was sent this time\. Earlier: Sent to CLI-A\./u);
@@ -140,7 +141,10 @@ it('ask send history: after a decide send left, the card switching from decide t
   render(<RecordedAutomationSheet contexts={contexts} documentId="d1" initialSteps={sheetAutomationSteps(1)} onClose={() => undefined} raster={null} />);
   await clickSend();
   expect(body()).toMatch(/Sent to CLI-A\./u);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Where: Brighten the product' }), { target: { value: '1' } });
+  const where = screen.getByRole('combobox', { name: 'Where: Brighten the product' });
+  act(() => { where.focus(); });
+  fireEvent.keyDown(where, { key: 'Enter' });
+  fireEvent.click(screen.getAllByRole('option')[1]!);
   // rec-sheetflow F7: one card stays mounted across decide → check (no second card, no link to open one).
   await screen.findByRole('heading', { name: RECORDED_CHECK_COPY.title });
   expect(screen.queryByRole('button', { name: RECORDED_CHECK_COPY.open })).toBeNull();
@@ -159,7 +163,7 @@ it('ask send history: while a send is in flight the guide, steps and name of wha
   await waitFor(() => expect(state.calls).toBe(1));
   const guide = screen.getByPlaceholderText(RECORDED_SHEET_COPY.guidePlaceholder) as HTMLTextAreaElement;
   await waitFor(() => expect(guide.disabled).toBe(true));
-  expect((screen.getByRole('combobox', { name: 'Where: Brighten the product' }) as HTMLSelectElement).disabled).toBe(true);
+  expect(screen.getByRole('combobox', { name: 'Where: Brighten the product' }).getAttribute('aria-disabled')).toBe('true');
   expect((screen.getByRole('button', { name: RECORDED_SHEET_COPY.deleteStep + ': Brighten the product' }) as HTMLButtonElement).disabled).toBe(true);
   expect(body()).toContain(RECORDED_SHEET_COPY.lockedWhileSending);
   release();

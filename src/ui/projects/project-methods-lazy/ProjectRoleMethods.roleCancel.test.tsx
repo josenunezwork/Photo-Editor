@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_RUN_AUTOMATION_COPY as RUN_COPY } from '@/ui/projects/recorded-lazy/projectRunAutomationCopy';
@@ -59,9 +60,7 @@ const project = {
 
 async function start() {
   render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
-  const select = await screen.findByRole('combobox');
-  await waitFor(() => expect(within(select).getAllByRole('option').length).toBe(2));
-  fireEvent.change(select, { target: { value: 'm1' } });
+  chooseSelectOption(await screen.findByRole('combobox'), method.program.name);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Checkbox } from '@/ui/primitives';
+import { Checkbox, Select } from '@/ui/primitives';
 import { ChevronRight, CircleCheck, CirclePause, Download, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, SquareArrowOutUpRight, TriangleAlert, Type, User, X, type LucideIcon } from 'lucide-react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -189,6 +189,13 @@ function throttledUpdate(apply: () => void, ms = 150) {
 }
 
 const filename = (title: string) => title.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80) || 'Photo';
+
+/** A value no saved method id can equal, so the disabled prompt row never collides with a real method. */
+const emptyMethodValue = (ids: readonly string[]) => {
+  let value = '__choose-method__';
+  while (ids.includes(value)) value += '_';
+  return value;
+};
 
 export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAutomationId, readSource, onOpenInAsk, onOpenInEditor }: {
   readonly project: LibraryProject;
@@ -561,13 +568,23 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <button className={BUTTON} type="button" disabled={busy} onClick={() => chooseProgram(entry.roleProgram, null)}>{entry.roleProgram.name}</button>
       </li>)}</ul>
     </div> : null}
-    {savedMethods.length ? <label className="grid gap-1 text-xs text-secondary">{COPY.selectMethod}
-      <select value={method?.methodId ?? ''} disabled={busy} className={BUTTON}
-        onChange={event => { const next = savedMethods.find(item => item.methodId === event.target.value); if (next) chooseMethod(next); }}>
-        <option value="" disabled>{COPY.selectMethod}</option>
-        {savedMethods.map(item => <option key={item.methodId} value={item.methodId}>{COPY.method(item.program.name, item.version)}</option>)}
-      </select>
-    </label> : null}
+    {savedMethods.length ? (() => {
+      const placeholderValue = emptyMethodValue(savedMethods.map(item => item.methodId));
+      return <div className="grid gap-1 text-xs text-secondary">
+        <span>{COPY.selectMethod}</span>
+        <Select
+          className="h-8 w-full text-xs [&>span]:truncate [&>svg]:shrink-0"
+          disabled={busy}
+          label={COPY.selectMethod}
+          onChange={value => { const next = savedMethods.find(item => item.methodId === value); if (next) chooseMethod(next); }}
+          options={[
+            { value: placeholderValue, label: COPY.selectMethod, disabled: true },
+            ...savedMethods.map(item => ({ value: item.methodId, label: COPY.method(item.program.name, item.version) })),
+          ]}
+          value={method?.methodId ?? placeholderValue}
+        />
+      </div>;
+    })() : null}
     {program || method ? <div className="mx-auto w-full max-w-xl"><StepRailV1 icons={RUN_RAIL_ICONS} label={PROJECT_RUN_RAIL_COPY.label} stages={projectRunRailV1({
       samples: program ? 'picking' : 'approved', checked: rows.length,
       left: roleRun !== null ? Math.max(0, roleRun - rows.length) : rows.length ? Math.max(0, targets.length - rows.length) : 0,

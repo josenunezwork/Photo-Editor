@@ -63,7 +63,8 @@ afterEach(() => { cleanup(); sent.compile.length = 0; sent.steer.length = 0; });
 it('web: the check card offers the stored-key provider and sends through it only on Send', async () => {
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps()} onClose={() => undefined} raster={null} />);
   fireEvent.click(screen.getByRole('button', { name: RECORDED_CHECK_COPY.open }));
-  expect(await screen.findByRole('option', { name: /your own key/u })).toBeTruthy();
+  const recipient = await screen.findByRole('combobox', { name: 'Send to' });
+  await waitFor(() => expect(recipient.textContent).toMatch(/your own key/u));
   const send = await screen.findByRole('button', { name: 'Send' });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   expect(sent.compile).toHaveLength(0);

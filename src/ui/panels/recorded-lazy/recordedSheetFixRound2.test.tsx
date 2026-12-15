@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
 import { sampleRecordedAutomationJson } from '@/lib/automation/recorded/recordedAutomationFixtures';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
@@ -69,7 +70,7 @@ it('B: after sending to CLI-A, choosing CLI-B must not say it was sent to CLI-B'
   render(<RecordedAskModelCard automation={automation()} contexts={new Map()} documentId="d1" onDecided={() => undefined} raster={null} />);
   await clickSend();
   expect(document.body.textContent).toMatch(/Sent to CLI-A\./u);
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'other' } });
+  chooseSelectOption(screen.getByRole('combobox'), /CLI-B/u);
   expect(document.body.textContent).not.toMatch(/Sent to CLI-B\./u);
 });
 
@@ -86,7 +87,7 @@ it('B2: the steer card names the recipient actually sent to, and says when the c
   render(<RecordedSteerAskCard automation={automation()} documentId="d1" onKeep={() => undefined} phrases={['make it pop']} />);
   await clickSend();
   expect(document.body.textContent).toMatch(/Sent to CLI-A\./u);
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'other' } });
+  chooseSelectOption(screen.getByRole('combobox'), /CLI-B/u);
   expect(document.body.textContent).not.toMatch(/Sent to CLI-B\./u);
   expect(document.body.textContent).toMatch(/no longer matches/u);
 });

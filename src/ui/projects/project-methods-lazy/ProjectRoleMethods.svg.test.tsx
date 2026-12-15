@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
 import type { LibraryProject } from '@/lib/library/types';
 
@@ -45,9 +46,7 @@ const project = {
 
 async function runReview() {
   render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
-  const select = await screen.findByRole('combobox');
-  await waitFor(() => expect(within(select).getAllByRole('option').length).toBe(2));
-  fireEvent.change(select, { target: { value: 'm1' } });
+  chooseSelectOption(await screen.findByRole('combobox'), method.program.name);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await screen.findByText(COPY.summary(2, 1));
 }
@@ -73,9 +72,7 @@ describe('Run Automation glyphs', () => {
 
   it('shows the three-slot glyph on the sample step', async () => {
     render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
-    const select = await screen.findByRole('combobox');
-    await waitFor(() => expect(within(select).getAllByRole('option').length).toBe(2));
-    fireEvent.change(select, { target: { value: 'm1' } });
+    chooseSelectOption(await screen.findByRole('combobox'), method.program.name);
     fireEvent.click(screen.getByRole('button', { name: COPY.replace }));
     // rec-rundesign: the legend shows a short label; the full sentence stays its screen-reader text and tooltip.
     const legend = (await screen.findByText(COPY.samples)).closest('legend')!;

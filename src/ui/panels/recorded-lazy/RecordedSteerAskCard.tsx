@@ -31,6 +31,7 @@ import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { isDesktopAccountsHost, OPEN_SETTINGS_EVENT } from '@/ui/dialogs/accounts/settingsEntry';
 import { AskMark } from '@/ui/primitives/AskMark';
+import { Select } from '@/ui/primitives/Select';
 
 const SMALL_BUTTON = 'focus-ring rounded border border-border bg-input px-2 py-0.5 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
 /** Send is an Ask card's one action: filled in the Ask hue, with its glyph. */
@@ -355,17 +356,17 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
       {sources && sources.length > 0 ? (
         <>
           <div className="flex min-w-0 items-center gap-1.5">
-            <label className="flex min-w-0 flex-1 items-center gap-1 rounded border border-border bg-input pl-1.5 text-[11px] text-secondary">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-secondary">
               <AskRecipientBadgeV1 label={RECORDED_ASK_SEND_COPY.recipientLabel} quiet />
-              <select
-                className="focus-ring block w-full min-w-0 max-w-full truncate bg-transparent px-1 py-1 text-[11px] text-primary outline-none"
+              <Select
+                className="w-full min-w-0 flex-1 text-[11px] [&>span]:truncate [&>svg]:shrink-0"
                 disabled={busy}
-                onChange={(event) => setSourceId(event.currentTarget.value)}
+                label={RECORDED_ASK_SEND_COPY.recipientLabel}
+                onChange={setSourceId}
+                options={sources.map((entry) => ({ label: askRecipientLabelV1(entry), value: entry.id }))}
                 value={sourceId ?? ''}
-              >
-                {sources.map((entry) => <option key={entry.id} value={entry.id}>{askRecipientLabelV1(entry)}</option>)}
-              </select>
-            </label>
+              />
+            </div>
             {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
             {/* In the sheet it is named apart from the places card's Send, which the one "Ask a model" opens beside it. */}
             <button aria-label={sendLabel && !busy ? sendLabel : undefined} className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt} onClick={send} ref={focus.sendRef} type="button">

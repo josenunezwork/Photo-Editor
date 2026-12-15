@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Run Automation… picks a saved method only when it was saved from this exact automation (r2-rux HIGH-1), and still
 // opens the automation when the project's method store reads as null or fails (r2-rux LOW-1).
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { RECORDED_AUTOMATIONS_STORAGE_KEY } from '@/lib/automation/recorded/recordedAutomationStorage';
@@ -50,32 +50,47 @@ function open(goal: string, saved: readonly RecordedAutomationV1[]) {
 const settle = () => new Promise(resolve => setTimeout(resolve, 50));
 
 describe('Run Automation… matches saved methods by the automation itself', () => {
+  const optionCount = (select: HTMLElement) => {
+    const proto = Element.prototype as unknown as Record<string, unknown>;
+    proto.hasPointerCapture ??= () => false;
+    proto.setPointerCapture ??= () => undefined;
+    proto.releasePointerCapture ??= () => undefined;
+    proto.scrollIntoView ??= () => undefined;
+    act(() => { select.focus(); });
+    fireEvent.keyDown(select, { key: 'Enter' });
+    const count = screen.getAllByRole('option').length;
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    return count;
+  };
+
   it('does not open a method saved from a different automation, and keeps this automation reachable', async () => {
     store.read = storeWith(savedFrom(brightenA, 'mA'));
     open('Darken B', [darkenB]);
-    const select = await screen.findByRole('combobox') as HTMLSelectElement;
-    await waitFor(() => expect(select.querySelectorAll('option').length).toBe(2));
+    const select = await screen.findByRole('combobox');
+    await waitFor(() => expect(optionCount(select)).toBe(2));
     await settle();
-    expect(select.value).toBe('');
+    expect(select.textContent).toBe(COPY.selectMethod);
     expect(screen.getByText(COPY.samples)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Darken B' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('opens the method saved from this automation, with its button still shown', async () => {
-    store.read = storeWith(savedFrom(darkenB, 'mB'));
+    const savedB = savedFrom(darkenB, 'mB');
+    store.read = storeWith(savedB);
     open('Darken B', [darkenB]);
-    const select = await screen.findByRole('combobox') as HTMLSelectElement;
-    await waitFor(() => expect(select.value).toBe('mB'));
+    const select = await screen.findByRole('combobox');
+    await waitFor(() => expect(select.textContent).toBe(COPY.method(savedB.program.name, savedB.version)));
     expect(screen.queryByText(COPY.samples)).toBeNull();
     expect(screen.getByRole('button', { name: 'Darken B' }).getAttribute('aria-pressed')).toBe('false');
   });
 
   it('picks this automation\'s method when another automation\'s method is also saved', async () => {
-    store.read = storeWith(savedFrom(brightenA, 'mA'), savedFrom(darkenB, 'mB'));
+    const savedB = savedFrom(darkenB, 'mB');
+    store.read = storeWith(savedFrom(brightenA, 'mA'), savedB);
     open('Darken B', [darkenB]);
-    const select = await screen.findByRole('combobox') as HTMLSelectElement;
-    await waitFor(() => expect(select.value).toBe('mB'));
-    expect(select.querySelectorAll('option').length).toBe(3);
+    const select = await screen.findByRole('combobox');
+    await waitFor(() => expect(select.textContent).toBe(COPY.method(savedB.program.name, savedB.version)));
+    expect(optionCount(select)).toBe(3);
   });
 });
 

@@ -86,7 +86,7 @@ it('removing the understood chip of a mixed phrase keeps the product guard', asy
   fireEvent.click(send);
   await waitFor(() => expect(document.body.textContent).toMatch(/model/iu));
   await new Promise((r) => setTimeout(r, 50));
-  const where = screen.getByRole('combobox', { name: 'Where: Brighten the background' }) as HTMLSelectElement;
-  console.info('[rec-askone r4] after removal: selected=' + where.options[where.selectedIndex]!.textContent + ' marked=' + String(document.body.textContent!.includes(RECORDED_CHECK_COPY.againstGuide)));
-  expect(where.options[where.selectedIndex]!.textContent).not.toMatch(/whole photo/iu);
+  const where = screen.getByRole('combobox', { name: 'Where: Brighten the background' });
+  console.info('[rec-askone r4] after removal: selected=' + where.textContent + ' marked=' + String(document.body.textContent!.includes(RECORDED_CHECK_COPY.againstGuide)));
+  expect(where.textContent).not.toMatch(/whole photo/iu);
 });

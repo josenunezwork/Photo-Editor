@@ -65,10 +65,13 @@ it('card: full-width select with Send beside it, no retry line, elapsed seconds 
   const select = await screen.findByRole('combobox');
   expect(select.className).toMatch(/\bw-full\b/u);
   // rec-sheetdesign: the recipient and Send share one row; the select fills what Send leaves.
-  expect(select.closest('label')?.className ?? '').toMatch(/\bflex-1\b/u);
-  expect(select.closest('label')?.parentElement?.querySelector('button')?.textContent).toBe('Send');
+  expect(select.parentElement?.className ?? '').toMatch(/\bflex-1\b/u);
+  expect(select.parentElement?.parentElement?.querySelectorAll('button')[1]?.textContent).toBe('Send');
+  act(() => { select.focus(); });
+  fireEvent.keyDown(select, { key: 'Enter' });
   expect(screen.getByRole('option', { name: 'Claude Code (your sign-in)' })).toBeTruthy();
   expect(screen.getByRole('option', { name: 'Ollama (stays on this Mac)' })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
   expect(screen.queryByText(/Up to 2 replies/u)).toBeNull();
   const send = screen.getByRole('button', { name: 'Send' });
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));

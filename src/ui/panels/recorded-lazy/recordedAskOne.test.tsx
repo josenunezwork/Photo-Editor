@@ -160,8 +160,8 @@ it('finding 3: a decide answer against the guide is not applied; the step stays 
   await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
   await screen.findByText(RECORDED_CHECK_COPY.againstGuide);
-  const where = screen.getByRole('combobox', { name: 'Where: Brighten the background' }) as HTMLSelectElement;
-  expect(where.options[where.selectedIndex]!.textContent).not.toMatch(/whole photo/iu);
+  const where = screen.getByRole('combobox', { name: 'Where: Brighten the background' });
+  expect(where.textContent).not.toMatch(/whole photo/iu);
   expect(document.querySelector('[data-step-status="needs-decision"]')).not.toBeNull();
 });
 
