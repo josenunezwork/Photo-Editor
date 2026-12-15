@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c27f70968e8a246e108032faad277d4055d3e175",
-  "editorRevision": "c27f70968e8a246e108032faad277d4055d3e175",
+  "qualifiedBase": "a90bbcda771af89c342053614dc370e5ffc4576d",
+  "editorRevision": "a90bbcda771af89c342053614dc370e5ffc4576d",
   "files": [
     {
       "path": "index.html",
@@ -16586,8 +16586,8 @@
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
-      "sha256": "0142271f152fb9adca514b51d7045fda4739d0c0a302e257fefc3c303a15e4b3",
-      "bytes": 37454
+      "sha256": "ff8a976deba78a8c049a2ec2a79d62d92ed5a236bbd69c409a7dc288628740eb",
+      "bytes": 38489
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
