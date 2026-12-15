@@ -699,6 +699,10 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts',
   'src/lib/automation/recorded/useRecordedReplayDraft.ts',
   'src/lib/automation/recorded/recordedRoleAtlas.ts',
+  // Beside recordedRoleAtlas (it imports that statically; the atlas loads it back with import(), so no cycle) and
+  // useRecordedReplayDraft, its static importer. RecordedAutomationHost (history-recipe-recorder) reaches it only through
+  // import(), an edge to this chunk and never back: pinned in history-recipe-recorder it would have a static edge here.
+  'src/lib/automation/recorded/recordedBackdrop.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
   'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
   // The project batch run calls the try-on renderer (useRecordedReplayDraft) and must stay beside it: in

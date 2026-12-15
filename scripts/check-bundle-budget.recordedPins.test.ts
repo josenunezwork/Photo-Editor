@@ -23,4 +23,12 @@ describe('recorded automation chunk pins', () => {
   it('keeps replay planning with the compiler it wraps', () => {
     expect(manualChunkForPinnedSource(`/repo/${RECORDED_DIR}/recordedReplayPlan.ts`)).toBe('recorded-automation');
   });
+
+  it('keeps the plain-backdrop detector in the chunk of its static importers', () => {
+    // recordedRoleAtlas.ts and useRecordedReplayDraft.ts (recorded-run) import it; pinned elsewhere it would be a
+    // static edge between lazy chunks, or a cycle with recordedRoleAtlas's import() back.
+    for (const name of ['recordedBackdrop.ts', 'recordedRoleAtlas.ts', 'useRecordedReplayDraft.ts']) {
+      expect(manualChunkForPinnedSource(`/repo/${RECORDED_DIR}/${name}`)).toBe('recorded-run');
+    }
+  });
 });
