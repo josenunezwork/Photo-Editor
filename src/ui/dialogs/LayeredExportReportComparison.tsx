@@ -85,7 +85,7 @@ function ExportReport({
                   {warning.path || warning.layerId ? (
                     <div className="mt-1">
                       <DialogDetails summary={COPY.warningDetails}>
-                        <div className="space-y-0.5 rounded bg-elevated/70 px-2.5 py-1.5 text-[11px] leading-4 text-secondary">
+                        <div className="space-y-0.5 rounded bg-elevated px-2.5 py-1.5 text-[11px] leading-4 text-secondary">
                           {warning.layerId ? (
                             <p className="break-all font-mono">{COPY.layerIdentifier}: {warning.layerId}</p>
                           ) : null}
