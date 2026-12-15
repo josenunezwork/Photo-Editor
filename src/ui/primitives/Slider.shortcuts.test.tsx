@@ -9,6 +9,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { useEditorStore } from '@/state/editorStore';
 
+import { LayerOpacityControl } from '@/ui/panels/LayerOpacityControl';
+import { EffectDraftSlider } from '@/ui/panels/properties/ParameterSliderControls';
+import { mapEffectGesture, useEffectDraftGesture } from '@/ui/panels/properties/useEffectDraftGesture';
+import { act } from '@testing-library/react';
+
 import { Slider } from './Slider';
 import { TooltipProvider } from './Tooltip';
 
@@ -157,5 +162,106 @@ describe('kit Slider keyboard ownership', () => {
     window.removeEventListener('keydown', listener);
 
     expect(seen).toEqual(['Escape:false', 'Tab:false']);
+  });
+});
+
+// Review round 1, finding 1: the host sliders commit their draft in their own outer capture, which runs before the Slider's.
+describe('Cmd+Z mid-gesture on the host sliders', () => {
+  function EffectHost({ layerId, nodeId }: { layerId: string; nodeId: string }) {
+    useGlobalKeymap(null, dialogs);
+    const gestures = useEffectDraftGesture(layerId, nodeId);
+    const createGesture = mapEffectGesture(gestures.parameter('stdDevX'), (next: number) => next);
+    return <TooltipProvider><EffectDraftSlider createGesture={createGesture} label="Radius" max={100} min={0} step={1} value={10} /></TooltipProvider>;
+  }
+  function OpacityHost({ layerId }: { layerId: string }) {
+    useGlobalKeymap(null, dialogs);
+    return <TooltipProvider><LayerOpacityControl label="Opacity" layerId={layerId} mixed={false} tooltip="Opacity" value={50} /></TooltipProvider>;
+  }
+  const openDoc = () => {
+    act(() => {
+      useEditorStore.getState().newDocument(20, 20, 'transparent');
+      useEditorStore.getState().addEffectToActiveLayer('gaussian-blur');
+    });
+    const state = useEditorStore.getState();
+    return { layerId: state.activeLayerId!, nodeId: state.document!.layers.find(l => l.id === state.activeLayerId)!.effects[0]!.id, depth: state.history.undoStack.length };
+  };
+
+  it('a held arrow plus Cmd+Z on EffectDraftSlider keeps the draft open and adds no history entry', () => {
+    const { layerId, nodeId, depth } = openDoc();
+    render(<EffectHost layerId={layerId} nodeId={nodeId} />);
+    const thumb = screen.getByRole('slider');
+    thumb.focus();
+    fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+    expect(useEditorStore.getState().effectDraft?.phase).toBe('active');
+
+    fireEvent.keyDown(thumb, { key: 'z', metaKey: true });
+
+    expect(useEditorStore.getState().effectDraft?.phase).toBe('active');
+    expect(useEditorStore.getState().history.undoStack.length).toBe(depth);
+  });
+
+  it('a held arrow plus Cmd+Z on LayerOpacityControl keeps the draft open and adds no history entry', () => {
+    const { layerId, depth } = openDoc();
+    render(<OpacityHost layerId={layerId} />);
+    const thumb = screen.getByRole('slider');
+    thumb.focus();
+    fireEvent.keyDown(thumb, { key: 'ArrowLeft' });
+    expect(useEditorStore.getState().opacityDraft).not.toBeNull();
+
+    fireEvent.keyDown(thumb, { key: 'z', metaKey: true });
+
+    expect(useEditorStore.getState().opacityDraft).not.toBeNull();
+    expect(useEditorStore.getState().history.undoStack.length).toBe(depth);
+  });
+});
+
+// Review round 1, findings 2 to 4.
+describe('kit Slider gesture bookkeeping', () => {
+  it('lets NumLock-off navigation keys (key ArrowRight, code Numpad6) move the slider, and still blocks a real numpad digit', () => {
+    const onChange = vi.fn();
+    useEditorStore.setState({ hubOpen: false });
+    render(<Harness onChange={onChange} />);
+    const thumb = screen.getByRole('slider');
+    thumb.focus();
+    const { seen, stop } = windowKeys();
+
+    fireEvent.keyDown(thumb, { key: 'ArrowRight', code: 'Numpad6' });
+    fireEvent.keyDown(thumb, { key: '6', code: 'Numpad6' });
+    stop();
+
+    expect(onChange).toHaveBeenCalledWith(51);
+    expect(seen).toEqual(['ArrowRight']);
+  });
+
+  it('keeps Cmd+Z blocked while any step key is still held', () => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo });
+    render(<Harness />);
+    const thumb = screen.getByRole('slider');
+    thumb.focus();
+
+    fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+    fireEvent.keyDown(thumb, { key: 'ArrowUp' });
+    fireEvent.keyUp(thumb, { key: 'ArrowRight' });
+    fireEvent.keyDown(thumb, { key: 'z', metaKey: true });
+    expect(undo).not.toHaveBeenCalled();
+
+    fireEvent.keyUp(thumb, { key: 'ArrowUp' });
+    fireEvent.keyDown(thumb, { key: 'z', metaKey: true });
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['pointerCancel', 'lostPointerCapture'] as const)('ends the drag on %s so Cmd+Z undoes again', (ending) => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo });
+    render(<Harness />);
+    const thumb = screen.getByRole('slider');
+    const root = thumb.parentElement as HTMLElement;
+
+    fireEvent.pointerDown(root, { button: 0, clientX: 10, clientY: 0, pointerId: 1 });
+    fireEvent[ending](root, { pointerId: 1 });
+    fireEvent.keyDown(thumb, { key: 'z', metaKey: true });
+
+    expect(undo).toHaveBeenCalledTimes(1);
   });
 });
