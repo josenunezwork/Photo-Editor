@@ -69,6 +69,8 @@ function makeBrowser() {
     badHttpCache: new Set<string>(),
     /** What the worker did, in order: stored entries and lifecycle calls. */
     log: [] as string[],
+    /** Set to collect the worker's timers instead of letting them pass at once. */
+    timers: null as (() => void)[] | null,
     requests: [] as { url: string; init: RequestInit }[],
     /** Registers the deployed worker. False when it did not install, which leaves the active one in charge. */
     async update({ activate = true } = {}): Promise<boolean> {
@@ -157,6 +159,7 @@ function makeBrowser() {
         return fetch(url, init);
       },
       Date: class extends Date { static now() { return Date.now() + browser.clockOffset; } },
+      setTimeout: (done: () => void) => { if (browser.timers) browser.timers.push(done); else queueMicrotask(done); },
       URL, Response, crypto, btoa,
     });
     return handlers;
@@ -331,6 +334,77 @@ describe('moving between deploys', () => {
     expect(await browser.update()).toBe(true);
     expect(browser.storage.has(older)).toBe(false);
     await expectWholeBuildOffline(browser, 'A');
+  });
+});
+
+describe('a page that is loading when the next worker may take over', () => {
+  /** Sends a request without waiting for the worker to be done with it. */
+  function send(browser: ReturnType<typeof makeBrowser>, path: string, mode?: string) {
+    const load = { finished: false };
+    void browser.get(path, mode).then(() => { load.finished = true; });
+    return load;
+  }
+  /** Lets half a second pass for the worker. */
+  async function pass(browser: ReturnType<typeof makeBrowser>) {
+    for (const done of browser.timers!.splice(0)) done();
+    await settle();
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it.each<['A' | 'B', string]>([
+    ['A', 'its own page'], ['B', 'the page of the build that waits'],
+  ])('keeps the worker that serves it busy until no more files are asked for: build %s, %s', async (id) => {
+    const browser = await installed();
+    deployed = makeBuild(id);
+    if (id === 'B') expect(await browser.update({ activate: false })).toBe(true);
+    browser.timers = [];
+    const load = send(browser, './', 'navigate');
+    await settle();
+    for (const path of [`assets/app-${id}.js`, `assets/app-${id}.css`, `assets/dialog-${id}.js`]) {
+      expect(await browser.text(path)).toBe(deployed.files.get(path));
+      await pass(browser);
+      expect(load.finished).toBe(false);
+    }
+    await pass(browser);
+    expect(load.finished).toBe(true);
+  });
+
+  it('keeps no worker whose files fail, however often the page is asked for them', async () => {
+    const browser = await installed();
+    for (const entries of browser.storage.values()) for (const url of entries.keys()) if (url.includes('assets')) entries.delete(url);
+    browser.online = false;
+    browser.timers = [];
+    const load = send(browser, './', 'navigate');
+    await settle();
+    expect((await browser.get('assets/app-A.js')).status).toBe(503);
+    await pass(browser);
+    expect((await browser.get('assets/app-A.css')).status).toBe(503);
+    await pass(browser);
+    expect(load.finished).toBe(true);
+  });
+
+  it('never keeps it for more than twenty seconds, nor for a request that is not a page', async () => {
+    const browser = await installed();
+    browser.timers = [];
+    const load = send(browser, './', 'navigate');
+    await settle();
+    let turns = 0;
+    while (!load.finished && turns < 60) {
+      await browser.get('assets/app-A.js');
+      await pass(browser);
+      turns++;
+    }
+    expect(turns).toBe(40);
+    expect(browser.timers).toEqual([]);
+  });
+
+  it('does not make the new worker wait before it may take over', async () => {
+    const browser = await installed();
+    browser.timers = [];
+    deployed = makeBuild('B');
+    expect(await browser.update()).toBe(true);
+    expect(browser.log.filter((entry) => entry === 'skipWaiting')).toHaveLength(2);
+    expect(browser.timers).toEqual([]);
   });
 });
 
