@@ -13,6 +13,7 @@ import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedG
 import { OPEN_SETTINGS_EVENT } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
 import { AskMark } from '@/ui/primitives/AskMark';
+import { Select } from '@/ui/primitives/Select';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
 
@@ -180,18 +181,19 @@ function StepRow({ step, onBinding, onDelete, suggestion = null, conflict = null
             const [glyph, Icon] = placeGlyphV1(first);
             return <Icon aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 ' + (needs ? 'text-warn' : 'text-muted')} data-place-glyph={glyph} />;
           })()}
-          <select
-            aria-describedby={needs ? statusId : undefined}
-            aria-label={'Where: ' + step.say}
-            className={'focus-ring min-w-0 max-w-full truncate rounded border bg-transparent py-0.5 pl-1 pr-5 text-[11px] hover:bg-hover disabled:opacity-50 ' + (needs ? 'border-warn text-primary' : 'border-transparent text-secondary')}
+          <Select
+            className={'h-6 min-w-0 max-w-full px-1.5 text-[11px] [&>span]:truncate [&>svg]:shrink-0 ' + (needs ? 'ring-1 ring-inset ring-warn text-primary' : 'text-secondary')}
+            describedBy={needs ? statusId : undefined}
             disabled={locked}
-            onChange={(event) => onBinding(Number(event.currentTarget.value))}
+            label={'Where: ' + step.say}
+            onChange={(next) => onBinding(Number(next))}
+            options={choices.map((binding, index) => ({
+              label: placeChoiceShortV1(binding),
+              title: placeChoiceShortV1(binding) === placeChoiceLabelV1(binding) ? undefined : placeChoiceLabelV1(binding),
+              value: index.toString(),
+            }))}
             value="0"
-          >
-            {choices.map((binding, index) => (
-              <option key={index} title={placeChoiceShortV1(binding) === placeChoiceLabelV1(binding) ? undefined : placeChoiceLabelV1(binding)} value={index}>{placeChoiceShortV1(binding)}</option>
-            ))}
-          </select>
+          />
           {modelDecided ? (
             <span className="inline-flex shrink-0 items-center text-accent" data-model-decided="" title={RECORDED_SHEET_COPY.modelDecided}>
               <Sparkles aria-hidden="true" className="h-3 w-3" />
