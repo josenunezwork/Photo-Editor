@@ -20,12 +20,14 @@ import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
-import { GHOST, PRIMARY, SECONDARY_LIFTED as BUTTON } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
 const SECTION = 'grid gap-3 rounded-floating bg-control-fill p-3 ring-1 ring-inset ring-hairline';
 const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
+/** Secondary on the dialog surface: the field fill, which stays visible on white (the lifted fill is white in light). */
+const BUTTON = 'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const KEEP_CURRENT = '__keep__';
 /** Where focus goes once the form or a delete leaves the list: a kit's Edit button, or New Brand Kit…. */
 type FocusReturn = { readonly kitId: string } | 'new';
@@ -312,9 +314,10 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       {COPY.swatchesLabel}
       <input className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}
         placeholder="#ffffff, #f4f3ef" value={form.swatches} />
-      <span className="flex items-center gap-2 text-[11px] text-muted">
-        <SwatchRow swatches={normalizeBrandKitSwatches(form.swatches.split(',')) ?? []} />{COPY.swatchesHint}</span>
+      <span className="text-[11px] text-muted">{COPY.swatchesHint}</span>
     </label>
+    {/* Outside the label: the preview's swatch names must not join the field's accessible name. */}
+    <SwatchRow swatches={normalizeBrandKitSwatches(form.swatches.split(',')) ?? []} />
     <div className="flex flex-wrap justify-end gap-2">
       {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
       <button aria-disabled={busy || undefined} className={GHOST} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
