@@ -42,7 +42,7 @@ it('offers the mask-copy operation without a drag gesture', () => {
     render(<MaskProperties layer={source} documentId={document.id} maskActive />);
     fireEvent.click(screen.getByText(COPY.properties));
     fireEvent.click(screen.getByText(COPY.copyOpen));
-    expect(screen.getByRole('combobox', { name: COPY.copyTo })).toHaveProperty('value', destination.id);
+    expect(screen.getByRole('combobox', { name: COPY.copyTo })).toHaveProperty('textContent', '1. Destination');
     fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
     expect(copy).toHaveBeenCalledExactlyOnceWith(source.id, destination.id);
   } finally { useEditorStore.setState({ copyLayerMask: original }); }
