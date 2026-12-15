@@ -1,17 +1,10 @@
-import { useId, useRef } from 'react';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { ArrowRight, CornerDownRight, FolderOpen, Layers, Link2, Minus, TriangleAlert, Unlink, X } from 'lucide-react';
+import { useId } from 'react';
+import { ArrowRight, CornerDownRight, FolderOpen, Layers, Link2, Minus, TriangleAlert, Unlink } from 'lucide-react';
 
-import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
-import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
-import { IconButton } from '@/ui/primitives/IconButton';
-import { Tooltip } from '@/ui/primitives/Tooltip';
-import {
-  DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS,
-  DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass,
-} from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, DialogIconTile, type DialogChoice } from '@/ui/primitives/dialogParts';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, type DialogChoice } from '@/ui/primitives/dialogParts';
 import type { ClippingPhase } from '@/ui/panels/useLayerClippingWorkflow';
 import { LAYER_CLIPPING_REVIEW_COPY as COPY } from './layerClippingReviewCopy';
 import { relationshipsEqual, type ClippingChoice, type ClippingRelationship, type ClippingReview, type ClippingRow } from './layerClippingReviewModel';
@@ -74,10 +67,7 @@ const SCOPE_CHOICES: readonly DialogChoice<ClippingChoice>[] = [
 
 /** Target and relationship choices remain detached from native selection until one explicit Apply. */
 export function LayerClippingWorkspace({ review, documentName, documentNameShortened, phase, message, bindContent, onPresent, onChoose, onApply, onRefresh, onClose }: LayerClippingWorkspaceProps) {
-  const closeRef = useRef<HTMLButtonElement>(null);
   const groupId = useId();
-  const closeTooltip = useQuietCloseTooltip(true);
-  const closeMeta = dialogCloseMeta(COPY.title);
   const enabled = phase === 'ready';
   const target = review.rows.find((row) => row.id === review.targetId);
   const choicesLocked = !enabled || Boolean(target?.locked);
@@ -87,36 +77,31 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
   const changedRows = review.rows.filter((row) => !relationshipsEqual(row.before, row.after));
   const unchangedRows = review.rows.filter((row) => relationshipsEqual(row.before, row.after));
   const showNoProposal = !review.proposalComplete && Boolean(review.choice) && !review.reason;
-  return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) onClose(); }} open>
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in" />
-      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(560px,calc(100vw-24px))]', className: 'data-[state=open]:animate-dialog-in' })}
-        data-gimpshop-focus-layer="true" data-layer-clipping-workspace="true" ref={bindContent}
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        onKeyDownCapture={closeTooltip.wake} onPointerMove={closeTooltip.wake}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          if (onPresent()) closeRef.current?.focus({ preventScroll: true });
-        }}
-        onEscapeKeyDown={(event) => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
-        }}>
-        <div className={DIALOG_HEADER_RICH_CLASS}>
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <DialogIconTile icon={CornerDownRight} tone="tool" />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
-              <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS} title={documentName}>{COPY.subtitle(documentName, review.rows.length)}</DialogPrimitive.Description>
-            </div>
-          </div>
-          <Tooltip content={closeMeta.tooltip} {...closeTooltip.tooltip} side="bottom">
-            <DialogPrimitive.Close asChild>
-              <IconButton label={closeMeta.ariaLabel} ref={closeRef} size="lg"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
-            </DialogPrimitive.Close>
-          </Tooltip>
-        </div>
-        <div className={DIALOG_BODY_CLASS + ' space-y-4'}>
+  const present = (surface: HTMLDivElement) => {
+    surface.setAttribute('data-layer-clipping-workspace', 'true');
+    onPresent();
+  };
+  // Radix's default first-tabbable focus lands on the close button, which is where this review starts.
+  return <Dialog
+    bindContent={bindContent}
+    footer={<>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto'} onClick={onRefresh} type="button">{COPY.refresh}</button>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.cancel}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS}
+        disabled={!enabled || !review.choice || Boolean(review.reason)} onClick={onApply} type="button">{COPY.apply}</button>
+    </>}
+    icon={CornerDownRight}
+    onOpenChange={(open) => { if (!open) onClose(); }}
+    onPresent={present}
+    open
+    restoreFocusToOpener={false}
+    subtitle={COPY.subtitle(documentName, review.rows.length)}
+    surfaceWidthClass="w-[min(560px,calc(100vw-24px))]"
+    title={COPY.title}>
+    <div className="space-y-4"
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
+      }}>
           <p className="text-[12px] leading-5 text-secondary">{COPY.description}</p>
           <fieldset className="min-w-0 space-y-2" disabled={!enabled}>
             <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.choose}</legend>
@@ -167,14 +152,6 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
               {documentNameShortened ? <p>{COPY.documentShortened}</p> : null}
             </div>
           </DialogDetails>
-        </div>
-        <div className={DIALOG_PINNED_FOOTER_CLASS}>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto'} onClick={onRefresh} type="button">{COPY.refresh}</button>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.cancel}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS}
-            disabled={!enabled || !review.choice || Boolean(review.reason)} onClick={onApply} type="button">{COPY.apply}</button>
-        </div>
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
-  </DialogPrimitive.Root>;
+    </div>
+  </Dialog>;
 }

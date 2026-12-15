@@ -104,3 +104,14 @@ describe('GradientRampReview focus', () => {
     expect(cancel.closest('[data-gradient-ramp-review]')).toBeNull();
   });
 });
+
+describe('GradientRampReview on the shared Dialog', () => {
+  it('presents once and starts on the first stop', () => {
+    const onPresent = vi.fn(() => true);
+    render(<GradientRampReview available dispatch={() => 'applied'} message="" onClose={() => {}} onPresent={onPresent}
+      opener={new WeakRef(globalThis.document.createElement('button'))} original={ramp(3)} owner={OWNER} />);
+    expect(onPresent).toHaveBeenCalledTimes(1);
+    expect(onPresent).toHaveBeenCalledWith(OWNER);
+    expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: 'Stop 1' }));
+  });
+});
