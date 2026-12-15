@@ -279,6 +279,8 @@ export type ProjectSyncRpcName =
 export interface SyncResult<T = unknown> {
   data: T;
   error: unknown;
+  /** HTTP status from postgrest-js (`0` when `fetch` failed before a response). */
+  status?: number;
 }
 
 export interface SyncSelectBuilder extends PromiseLike<SyncResult> {
@@ -348,6 +350,31 @@ function isOffline(): boolean {
   return typeof navigator !== 'undefined' && navigator.onLine === false;
 }
 
+function unavailableError(stage: string): HostedApiError {
+  return new HostedApiError({
+    code: 'project_sync_unavailable',
+    details: { retryable: true, stage },
+    message: isOffline() ? SYNC_OFFLINE_MESSAGE : SYNC_UNAVAILABLE_MESSAGE,
+    status: 0,
+  });
+}
+
+/**
+ * Real `@supabase/supabase-js` calls default to `shouldThrowOnError = false`,
+ * so `fetch()` rejections resolve `{ data: null, error }` instead of throwing:
+ * `postgrest-js` resolves `status: 0`, and `storage-js` resolves a
+ * `StorageUnknownError` (`__isStorageError: true`, no HTTP `status`, carries
+ * `originalError`).
+ */
+function isResolvedTransportError(result: SyncResult): boolean {
+  if (result.status === 0) return true;
+  const { error } = result;
+  if (!isRecord(error)) return false;
+  if (error.status === 0) return true;
+  if (error.name === 'StorageUnknownError') return true;
+  return error.__isStorageError === true && error.status === undefined && 'originalError' in error;
+}
+
 function isAuthExpiredError(error: unknown): boolean {
   if (typeof error === 'string') return JWT_EXPIRED_PATTERN.test(error);
   if (!isRecord(error)) return false;
@@ -385,12 +412,7 @@ async function runSync<T>(
     if (timeoutError !== null && cause === timeoutError) {
       throw timeoutError;
     }
-    throw new HostedApiError({
-      code: 'project_sync_unavailable',
-      details: { retryable: true, stage },
-      message: isOffline() ? SYNC_OFFLINE_MESSAGE : SYNC_UNAVAILABLE_MESSAGE,
-      status: 0,
-    });
+    throw unavailableError(stage);
   } finally {
     if (timer !== null) {
       globalThis.clearTimeout(timer);
@@ -400,6 +422,9 @@ async function runSync<T>(
     throw syncFailure('project_sync_invalid_response', `The cloud backup service returned an unreadable response (${stage}).`);
   }
   if (result.error != null) {
+    if (isResolvedTransportError(result)) {
+      throw unavailableError(stage);
+    }
     if (isAuthExpiredError(result.error)) {
       throw new HostedApiError({
         code: 'project_sync_auth_expired',
