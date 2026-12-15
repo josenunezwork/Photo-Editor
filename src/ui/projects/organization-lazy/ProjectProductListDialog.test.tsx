@@ -138,10 +138,22 @@ describe('ProjectProductListDialog', () => {
     expect(screen.getByText(COPY.absentHeading(1))).toBeTruthy();
 
     // Exact filename and stem-equals rows are ticked by default; contained-SKU and index-prefixed rows start unticked in their own group.
-    const imgCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-img"]')!;
-    const stemCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-stem"]')!;
-    const containedCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-1"]')!;
-    const prefixedCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-prefixed"]')!;
+    const imgCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('09-deluxe-post-custom-shot.jpg', 'MB-POST-09'),
+    });
+    const stemCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('63362BL-A', '63362BL-A'),
+    });
+    const containedCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('01-61362GY-A_f1', '61362GY-A'),
+    });
+    const prefixedCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('12-3700.jpg', '3700'),
+    });
+    expect(imgCheck.getAttribute('data-product-list-check')).toBe('doc-img');
+    expect(stemCheck.getAttribute('data-product-list-check')).toBe('doc-stem');
+    expect(containedCheck.getAttribute('data-product-list-check')).toBe('doc-1');
+    expect(prefixedCheck.getAttribute('data-product-list-check')).toBe('doc-prefixed');
     expect(imgCheck.checked).toBe(true);
     expect(stemCheck.checked).toBe(true);
     expect(containedCheck.checked).toBe(false);
@@ -153,7 +165,8 @@ describe('ProjectProductListDialog', () => {
     expect(stemCheck.checked).toBe(false);
     expect(screen.getByRole('button', { name: COPY.confirmSave(1) })).toBeTruthy();
 
-    fireEvent.click(containedCheck);
+    // Clicking the card content inside the kit Checkbox label toggles the match too.
+    fireEvent.click(screen.getByText('Standard Metal Locker Gray'));
     expect(containedCheck.checked).toBe(true);
 
     // Nothing is persisted while reviewing.
