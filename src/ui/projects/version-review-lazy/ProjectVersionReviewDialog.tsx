@@ -1,10 +1,12 @@
-import { useLayoutEffect, type CSSProperties, type RefObject } from 'react';
-import { ChevronRight, Columns2, Minus, Plus, SplitSquareHorizontal } from 'lucide-react';
+import { useId, useLayoutEffect, type CSSProperties, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronRight, CircleHelp, Columns2, Minus, Plus, SplitSquareHorizontal } from 'lucide-react';
 
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Select } from '@/ui/primitives/Select';
 import { Slider } from '@/ui/primitives/Slider';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
 import { useVersionReviewPreviews } from './useVersionReviewPreviews';
 import { useVersionReviewViewport, type DetailPatchRect } from './useVersionReviewViewport';
@@ -169,14 +171,49 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Repaint only when layout mode swaps canvas elements.
   }, [viewport.mode]);
 
+  const zoomHelpId = useId();
+  const actionNoticeId = useId();
   const headMeta = 'metadata' in previews.head ? previews.head.metadata : undefined;
   const versionMeta = 'metadata' in previews.version ? previews.version.metadata : undefined;
   const pixelated = viewport.effectiveScale > 1.05;
   const pannable = viewport.zoomMode !== 'fit';
+  const originalSelected = isOriginalVersionSource(previews.chosen);
+
+  const footerActions = (
+    <>
+      {originalSelected ? (
+        <p className="text-[11px] leading-4 text-muted">
+          {COPY.originalNotice}
+        </p>
+      ) : (
+        <span className="sr-only" id={actionNoticeId}>
+          {COPY.actionNotice}
+        </span>
+      )}
+      <button
+        aria-describedby={originalSelected ? undefined : actionNoticeId}
+        className={SECONDARY_ACTION_CLASS}
+        disabled={previews.busy || originalSelected}
+        onClick={() => props.openCopy(previews.chosen.id)}
+        type="button"
+      >
+        {COPY.open}
+      </button>
+      <button
+        aria-describedby={originalSelected ? undefined : actionNoticeId}
+        className={DIALOG_SUBMIT_BUTTON_CLASS}
+        disabled={previews.busy || originalSelected}
+        onClick={() => props.restore(previews.chosen.id)}
+        type="button"
+      >
+        {COPY.restore}
+      </button>
+    </>
+  );
 
   return (
     <div
-      className="mt-2.5 flex min-w-0 flex-col gap-3"
+      className="flex min-w-0 flex-col gap-3"
       data-version-review-detail-state={viewport.detailState}
       data-version-review-surface="true"
     >
@@ -222,11 +259,12 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </button>
         </div>
 
-        <div
-          aria-label={COPY.zoomGroupLabel}
-          className={SEGMENT_TRACK_CLASS}
-          role="group"
-        >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            aria-label={COPY.zoomGroupLabel}
+            className={SEGMENT_TRACK_CLASS}
+            role="group"
+          >
           <button
             aria-label={COPY.zoomOut}
             className={`${SEGMENT_BTN_BASE} ${SEGMENT_BTN_IDLE} px-2`}
@@ -287,6 +325,21 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               {COPY.centerView}
             </button>
           ) : null}
+          </div>
+          <TooltipIconButton
+            aria-describedby={zoomHelpId}
+            className="shrink-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+            data-version-review-zoom-help="true"
+            label={COPY.zoomHelpLabel}
+            side="bottom"
+            size="sm"
+            tooltip={<span className="block max-w-[260px] leading-4">{COPY.fitted} {COPY.panHint}</span>}
+          >
+            <CircleHelp aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <span className="sr-only" id={zoomHelpId}>
+            {COPY.fitted} {COPY.panHint}
+          </span>
         </div>
       </div>
 
@@ -304,7 +357,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               source={props.target.head}
             />
             <div
-              className={`focus-ring relative h-[max(14rem,calc(100dvh-26rem))] min-w-0 select-none overflow-hidden rounded bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              className={`focus-ring relative h-[max(14rem,calc(100dvh-21rem))] min-w-0 select-none overflow-hidden rounded bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
               data-version-review-stage="head"
               onKeyDown={viewport.handleStageKeyDown}
               onPointerCancel={viewport.handlePointerUp}
@@ -338,7 +391,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               time={isOriginalVersionSource(previews.chosen) ? COPY.added(previews.chosen.savedAt) : COPY.saved(previews.chosen.savedAt)}
             />
             <div
-              className={`focus-ring relative h-[max(14rem,calc(100dvh-26rem))] min-w-0 select-none overflow-hidden rounded bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              className={`focus-ring relative h-[max(14rem,calc(100dvh-21rem))] min-w-0 select-none overflow-hidden rounded bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
               data-version-review-stage="version"
               onKeyDown={viewport.handleStageKeyDown}
               onPointerCancel={viewport.handlePointerUp}
@@ -386,7 +439,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           </div>
           <div
             aria-label={COPY.compareModeLabel}
-            className={`focus-ring relative h-[max(14rem,calc(100dvh-28rem))] min-w-0 select-none overflow-hidden rounded bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
+            className={`focus-ring relative h-[max(14rem,calc(100dvh-23.5rem))] min-w-0 select-none overflow-hidden rounded bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
             data-version-review-stage="split"
             onKeyDown={viewport.handleStageKeyDown}
             onPointerCancel={viewport.handlePointerUp}
@@ -469,32 +522,13 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
           + versionReviewPreviewStatus(COPY.version, previews.version)}
       </p>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-        <div className="min-w-0 space-y-0.5">
-          <p className="text-[12px] leading-4 text-secondary">
-            {isOriginalVersionSource(previews.chosen) ? COPY.originalNotice : COPY.actionNotice}
-          </p>
-          <p className="text-[11px] leading-4 text-muted">{COPY.fitted} {COPY.panHint}</p>
+      {props.footerHost ? (
+        createPortal(footerActions, props.footerHost)
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+          {footerActions}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <button
-            className={SECONDARY_ACTION_CLASS}
-            disabled={previews.busy || isOriginalVersionSource(previews.chosen)}
-            onClick={() => props.openCopy(previews.chosen.id)}
-            type="button"
-          >
-            {COPY.open}
-          </button>
-          <button
-            className={DIALOG_SUBMIT_BUTTON_CLASS}
-            disabled={previews.busy || isOriginalVersionSource(previews.chosen)}
-            onClick={() => props.restore(previews.chosen.id)}
-            type="button"
-          >
-            {COPY.restore}
-          </button>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

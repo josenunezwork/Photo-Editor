@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
+import { useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { History } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import type { PixelBuffer } from '@/lib/export/encode';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { PROJECT_VERSION_REVIEW_COPY } from '@/ui/projects/projectVersionReviewCopy';
 import { ProjectVersionReviewDialog } from './ProjectVersionReviewDialog';
 import { computeFitScale } from './useVersionReviewViewport';
 import { VERSION_REVIEW_COPY } from './versionReviewCopy';
@@ -274,6 +279,114 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     await waitFor(() => expect(mocks.loadOriginalRegion).toHaveBeenCalled());
     expect(mocks.loadRegion).toHaveBeenCalledWith('edit', expect.any(Object));
     expect(openCopy).not.toHaveBeenCalled(); expect(restore).not.toHaveBeenCalled();
+  });
+
+  it('portals Open Copy and Restore into the pinned Dialog footer, focuses Close, and folds zoom/pan help into the ? button', async () => {
+    const width = 640;
+    const height = 480;
+    const doc = createBlankDocument(width, height, 'studio');
+    mocks.loadHeader.mockResolvedValue({
+      document: doc,
+      fidelity: 'editable' as const,
+      resourceIds: ['__composite__'],
+      layerSourceResourceIds: new Map(),
+      layerMaskResourceIds: new Map(),
+    });
+    mocks.loadFitted.mockResolvedValue({
+      sourceWidth: width,
+      sourceHeight: height,
+      pixels: solidPreview(width, height, 60, 120, 180),
+    });
+
+    const openCopy = vi.fn();
+    const restore = vi.fn();
+    const onClose = vi.fn();
+    const target: VersionReviewTarget = {
+      projectId: 'proj-1',
+      createdAt: 1_000,
+      refId: 'ref-1',
+      identity: 'visit-footer',
+      addedAt: 2_000,
+      head: { tileDocumentId: 'tile-head', title: 'studio', width, height, fidelity: 'editable' },
+      versions: [
+        {
+          id: 'ver-1',
+          tileDocumentId: 'tile-ver',
+          title: 'studio',
+          width,
+          height,
+          fidelity: 'editable',
+          savedAt: 3_000,
+          description: 'Version 1 of 1 · “studio”',
+        },
+      ],
+    };
+
+    function HostedReview() {
+      const closeRef = useRef<HTMLButtonElement>(null);
+      const [footerHost, setFooterHost] = useState<HTMLDivElement | null>(null);
+      return (
+        <Dialog
+          footer={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} ref={closeRef} type="button">
+                {PROJECT_VERSION_REVIEW_COPY.close}
+              </button>
+              <div className="flex flex-wrap items-center gap-2" data-version-review-footer-actions="true" ref={setFooterHost} />
+            </div>
+          }
+          icon={History}
+          initialFocusRef={closeRef}
+          onOpenChange={(open) => { if (!open) onClose(); }}
+          open
+          subtitle={PROJECT_VERSION_REVIEW_COPY.subtitle}
+          title={PROJECT_VERSION_REVIEW_COPY.title}
+        >
+          <ProjectVersionReviewDialog
+            current={() => true}
+            footerHost={footerHost}
+            openCopy={openCopy}
+            prepare={(task) => { void task(); }}
+            restore={restore}
+            target={target}
+          />
+        </Dialog>
+      );
+    }
+
+    render(<HostedReview />);
+    await waitFor(() => expect(putImageData).toHaveBeenCalledTimes(2));
+
+    expect(document.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    expect(screen.getByText('Review Saved Versions')).toBeTruthy();
+    expect(screen.getByText('Compare with an earlier save on this device')).toBeTruthy();
+
+    const closeBtn = screen.getByRole('button', { name: PROJECT_VERSION_REVIEW_COPY.close });
+    expect(document.activeElement).toBe(closeBtn);
+
+    const footerActionsHost = document.querySelector('[data-version-review-footer-actions="true"]');
+    const surface = document.querySelector('[data-version-review-surface="true"]');
+    const openBtn = screen.getByRole('button', { name: VERSION_REVIEW_COPY.open });
+    const restoreBtn = screen.getByRole('button', { name: VERSION_REVIEW_COPY.restore });
+    expect(footerActionsHost?.contains(openBtn)).toBe(true);
+    expect(footerActionsHost?.contains(restoreBtn)).toBe(true);
+    expect(surface?.contains(openBtn)).toBe(false);
+    expect(surface?.contains(restoreBtn)).toBe(false);
+
+    const helpBtn = screen.getByRole('button', { name: VERSION_REVIEW_COPY.zoomHelpLabel });
+    expect(helpBtn.getAttribute('data-version-review-zoom-help')).toBe('true');
+    const describedById = helpBtn.getAttribute('aria-describedby');
+    expect(describedById).toBeTruthy();
+    const helpText = describedById ? document.getElementById(describedById)?.textContent : '';
+    expect(helpText).toContain(VERSION_REVIEW_COPY.fitted);
+    expect(helpText).toContain(VERSION_REVIEW_COPY.panHint);
+    expect(surface?.querySelectorAll('p:not(.sr-only):not(details p)')).toHaveLength(0);
+    expect(document.getElementById(describedById!)?.className).toContain('sr-only');
+
+    fireEvent.click(openBtn);
+    fireEvent.click(restoreBtn);
+    expect(openCopy).toHaveBeenCalledWith('ver-1');
+    expect(restore).toHaveBeenCalledWith('ver-1');
   });
 
 });
