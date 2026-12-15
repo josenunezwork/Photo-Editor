@@ -170,8 +170,11 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   const activeRef = useRef(active);
   const abortRef = useRef<AbortController | null>(null);
   const actionsRef = useRef(actions);
+  // Mirror selection so an approval landing after a drift reconciles selection, approval, and intent.
+  const selectedCandidateDigestRef = useRef<StudioDigest | null>(selectedCandidateDigest);
   actionsRef.current = actions;
   activeRef.current = active;
+  selectedCandidateDigestRef.current = selectedCandidateDigest;
   const selectedCandidate = artifactReview?.candidates.find((candidate) => candidate.candidateDigest === selectedCandidateDigest) ?? null;
   const approved = approvedCandidateDigest !== null && approvedCandidateDigest === selectedCandidateDigest;
   const brand = buildStudioBrandPolicy(brandColors, brandFont);
@@ -369,11 +372,16 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
     if (!actions || !current || !selectedCandidate
       || !presentedPreviews.has(selectedCandidate.candidateDigest)
       || !presentedEvidence.has(selectedCandidate.candidateDigest)) return;
+    const approvedDigest = selectedCandidate.candidateDigest;
     setGenerationState('approving');
-    const result = await actions.approveCreativeStudioReview(current.handle, selectedCandidate.candidateDigest, 'Selected after reviewing the exact local preview and verification details');
+    const result = await actions.approveCreativeStudioReview(current.handle, approvedDigest, 'Selected after reviewing the exact local preview and verification details');
     if (artifactReviewRef.current !== current) return;
     if (result.code !== 'selected') { cancelCurrentReview(result.code === 'source-stale' ? reviewFailureCopy('source-stale') : 'This preview could not be approved. Generate it again.'); return; }
-    setApprovedCandidateDigest(selectedCandidate.candidateDigest);
+    if (selectedCandidateDigestRef.current !== approvedDigest) {
+      selectedCandidateDigestRef.current = approvedDigest;
+      setSelectedCandidateDigest(approvedDigest);
+    }
+    setApprovedCandidateDigest(approvedDigest);
     selectedIntentRef.current = result.intent;
     setPublicationRetainedFailure(false);
     setGenerationState('approved');
@@ -501,7 +509,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   </div>;
   else if (stage === 'references') body = <References onAdmissionChange={setReferenceAdmissionPending} references={references} setReferences={setReferences} onReview={(reference, trigger) => { reviewTriggerRef.current = trigger; setReview(reference); }} />;
   else if (stage === 'directions') body = <section aria-busy={generationState === 'generating'}>
-    {!artifactReview ? <><p className="text-[13px] text-secondary">Generate three deterministic previews from the current document. Rendering and verification stay on this device.</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!briefReady || generationState === 'generating' || recoveryBlockedGeneration === actions?.creativeStudioRendererGeneration} onClick={() => void generatePreviews()} type="button">{generationState === 'generating' ? 'Generating Three Local Previews…' : 'Generate Three Local Previews'}</button></> : <fieldset><legend className="mb-3 text-[13px] text-secondary">Choose one exact local preview to review and approve</legend><div className="grid gap-3 lg:grid-cols-3">{artifactReview.candidates.map((candidate) => <label className="focus-within:ring-2 focus-within:ring-accent overflow-hidden rounded border border-border bg-panel-raised" key={candidate.candidateDigest}><img alt={`Local candidate preview: ${candidate.label}`} className="aspect-square w-full bg-canvas object-contain" onError={() => cancelCurrentReview('A local preview could not be displayed. Generate the previews again.')} onLoad={(event) => void observePreview(candidate.candidateDigest, event.currentTarget)} src={candidate.preview.objectUrl} /><span className="block p-4"><input aria-describedby={`creative-direction-rationale-${candidate.candidateDigest}`} aria-label={candidate.label} checked={selectedCandidateDigest === candidate.candidateDigest} className="mr-2" disabled={approvedCandidateDigest !== null} name="creative-direction" onChange={() => { setSelectedCandidateDigest(candidate.candidateDigest); setEvidenceOpen(false); }} type="radio" value={candidate.candidateDigest} /><span className="font-medium text-primary">{candidate.label}</span><span className="mt-2 block text-[12px] text-secondary" id={`creative-direction-rationale-${candidate.candidateDigest}`}>{candidate.rationale}</span></span></label>)}</div></fieldset>}
+    {!artifactReview ? <><p className="text-[13px] text-secondary">Generate three deterministic previews from the current document. Rendering and verification stay on this device.</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!briefReady || generationState === 'generating' || recoveryBlockedGeneration === actions?.creativeStudioRendererGeneration} onClick={() => void generatePreviews()} type="button">{generationState === 'generating' ? 'Generating Three Local Previews…' : 'Generate Three Local Previews'}</button></> : <fieldset><legend className="mb-3 text-[13px] text-secondary">Choose one exact local preview to review and approve</legend><div className="grid gap-3 lg:grid-cols-3">{artifactReview.candidates.map((candidate) => <label className="focus-within:ring-2 focus-within:ring-accent overflow-hidden rounded border border-border bg-panel-raised" key={candidate.candidateDigest}><img alt={`Local candidate preview: ${candidate.label}`} className="aspect-square w-full bg-canvas object-contain" onError={() => cancelCurrentReview('A local preview could not be displayed. Generate the previews again.')} onLoad={(event) => void observePreview(candidate.candidateDigest, event.currentTarget)} src={candidate.preview.objectUrl} /><span className="block p-4"><input aria-describedby={`creative-direction-rationale-${candidate.candidateDigest}`} aria-label={candidate.label} checked={selectedCandidateDigest === candidate.candidateDigest} className="mr-2" disabled={approvedCandidateDigest !== null || generationState === 'approving'} name="creative-direction" onChange={() => { selectedCandidateDigestRef.current = candidate.candidateDigest; setSelectedCandidateDigest(candidate.candidateDigest); setEvidenceOpen(false); }} type="radio" value={candidate.candidateDigest} /><span className="font-medium text-primary">{candidate.label}</span><span className="mt-2 block text-[12px] text-secondary" id={`creative-direction-rationale-${candidate.candidateDigest}`}>{candidate.rationale}</span></span></label>)}</div></fieldset>}
     {status ? <p className="mt-3 text-[12px] text-secondary" role="status">{status}</p> : null}
   </section>;
   else if (stage === 'refine') body = <section>
