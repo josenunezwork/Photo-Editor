@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cff42b27c548662376527ad733bf3c089eba6e1c",
-  "editorRevision": "cff42b27c548662376527ad733bf3c089eba6e1c",
+  "qualifiedBase": "2fd0b01f1deac1cd6d8c5025da909ae663d9dd09",
+  "editorRevision": "2fd0b01f1deac1cd6d8c5025da909ae663d9dd09",
   "files": [
     {
       "path": "index.html",
@@ -13851,8 +13851,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "23d011949c13206b9d2f27a07d3d37fd0b2b7960451212438188f7a67f9969d4",
-      "bytes": 569550
+      "sha256": "b8ca0ee8166c1ab3c81deb2ca7bf50a3ccbbc814e28f37cc23b80a23b858d56e",
+      "bytes": 569587
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14743,6 +14743,11 @@
       "path": "src/ui/canvas/overlay/useSelectionOutline.ts",
       "sha256": "6ce6ea7142d7cde9d0871dbe707a5925087950d4291f85d3ecfbdff1d9fd3e35",
       "bytes": 2140
+    },
+    {
+      "path": "src/ui/canvas/paletteExtractCopy.ts",
+      "sha256": "0a7187612150c648a3667f14326dbefb12f8c83e1be1a9665e1df8f14b17f291",
+      "bytes": 264
     },
     {
       "path": "src/ui/canvas/pixelOps/boundedRegionPixelOpTransaction.ts",
