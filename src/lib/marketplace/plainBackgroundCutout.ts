@@ -6,6 +6,20 @@ import { cutoutBorderStatistics, removeEnclosedBackground } from './cutoutDetail
 import { dilate, erode, labelComponents } from './morphology';
 import { maskSanity } from './maskSanity';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Sweep Field Sampling and Shadow Weight — StudioSweepField, sampleStudioSweepAt, and how strongly a pixel reads as shadow.
+//   2. Studio Illumination                    — Paper samples, the fitted lighting field, and the verified gain.
+//   3. Cutout Assessment                      — Outer-contour compactness and the single-product and product-set checks.
+//   4. Sweep Field Estimation                 — The border gate, the remembered fit, and the smooth sweep fit.
+//   5. Studio Sweep Cutout                    — studioSweepCutout: the sweep matte, its enclosed holes, and its checks.
+//   6. Attached Shade Peel                    — Cast shadow joined to the product, by colour and then by outline.
+//   7. Glass Contour                          — studioGlassContour: the widened outline for clear products.
+//   8. Public Cutout Entry Points             — Warm-paper fallback, plainBackgroundCutout, and chooseMarketplaceCutout.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Sweep Field Sampling and Shadow Weight ───────────────────────────────────────────────────────────────────
+
 export interface CutoutAssessment { valid: boolean; coverage: number; mainBodyShare: number }
 
 export interface StudioSweepField {
@@ -88,6 +102,8 @@ function smoothUnit(value: number): number {
   const t = Math.max(0, Math.min(1, value));
   return t * t * (3 - 2 * t);
 }
+
+// ── 2. Studio Illumination ──────────────────────────────────────────────────────────────────────────────────────
 
 type PaperRgb = readonly [number, number, number];
 
@@ -239,6 +255,8 @@ export function verifiedStudioIlluminationGain(
   return [...centre, ...horizontal, ...vertical];
 }
 
+// ── 3. Cutout Assessment ────────────────────────────────────────────────────────────────────────────────────────
+
 function outerContourCompact(labels: Int32Array, keepIds: Uint8Array, width: number, height: number): boolean {
   const exterior = new Uint8Array(labels.length), queue = new Int32Array(labels.length);
   let head = 0, tail = 0;
@@ -348,6 +366,8 @@ function assessStudioProductSet(alpha: Uint8Array, width: number, height: number
   for (const part of top) keepIds[part.id] = 1;
   return outerContourCompact(labels, keepIds, width, height);
 }
+
+// ── 4. Sweep Field Estimation ───────────────────────────────────────────────────────────────────────────────────
 
 /**
  * `mid-tone` admits a darker or tinted sweep border (only the studio-shadow offer passes it); every
@@ -790,6 +810,8 @@ function fitStudioSweepField(width: number, height: number, rgba: Uint8Array | U
   return { ...fieldBase, fieldRms, noiseSigma, cleanSweep, sweepShadow };
 }
 
+// ── 5. Studio Sweep Cutout ──────────────────────────────────────────────────────────────────────────────────────
+
 /** The four neighbour steps of the hole-edge test, in the order left, right, up, down. */
 const HOLE_STEP_X = [-1, 1, 0, 0] as const;
 const HOLE_STEP_Y = [0, 0, -1, 1] as const;
@@ -1049,6 +1071,8 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
   if (!maskSanity(alpha, { width, height }).sane) return null;
   return { alpha, unfeathered, sweep };
 }
+
+// ── 6. Attached Shade Peel ──────────────────────────────────────────────────────────────────────────────────────
 
 /** Largest per-channel sRGB step between neighbours that still continues a shadow ramp (a product edge steps further). */
 const SHADE_PEEL_MAX_STEP = 12;
@@ -1336,6 +1360,8 @@ function peelAttachedShade(body: Float32Array, rgba: Uint8ClampedArray | Uint8Ar
   if (shadow) take(shadow, shadow.reduce((sum, v) => sum + v, 0));
 }
 
+// ── 7. Glass Contour ────────────────────────────────────────────────────────────────────────────────────────────
+
 function medianSpan(profile: Int32Array, row: number, radius: number): number {
   const samples = profile.slice(Math.max(0, row - radius), Math.min(profile.length, row + radius + 1));
   samples.sort();
@@ -1417,6 +1443,8 @@ export function studioGlassContour(source: PixelBuffer, studio: NonNullable<Retu
     value => Math.round(value * 255));
   return { alpha, widenedBase: expandedBaseRows >= Math.max(3, box.height * 0.025) };
 }
+
+// ── 8. Public Cutout Entry Points ───────────────────────────────────────────────────────────────────────────────
 
 function computePlainBackgroundCutoutPair(source: PixelBuffer):
 { alpha: Uint8Array; unfeathered: Uint8Array; sweep?: StudioSweepField } | null {
