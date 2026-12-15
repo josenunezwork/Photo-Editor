@@ -626,7 +626,7 @@ export function CullMode() {
         }
       }
     }
-  }, [closeAfterSaves, closeCull, dropWaiting, navigate, setDocumentFlag, setDocumentRating]);
+  }, [closeAfterSaves, closeCull, navigate, setDocumentFlag, setDocumentRating]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
     const request = cullRequestRef.current;
