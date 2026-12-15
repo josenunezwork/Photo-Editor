@@ -219,7 +219,8 @@ describe('GeneralImageLayerProgramPanel', () => {
 
     rerender(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking hasDraft />);
     expect(container.querySelector('[data-general-image-verdict-badge="checking"]')?.textContent).toBe(COPY.verdictChecking);
-    expect(screen.getAllByText(COPY.intentChecking)).toHaveLength(sampleProgram.intent.length);
+    // The draft exists and only its review is out: each step is done, with a quiet checking line.
+    expect(container.querySelectorAll('[data-general-image-intent-status="done-checking"]')).toHaveLength(sampleProgram.intent.length);
   });
 
   describe('the two-item check budget shared with the result notes', () => {
@@ -273,5 +274,32 @@ describe('GeneralImageLayerProgramPanel', () => {
   it('renders nothing when no program is active', () => {
     const { container } = render(<GeneralImageLayerProgramPanel program={null} verdict={null} />);
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('GeneralImageLayerProgramPanel review states for a shown draft', () => {
+  const oneStep: LayerProgram = { ...sampleProgram, intent: [sampleProgram.intent[0]!], reframe: null };
+  const status = () => document.querySelector('[data-general-image-intent-id="i-1"]')!;
+
+  it('review running: the step is done with a quiet "Checking the result" line, never Queued', () => {
+    render(<GeneralImageLayerProgramPanel program={oneStep} verdict={null} checking hasDraft />);
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('done-checking');
+    expect(status().textContent).toContain('Checking the result');
+    expect(status().textContent).not.toContain(COPY.intentPending);
+  });
+
+  it('review passed: the step is Done with no checking line', () => {
+    render(<GeneralImageLayerProgramPanel program={oneStep} verdict={{ state: 'clean', doubts: [] }} hasDraft />);
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('done');
+    expect(status().textContent).not.toContain('Checking the result');
+  });
+
+  it.each([
+    ['held or unfinished review (partial verdict, no findings)', { state: 'partial', doubts: [] } as Verdict, true],
+    ['review that ended with no verdict', null, false],
+  ])('%s: never shown as done', (_name, verdict, checking) => {
+    render(<GeneralImageLayerProgramPanel program={oneStep} verdict={verdict} checking={checking} hasDraft />);
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('unchecked');
+    expect(status().textContent).not.toContain(COPY.intentDone);
   });
 });
