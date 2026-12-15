@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "007013da6ccfed3894a9528d3e3d7dd925761a91",
-  "editorRevision": "007013da6ccfed3894a9528d3e3d7dd925761a91",
+  "qualifiedBase": "6c7544ea2e0f5045ce9b489e8f32fcfeefb8435b",
+  "editorRevision": "6c7544ea2e0f5045ce9b489e8f32fcfeefb8435b",
   "files": [
     {
       "path": "index.html",
@@ -15371,13 +15371,13 @@
     },
     {
       "path": "src/ui/dialogs/LayeredExportDialog.tsx",
-      "sha256": "6b5ae695e02bab0d9809e7f5db21d3aa70af31f55eafe543e805a5866f0862f1",
-      "bytes": 8890
+      "sha256": "80dfc7d1cf7882d2b6d53dde8d2cda9c43a955abb230f8f8ba62ce99b509f158",
+      "bytes": 12701
     },
     {
       "path": "src/ui/dialogs/LayeredExportReportComparison.tsx",
-      "sha256": "c4b82b6f8fd6af45dfc2bea56f811b2328ce27b19ee7cccec78c53480fa20509",
-      "bytes": 3917
+      "sha256": "9625310001c58fdb2d6cac49af619ee277fec3162b3f36646697c52296317f7d",
+      "bytes": 6213
     },
     {
       "path": "src/ui/dialogs/MaskCommandDialog.tsx",
