@@ -1,0 +1,6 @@
+{
+  "lane": "mb-matteshadow",
+  "files": ["src/lib/marketplace/plainBackgroundCutout.ts"],
+  "kind": "identity-change",
+  "reason": "Saved Looks render differently for a pale product on a grey or tinted sweep. Its shaded side reads as shade, so the colour-based peel was skipped, or ran into the product and was refused, and the mask kept the cast shadow as a hard grey slab. studioSweepCutout now separates that shadow by the product's outline and the keep-shadow step draws it softly. It refuses when a patch sits high on the product or stops at an edge, when there is a second object, or when the new outline is not on a real edge. Masks the colour peel already handled, and masks on white or off-white sweeps, stay byte-identical."
+}

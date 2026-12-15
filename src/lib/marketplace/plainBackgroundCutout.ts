@@ -1059,12 +1059,164 @@ const SHADE_PEEL_CRUMB = 0.01;
 /** Darkest border channel from which a sweep counts as white or off-white and its outline is not peeled. */
 const SHADE_PEEL_MAX_BACKDROP = 235;
 
+/** Share of a product's inner pixels brighter than the sweep from which it counts as pale (its shaded side reads as shade). */
+const PALE_PRODUCT_MIN_BRIGHT = 0.25;
+/** Longest frame side the pale-product peel runs at; its radii are set for the cutout's working raster. */
+const PALE_PEEL_MAX_SIDE = 1024;
+/** Smoothed sRGB change across four pixels from which a place is an outline rather than a shadow ramp. */
+const PALE_PEEL_EDGE = 12;
+/** Share of the new outline that must lie on such an edge; a cut through smooth product does not. */
+const PALE_PEEL_MIN_EDGE_SHARE = 0.9;
+/** Share of the mask a smooth patch must fill to count as a swallowed shadow. */
+const PALE_PEEL_MIN_PATCH = 0.003;
+/** A floor shadow starts below this share of the product's height; a flat panel can sit anywhere on it. */
+const PALE_PEEL_FLOOR_TOP = 0.6;
+/** Largest share of a patch's outer border that may lie on an edge: a shadow fades out, a product panel stops. */
+const PALE_PEEL_MAX_HARD_BORDER = 0.35;
+/** Share of the product's height, from its foot up, where a contact shadow is followed down to the darkest line. */
+const PALE_PEEL_FOOT = 0.06;
+const PALE_PEEL_FOOT_STEPS = 40;
+/** Shade weight below which a pixel stays with the product: the kept shadow fades it out, which would leave a light gap. */
+const PALE_PEEL_KEPT_SHADE = 0.9;
+
+/**
+ * The cast shadow a pale product's mask swallowed, or null. Colour cannot tell such a product's shaded side from
+ * shade on the floor, but the floor shadow runs smoothly out into the sweep while the product has an outline. Smooth
+ * shade reached from outside marks the shadow, the rest of the mask marks the product, and the strongest edge between
+ * them becomes the outline. The answer is null unless there is one solid product, every patch lies low beside it and
+ * fades into the sweep, and nearly all of the new outline lies on a real edge.
+ */
+function paleProductShadow(body: Uint8Array, rgba: Uint8ClampedArray | Uint8Array, width: number, height: number,
+  shadeWeight: (i: number) => number, sweepRatio: (i: number) => number): Uint8Array | null {
+  const n = width * height, smooth = new Float32Array(n * 3);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) for (let c = 0; c < 3; c += 1) {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      const sx = Math.max(0, Math.min(width - 1, x + dx)), sy = Math.max(0, Math.min(height - 1, y + dy));
+      sum += rgba[(sy * width + sx) * 4 + c]!;
+    }
+    smooth[(y * width + x) * 3 + c] = sum / 9;
+  }
+  const changeAcross = (x: number, y: number, span: number): number => {
+    const l = (y * width + Math.max(0, x - span)) * 3, r = (y * width + Math.min(width - 1, x + span)) * 3;
+    const u = (Math.max(0, y - span) * width + x) * 3, d = (Math.min(height - 1, y + span) * width + x) * 3;
+    let best = 0;
+    for (let c = 0; c < 3; c += 1) best = Math.max(best, Math.hypot(smooth[r + c]! - smooth[l + c]!, smooth[d + c]! - smooth[u + c]!));
+    return best;
+  };
+  const neighbours = (i: number, visit: (j: number) => void): void => {
+    const x = i % width;
+    if (x > 0) visit(i - 1);
+    if (x < width - 1) visit(i + 1);
+    if (i >= width) visit(i - width);
+    if (i < n - width) visit(i + width);
+  };
+  const edge = new Uint8Array(n);
+  let bodyCount = 0;
+  for (let i = 0; i < n; i += 1) {
+    bodyCount += body[i]!;
+    if (changeAcross(i % width, Math.floor(i / width), 2) >= PALE_PEEL_EDGE) edge[i] = 1;
+  }
+  // One pixel either side of an edge is closed too, so the flood cannot slip through a pinhole in an outline.
+  const nearEdge = new Uint8Array(n);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (edge[y * width + x]) {
+    for (let sy = Math.max(0, y - 1); sy <= Math.min(height - 1, y + 1); sy += 1) {
+      for (let sx = Math.max(0, x - 1); sx <= Math.min(width - 1, x + 1); sx += 1) nearEdge[sy * width + sx] = 1;
+    }
+  }
+
+  const flooded = new Uint8Array(n), queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  const enter = (j: number): void => {
+    if (body[j] && !flooded[j] && !nearEdge[j] && shadeWeight(j) >= 0.5) { flooded[j] = 1; queue[tail++] = j; }
+  };
+  for (let i = 0; i < n; i += 1) if (!body[i]) neighbours(i, enter);
+  while (head < tail) neighbours(queue[head++]!, enter);
+  const patches = labelComponents(dilate(erode(flooded, width, height, 2), width, height, 2), width, height, 4);
+  const isShadowPatch = new Uint8Array(patches.components.length + 1);
+  for (const part of patches.components) if (part.pixels >= bodyCount * PALE_PEEL_MIN_PATCH) isShadowPatch[part.id] = 1;
+  if (!isShadowPatch.includes(1)) return null;
+  const cores = labelComponents(erode(Uint8Array.from(body, (v, i) => v && !flooded[i] ? 1 : 0), width, height, 5), width, height, 4);
+  const core = cores.components.reduce<(typeof cores.components)[number] | null>((a, b) => !a || b.pixels > a.pixels ? b : a, null);
+  if (!core || cores.components.some(part => part !== core && part.pixels >= core.pixels * SHADE_PEEL_CRUMB)) return null;
+  const border = new Int32Array(isShadowPatch.length), hardBorder = new Int32Array(isShadowPatch.length);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    let outer = false;
+    if (body[i]) neighbours(i, j => { if (!body[j]) outer = true; });
+    if (!outer) continue;
+    // The opening trims a patch's thin outer rim, so the border belongs to the patch within three pixels of it.
+    let id = 0;
+    for (let sy = Math.max(0, y - 3); sy <= Math.min(height - 1, y + 3) && !id; sy += 1) {
+      for (let sx = Math.max(0, x - 3); sx <= Math.min(width - 1, x + 3) && !id; sx += 1) id = patches.labels[sy * width + sx]!;
+    }
+    border[id]! += 1;
+    hardBorder[id]! += nearEdge[i]!;
+  }
+  for (const part of patches.components) {
+    if (isShadowPatch[part.id] && (part.box.y < core.box.y + core.box.height * PALE_PEEL_FLOOR_TOP
+      || hardBorder[part.id]! > border[part.id]! * PALE_PEEL_MAX_HARD_BORDER)) return null;
+  }
+
+  // Grow both sides over the undecided mask, flattest places first, so they meet on the strongest edge between them.
+  const PRODUCT = 1, SHADOW = 2, side = new Uint8Array(n), levels: number[][] = Array.from({ length: 256 }, () => []);
+  const level = (i: number): number => Math.min(255, Math.round(changeAcross(i % width, Math.floor(i / width), 1) * 2));
+  const patchSeed = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) {
+    if (isShadowPatch[patches.labels[i]!]) { side[i] = SHADOW; patchSeed[i] = 1; }
+    else if (!body[i]) side[i] = SHADOW;
+    else if (cores.labels[i] === core.id) side[i] = PRODUCT;
+  }
+  for (let i = 0; i < n; i += 1) {
+    let open = false;
+    if (side[i]) neighbours(i, j => { if (!side[j]) open = true; });
+    if (open) levels[level(i)]!.push(i);
+  }
+  for (let at = 0; at < 256; at += 1) {
+    const bucket = levels[at]!;
+    for (let k = 0; k < bucket.length; k += 1) {
+      const i = bucket[k]!;
+      neighbours(i, j => { if (!side[j]) { side[j] = side[i]!; levels[Math.max(at, level(j))]!.push(j); } });
+    }
+  }
+
+  // Judge the outline where it faces a shadow patch; elsewhere the mask already ended at the product.
+  const nearPatch = dilate(patchSeed, width, height, 14);
+  let outline = 0, onEdge = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (!body[i] || side[i] !== PRODUCT) continue;
+    let faces = false;
+    neighbours(i, j => { if (body[j] && side[j] === SHADOW && nearPatch[j]) faces = true; });
+    if (faces) { outline += 1; onEdge += nearEdge[i]!; }
+  }
+  if (!outline || onEdge < outline * PALE_PEEL_MIN_EDGE_SHARE) return null;
+
+  // Under the foot the shadow steepens into its contact line, so that strip is followed downhill to the darkest place.
+  const foot = Math.floor(core.box.y + core.box.height - core.box.height * PALE_PEEL_FOOT);
+  const light = (i: number): number => smooth[i * 3]! + smooth[i * 3 + 1]! + smooth[i * 3 + 2]!;
+  const close = dilate(patchSeed, width, height, PALE_PEEL_FOOT_STEPS);
+  let front: number[] = [];
+  for (let i = foot * width; i < n; i += 1) if (body[i] && side[i] === SHADOW && close[i]) front.push(i);
+  for (let step = 0; step < PALE_PEEL_FOOT_STEPS && front.length; step += 1) {
+    const next: number[] = [];
+    for (const i of front) neighbours(i, j => {
+      if (j < foot * width || !body[j] || side[j] === SHADOW || light(j) > light(i) + 3 || sweepRatio(j) > 0.95
+        || shadeWeight(j) < PALE_PEEL_KEPT_SHADE) return;
+      side[j] = SHADOW;
+      next.push(j);
+    });
+    front = next;
+  }
+  return Uint8Array.from(side, (v, i) => v === SHADOW && body[i] && (!nearPatch[i] || shadeWeight(i) >= PALE_PEEL_KEPT_SHADE) ? 1 : 0);
+}
+
 /**
  * Removes floor shade the product mask swallowed. Steep contact shadows pass the seed's gradient
  * test for glass rims and a tinted floor's shade fails its neutral test, so the mask ends inside the
  * shadow on a hard, noisy outline that renders as a torn backdrop-coloured band. Only a product whose
  * colour differs from shade is peeled, from the outside in, through pixels that read as the sweep in
- * shade and continue a smooth ramp, on a sweep darker than off-white; a pale, grey or clear product keeps its mask.
+ * shade and continue a smooth ramp, on a sweep darker than off-white. A pale product is separated from its shadow by
+ * its outline instead (`paleProductShadow`); a grey or clear product keeps its mask.
  */
 function peelAttachedShade(body: Float32Array, rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, sweep: StudioSweepField): void {
   // On a white or off-white sweep the outline is left exactly as it was (a peeled off-white bottle read as not separated).
@@ -1072,12 +1224,15 @@ function peelAttachedShade(body: Float32Array, rgba: Uint8ClampedArray | Uint8Ar
   const n = width * height, bPix = new Float64Array(3);
   // `shadeAt(i) >= 0.5` is a pure function of the pixel; each pixel is weighed once (0 unknown, 1 shade, 2 not shade).
   const shadeKnown = new Uint8Array(n);
+  const shadeWeight = (i: number): number => {
+    const x = i % width, p = i * 4;
+    sampleStudioSweepAt(sweep, x, (i - x) / width, bPix);
+    return sweepShadowWeight(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!, bPix);
+  };
   const isShade = (i: number): boolean => {
     let known = shadeKnown[i]!;
     if (!known) {
-      const x = i % width, p = i * 4;
-      sampleStudioSweepAt(sweep, x, (i - x) / width, bPix);
-      known = sweepShadowWeight(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!, bPix) < 0.5 ? 2 : 1;
+      known = shadeWeight(i) < 0.5 ? 2 : 1;
       shadeKnown[i] = known;
     }
     return known === 1;
@@ -1096,47 +1251,65 @@ function peelAttachedShade(body: Float32Array, rgba: Uint8ClampedArray | Uint8Ar
     left -= 1;
     if (!isShade(i)) distinct += 1;
   }
-  if (distinct < needDistinct) return;
-  const peeled = new Uint8Array(n), queue = new Int32Array(n);
-  let head = 0, tail = 0, bodyCount = 0;
-  const smoothStep = (i: number, j: number): boolean => {
-    const p = i * 4, q = j * 4;
-    return Math.max(Math.abs(rgba[p]! - rgba[q]!), Math.abs(rgba[p + 1]! - rgba[q + 1]!), Math.abs(rgba[p + 2]! - rgba[q + 2]!)) <= SHADE_PEEL_MAX_STEP;
+  let bodyCount = 0;
+  for (let i = 0; i < n; i += 1) bodyCount += before[i]!;
+  // Takes a peel out of the mask, or leaves the mask alone and answers false when the peel cannot be trusted.
+  const take = (peeled: Uint8Array, count: number): boolean => {
+    // A peel that would take most of the mask has met a product the colour test cannot see; keep the mask.
+    if (!count || count > bodyCount * 0.5) return false;
+    const after = before.slice();
+    for (let i = 0; i < n; i += 1) if (peeled[i]) after[i] = 0;
+    // Deep contact shade the colour test cannot call shade can be left as crumbs once the rest is peeled; they go
+    // with it. Shade that joined two real parts of the product is not peeled apart.
+    const pieces = (mask: Uint8Array) => {
+      const parts = labelComponents(mask, width, height, 8);
+      const largest = parts.components.reduce((best, part) => Math.max(best, part.pixels), 0);
+      return { parts, significant: parts.components.filter(part => part.pixels >= Math.max(24, largest * SHADE_PEEL_CRUMB)) };
+    };
+    const kept = pieces(after);
+    if (kept.significant.length > pieces(before).significant.length) return false;
+    const keep = new Uint8Array(kept.parts.components.length + 1);
+    for (const part of kept.significant) keep[part.id] = 1;
+    for (let i = 0; i < n; i += 1) if (!keep[kept.parts.labels[i]!]) body[i] = 0;
+    return true;
   };
-  const visit = (j: number, from: number): void => {
-    if (!body[j] || peeled[j] || !smoothStep(j, from) || !isShade(j)) return;
-    peeled[j] = 1;
-    queue[tail++] = j;
-  };
-  // Neighbours in the order left, right, up, down, visited without a closure per pixel.
-  const visitNeighbours = (i: number): void => {
-    const x = i % width;
-    if (x > 0) visit(i - 1, i);
-    if (x < width - 1) visit(i + 1, i);
-    if (i >= width) visit(i - width, i);
-    if (i < n - width) visit(i + width, i);
-  };
-  for (let i = 0; i < n; i += 1) {
-    if (body[i]) { bodyCount += 1; continue; }
-    visitNeighbours(i);
+  if (distinct >= needDistinct) {
+    const peeled = new Uint8Array(n), queue = new Int32Array(n);
+    let head = 0, tail = 0;
+    const smoothStep = (i: number, j: number): boolean => {
+      const p = i * 4, q = j * 4;
+      return Math.max(Math.abs(rgba[p]! - rgba[q]!), Math.abs(rgba[p + 1]! - rgba[q + 1]!), Math.abs(rgba[p + 2]! - rgba[q + 2]!)) <= SHADE_PEEL_MAX_STEP;
+    };
+    const visit = (j: number, from: number): void => {
+      if (body[j] && !peeled[j] && smoothStep(from, j) && isShade(j)) {
+        peeled[j] = 1;
+        queue[tail++] = j;
+      }
+    };
+    // Neighbours in the order left, right, up, down, visited without a closure per pixel.
+    const visitNeighbours = (i: number): void => {
+      const x = i % width;
+      if (x > 0) visit(i - 1, i);
+      if (x < width - 1) visit(i + 1, i);
+      if (i >= width) visit(i - width, i);
+      if (i < n - width) visit(i + width, i);
+    };
+    for (let i = 0; i < n; i += 1) if (!body[i]) visitNeighbours(i);
+    while (head < tail) visitNeighbours(queue[head++]!);
+    // A refused peel ran on into the product's own shaded side, which the outline can still tell apart.
+    if (!tail || take(peeled, tail)) return;
   }
-  while (head < tail) visitNeighbours(queue[head++]!);
-  // A peel that would take most of the mask has met a product the colour test cannot see; keep the mask.
-  if (!tail || tail > bodyCount * 0.5) return;
-  const after = before.slice();
-  for (let i = 0; i < n; i += 1) if (peeled[i]) after[i] = 0;
-  // Deep contact shade the colour test cannot call shade can be left as crumbs once the rest is peeled; they go
-  // with it. Shade that joined two real parts of the product is not peeled apart.
-  const pieces = (mask: Uint8Array) => {
-    const parts = labelComponents(mask, width, height, 8);
-    const largest = parts.components.reduce((best, part) => Math.max(best, part.pixels), 0);
-    return { parts, significant: parts.components.filter(part => part.pixels >= Math.max(24, largest * SHADE_PEEL_CRUMB)) };
+  if (Math.max(width, height) > PALE_PEEL_MAX_SIDE) return;
+  const sweepRatio = (i: number): number => {
+    const x = i % width, p = i * 4;
+    sampleStudioSweepAt(sweep, x, (i - x) / width, bPix);
+    return Math.max(rgba[p]! / Math.max(1, bPix[0]!), rgba[p + 1]! / Math.max(1, bPix[1]!), rgba[p + 2]! / Math.max(1, bPix[2]!));
   };
-  const kept = pieces(after);
-  if (kept.significant.length > pieces(before).significant.length) return;
-  const keep = new Uint8Array(kept.parts.components.length + 1);
-  for (const part of kept.significant) keep[part.id] = 1;
-  for (let i = 0; i < n; i += 1) if (!keep[kept.parts.labels[i]!]) body[i] = 0;
+  let bright = 0;
+  for (let i = 0; i < n; i += 1) if (inner[i] && sweepRatio(i) > 1.02) bright += 1;
+  if (bright < innerCount * PALE_PRODUCT_MIN_BRIGHT) return;
+  const shadow = paleProductShadow(before, rgba, width, height, shadeWeight, sweepRatio);
+  if (shadow) take(shadow, shadow.reduce((sum, v) => sum + v, 0));
 }
 
 function medianSpan(profile: Int32Array, row: number, radius: number): number {
