@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "da876a5329cc23e72ccafbfbaaa3af5473ed1061",
-  "editorRevision": "da876a5329cc23e72ccafbfbaaa3af5473ed1061",
+  "qualifiedBase": "b237899dec6bdd59d3fcb7baef885e0992e62cef",
+  "editorRevision": "b237899dec6bdd59d3fcb7baef885e0992e62cef",
   "files": [
     {
       "path": "index.html",
@@ -736,8 +736,8 @@
     },
     {
       "path": "scripts/check-ui-contract.ts",
-      "sha256": "eaeeb997e26e79d68a83664e54cf3708b306181e24a153ab96e406a884e81e75",
-      "bytes": 108876
+      "sha256": "5eca50918a446d3f8701ee026998145495ae19fb146f2292346464baf0c0067c",
+      "bytes": 108801
     },
     {
       "path": "scripts/check-vendor-bundle-digest.ts",
@@ -12851,8 +12851,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "01c8bb73d82571a4d3abecd6cd0402e70b4860c7f4ddf20133c7c3caebea84d0",
-      "bytes": 217994
+      "sha256": "6881569682e0caee11c0fb00cd4ad2cad521d20f13733ead56ab77bc5b0bbfaf",
+      "bytes": 221186
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
