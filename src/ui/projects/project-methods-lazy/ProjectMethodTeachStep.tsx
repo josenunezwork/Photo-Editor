@@ -9,7 +9,22 @@
  * Standalone builds (`!__AGENTIC_PROVIDERS__`) render nothing and ship zero authoring transport.
  */
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ImageOff } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  CircleCheck,
+  Cpu,
+  Eraser,
+  Hand,
+  ImageOff,
+  LoaderCircle,
+  Lock,
+  ScanSearch,
+  ShieldCheck,
+  Sparkles,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   PROJECT_CAPABILITY_AUTHORING,
@@ -27,7 +42,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { RadioGroup } from '@/ui/primitives/RadioGroup';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { Select } from '@/ui/primitives/Select';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
@@ -57,8 +72,18 @@ import {
   type TeachStepSplitDiagnostics,
 } from './projectMethodTeachStepFlow';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
-import { BUTTON, PRIMARY, SECTION, TOGGLE } from './projectMethodsStyles';
+import { BUTTON, GHOST, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
+
+const STEP_KIND_ICON: Readonly<Record<TeachStepKind, LucideIcon>> = Object.freeze({
+  verdict: Hand,
+  'exclusion-mask': Eraser,
+  'subject-mask': ScanSearch,
+});
+
+function capabilityIcon(outputKind: GeneralImageMethodCapabilityBinding['outputKind']): LucideIcon {
+  return outputKind === 'exclusion-mask' ? Eraser : outputKind === 'subject-mask' ? ScanSearch : Hand;
+}
 
 // Closed plain-English verdict reasons (mirrors `CAPABILITY_VERDICT_REASONS` without pulling `capabilityProtocol` into top-level chunks).
 const VERDICT_REASON_OPTIONS: readonly { readonly code: number; readonly label: string }[] = Object.freeze([
@@ -164,7 +189,7 @@ function ExampleThumbnail({
 
   return (
     <div
-      className={`relative flex h-24 w-full select-none items-center justify-center overflow-hidden rounded border border-border bg-input ${canDrawBox ? 'cursor-crosshair' : ''}`}
+      className={`relative flex h-24 w-full select-none items-center justify-center overflow-hidden rounded bg-inset shadow-[inset_0_0_0_1px_var(--hairline)] ${canDrawBox ? 'cursor-crosshair' : ''}`}
       onPointerDown={event => {
         if (!canDrawBox) return;
         event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -670,10 +695,34 @@ function ProjectMethodTeachStepBody({
       || diagnostics?.blocker === 'missing-held-out-negative' ? 'heldOut'
     : null;
   const blockerNote = blockerText ? (
-    <p className="text-[11px] text-primary" data-teach-step-blocker={diagnostics?.blocker ?? undefined} role="status">
-      {blockerText}
+    <p
+      className="flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[11px] text-primary shadow-[inset_0_0_0_1px_var(--warn-border)]"
+      data-teach-step-blocker={diagnostics?.blocker ?? undefined}
+      role="status"
+    >
+      <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+      <span>{blockerText}</span>
     </p>
   ) : null;
+
+  const heldOutHasIssue = Boolean(
+    blockerSplit === 'heldOut'
+    || replacementExample?.split === 'heldOut'
+    || heldOutExamples.some(example =>
+      diagnostics?.duplicatePhotoIds.has(example.documentRefId)
+      || diagnostics?.heldOutLookAlikes.has(example.documentRefId)
+      || diagnostics?.missingBoxes.includes(example.documentRefId)
+      || diagnostics?.missingVerdictReasons.includes(example.documentRefId)),
+  );
+  const [heldOutOpen, setHeldOutOpen] = useState(false);
+  useEffect(() => {
+    if (heldOutHasIssue) setHeldOutOpen(true);
+  }, [heldOutHasIssue]);
+
+  const positiveLabel = kind === 'verdict' ? COPY.labelHold : kind === 'exclusion-mask' ? COPY.labelHasMark : COPY.labelHasProduct;
+  const negativeLabel = kind === 'verdict' ? COPY.labelPass : kind === 'exclusion-mask' ? COPY.labelNoMark : COPY.labelNoProduct;
+  const samplePositiveCount = sampleExamples.filter(example => example.positive).length;
+  const heldOutPositiveCount = heldOutExamples.filter(example => example.positive).length;
 
   const progressText = progress?.phase === 'writing'
     ? COPY.writingCall(progress.attempt, progress.maxAttempts)
@@ -684,13 +733,13 @@ function ProjectMethodTeachStepBody({
         : null;
 
   const renderReplacementPicker = (example: TeachStepPhotoExample) => (
-    <div className="grid min-w-0 gap-2 rounded border border-border bg-panel-raised p-2.5"
+    <div className="grid min-w-0 gap-2 rounded-floating bg-elevated p-3 shadow-[inset_0_0_0_1px_var(--hairline)]"
       data-teach-step-replacement-picker="true" id={replacementPickerId} ref={replacementPickerRef}>
       <fieldset className="min-w-0" disabled={editingLocked}>
         <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.replacementPhotoLabel}</legend>
         <input
           aria-label={COPY.filterReplacementPhotos}
-          className="control-field focus-ring mb-1 h-8 w-full max-w-72 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className="control-field focus-ring mb-1.5 h-8 w-full max-w-72 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           onChange={event => {
             setReplacementFilter(event.currentTarget.value);
             setReplacementId('');
@@ -712,13 +761,13 @@ function ProjectMethodTeachStepBody({
                   ref={index === 0 ? firstReplacementChoice : undefined}
                   type="radio"
                 />
-                <span className="grid h-full cursor-pointer content-start gap-1 rounded border border-border bg-panel p-1 text-[11px] text-primary hover:bg-hover peer-checked:border-accent peer-checked:bg-accent-surface peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:cursor-default">
+                <span className="grid h-full cursor-pointer content-start gap-1 rounded bg-control-fill p-1 text-[11px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover peer-checked:bg-accent-surface peer-checked:shadow-[inset_0_0_0_1.5px_var(--accent)] peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:cursor-default">
                   <LibraryThumbnailImage
                     alt=""
                     className="max-h-full max-w-full object-contain"
                     fallback={<ImageOff aria-hidden="true" className="h-4 w-4 text-secondary" />}
                     value={photo.thumbnail}
-                    wrapperClassName="flex h-16 items-center justify-center overflow-hidden rounded bg-input"
+                    wrapperClassName="flex h-16 items-center justify-center overflow-hidden rounded bg-inset"
                   />
                   <span className="truncate" title={photo.title}>{photo.title}</span>
                 </span>
@@ -736,11 +785,11 @@ function ProjectMethodTeachStepBody({
           {readingReplacement ? COPY.replacingPhoto : COPY.replacePhotoFailed}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1.5">
         <button className={PRIMARY} disabled={editingLocked || !replacementId} onClick={() => void replaceExample(example)} type="button">
           {COPY.replaceInSplit(example.split)}
         </button>
-        <button className={BUTTON} disabled={editingLocked} onClick={() => closeReplacement(example.documentRefId)} type="button">
+        <button className={GHOST} disabled={editingLocked} onClick={() => closeReplacement(example.documentRefId)} type="button">
           {COPY.cancel}
         </button>
       </div>
@@ -755,14 +804,22 @@ function ProjectMethodTeachStepBody({
       : diagnostics?.missingBoxes.includes(example.documentRefId) || diagnostics?.missingVerdictReasons.includes(example.documentRefId)
         ? COPY.readinessLabelRequired
         : null;
+    const positiveSelectedClass = kind === 'verdict'
+      ? 'bg-warn-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--warn)]'
+      : 'bg-accent-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--accent)]';
+    const negativeSelectedClass = kind === 'verdict'
+      ? 'bg-success-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--success)]'
+      : 'bg-elevated font-semibold text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),inset_0_0_0_1px_var(--hairline)]';
     return (
       <li
-        className="grid min-w-0 grid-cols-1 content-start gap-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5"
+        className={`grid min-w-0 grid-cols-1 content-start gap-2 overflow-hidden rounded-floating bg-control-fill p-2.5 ${
+          issue ? 'shadow-[inset_0_0_0_1.5px_var(--warn)]' : 'shadow-[inset_0_0_0_1px_var(--hairline)]'
+        }`}
         data-teach-step-example={example.documentRefId}
         data-teach-step-split={example.split}
         key={example.documentRefId}
       >
-        <span className="min-w-0 truncate text-[11px] font-medium text-primary" title={example.title}>{example.title}</span>
+        <span className="min-w-0 truncate text-[12px] font-medium text-primary" title={example.title}>{example.title}</span>
         <ExampleThumbnail
           disabled={editingLocked}
           example={example}
@@ -770,10 +827,16 @@ function ProjectMethodTeachStepBody({
           onBoxChange={box => updateExample(example, item => ({ ...item, box }))}
           source={source}
         />
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div
+          className="control-segmented grid grid-cols-2 gap-0.5 rounded bg-elevated p-0.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+          data-teach-step-polarity={example.positive ? 'positive' : 'negative'}
+          role="group"
+        >
           <button
             aria-pressed={example.positive}
-            className={TOGGLE}
+            className={`focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${
+              example.positive ? positiveSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
+            }`}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({
               ...item,
@@ -787,20 +850,28 @@ function ProjectMethodTeachStepBody({
             }))}
             type="button"
           >
-            {kind === 'verdict' ? COPY.labelHold : kind === 'exclusion-mask' ? COPY.labelHasMark : COPY.labelHasProduct}
+            {example.positive ? (
+              <Check aria-hidden="true" className={`h-3 w-3 shrink-0 ${kind === 'verdict' ? 'text-warn' : 'text-accent'}`} strokeWidth={2.5} />
+            ) : null}
+            <span className="truncate">{positiveLabel}</span>
           </button>
           <button
             aria-pressed={!example.positive}
-            className={TOGGLE}
+            className={`focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ${
+              !example.positive ? negativeSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
+            }`}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({ ...item, positive: false, box: null }))}
             type="button"
           >
-            {kind === 'verdict' ? COPY.labelPass : kind === 'exclusion-mask' ? COPY.labelNoMark : COPY.labelNoProduct}
+            {!example.positive ? (
+              <Check aria-hidden="true" className={`h-3 w-3 shrink-0 ${kind === 'verdict' ? 'text-success' : 'text-secondary'}`} strokeWidth={2.5} />
+            ) : null}
+            <span className="truncate">{negativeLabel}</span>
           </button>
         </div>
         {kind === 'verdict' && example.positive ? (
-          <div className="grid min-w-0 gap-0.5 text-[11px] text-secondary">
+          <div className="grid min-w-0 gap-1 text-[11px] text-secondary">
             <span>{COPY.verdictReasonLabel}</span>
             <Select
               className="w-full text-[11px] [&>span:first-child]:truncate"
@@ -822,7 +893,7 @@ function ProjectMethodTeachStepBody({
           <div className="grid gap-1 text-[11px] text-secondary">
             {example.box ? (
               <div className="flex items-center justify-between gap-1">
-                <span>{COPY.boxSummary(example.box.x, example.box.y, example.box.width, example.box.height)}</span>
+                <span className="tabular-nums">{COPY.boxSummary(example.box.x, example.box.y, example.box.width, example.box.height)}</span>
                 <button
                   className="focus-ring underline hover:text-primary"
                   disabled={editingLocked}
@@ -838,12 +909,12 @@ function ProjectMethodTeachStepBody({
           </div>
         ) : null}
         {issue ? <p className="text-[11px] font-medium text-primary">{issue}</p> : null}
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-1 border-t border-hairline pt-1.5">
           <button
             aria-controls={replacing ? replacementPickerId : undefined}
             aria-expanded={replacing}
             aria-label={COPY.replacePhotoLabel(example.title)}
-            className={`${BUTTON} px-2 text-[11px]`}
+            className="focus-ring -ml-1.5 inline-flex h-6 shrink-0 items-center rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
             disabled={editingLocked || replacementPhotos.length === 0}
             onClick={() => {
               if (replacing) closeReplacement(example.documentRefId);
@@ -866,7 +937,7 @@ function ProjectMethodTeachStepBody({
             {COPY.replacePhoto}
           </button>
           <button
-            className={`${BUTTON} px-2 text-[11px]`}
+            className="focus-ring -mr-1.5 inline-flex h-6 shrink-0 items-center rounded px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
             disabled={editingLocked || replacing}
             onClick={() => {
               resetExampleSharing();
@@ -882,34 +953,82 @@ function ProjectMethodTeachStepBody({
   };
 
   return (
-    <section aria-labelledby="project-methods-teach-step-title" className={SECTION} data-project-method-teach-step="true">
-      <div className="grid gap-1">
-        <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{editingStep ? COPY.editTitle : COPY.title}</h3>
-        <p className="text-[12px] text-secondary">{editingStep ? COPY.editIntro : COPY.intro}</p>
-        {fixGroup && !editingStep ? <p className="text-[12px] text-primary" data-teach-step-from-fixes="true">{COPY.fixesStartedNotice(fixGroup.rows.length)}</p> : null}
-        {!editingStep && !outcome && !progress ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {onChangeLookSettings ? (
-              <button className={BUTTON} data-teach-step-look-settings="true" disabled={editingLocked}
-                onClick={onChangeLookSettings} type="button">{COPY.changeLogoOrMargin}</button>
-            ) : null}
-            <p className="text-[11px] text-secondary">{COPY.letteringHelp}</p>
+    <section aria-labelledby="project-methods-teach-step-title" className="grid min-w-0 gap-3.5" data-project-method-teach-step="true">
+      <div className="grid gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <DialogIconTile icon={Sparkles} tone="ask" />
+            <h3
+              className="w-fit rounded text-[15px] font-semibold text-primary outline-none"
+              id="project-methods-teach-step-title"
+              ref={titleRef}
+              tabIndex={-1}
+            >
+              {editingStep ? COPY.editTitle : COPY.title}
+            </h3>
           </div>
+          {!editingStep && !outcome && !progress && onChangeLookSettings ? (
+            <button
+              className={GHOST}
+              data-teach-step-look-settings="true"
+              disabled={editingLocked}
+              onClick={onChangeLookSettings}
+              type="button"
+            >
+              {COPY.changeLogoOrMargin}
+            </button>
+          ) : null}
+        </div>
+        {fixGroup && !editingStep ? (
+          <p
+            className="rounded-floating bg-accent-surface px-3 py-2 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)]"
+            data-teach-step-from-fixes="true"
+          >
+            {COPY.fixesStartedNotice(fixGroup.rows.length)}
+          </p>
+        ) : null}
+        {!outcome && !progress ? (
+          <DialogDetails summary="How it works">
+            <div className="grid gap-1.5 rounded-floating bg-control-fill px-3 py-2.5 text-[12px] leading-5 text-secondary shadow-[inset_0_0_0_1px_var(--hairline)]">
+              <p>{editingStep ? COPY.editIntro : COPY.intro}</p>
+              <p>{COPY.samplesHelp} {COPY.heldOutHelp}</p>
+              {!editingStep ? <p>{COPY.letteringHelp}</p> : null}
+            </div>
+          </DialogDetails>
         ) : null}
       </div>
+
       {!outcome && !progress ? (
-        <div className="grid gap-1.5 rounded border border-border bg-panel-raised p-3" data-project-method-teach-engine="true">
-          <p className="text-[12px] font-semibold text-primary">{COPY.engineCardTitle}</p>
+        <div
+          className="grid gap-2 rounded-floating bg-control-fill px-3 py-2 shadow-[inset_0_0_0_1px_var(--hairline)]"
+          data-project-method-teach-engine="true"
+        >
           {engineReady ? (
-            <p className="text-[11px] text-secondary" role="status">{COPY.engineReady}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <CircleCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />
+              <span className="text-[12px] font-medium text-primary">{COPY.engineCardTitle}</span>
+              <span aria-hidden="true" className="text-muted">·</span>
+              <p className="text-[12px] text-secondary" role="status">{COPY.engineReady}</p>
+            </div>
           ) : (
             <>
-              <p className="text-[11px] text-secondary">{COPY.engineRequired}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {checkingEngine ? (
+                  <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" strokeWidth={2} />
+                ) : engineOverride || connection.phase === 'connected' ? (
+                  <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                ) : (
+                  <Cpu aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={2} />
+                )}
+                <span className="text-[12px] font-medium text-primary">{COPY.engineCardTitle}</span>
+                <span aria-hidden="true" className="text-muted">·</span>
+                <span className="text-[12px] text-secondary">{COPY.engineRequired}</span>
+              </div>
               {!engineOverride ? <ProjectEngineStatusLazy /> : null}
               {checkingEngine ? (
                 <p className="text-[11px] text-secondary" role="status">{COPY.engineChecking}</p>
               ) : engineOverride || connection.phase === 'connected' ? (
-                <div className="grid gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[11px] text-secondary" role="status">{COPY.engineUnavailable}</p>
                   {!engineOverride ? (
                     <button className={`${BUTTON} w-fit`} onClick={() => setEngineCheck(count => count + 1)} type="button">
@@ -926,29 +1045,40 @@ function ProjectMethodTeachStepBody({
       {/* Progress banner during active authoring */}
       {progressText ? (
         <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-panel-raised p-3"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-floating bg-control-fill px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--hairline)]"
           data-project-method-teach-step-progress="true"
         >
-          <p className="text-[12px] font-medium text-primary" role="status">{progressText}</p>
+          <p className="flex items-center gap-2 text-[12px] font-medium text-primary" role="status">
+            <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-ask" strokeWidth={2} />
+            <span>{progressText}</span>
+          </p>
           <button className={BUTTON} onClick={stopAuthoring} type="button">{COPY.stop}</button>
         </div>
       ) : null}
 
       {/* Stage 4a: Proven review */}
       {outcome?.status === 'proven' ? (
-        <div className="grid gap-3 rounded border border-border bg-panel-raised p-3" data-project-method-teach-step-proven="true">
+        <div className="grid gap-3 rounded-floating bg-control-fill p-3.5 shadow-[inset_0_0_0_1px_var(--hairline)]" data-project-method-teach-step-proven="true">
           <div className="grid gap-1">
             <h4 className="text-[13px] font-semibold text-primary">{COPY.provenTitle}</h4>
-            <p className="text-[12px] text-secondary" role="status">
+            <p className="text-[12px] tabular-nums text-secondary" role="status">
               {COPY.provenSummary(sampleExamples.length, heldOutExamples.length, outcome.spend)}
             </p>
           </div>
           {kind !== 'verdict' && provenMaskOverlays.size > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div aria-label={COPY.provenPreviewViewLabel} className="flex items-center gap-1" role="group">
+              <div
+                aria-label={COPY.provenPreviewViewLabel}
+                className="control-segmented inline-flex gap-0.5 rounded bg-elevated p-0.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+                role="group"
+              >
                 <button
                   aria-pressed={provenPreviewMode === 'original'}
-                  className={TOGGLE}
+                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
+                    provenPreviewMode === 'original'
+                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
+                      : 'text-secondary hover:text-primary'
+                  }`}
                   onClick={() => setProvenPreviewMode('original')}
                   type="button"
                 >
@@ -956,7 +1086,11 @@ function ProjectMethodTeachStepBody({
                 </button>
                 <button
                   aria-pressed={provenPreviewMode === 'mask'}
-                  className={TOGGLE}
+                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
+                    provenPreviewMode === 'mask'
+                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
+                      : 'text-secondary hover:text-primary'
+                  }`}
                   onClick={() => setProvenPreviewMode('mask')}
                   type="button"
                 >
@@ -974,10 +1108,10 @@ function ProjectMethodTeachStepBody({
                 ? overlay
                 : source ? downscaleRgba({ width: source.width, height: source.height, rgba: source.rgba }, 240) : null;
               return (
-                <li className="grid gap-1 rounded border border-border bg-panel p-2" key={example.documentRefId}>
+                <li className="grid gap-1 rounded-floating bg-elevated p-2 shadow-[inset_0_0_0_1px_var(--hairline)]" key={example.documentRefId}>
                   <span className="truncate text-[11px] font-medium text-primary" title={example.title}>{example.title}</span>
                   {displayPixels ? (
-                    <div className="flex h-24 items-center justify-center overflow-hidden rounded bg-input">
+                    <div className="flex h-24 items-center justify-center overflow-hidden rounded bg-inset">
                       <RgbaView className="max-h-full max-w-full object-contain" label={example.title} pixels={displayPixels} />
                     </div>
                   ) : null}
@@ -1010,7 +1144,7 @@ function ProjectMethodTeachStepBody({
             </button>
             <button
               aria-disabled={saving || undefined}
-              className={`${BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+              className={`${GHOST} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
               onClick={() => { if (saving) return; setOutcome(null); onCancel(); }}
               type="button"
             >
@@ -1022,7 +1156,7 @@ function ProjectMethodTeachStepBody({
 
       {/* Stage 4b: Not-proven or refused (NEVER offers Save Step to Look!) */}
       {outcome && outcome.status !== 'proven' ? (
-        <div className="grid gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-teach-step-unproven="true">
+        <div className="grid gap-2.5 rounded-floating bg-control-fill p-3.5 shadow-[inset_0_0_0_1px_var(--hairline)]" data-project-method-teach-step-unproven="true">
           <h4 className="text-[13px] font-semibold text-primary">{COPY.notProvenTitle}</h4>
           <p className="text-[12px] text-secondary" role="status">
             {outcome.status === 'not-proven'
@@ -1042,7 +1176,7 @@ function ProjectMethodTeachStepBody({
           </p>
           <div className="flex flex-wrap gap-2">
             <button className={BUTTON} onClick={() => setOutcome(null)} type="button">{COPY.adjustExamples}</button>
-            <button className={BUTTON} onClick={onCancel} type="button">{COPY.cancel}</button>
+            <button className={GHOST} onClick={onCancel} type="button">{COPY.cancel}</button>
           </div>
         </div>
       ) : null}
@@ -1050,29 +1184,26 @@ function ProjectMethodTeachStepBody({
       {/* Stages 1 & 2: Describe, label examples ($0), and explicit sharing/spend card */}
       {!outcome ? (
         <>
-          <RadioGroup
-            disabled={working}
-            label={COPY.kindHeading}
-            name="teach-step-kind"
-            onValueChange={next => {
-              if (next === 'verdict' || next === 'exclusion-mask' || next === 'subject-mask') {
-                setConsentedRecipient(null);
-                setKind(next);
-              }
-            }}
-            options={(['verdict', 'exclusion-mask', 'subject-mask'] as const).map(option => ({
+          <DialogChoiceCards
+            choices={(['verdict', 'exclusion-mask', 'subject-mask'] as const).map(option => ({
               value: option,
               label: COPY.kindOptions[option],
+              icon: STEP_KIND_ICON[option],
+              disabled: working,
             }))}
-            orientation="horizontal"
+            label={COPY.kindHeading}
+            onChange={next => {
+              setConsentedRecipient(null);
+              setKind(next);
+            }}
             value={kind}
           />
 
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.stepNameLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40"
+                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={working}
                 maxLength={60}
                 onChange={event => { setConsentedRecipient(null); setStepName(event.currentTarget.value); }}
@@ -1083,7 +1214,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.sentenceLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40"
+                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={working}
                 maxLength={160}
                 onChange={event => { setConsentedRecipient(null); setSentence(event.currentTarget.value); }}
@@ -1094,16 +1225,18 @@ function ProjectMethodTeachStepBody({
           </div>
 
           {needsReplaceChoice ? (
-            <div className="rounded border border-border bg-panel p-2.5">
-              <RadioGroup
-                disabled={working}
-                label={COPY.replaceStepHeading}
-                name="teach-step-replace"
-                onValueChange={setReplaceCapabilityId}
-                options={existingCapabilities.map(cap => ({ value: cap.capabilityId, label: cap.name }))}
-                value={replaceCapabilityId}
-              />
-            </div>
+            <DialogChoiceCards
+              choices={existingCapabilities.map(cap => ({
+                value: cap.capabilityId,
+                label: cap.name,
+                hint: cap.sentence,
+                icon: capabilityIcon(cap.outputKind),
+                disabled: working,
+              }))}
+              label={COPY.replaceStepHeading}
+              onChange={setReplaceCapabilityId}
+              value={replaceCapabilityId}
+            />
           ) : null}
 
           {loadingExamples ? (
@@ -1112,10 +1245,12 @@ function ProjectMethodTeachStepBody({
             <p className="text-[12px] text-primary" role="status">{loadError}</p>
           ) : (
             <div className="grid gap-3">
-              <div className="grid gap-1.5">
+              <div className="grid gap-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h4 className="text-[12px] font-semibold text-primary">{COPY.samplesHeading(sampleExamples.length)}</h4>
-                  <span className="text-[11px] text-secondary">{COPY.samplesHelp}</span>
+                  <h4 className={`${DIALOG_SECTION_LABEL_CLASS} tabular-nums`}>{COPY.samplesHeading(sampleExamples.length)}</h4>
+                  <span className="text-[11px] tabular-nums text-secondary">
+                    {samplePositiveCount} {positiveLabel} · {sampleExamples.length - samplePositiveCount} {negativeLabel}
+                  </span>
                 </div>
                 {blockerSplit === 'sample' ? blockerNote : null}
                 <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">
@@ -1123,54 +1258,85 @@ function ProjectMethodTeachStepBody({
                 </ul>
                 {replacementExample?.split === 'sample' ? renderReplacementPicker(replacementExample) : null}
               </div>
-              <div className="grid gap-1.5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h4 className="text-[12px] font-semibold text-primary">{COPY.heldOutHeading(heldOutExamples.length)}</h4>
-                  <span className="text-[11px] text-secondary">{COPY.heldOutHelp}</span>
-                </div>
+
+              <details
+                className="group/unseen rounded-floating bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)]"
+                data-teach-step-unseen-strip="true"
+                open={heldOutOpen}
+              >
+                <summary
+                  className="focus-ring flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded-floating px-3 py-2 text-[12px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover [&::-webkit-details-marker]:hidden"
+                  onClick={event => {
+                    event.preventDefault();
+                    setHeldOutOpen(open => !open);
+                  }}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-pro group-open/unseen:rotate-90"
+                    />
+                    {heldOutHasIssue ? (
+                      <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                    ) : (
+                      <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={2} />
+                    )}
+                    <span className="font-medium tabular-nums text-primary">{COPY.heldOutHeading(heldOutExamples.length)}</span>
+                  </span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-secondary">
+                    <span>
+                      {heldOutPositiveCount} {positiveLabel} · {heldOutExamples.length - heldOutPositiveCount} {negativeLabel}
+                    </span>
+                    {diagnostics?.ready ? (
+                      <span className="text-muted" data-teach-step-readiness="ready">
+                        · {COPY.readinessDistinctOk(diagnostics.distinctHeldOut)}
+                      </span>
+                    ) : null}
+                  </span>
+                </summary>
                 {blockerSplit === 'heldOut' ? blockerNote : null}
-                <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">
-                  {heldOutExamples.map(renderExampleCard)}
-                </ul>
-                {replacementExample?.split === 'heldOut' ? renderReplacementPicker(replacementExample) : null}
-              </div>
+                <div className="grid gap-2 border-t border-hairline px-3 pb-3 pt-2.5">
+                  <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">
+                    {heldOutExamples.map(renderExampleCard)}
+                  </ul>
+                  {replacementExample?.split === 'heldOut' ? renderReplacementPicker(replacementExample) : null}
+                </div>
+              </details>
 
               {diagnostics?.cornerLogoNudge ? (
-                <p className="rounded border border-border bg-panel p-2 text-[11px] text-primary" data-teach-step-corner-logo-nudge="true" role="status">
+                <p className="rounded-floating bg-control-fill px-3 py-2 text-[11px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)]" data-teach-step-corner-logo-nudge="true" role="status">
                   {COPY.cornerLogoNudge}
                 </p>
               ) : null}
               {blockerSplit === null ? blockerNote : null}
-              {diagnostics?.ready ? (
-                <p className="text-[11px] text-secondary" data-teach-step-readiness="ready">
-                  {COPY.readinessDistinctOk(diagnostics.distinctHeldOut)}
-                </p>
-              ) : null}
             </div>
           )}
 
           {/* Stage 2: Explicit sharing & spending choice card */}
           {engineReady ? (
             <div
-              className="grid content-start gap-2 rounded border border-border bg-panel-raised p-3"
+              className="grid content-start gap-2.5 rounded-floating bg-control-fill p-3.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
               data-project-method-teach-step-consent="true"
             >
-              <p className="text-[12px] font-semibold text-primary">{COPY.sharingCardTitle}</p>
+              <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sharingCardTitle}</p>
 
-              <p className="text-[11px] text-secondary" data-teach-step-recipient={actualRecipient ?? undefined}>
-                {recipientName ? COPY.recipientDisclosure(recipientName) : COPY.recipientUnknown}
-              </p>
-              <p className="text-[11px] font-medium text-primary" data-teach-step-held-out-guarantee="true">
-                {COPY.teachStepHeldOutNeverSent}
-              </p>
-              <p className="text-[11px] text-primary" data-teach-step-spend-limit="true">
-                {subscriptionCli
-                  ? COPY.spendingCapSubscription(capMicros, maxCallsWithinCap)
-                  : COPY.spendingCapPaid(capMicros, engineCapMicros, maxCallsWithinCap)}
-              </p>
-              {!canReserve ? (
-                <p className="text-[11px] text-primary" role="status">{COPY.noBudget(minReserveMicros)}</p>
-                  ) : null}
+              <div className="grid gap-1">
+                <p className="text-[12px] text-secondary" data-teach-step-recipient={actualRecipient ?? undefined}>
+                  {recipientName ? COPY.recipientDisclosure(recipientName) : COPY.recipientUnknown}
+                </p>
+                <p className="flex items-center gap-1.5 text-[12px] font-medium text-primary" data-teach-step-held-out-guarantee="true">
+                  <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={2} />
+                  <span>{COPY.teachStepHeldOutNeverSent}</span>
+                </p>
+                <p className="text-[12px] tabular-nums text-primary" data-teach-step-spend-limit="true">
+                  {subscriptionCli
+                    ? COPY.spendingCapSubscription(capMicros, maxCallsWithinCap)
+                    : COPY.spendingCapPaid(capMicros, engineCapMicros, maxCallsWithinCap)}
+                </p>
+                {!canReserve ? (
+                  <p className="text-[12px] text-primary" role="status">{COPY.noBudget(minReserveMicros)}</p>
+                ) : null}
+              </div>
 
               {/* Explicit share confirmation checkbox (UNCHECKED by default) */}
               <Checkbox
@@ -1195,7 +1361,7 @@ function ProjectMethodTeachStepBody({
                   }}
                 />
                 {shareThumbnails ? (
-                  <div className="grid gap-2 pl-5">
+                  <div className="grid gap-2 pl-6">
                     <button
                       className="focus-ring w-fit text-[11px] text-primary underline underline-offset-2"
                       disabled={working}
@@ -1212,7 +1378,7 @@ function ProjectMethodTeachStepBody({
                             <li className="grid min-w-0 gap-1 text-[11px] text-primary" key={preview.photoId}>
                               <img
                                 alt={COPY.previewAlt(title, preview.width, preview.height)}
-                                className="aspect-square w-full rounded border border-border bg-input object-contain"
+                                className="aspect-square w-full rounded bg-inset object-contain shadow-[inset_0_0_0_1px_var(--hairline)]"
                                 src={preview.dataUrl}
                               />
                               <span className="truncate" title={title}>{title}</span>
@@ -1235,7 +1401,7 @@ function ProjectMethodTeachStepBody({
                 >
                   {shareThumbnails ? COPY.teachStepConfirmWithPreviews : COPY.teachStepConfirm}
                 </button>
-                <button className={BUTTON} disabled={working} onClick={onCancel} type="button">
+                <button className={GHOST} disabled={working} onClick={onCancel} type="button">
                   {COPY.cancel}
                 </button>
                 {!shareConfirmed && diagnostics?.ready && canReserve ? (
