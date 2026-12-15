@@ -29,6 +29,7 @@ import {
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
+import { Slider } from '@/ui/primitives/Slider';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
@@ -601,7 +602,7 @@ export function GeneralImageCanvasQuickVersion({ url, documentId, revision, labe
 }
 
 function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
-  if (!event.ctrlKey && !event.metaKey && [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) event.stopPropagation();
+  if (!event.ctrlKey && !event.metaKey && [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) event.stopPropagation();
 }
 
 interface ResultPicture {
@@ -1288,7 +1289,9 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       {comparing && canReview ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
-      <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => { const next = Number(event.target.value); setSplit(next); updateView({ split: next }); }} /></> : null}
+      <div className="pointer-events-auto absolute inset-x-0 bottom-0 flex min-h-11 w-full items-center">
+        <Slider label={COPY.slider} min={0} max={100} step={1} value={split} valueText={`${String(split)}%`} onChange={next => { setSplit(next); updateView({ split: next }); }} />
+      </div></> : null}
     </div>
     {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{
       left: host.clientWidth > 0 ? Math.min(Math.max(frame.left + frame.width / 2, 120), Math.max(120, host.clientWidth - 120)) : frame.left + frame.width / 2,
