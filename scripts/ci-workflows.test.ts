@@ -78,6 +78,7 @@ describe('automatic verification workflows', () => {
       'Inspect standalone client privacy boundary',
       'Guard the artifact is the offline build, not the hosted kill switch',
       'Deploy the offline build to the static Cloudflare Pages project',
+      'Check that the live page matches the live service worker',
     ].map(name => deploy.steps.findIndex(step => step.name === name));
     expect(order[0]).toBeGreaterThanOrEqual(0);
     for (let index = 1; index < order.length; index++) expect(order[index]).toBeGreaterThan(order[index - 1]);

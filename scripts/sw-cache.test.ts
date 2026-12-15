@@ -18,7 +18,7 @@ interface Build { files: Map<string, string>; worker: string; install: string[] 
 /** A small deploy: a page, its script and style, one unhashed file, and a `.wasm` and a chunk fetched on first use. */
 function makeBuild(id: string): Build {
   const files = new Map([
-    ['index.html', `<!doctype html><title>Editor ${id}</title><script src="./assets/app-${id}.js"></script>`],
+    ['index.html', `<!doctype html><title>Editor ${id}</title><script src="./assets/app-${id}.js"></script><link href="./assets/app-${id}.css"><body><div id="root"></div></body>`],
     ['manifest.webmanifest', `{"name":"Editor ${id}"}`],
     ['_headers', 'never requested'],
     [`assets/app-${id}.js`, `app("${id}");${' '.repeat(400)}`],
@@ -64,11 +64,14 @@ function makeBrowser() {
   const storage = new Map<string, Map<string, { body: string; init: ResponseInit }>>();
   let active = null as Map<string, Handler> | null;
   const browser = {
-    storage, online: true, windows: 1, freeEntries: Infinity,
+    storage, online: true, windows: 1, freeEntries: Infinity, storageBroken: false, clockOffset: 0,
+    /** Addresses whose copy in the browser's own HTTP cache is wrong, which a `reload` request passes by. */
+    badHttpCache: new Set<string>(),
+    /** What the worker did, in order: stored entries and lifecycle calls. */
+    log: [] as string[],
+    requests: [] as { url: string; init: RequestInit }[],
     /** Registers the deployed worker. False when it did not install, which leaves the active one in charge. */
     async update({ activate = true } = {}): Promise<boolean> {
-      // Completion times order the builds; real deploys are further apart than a millisecond.
-      await new Promise((resolve) => setTimeout(resolve, 3));
       const worker = start(deployed.worker);
       try { await run(worker, 'install', {}); } catch { return false; }
       if (!activate) return true;
@@ -82,6 +85,12 @@ function makeBrowser() {
       await run(active!, 'fetch', { request, respondWith: (value: Promise<Response>) => { answer = value; } });
       const response = await answer!;
       return { status: response.status, text: await response.text() };
+    },
+    /** Whether the worker answers a request at all, rather than leave it to the browser. */
+    async handles(url: string, method = 'GET') {
+      let answered = false;
+      await run(active!, 'fetch', { request: { url, method, mode: 'cors' }, respondWith: () => { answered = true; } });
+      return answered;
     },
     async text(path: string, mode?: string) { return (await browser.get(path, mode)).text; },
     async preloadable(paths: string[]) {
@@ -117,6 +126,7 @@ function makeBrowser() {
         const body = await response.text();
         if (browser.freeEntries <= 0) throw new DOMException('Quota exceeded', 'QuotaExceededError');
         browser.freeEntries -= 1;
+        browser.log.push(url);
         entries.set(url, { body, init: { status: response.status } });
       },
     };
@@ -128,18 +138,25 @@ function makeBrowser() {
       self: {
         addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
         location: { origin: new URL(scope).origin },
-        registration: { scope },
-        skipWaiting: async () => undefined,
+        registration: { scope, update: async () => { browser.log.push('update'); } },
+        skipWaiting: async () => { browser.log.push('skipWaiting'); },
         clients: { claim: async () => undefined, matchAll: async () => Array.from({ length: browser.windows }, () => ({})) },
       },
       caches: {
-        open: async (name: string) => open(name),
+        open: async (name: string) => {
+          if (browser.storageBroken) throw new DOMException('Storage is unavailable', 'UnknownError');
+          return open(name);
+        },
         keys: async () => [...storage.keys()],
         delete: async (name: string) => storage.delete(name),
       },
-      fetch: (target: string | { url: string }, init?: RequestInit) => browser.online
-        ? fetch(typeof target === 'string' ? target : target.url, init)
-        : Promise.reject(new TypeError('Failed to fetch')),
+      fetch: async (target: string | { url: string }, init: RequestInit = {}) => {
+        const url = typeof target === 'string' ? target : target.url;
+        if (typeof target === 'string') browser.requests.push({ url, init });
+        if (!browser.online || (browser.badHttpCache.has(url) && init.cache !== 'reload')) throw new TypeError('Failed to fetch');
+        return fetch(url, init);
+      },
+      Date: class extends Date { static now() { return Date.now() + browser.clockOffset; } },
       URL, Response,
     });
     return handlers;
@@ -237,17 +254,16 @@ describe('moving between deploys', () => {
     await expectWholeBuildOffline(browser, 'A');
   });
 
-  it('does not install part of a build, and continues from the files that did arrive', async () => {
+  it('does not install part of a build, leaves nothing of it behind, and installs when the host is right', async () => {
     const browser = await installed();
     deployed = makeBuild('B');
     intercept = (path, response) => path === 'assets/app-B.css' && signIn(path, response);
     expect(await browser.update()).toBe(false);
+    expect(browser.storage.size).toBe(1);
     await expectWholeBuildOffline(browser, 'A');
 
     intercept = null;
-    requested = [];
     expect(await browser.update()).toBe(true);
-    expect(requested).toEqual(['assets/app-B.css']);
     await expectWholeBuildOffline(browser, 'B');
   });
 
@@ -298,6 +314,7 @@ describe('moving between deploys', () => {
     expect(await browser.update()).toBe(true);
     expect(requested).toEqual([]);
     await expectWholeBuildOffline(browser, 'A');
+    expect(await browser.text('assets/dialog-B.js')).toBe(makeBuild('B').files.get('assets/dialog-B.js'));
 
     deployed = makeBuild('C');
     await browser.update();
@@ -317,6 +334,124 @@ describe('moving between deploys', () => {
   });
 });
 
+describe('the order of builds', () => {
+  it('does not depend on the clock, which may have been ahead when an earlier build was stored', async () => {
+    deployed = makeBuild('A');
+    const browser = makeBrowser();
+    browser.clockOffset = 400 * 86_400_000;
+    await browser.update();
+    for (const [id, offset] of [['B', 0], ['C', -86_400_000]] as const) {
+      browser.clockOffset = offset;
+      deployed = makeBuild(id);
+      expect(await browser.update({ activate: false })).toBe(true);
+      await expectWholeBuildOffline(browser, id);
+      expect(await browser.update()).toBe(true);
+      await expectWholeBuildOffline(browser, id);
+    }
+    deployed = makeBuild('B');
+    expect(await browser.update()).toBe(true);
+    await expectWholeBuildOffline(browser, 'B');
+  });
+
+  it('takes over only once the whole build is stored and placed in the order', async () => {
+    const browser = await installed();
+    expect(browser.log.at(-1)).toBe('skipWaiting');
+    expect(browser.log.at(-2)).toBe(`${scope}.build-order`);
+    expect(browser.log).toHaveLength(6);
+  });
+});
+
+describe('a host that edits the page', () => {
+  const answerPage = (text: string) => (path: string, response: ServerResponse) => {
+    if (path) return false;
+    response.writeHead(200, { 'Content-Type': 'text/html' }).end(text);
+    return true;
+  };
+  const pageOf = (id: string) => makeBuild(id).files.get('index.html')!;
+
+  it('still gets every later deploy, with the page as the host sends it', async () => {
+    const browser = await installed();
+    for (const id of ['B', 'C']) {
+      deployed = makeBuild(id);
+      const edited = pageOf(id).replace('</body>', '<script src="/analytics.js"></script></body>').replace('id="root"', 'id=root');
+      intercept = answerPage(edited);
+      expect(await browser.update()).toBe(true);
+      browser.online = false;
+      expect(await browser.text('./', 'navigate')).toBe(edited);
+      browser.online = true;
+    }
+  });
+
+  it.each<[string, () => string]>([
+    ['a sign-in page', () => SIGN_IN],
+    ['the page of another build', () => pageOf('A')],
+    ['a page naming only some of the files', () => pageOf('B').replace('app-B.css', 'app-A.css')],
+    ['a page cut short before the app', () => pageOf('B').split('<body>')[0]],
+  ])('is not confused with %s, which is refused', async (_name, text) => {
+    const browser = await installed();
+    deployed = makeBuild('B');
+    intercept = answerPage(text());
+    expect(await browser.update()).toBe(false);
+    expect(browser.storage.size).toBe(1);
+    await expectWholeBuildOffline(browser, 'A');
+  });
+
+  it('refuses the right page at the end of a redirect, which browsers reject for a navigation', async () => {
+    deployed = makeBuild('A');
+    intercept = (path, response) => path === '' && Boolean(response.writeHead(302, { Location: '/index.html' }).end());
+    expect(await makeBrowser().update()).toBe(false);
+  });
+
+  it('refuses an error answer that carries the page', async () => {
+    deployed = makeBuild('A');
+    intercept = (path, response) => path === '' && Boolean(response.writeHead(500).end(pageOf('A')));
+    expect(await makeBrowser().update()).toBe(false);
+  });
+});
+
+describe('how files are asked for', () => {
+  it('follows no redirect and sends the cookies a protected site needs', async () => {
+    const browser = await installed();
+    await browser.get('heic-lazy/decoder-A.wasm');
+    expect(browser.requests).toHaveLength(5);
+    for (const { init } of browser.requests) {
+      expect(init.redirect).toBe('error');
+      expect(init.credentials ?? 'same-origin').toBe('same-origin');
+    }
+  });
+
+  it('passes by a wrong copy in the browser’s own HTTP cache', async () => {
+    deployed = makeBuild('A');
+    const browser = makeBrowser();
+    for (const path of ['', 'assets/app-A.js', 'heic-lazy/decoder-A.wasm']) browser.badHttpCache.add(`${scope}${path}`);
+    expect(await browser.update()).toBe(true);
+    expect((await browser.get('heic-lazy/decoder-A.wasm')).status).toBe(200);
+  });
+
+  it('never touches a request with a query string, which can carry a sign-in code, nor another origin or method', async () => {
+    const browser = await installed();
+    expect(await browser.handles(`${scope}assets/app-A.js`)).toBe(true);
+    expect(await browser.handles(`${scope}?code=one-time-secret`)).toBe(false);
+    expect(await browser.handles(`${scope}assets/app-A.js?v=1`)).toBe(false);
+    expect(await browser.handles('https://elsewhere.test/assets/app-A.js')).toBe(false);
+    expect(await browser.handles(`${scope}assets/app-A.js`, 'POST')).toBe(false);
+  });
+
+  it('answers index.html with the stored page on a network that cannot give it', async () => {
+    const browser = await installed();
+    intercept = signIn;
+    expect(await browser.text('index.html', 'navigate')).toContain('Editor A');
+  });
+
+  it('looks for a newer deploy when the host no longer has a file of this build', async () => {
+    const browser = await installed();
+    deployed = makeBuild('B');
+    browser.log.length = 0;
+    expect((await browser.get('heic-lazy/decoder-A.wasm')).status).toBe(503);
+    expect(browser.log).toEqual(['update']);
+  });
+});
+
 describe('storage that is full', () => {
   it('keeps the build in use and gives back the space of the one that did not fit', async () => {
     const browser = await installed();
@@ -325,6 +460,14 @@ describe('storage that is full', () => {
     expect(await browser.update()).toBe(false);
     expect(browser.storage.size).toBe(1);
     await expectWholeBuildOffline(browser, 'A');
+  });
+
+  it('works from the network when storage cannot be opened at all', async () => {
+    const browser = await installed();
+    browser.storageBroken = true;
+    expect(await browser.text('assets/app-A.js')).toBe(deployed.files.get('assets/app-A.js'));
+    expect(await browser.text('./', 'navigate')).toContain('Editor A');
+    expect(await browser.text('unlisted.txt')).toContain('Editor A');
   });
 
   it('still hands over a file it has no room to keep', async () => {

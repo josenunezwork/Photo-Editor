@@ -366,7 +366,7 @@ function hostedArtifactPostBuild() {
       writeFileSync(resolve(dist, 'precache-manifest.json'), precacheManifest, 'utf8');
       // Last, because it digests the files as they ship. public/sw.js was copied verbatim, so stamp the emitted copy.
       const swPath = resolve(dist, 'sw.js');
-      const shipped = new Map(emittedFiles(dist).filter((path) => !path.startsWith('.'))
+      const shipped = new Map(emittedFiles(dist).filter((path) => !path.startsWith('.vite'))
         .map((path) => [path, readFileSync(resolve(dist, path))] as const));
       const worker = stampServiceWorker(
         readFileSync(swPath, 'utf8'), deriveCacheVersion(buildSha), shipped, JSON.parse(precacheManifest) as string[],

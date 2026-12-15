@@ -54,11 +54,38 @@ const BUILD_FILES_DECL = /^const BUILD_FILES = .*;$/m;
 
 /** Emitted files the app never requests through the worker. */
 const isUnservedBuildFile = (path: string) =>
-  path.startsWith('.') || path.endsWith('.map') || ['_headers', 'sw.js', 'precache-manifest.json'].includes(path);
+  path.startsWith('.') || path.endsWith('.map') || !path.slice(path.lastIndexOf('/') + 1).includes('.')
+  || ['_headers', 'sw.js', 'precache-manifest.json'].includes(path);
+
+/** What the build tells its worker. `install` and `onDemand` map each served URL to its `integrity` value. */
+export interface ServiceWorkerBuildFiles {
+  readonly install: Readonly<Record<string, string>>;
+  readonly onDemand: Readonly<Record<string, string>>;
+  /** Every script and style the page names. A host may edit the page, but a page without all of these is another one. */
+  readonly page: readonly string[];
+}
 
 /**
- * Writes every shipped file's digest into the worker, split into the install list and the rest, then names the cache
- * after the result. `files` is keyed by path relative to the output directory. Call it after the last step that
+ * Lists every shipped file's digest, split into the install list and the rest. `files` is keyed by path relative to
+ * the output directory.
+ */
+export function describeBuildFiles(files: ReadonlyMap<string, Uint8Array>, installUrls: readonly string[]): ServiceWorkerBuildFiles {
+  const page = [...new Set([...new TextDecoder().decode(files.get('index.html')).matchAll(/\b(?:src|href)="\.\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]))];
+  if (page.length === 0) throw new Error('describeBuildFiles: index.html names none of the build\'s scripts or styles');
+  const build = { install: {} as Record<string, string>, onDemand: {} as Record<string, string>, page };
+  // The page is stored once, under the scope root.
+  const install = new Set(installUrls.filter((url) => url !== './index.html'));
+  for (const [path, bytes] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (isUnservedBuildFile(path)) continue;
+    const url = path === 'index.html' ? './' : `./${path}`;
+    build[install.delete(url) ? 'install' : 'onDemand'][url] = `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
+  }
+  if (install.size > 0) throw new Error(`describeBuildFiles: install list names files the build did not emit: ${[...install].join(', ')}`);
+  return build;
+}
+
+/**
+ * Writes the build's files into the worker and names its cache after the result. Call it after the last step that
  * changes an emitted file: a digest of earlier bytes stops that build from ever installing.
  */
 export function stampServiceWorker(
@@ -68,17 +95,41 @@ export function stampServiceWorker(
   installUrls: readonly string[],
 ): string {
   if (!BUILD_FILES_DECL.test(source)) throw new Error('stampServiceWorker: no `const BUILD_FILES = ...;` line in the service worker');
-  const build = { install: {} as Record<string, string>, onDemand: {} as Record<string, string> };
-  // The page is stored once, under the scope root.
-  const install = new Set(installUrls.filter((url) => url !== './index.html'));
-  for (const [path, bytes] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    if (isUnservedBuildFile(path)) continue;
-    const url = path === 'index.html' ? './' : `./${path}`;
-    build[install.delete(url) ? 'install' : 'onDemand'][url] = `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
-  }
-  if (install.size > 0) throw new Error(`stampServiceWorker: install list names files the build did not emit: ${[...install].join(', ')}`);
-  const stamped = source.replace(BUILD_FILES_DECL, () => `const BUILD_FILES = ${JSON.stringify(build)};`);
+  const stamped = source.replace(BUILD_FILES_DECL, () => `const BUILD_FILES = ${JSON.stringify(describeBuildFiles(files, installUrls))};`);
   return rewriteServiceWorkerVersion(stamped, `${version}-${createHash('sha256').update(stamped).digest('hex').slice(0, 12)}`);
+}
+
+/** Reads the build's files back out of a worker; null when it was never stamped. */
+export function readStampedBuildFiles(source: string): ServiceWorkerBuildFiles | null {
+  const line = BUILD_FILES_DECL.exec(source)?.[0];
+  if (!line) return null;
+  try {
+    const build = JSON.parse(line.slice('const BUILD_FILES = '.length, -1)) as ServiceWorkerBuildFiles;
+    return build.page.length > 0 ? build : null;
+  } catch {
+    // The checked-in placeholder is JavaScript, not JSON.
+    return null;
+  }
+}
+
+/** Compares a finished build with what its worker says it holds. Any difference stops that build from installing. */
+export function checkStampedServiceWorker(
+  source: string,
+  files: ReadonlyMap<string, Uint8Array>,
+  installUrls: readonly string[],
+): string[] {
+  const stamped = readStampedBuildFiles(source);
+  if (!stamped) return ['sw.js was never stamped with this build\'s files, so it would store nothing for offline use.'];
+  let actual: ServiceWorkerBuildFiles;
+  try { actual = describeBuildFiles(files, installUrls); } catch (error) { return [error instanceof Error ? error.message : String(error)]; }
+  const errors: string[] = [];
+  for (const group of ['install', 'onDemand'] as const) {
+    for (const url of new Set([...Object.keys(stamped[group]), ...Object.keys(actual[group])])) {
+      if (stamped[group][url] !== actual[group][url]) errors.push(`${url} is not the file sw.js was stamped with (${group}); something changed the build after the stamp.`);
+    }
+  }
+  if (stamped.page.join() !== actual.page.join()) errors.push('index.html names other scripts or styles than sw.js expects.');
+  return errors;
 }
 
 /**

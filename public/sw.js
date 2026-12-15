@@ -4,14 +4,15 @@
  * One worker version serves exactly one build. The build writes the SHA-256 of every file it shipped into this
  * worker (`BUILD_FILES`, see scripts/sw-build.ts), and a response is stored or served as one of those files only
  * when its bytes match. A network sign-in page, a host's HTML fallback, another deploy's copy and a cut-off
- * download all fail that one test, whatever status or type they arrive with.
+ * download all fail that one test, whatever status or type they arrive with. The page alone is checked by the files
+ * it names, because some hosts add a script of their own to it.
  *
  * A stored file is therefore never refreshed. A new deploy ships a different worker, which fills its own cache
  * completely or does not install; until then the old worker keeps serving the old build whole.
  */
 // Both declarations are placeholders: the build replaces their values in the emitted worker.
 const CACHE_VERSION = 'gimpshop-dev';
-const BUILD_FILES = { install: {}, onDemand: {} };
+const BUILD_FILES = { install: {}, onDemand: {}, page: [] };
 
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = `gimpshop-shell:${encodeURIComponent(SCOPE)}:`;
@@ -20,14 +21,18 @@ const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 const INTEGRITY = new Map(
   Object.entries({ ...BUILD_FILES.install, ...BUILD_FILES.onDemand }).map(([path, value]) => [new URL(path, SCOPE).href, value]),
 );
-/** Entry holding the time a build's install list was all stored. Caches from workers that did not check files have none. */
-const COMPLETE_AT = `${SCOPE}.complete-at`;
+/**
+ * Entry written once a build's install list is all stored: a number one above every other stored build's, so the order
+ * never depends on the device's clock. Caches from workers that did not check files have none.
+ */
+const ORDER = `${SCOPE}.build-order`;
 // Entries may carry `Vary: Origin`, and page module requests send an Origin where this worker's own do not.
 const MATCH = { ignoreVary: true };
 
 /** The browser checks the bytes: anything but the file this build shipped rejects, as does a redirect. */
 async function fetchBuildFile(url) {
-  const options = { integrity: INTEGRITY.get(url), redirect: 'error', credentials: 'same-origin' };
+  if (url === SCOPE) return fetchPage();
+  const options = { integrity: INTEGRITY.get(url), redirect: 'error' };
   try {
     return await fetch(url, options);
   } catch {
@@ -36,17 +41,36 @@ async function fetchBuildFile(url) {
   }
 }
 
+/**
+ * Digest-checking the page too would stop every later deploy from installing on a host that edits it, and leave people
+ * on an old build with no sign of it. Every script and style it names carries a content hash, so a page that names all
+ * of this build's and has the app's root element is this build's page.
+ */
+async function fetchPage() {
+  const response = await fetch(SCOPE, { redirect: 'error', cache: 'reload' });
+  const text = await response.clone().text();
+  if (!response.ok || !BUILD_FILES.page.every((name) => text.includes(name)) || !/\bid=["']?root\b/.test(text)) {
+    throw new TypeError('Not the page of this build');
+  }
+  return response;
+}
+
 async function otherBuildCaches() {
   return (await caches.keys()).filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME);
+}
+
+/** A stored build's place in the order; 0 while it is incomplete. */
+async function buildOrder(name) {
+  const entry = await (await caches.open(name)).match(ORDER);
+  return entry ? Number(await entry.text()) : 0;
 }
 
 /** The most recently completed build among these caches. */
 async function newestComplete(names) {
   let newest, latest = 0;
   for (const name of names) {
-    const stamp = await (await caches.open(name)).match(COMPLETE_AT);
-    const time = stamp ? Number(await stamp.text()) : 0;
-    if (time > latest) [latest, newest] = [time, name];
+    const order = await buildOrder(name);
+    if (order > latest) [latest, newest] = [order, name];
   }
   return newest;
 }
@@ -75,17 +99,18 @@ self.addEventListener('install', (event) => {
       const cache = await caches.open(CACHE_NAME);
       const results = await Promise.allSettled(Object.keys(BUILD_FILES.install).map(async (path) => {
         const url = new URL(path, SCOPE).href;
-        // Present after an attempt that stopped part way, or a rollback to a build still kept.
+        // Present after a rollback to a build still kept, or an attempt the browser stopped.
         if (await cache.match(url, MATCH)) return;
         await cache.put(url, await fetchBuildFile(url));
       }));
       const failure = results.find((result) => result.status === 'rejected');
       if (failure) {
-        // What did arrive is proven, so the next attempt continues from it, unless it is filling a full disk.
-        if (results.some((result) => result.reason?.name === 'QuotaExceededError')) await caches.delete(CACHE_NAME);
+        // Every deploy that fails would otherwise leave megabytes behind.
+        await caches.delete(CACHE_NAME);
         throw failure.reason;
       }
-      await cache.put(COMPLETE_AT, new Response(String(Date.now())));
+      const newest = await newestComplete([CACHE_NAME, ...await otherBuildCaches()]);
+      await cache.put(ORDER, new Response(String(1 + (newest ? await buildOrder(newest) : 0))));
       await self.skipWaiting();
     })(),
   );
@@ -142,6 +167,8 @@ async function serveBuildFile(event, url) {
     if (cache) event.waitUntil(cache.put(url, response.clone()).catch(() => {}));
     return response;
   } catch {
+    // The host may have moved on to a deploy without this file. Looking for it now brings up the update notice.
+    self.registration.update().catch(() => {});
     // A person navigating must be able to reach a network's sign-in page; code and data never receive it.
     return event.request.mode === 'navigate' ? fetch(event.request).catch(offline) : offline();
   }

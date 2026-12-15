@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
+import { stampServiceWorker } from './sw-build';
 import {
+  readServiceWorkerStampErrors,
   type BundleBaseline,
   type BundleBudget,
   type BundleGrowthAllowance,
@@ -2063,5 +2065,29 @@ describe('worker-build output routing', () => {
     }, policy);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('dist/assets/wholeLayerKernels-CKP4.js');
+  });
+});
+
+describe('the offline worker of a finished build', () => {
+  it('fails when a file changed after the stamp, or the worker was never stamped', () => {
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-stamp-'));
+    try {
+      const page = '<script src="./assets/app.js"></script>';
+      const urls = ['./', './index.html', './assets/app.js'];
+      const source = readFileSync(resolve(import.meta.dirname, '..', 'public', 'sw.js'), 'utf8');
+      const check = () => readServiceWorkerStampErrors(dist, { offlineArtifact: true, urls });
+      mkdirSync(resolve(dist, 'assets'));
+      writeFileSync(resolve(dist, 'index.html'), page);
+      writeFileSync(resolve(dist, 'assets/app.js'), 'app');
+      writeFileSync(resolve(dist, 'sw.js'), stampServiceWorker(source, 'v', new Map([['index.html', Buffer.from(page)], ['assets/app.js', Buffer.from('app')]]), urls));
+      expect(check()).toEqual([]);
+      writeFileSync(resolve(dist, 'assets/app.js'), 'changed');
+      expect(check()).toEqual([expect.stringContaining('./assets/app.js')]);
+      writeFileSync(resolve(dist, 'sw.js'), source);
+      expect(check()).toEqual([expect.stringContaining('never stamped')]);
+      expect(readServiceWorkerStampErrors(dist, { offlineArtifact: false, urls: null })).toEqual([]);
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
   });
 });
