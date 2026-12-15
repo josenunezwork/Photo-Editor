@@ -1030,14 +1030,15 @@ function JobRow({
     ...(isLook ? [] : [{ label: 'Exported', value: String(job.batchSummary.exported) }]),
   ] : null;
   // Notices are rows with a glyph by meaning, not tinted paragraphs; every sentence stays whole.
-  const notices = [
+  const noticeRows: (DialogFact | null)[] = [
     interrupted ? { glyph: AlertTriangle, label: interrupted, tone: 'danger' } : null,
     uncertainty && !interrupted ? { label: uncertainty, tone: 'warn' } : null,
     failure ? { glyph: CircleAlert, label: failure, tone: 'danger' } : null,
     resumeMessage ? { glyph: Play, label: resumeMessage, tone: 'muted' } : null,
     interactiveRun.recoveryCopy ? { glyph: RefreshCw, label: interactiveRun.recoveryCopy, tone: 'muted' } : null,
     requiresReview && project ? { label: `Review Before Trying Again${project.available ? ' in the project.' : ': project is unavailable.'}`, tone: 'warn' } : null,
-  ].filter((notice): notice is DialogFact => notice !== null);
+  ];
+  const notices = noticeRows.filter((notice): notice is DialogFact => notice !== null);
   const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
   const progressLabel = isLook
     ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
