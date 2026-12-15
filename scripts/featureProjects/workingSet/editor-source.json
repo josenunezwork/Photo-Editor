@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ab17ca94e1ae778a1eed2fb7aad9cfe6284fa90a",
-  "editorRevision": "ab17ca94e1ae778a1eed2fb7aad9cfe6284fa90a",
+  "qualifiedBase": "e60f4b1c5f62faa4413faec83ebdbdb924254d9e",
+  "editorRevision": "e60f4b1c5f62faa4413faec83ebdbdb924254d9e",
   "files": [
     {
       "path": "index.html",
@@ -16786,8 +16786,8 @@
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/GradientRampReview.tsx",
-      "sha256": "3b4e221773f5383b7ece9673e5ca7e7812ce367142e10ad849d0ad401ba59877",
-      "bytes": 17626
+      "sha256": "735a22737c6f6ee9278807412583156398bb364f514dccdcfe7cf62e8fcad6ec",
+      "bytes": 15028
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/gradientRampReviewCopy.ts",
@@ -16881,8 +16881,8 @@
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/LayerClippingWorkspace.tsx",
-      "sha256": "280c133cfffad7e2e0b237eaf7ac8b4a879b37262a913b59d78b8e125b50fc00",
-      "bytes": 12270
+      "sha256": "34604b280d738ac2f8edba203efe616b3d47d190a34fd8d8a80f8eb47efc03cc",
+      "bytes": 10302
     },
     {
       "path": "src/ui/panels/layer-clipping-lazy/layerClippingReviewCopy.ts",
@@ -16911,8 +16911,8 @@
     },
     {
       "path": "src/ui/panels/layer-naming-lazy/LayerNamingWorkspace.tsx",
-      "sha256": "1917a69f7444cab18063e1c173ae4c5e2b5739bcfc0aa4f4de445bdfb96b47ec",
-      "bytes": 10234
+      "sha256": "00de769951e9ea5ab6e1c058a1c12ef73d874d37ba93abb3c3dbf899976a1868",
+      "bytes": 8229
     },
     {
       "path": "src/ui/panels/layer-naming-lazy/layerNamingCopy.ts",
