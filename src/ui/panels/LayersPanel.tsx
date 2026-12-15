@@ -2354,7 +2354,7 @@ export function LayersPanel() {
           inputRef={layerSearchInputRef} label={layerSearchMeta.ariaLabel} onChange={changeLayerSearch}
           onClear={() => changeLayerSearch('')} placeholder="Search layers" value={layerSearch} />
       </div>
-      {findToolsShown ? <div className="flex h-7 items-center gap-1 rounded border border-border bg-input px-1">
+      {findToolsShown ? <div className="flex h-7 items-center gap-1 rounded bg-control-fill px-1">
         {layerStackStatus ? (
           <Tooltip content={layerStackStatus.tooltip} side="bottom">
             {/* Every chip below is aria-hidden, so without a role that permits naming
@@ -2447,11 +2447,11 @@ export function LayersPanel() {
         nothing to filter.
       */}
       {findToolsShown && layerFiltersExpanded && document ? (
-        <div aria-label={LAYER_WORKFLOW_FILTER_COPY.group} className="space-y-2 rounded border border-border bg-input p-2" id="layer-label-filters" role="group">
+        <div aria-label={LAYER_WORKFLOW_FILTER_COPY.group} className="space-y-2 rounded bg-control-fill p-2" id="layer-label-filters" role="group">
           <LayerWorkflowFilters value={layerWorkflowFilters} onChange={changeLayerWorkflowFilters} />
           <div
             aria-label="Layer label filters"
-            className="flex min-h-8 flex-wrap items-center gap-1 rounded border border-border bg-input p-1"
+            className="flex min-h-8 flex-wrap items-center gap-1 rounded p-1"
             role="group"
           >
             {layerColorFilterOptions.map((option) => {
@@ -2510,7 +2510,10 @@ export function LayersPanel() {
       {/* A running tool keeps its disclosure open so its launcher can receive focus when the review closes. */}
       <details className="shrink-0 border-t border-border" data-layer-tools="true" open={layerToolsOpen || layerToolActive}
         onToggle={(event) => { const open = event.currentTarget.open; if (open !== layerToolsOpen && !(layerToolActive && !open)) setLayerToolsOpen(open); }}>
-        <summary className="focus-ring min-h-7 cursor-pointer px-1 py-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">{LAYER_TOOLS_LABEL}</summary>
+        <summary className="focus-ring flex min-h-7 cursor-pointer list-none items-center gap-1 rounded px-1 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">
+          <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro', !(layerToolsOpen || layerToolActive) && '-rotate-90')} />
+          {LAYER_TOOLS_LABEL}
+        </summary>
         <div className="grid gap-1.5 pb-1.5">
         <div className="flex min-h-8 items-center justify-end gap-1" data-selected-layer-controls="true">
           <TooltipIconButton
@@ -2563,10 +2566,10 @@ export function LayersPanel() {
                   aria-label={activeLayer?.clipToBelow ? 'Release clipping mask' : 'Create clipping mask'}
                   aria-pressed={activeLayer?.clipToBelow ?? false}
                   className={clsx(
-                    'focus-ring inline-flex h-7 items-center gap-1 rounded border px-2 text-[10px] transition-colors duration-150 ease-pro',
+                    'focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] transition-colors duration-150 ease-pro active:scale-[.98]',
                     activeLayer?.clipToBelow
-                      ? 'border-accent bg-accent-muted text-primary'
-                      : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
+                      ? 'bg-accent-muted text-primary'
+                      : 'bg-control-fill text-primary hover:bg-control-fill-hover',
                     !activeLayerCanClip && 'pointer-events-none opacity-45',
                   )}
                   disabled={!activeLayerCanClip}
