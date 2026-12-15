@@ -84,3 +84,31 @@ describe('backdrop left along the edge', () => {
     expect(white.alpha[at(80, 320)]).toBe(1);
   });
 });
+
+describe('how much old backdrop would show at the edge', () => {
+  // Half-mixed blobs deeper than the rim band: too far from either colour for the render to clear them.
+  const blobs = (size: number) => (x: number, y: number): Rgb | null => y >= 100 && y < 300 && y % 50 < size && x >= 60 && x < 60 + size ? [205, 232, 245] : null;
+
+  it('is reported as the distance to the new background, and only where it shows', () => {
+    expect(render(DARK, blobs(4)).backdropAtEdge!).toBeGreaterThan(100);
+    expect(render(WHITE, blobs(4)).backdropAtEdge).toBeUndefined();
+    expect(render(LIGHT_GREY, blobs(4)).backdropAtEdge).toBeUndefined();
+  });
+
+  it('follows the difference between the two colours', () => {
+    const left = [[200, 200, 200], [128, 128, 128], [47, 72, 88], [0, 0, 0]].map(rgb => render(rgb as unknown as Rgb, blobs(4)).backdropAtEdge ?? 0);
+    expect(left).toEqual([...left].sort((a, b) => a - b));
+    expect(left[0]!).toBeLessThan(left[3]!);
+  });
+
+  it('counts a long unbroken line in the old backdrop\'s own colour', () => {
+    expect(render(DARK, x => x >= 60 && x < 64 ? [205, 232, 245] : null).backdropAtEdge!).toBeGreaterThan(100);
+  });
+
+  it('is silent for a clean edge, a lit edge, ridged trim and a white product', () => {
+    expect(render(DARK, () => null).backdropAtEdge).toBeUndefined();
+    expect(render(DARK, (_x, y) => y >= 60 && y < 63 ? [180, 180, 178] : null, [20, 20, 20]).backdropAtEdge).toBeUndefined();
+    expect(render(DARK, x => x < 90 && x % 4 < 2 ? [232, 236, 238] : null).backdropAtEdge).toBeUndefined();
+    expect(render(DARK, () => null, [246, 246, 245]).backdropAtEdge).toBeUndefined();
+  });
+});

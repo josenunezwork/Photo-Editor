@@ -1,4 +1,4 @@
-import { encodeLinear as encodeLinearExact, SRGB8_TO_LINEAR as SRGB8_TO_LINEAR_TABLE } from '@/lib/marketplace/color';
+import { encodeLinear as encodeLinearExact, linearRgbToLab, SRGB8_TO_LINEAR as SRGB8_TO_LINEAR_TABLE, srgb8ToLab } from '@/lib/marketplace/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import {
   labelComponents, nearestSiteIndex, SQUARED_DISTANCE_NO_SITE, squaredDistanceTransform, squaredDistanceTransformInto,
@@ -90,6 +90,8 @@ export interface SubjectBackgroundFillResult {
   readonly shadowStrokeDetected?: boolean;
   /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
   readonly bodyAltered?: boolean;
+  /** Set when old backdrop would show at the product's edge: how far it is from the new background, channel RMS. */
+  readonly backdropAtEdge?: number;
 }
 
 export interface FramedSubjectInput extends SubjectBackgroundFillOptions {
@@ -114,6 +116,8 @@ export interface FramedSubjectResult {
   readonly shadowStrokeDetected?: boolean;
   /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
   readonly bodyAltered?: boolean;
+  /** Set when old backdrop would show at the product's edge: how far it is from the new background, channel RMS. */
+  readonly backdropAtEdge?: number;
   readonly resampledSource: Uint8Array;
   readonly transform: LayoutTransform;
   /** Full source-grid product bounds including thin/translucent parts (`alpha >= 0.12`). */
@@ -677,6 +681,96 @@ const COMPASS_DIRS = [
 /** A body pixel moved at least this many levels in a channel, over more than this share of the body, was repainted. */
 const BODY_ALTERED_LEVELS = 16, BODY_ALTERED_SHARE = 0.005;
 
+/** Nearer the old backdrop than this share of the way to the product reads as backdrop; fainter than this, nobody sees it. */
+const EDGE_BACKDROP_SHARE = 0.35, EDGE_BACKDROP_MIN_VISIBLE = 20;
+/** With no product beside it to compare, only a pixel this close to the old backdrop (CIELAB) counts as backdrop. */
+const EDGE_BACKDROP_ALONE = 20;
+/** A long line further than this from the old backdrop (mean CIELAB distance) is a lit edge of the product. */
+const EDGE_BACKDROP_OWN_TONE = 24;
+/** Visible leftover, as a share of the outline's length: the smallest blob that shows, and the total a person notices. */
+const EDGE_BACKDROP_MIN_BLOB = 0.0005, EDGE_BACKDROP_MAX_SHARE = 0.0015;
+
+/**
+ * How far old backdrop left at the product's edge stands out on the new background (channel RMS), or 0 when a person
+ * would not see it. A leftover pixel counts by the smaller of its CIELAB distances to the new background and to the
+ * product behind it, so nothing counts where either colour is the old backdrop's own: a white or light grey background,
+ * or a white product. Light tones that also occur just behind the edge (ridged trim) are the product's own, and so is a
+ * long light line plainly off the old backdrop's colour (a lit metal edge).
+ */
+function measureBackdropAtEdge(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, foreground: Uint8Array,
+  alpha: Float32Array, sweep: StudioSweepField, targetLin: ArrayLike<number>, box: CoverageBox): number {
+  type Lab = ReturnType<typeof srgb8ToLab>;
+  const apart = (p: Lab, q: Lab) => Math.hypot(p.l - q.l, p.a - q.a, p.b - q.b);
+  const target = linearRgbToLab(targetLin[0]!, targetLin[1]!, targetLin[2]!);
+  let contrasts = false;
+  for (let k = 0; k < sweep.grid.length && !contrasts; k += 3) {
+    contrasts = apart(srgb8ToLab(sweep.grid[k]!, sweep.grid[k + 1]!, sweep.grid[k + 2]!), target) >= EDGE_BACKDROP_MIN_VISIBLE;
+  }
+  if (!contrasts) return 0;
+  const band = Math.min(15, 2 * subjectRimDepth(width, height)), bandSq = band * band, reach = Math.ceil(band) + 1;
+  const depthSq = subjectRimDepthSq(width, height, subjectAlpha, band, box);
+  let outline = 0;
+  const weight = new Map<number, number>(), distance = new Map<number, number>();
+  const out = new Float64Array(3), bPix = new Float64Array(3);
+  for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) {
+    const i = y * width + x;
+    if (subjectAlpha[i] === 0 || depthSq[i]! > bandSq) continue;
+    if (subjectAlpha[i]! >= 128 && (x === 0 || x === width - 1 || y === 0 || y === height - 1 || subjectAlpha[i - 1]! < 128
+      || subjectAlpha[i + 1]! < 128 || subjectAlpha[i - width]! < 128 || subjectAlpha[i + width]! < 128)) outline += 1;
+    const a = alpha[i]!;
+    if (a < 0.25) continue;
+    for (let c = 0; c < 3; c += 1) out[c] = SRGB8_TO_LINEAR[foreground[i * 4 + c]!]! * a + (1 - a) * targetLin[c]!;
+    const drawn = linearRgbToLab(out[0]!, out[1]!, out[2]!);
+    const visible = apart(drawn, target);
+    if (visible < EDGE_BACKDROP_MIN_VISIBLE) continue;
+    sampleSweepAt(sweep, Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width)),
+      Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height)), bPix);
+    const old = srgb8ToLab(bPix[0]!, bPix[1]!, bPix[2]!), toOld = apart(drawn, old);
+    if (toOld > 100 * EDGE_BACKDROP_SHARE) continue;
+    let product = 0, l = 0, pa = 0, pb = 0, lightest = Infinity;
+    for (let ny = Math.max(0, y - reach); ny <= Math.min(height - 1, y + reach); ny += 1) {
+      for (let nx = Math.max(0, x - reach); nx <= Math.min(width - 1, x + reach); nx += 1) {
+        const j = ny * width + nx;
+        if (subjectAlpha[j] !== 255 || depthSq[j]! <= bandSq) continue;
+        const lab = srgb8ToLab(rgba[j * 4]!, rgba[j * 4 + 1]!, rgba[j * 4 + 2]!);
+        product += 1; l += lab.l; pa += lab.a; pb += lab.b; lightest = Math.min(lightest, apart(lab, old));
+      }
+    }
+    let toProduct = 100;
+    if (product) {
+      toProduct = apart(drawn, { l: l / product, a: pa / product, b: pb / product });
+      if (toProduct < EDGE_BACKDROP_MIN_VISIBLE || toOld > EDGE_BACKDROP_SHARE * (toOld + toProduct) || toOld > 0.6 * lightest) continue;
+    } else if (toOld > EDGE_BACKDROP_ALONE) continue;
+    weight.set(i, Math.min(visible, toProduct) / 100);
+    distance.set(i, toOld);
+  }
+  let seen = 0, square = 0, count = 0;
+  for (const seed of weight.keys()) {
+    if (!weight.has(seed)) continue;
+    const blob: number[] = [seed];
+    let sum = weight.get(seed)!, tone = 0, x0 = width, x1 = 0, y0 = height, y1 = 0;
+    weight.delete(seed);
+    for (let head = 0; head < blob.length; head += 1) {
+      const x = blob[head]! % width, y = (blob[head]! - x) / width;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      // A gap of up to two pixels does not end a blob, so a lit edge with breaks in it still measures as one line.
+      for (let dy = -3; dy <= 3; dy += 1) for (let dx = -3; dx <= 3; dx += 1) {
+        const nx = x + dx, j = (y + dy) * width + nx, w = nx < 0 || nx >= width ? undefined : weight.get(j);
+        if (w !== undefined) { sum += w; blob.push(j); weight.delete(j); }
+      }
+    }
+    for (const i of blob) tone += distance.get(i)! / blob.length;
+    if (sum < outline * EDGE_BACKDROP_MIN_BLOB || (tone > EDGE_BACKDROP_OWN_TONE && Math.max(x1 - x0, y1 - y0) >= 4 * band)) continue;
+    seen += sum;
+    for (const i of blob) for (let c = 0; c < 3; c += 1) {
+      const a = alpha[i]!, drawn = encodeLinear(SRGB8_TO_LINEAR[foreground[i * 4 + c]!]! * a + (1 - a) * targetLin[c]!);
+      square += (drawn - encodeLinear(targetLin[c]!)) ** 2;
+      count += 1;
+    }
+  }
+  return seen > outline * EDGE_BACKDROP_MAX_SHARE ? Math.sqrt(square / count) : 0;
+}
+
 /**
  * Takes recognised gaps out of the matte where the new background differs from the old one, so a gap's rim is measured
  * and unmixed like the outline's. Elsewhere the gap already shows the new background and the matte stays as it is.
@@ -717,7 +811,7 @@ export function decontaminateSubjectForeground(input: {
   readonly sourceHasStraightAlpha?: boolean;
   readonly preserveOpaqueInterior?: boolean;
   readonly glassBodyOnlyWhenRecognised?: boolean;
-}): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean } {
+}): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean; backdropAtEdge?: number } {
   const { width, height, rgba, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
   let subjectAlpha = input.subjectAlpha;
   const n = width * height;
@@ -1042,6 +1136,9 @@ export function decontaminateSubjectForeground(input: {
     }
   }
 
+  const backdropAtEdge = sweep && input.glassBodyOnlyWhenRecognised && !refractiveTrimap && !input.sourceHasStraightAlpha
+    ? measureBackdropAtEdge(width, height, rgba, subjectAlpha, foreground, alpha, sweep, targetLin, subjectBox) : 0;
+
   if (toneLuts) {
     const [lutR, lutG, lutB] = toneLuts;
     for (let i = 0; i < n; i += 1) {
@@ -1090,7 +1187,7 @@ export function decontaminateSubjectForeground(input: {
     }
     bodyAltered = body > 0 && altered > body * BODY_ALTERED_SHARE;
   }
-  return { foreground, alpha, glassModified, ...(bodyAltered ? { bodyAltered: true } : {}) };
+  return { foreground, alpha, glassModified, ...(bodyAltered ? { bodyAltered: true } : {}), ...(backdropAtEdge ? { backdropAtEdge } : {}) };
 }
 
 // ── 5. Studio Shadow Filtering and Contact Shadow ───────────────────────────
@@ -1453,7 +1550,7 @@ const ENCLOSED_BACKDROP_CONTRAST = 0.75;
 const ENCLOSED_BACKDROP_OPEN = 0.1;
 /**
  * Least share of the product one patch must cover to be a gap. Name plates, stickers and polished glints match a white
- * backdrop as well as a real gap does, so colour cannot tell them apart; across 141 catalogue photos they cover at most
+ * backdrop as well as a real gap does, so colour cannot tell them apart; across 141 shop photos they cover at most
  * 0.43% of the product each, and gaps at least 2.9%. A smaller patch keeps its own pixels on every background.
  */
 export const ENCLOSED_GAP_MIN_SHARE = 0.01;
@@ -1627,7 +1724,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   const { width, height, rgba, subjectAlpha, shadow = 'keep', sweep = null, toneLuts = null } = options;
   const background = options.background ?? WHITE;
   const n = width * height;
-  const { foreground, alpha, bodyAltered } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
+  const { foreground, alpha, bodyAltered, backdropAtEdge } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
     refractiveTrimap: options.refractiveTrimap, sourceHasStraightAlpha: options.sourceHasStraightAlpha,
     sourceAlphaCutout: options.sourceAlphaCutout, glassBodyOnlyWhenRecognised: options.glassBodyOnlyWhenRecognised });
   const bgLin = linearBackground(background);
@@ -1722,6 +1819,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     shadowFootprint: footprint,
     ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
     ...(bodyAltered ? { bodyAltered: true } : {}),
+    ...(backdropAtEdge ? { backdropAtEdge } : {}),
   };
 }
 
@@ -1770,7 +1868,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     { mode: 'centre', canvas: targetSize, targetFill },
   );
 
-  const { foreground: sourceFg, alpha: sourceAlpha, glassModified, bodyAltered } = decontaminateSubjectForeground({
+  const { foreground: sourceFg, alpha: sourceAlpha, glassModified, bodyAltered, backdropAtEdge } = decontaminateSubjectForeground({
     width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
     sourceHasStraightAlpha: input.sourceHasStraightAlpha,
     sourceAlphaCutout: input.sourceAlphaCutout,
@@ -2014,6 +2112,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     shadowFootprint,
     ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
     ...(bodyAltered ? { bodyAltered: true } : {}),
+    ...(backdropAtEdge ? { backdropAtEdge } : {}),
     transform,
     sourceBbox,
   };
