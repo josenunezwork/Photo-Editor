@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "eb2ac573f7b46f4bfc4b3523c0054ce6fd42c199",
-  "editorRevision": "eb2ac573f7b46f4bfc4b3523c0054ce6fd42c199",
+  "qualifiedBase": "faa1a06a4bc43c9a9ad8c2eeb506ef6db0fe3925",
+  "editorRevision": "faa1a06a4bc43c9a9ad8c2eeb506ef6db0fe3925",
   "files": [
     {
       "path": "index.html",
@@ -15446,8 +15446,8 @@
     },
     {
       "path": "src/ui/dialogs/SavedSelectionDialog.tsx",
-      "sha256": "dea0d54e6484e1fa0954b4c60d72b31389cd4814d6f58a898d419d97e48e242e",
-      "bytes": 12354
+      "sha256": "fcf40fd3f55d1741b355cc988626435e17fb99bbfac1eeb7d9aee55f40366adf",
+      "bytes": 27972
     },
     {
       "path": "src/ui/dialogs/SavedSelectionLoadWorkflowHost.tsx",
