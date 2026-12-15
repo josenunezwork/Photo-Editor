@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
+import { loadCustomAutomationRecipes, persistCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
@@ -162,5 +162,75 @@ describe('HistoryRecipeRecorderDialog', () => {
     const all = [...Object.values(COPY), historyRecorderCounts(2, 1)];
     expect(all.filter((text) => jargon.test(text))).toEqual([]);
     expect(COPY.refused).toBe('Couldn’t save. Nothing was changed. Try again.');
+  });
+
+  it('uses the shared Dialog shell with icon tile, subtitle, header close button, and initial focus on Recipe Name', () => {
+    installHistory();
+    openRecorder();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Save These Steps as a Recipe' })).toBeTruthy();
+    expect(dialog.textContent).toContain('From “Recipe source” · 2 steps selected');
+
+    const nameInput = screen.getByLabelText<HTMLInputElement>(COPY.nameLabel);
+    expect(globalThis.document.activeElement).toBe(nameInput);
+
+    const headerClose = screen.getByRole('button', { name: 'Close Save These Steps as a Recipe dialog' });
+    expect(globalThis.document.activeElement).not.toBe(headerClose);
+    fireEvent.click(headerClose);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('tucks internal Recipe ID under collapsed Recipe details and preserves pre-existing stored recipes unchanged', () => {
+    const legacyRecipe = {
+      id: 'legacy-stored-recipe-v1',
+      name: 'Existing Catalog Look',
+      description: 'Saved in the existing main format.',
+      loop: 'product-cleanup' as const,
+      tags: ['local-custom'],
+      steps: [{ type: 'isolate-subject' as const }],
+    };
+    persistCustomAutomationRecipes([legacyRecipe]);
+
+    installHistory();
+    openRecorder();
+    chooseRange(1, 1);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+
+    const recipes = loadCustomAutomationRecipes();
+    expect(recipes).toHaveLength(2);
+    expect(recipes[0]).toEqual(legacyRecipe);
+    expect(recipes[1]).toMatchObject({ name: COPY.defaultName, steps: [{ type: 'minted-layer-property', opacityBps: 4200 }] });
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('[data-dialog-icon-tile="success"]')).not.toBeNull();
+
+    const status = screen.getByRole('status');
+    const recipeDetails = status.querySelector('details');
+    expect(recipeDetails).not.toBeNull();
+    expect(recipeDetails?.hasAttribute('open')).toBe(false);
+    // Main summary stays ID-free while the support disclosure holds the Recipe ID.
+    const visibleParagraph = status.querySelector('p');
+    expect(visibleParagraph?.textContent).not.toContain(recipes[1]!.id);
+    expect(recipeDetails?.textContent).toContain(recipes[1]!.id);
+  });
+
+  it('folds blockers beyond five into a collapsed disclosure and renders no sub-11px text', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Many blockers'));
+    useEditorStore.getState().setHubOpen(false);
+    for (let i = 1; i <= 7; i += 1) {
+      useEditorStore.getState().commitCompletedResourceCommand(`Paint ${i.toString()}`, () => undefined, () => undefined);
+    }
+    openRecorder();
+    const blockersRegion = screen.getByRole('region', { name: COPY.blockers });
+    const overflow = blockersRegion.querySelector('details');
+    expect(overflow).not.toBeNull();
+    expect(overflow?.hasAttribute('open')).toBe(false);
+    expect(overflow?.textContent).toContain('2 more blocking steps');
+    expect(overflow?.textContent).toContain(historyRecorderRangeRow(5, 'Paint 6'));
+    expect(overflow?.textContent).toContain(historyRecorderRangeRow(6, 'Paint 7'));
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.innerHTML).not.toContain('text-[10px]');
   });
 });
