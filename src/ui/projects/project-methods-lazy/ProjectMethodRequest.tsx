@@ -26,6 +26,7 @@ import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { ChevronDown } from 'lucide-react';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
+import { NumberInput } from '@/ui/primitives/NumberInput';
 import { Slider } from '@/ui/primitives/Slider';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
@@ -124,7 +125,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
   return COPY.handName(backgroundName(settings.background), marginPercent(settings.margin), width, height);
 }
 
-const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
+const INPUT = 'control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40';
 const NO_REFERENCE = '__none__';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
@@ -272,7 +273,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const sizeError = sizeIssue === 'edge' ? COPY.sizeInvalid : sizeIssue === 'area' ? COPY.sizeArea : null;
   const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : !backgroundValid ? backgroundErrorId : referenceStatus ? referenceStatusId : showLogoControl ? logoErrorId : undefined;
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
-  const marginSlider = useRef<HTMLInputElement>(null);
+  const marginSlider = useRef<HTMLSpanElement>(null);
   const settingsTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (showLogoSettings) settingsTitle.current?.focus();
@@ -347,7 +348,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   </div>, footerHost) : null;
   const description = localOnly ? null : <div className="grid gap-1" key="description">
     <label className="grid gap-1 text-[12px] text-primary">{COPY.requestLabel}
-      <textarea className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={500} disabled={engineBusy}
+      <textarea className="control-field focus-ring min-h-16 rounded bg-control-fill px-2 py-1.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40" maxLength={500} disabled={engineBusy}
         onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestDefault} value={typedRequest} />
     </label>
     {readBack && readBack.words === typedWords
@@ -401,13 +402,21 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         </FormRow>
         {selectedSize === 'custom' ? <FormRow label={COPY.customSize}>
           <div className="flex flex-wrap items-center gap-3">
-            {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => <label className="flex items-center gap-2 text-[11px] text-secondary" key={axis}>{label}
-              <input aria-describedby={sizeError ? `${sizeHelpId} ${sizeErrorId}` : sizeHelpId}
-                aria-invalid={!validHandBuiltEdge(size[axis]) || sizeIssue === 'area'}
-                className={`${INPUT} w-24 tabular-nums`} max={HAND_BUILT_MAX_EDGE} min={1} step={1} type="number"
-                onChange={event => onSettingsChange({ ...settings, size: { ...size, [axis]: event.currentTarget.valueAsNumber } })}
-                value={Number.isNaN(size[axis]) ? '' : size[axis]} />
-            </label>)}
+            {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => (
+              <div className="w-40" key={axis}>
+                <NumberInput
+                  aria-describedby={sizeError ? `${sizeHelpId} ${sizeErrorId}` : sizeHelpId}
+                  aria-invalid={!validHandBuiltEdge(size[axis]) || sizeIssue === 'area'}
+                  disabled={engineBusy}
+                  label={label}
+                  max={HAND_BUILT_MAX_EDGE}
+                  min={1}
+                  onChange={event => onSettingsChange({ ...settings, size: { ...size, [axis]: event.currentTarget.valueAsNumber } })}
+                  step={1}
+                  value={Number.isNaN(size[axis]) ? '' : size[axis]}
+                />
+              </div>
+            ))}
           </div>
           <p className="text-[11px] text-secondary" id={sizeHelpId}>{COPY.sizeRange(HAND_BUILT_MAX_EDGE)}</p>
           {sizeError ? <p className="text-[11px] text-secondary" id={sizeErrorId} role="status">{sizeError}</p> : null}
@@ -438,6 +447,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
               <div className="flex items-center gap-3 text-[11px] text-secondary">
                 <div className="w-56">
                   <Slider
+                    disabled={engineBusy}
                     label={COPY.enlargementSliderLabel}
                     max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
                     min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
@@ -454,10 +464,20 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         ) : null}
         <FormRow label={COPY.margin}>
           <div className="flex items-center gap-3">
-            <input aria-describedby={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined} aria-label={COPY.margin}
-              className="focus-ring w-56 accent-accent" max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
-              onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
-              ref={marginSlider} step="any" type="range" value={marginPercent(settings.margin)} />
+            <div className="w-56">
+              <Slider
+                describedBy={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined}
+                disabled={engineBusy}
+                label={COPY.margin}
+                max={HAND_BUILT_MAX_MARGIN * 100}
+                min={HAND_BUILT_MIN_MARGIN * 100}
+                onChange={value => onSettingsChange({ ...settings, margin: Math.round(value * 10) / 1000 })}
+                step={0.5}
+                thumbRef={marginSlider}
+                value={marginPercent(settings.margin)}
+                valueText={COPY.marginValue(marginPercent(settings.margin))}
+              />
+            </div>
             <span aria-hidden="true" className="text-[11px] tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span>
           </div>
         </FormRow>
