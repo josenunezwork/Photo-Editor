@@ -12,10 +12,11 @@ import { GeneralImageDockerRunner } from '../generalImageWorker/dockerRunner';
 import { availableWorkerLayerSources, executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from '../generalImageWorker/pythonToolContext';
 import { resolveSafeDevPhotoPath } from './forge';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { forgeMatteEdge, MATTE_EDGE_CASES } from './forgeMatteEdge';
 
 function readPhoto(path: string): Raster {
-  const decoded = execFileSync('python3', ['-c', `
+  const decoded = execFileSync(resolveIsolatedPython(), ['-c', `
 from PIL import Image, ImageOps
 import struct, sys
 with Image.open(sys.argv[1]) as src:
@@ -31,7 +32,7 @@ function writePng(path: string, { width, height, data }: Raster): void {
   writeFileSync(raw, data);
   const fd = openSync(raw, 'r');
   try {
-    execFileSync('python3', ['-c', `
+    execFileSync(resolveIsolatedPython(), ['-c', `
 from PIL import Image
 import sys
 Image.frombytes("RGBA", (int(sys.argv[2]), int(sys.argv[3])), sys.stdin.buffer.read()).save(sys.argv[1])

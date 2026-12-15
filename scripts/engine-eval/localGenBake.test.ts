@@ -8,6 +8,7 @@ import {
   type BakeRow, type Inpainter,
 } from './localGenBake';
 import { scoreTruth } from './oracleBudgetMetrics';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 
 const scratch: string[] = [];
 afterAll(async () => { await Promise.all(scratch.map(directory => rm(directory, { recursive: true, force: true }))); });
@@ -88,7 +89,7 @@ describe('localGenBake regions and compositing', () => {
   it('runs the Python worker end to end with the weightless flat model', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'localgen-'));
     scratch.push(directory);
-    const worker = startInpaintWorker('python3', 'flat', null, 'cpu', directory);
+    const worker = startInpaintWorker(resolveIsolatedPython(), 'flat', null, 'cpu', directory);
     try {
       await worker.ready;
       const filled = await fillMatte(marked, matteMask(matte, SIZE, SIZE), matteWeight(matte, SIZE, SIZE), worker.inpaint);
