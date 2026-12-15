@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * A Properties slider can unmount mid-gesture: F toggles zen mode, and a focused slider does
- * not block single-key shortcuts, so F pressed while an arrow key is held hides the panel.
+ * A Properties slider can unmount mid-gesture: zen mode can toggle (the View menu, or a click while an
+ * arrow key is held) and hide the panel. A focused slider now keeps single-key shortcuts like F to itself.
  * The open effect draft must be cancelled then, or the layer list, menu bar and status bar
  * keep showing the pre-drag document until some unrelated edit settles it.
  */
@@ -68,10 +68,10 @@ function Panel({ layerId, nodeId, input = false }: { layerId: string; nodeId: st
 function Held() { return <span data-testid="held">{String(useDocumentExceptEffectPreview()?.revision)}</span>; }
 
 describe('an effect slider that unmounts mid-gesture', () => {
-  it('a focused slider does not block the zen shortcut, so F can hide it while an arrow is held', () => {
+  it('a focused slider owns single-key shortcuts, like the native range input it replaced', () => {
     const { layerId, nodeId } = openWithBlur();
     render(<TooltipProvider><Panel layerId={layerId} nodeId={nodeId} /></TooltipProvider>);
-    expect(isEditableTarget(screen.getByRole('slider', { name: 'Radius' }))).toBe(false);
+    expect(isEditableTarget(screen.getByRole('slider', { name: 'Radius' }))).toBe(true);
   });
 
   it('cancels its open draft when hidden while an arrow key is held', () => {
