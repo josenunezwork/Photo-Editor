@@ -141,10 +141,18 @@ export function Slider({
       aria-label={ariaLabel ?? label}
       // Radix sets no data-disabled on the refused path, so the refused look is spelled out (and the drag cursor dropped).
       className={refused ? rootClassName.replace('cursor-ew-resize', 'cursor-not-allowed') + ' opacity-40' : rootClassName}
+      // A native range input kept editor shortcuts off itself; this span thumb needs the shared control boundary to do
+      // the same. The boundary still lets history chords through, and a native input never undid the document
+      // mid-preview, so the capture below eats Cmd/Ctrl+Z and Y (and Shift+Z) before the window keymap sees them.
+      data-editor-control-shortcuts="true"
       disabled={disabled && !refused}
       max={trackMax}
       min={trackMin}
       onKeyDownCapture={(event) => {
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && (event.key.toLowerCase() === 'z' || event.key.toLowerCase() === 'y')) {
+          event.stopPropagation();
+          return;
+        }
         if (!refused || !keyboardSteps.includes(event.key)) return;
         event.preventDefault();
         event.stopPropagation();
