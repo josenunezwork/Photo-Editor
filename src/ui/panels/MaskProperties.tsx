@@ -127,8 +127,17 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
             <div className="flex items-center gap-1.5">
               <button className={toggleButton + ' flex-1'} type="button" aria-pressed={layer.maskProperties?.inverted ?? false}
                 onClick={() => setProperties(layer.id, { inverted: !layer.maskProperties?.inverted })}>{COPY.invert}</button>
-              <IconButton active={layer.maskLinked} label={linkLabel} size="sm" title={linkLabel}
-                onClick={() => toggleLinked(layer.id)}>
+              <IconButton
+                active={layer.maskLinked}
+                activeMarkOutside
+                className={layer.maskLinked
+                  ? 'bg-accent-surface !text-accent shadow-[inset_0_0_0_1px_var(--accent)] hover:bg-accent-surface'
+                  : 'bg-control-fill text-primary hover:bg-control-fill-hover'}
+                label={linkLabel}
+                onClick={() => toggleLinked(layer.id)}
+                size="sm"
+                title={linkLabel}
+              >
                 {layer.maskLinked ? <Link2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlink2 aria-hidden="true" className="h-3.5 w-3.5" />}
               </IconButton>
             </div>
