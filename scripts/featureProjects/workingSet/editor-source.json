@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ea1812b12b9eff26a3454ef448ae1f9c52410bf2",
-  "editorRevision": "ea1812b12b9eff26a3454ef448ae1f9c52410bf2",
+  "qualifiedBase": "67364db5c52f95354bca1b8c59a1cba70a56afb3",
+  "editorRevision": "67364db5c52f95354bca1b8c59a1cba70a56afb3",
   "files": [
     {
       "path": "index.html",
@@ -13871,8 +13871,8 @@
     },
     {
       "path": "src/ui/canvas/SelectionRefinementMount.tsx",
-      "sha256": "e9b462ca34585f2377a15b13e418d16f22298f63ffa3f7fc0e40d924ba635309",
-      "bytes": 9629
+      "sha256": "bfcc2691104c78f7659ef8841d9c1c8478258932514c52e9c0fd785afd725d73",
+      "bytes": 14483
     },
     {
       "path": "src/ui/canvas/SelectionRefinementNumberInput.tsx",
@@ -15171,8 +15171,8 @@
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/SelectionRefinementPanel.tsx",
-      "sha256": "182a7e345b9f649b697a72cc39f1092b6f88f279632503779ba533400ecd3323",
-      "bytes": 4832
+      "sha256": "2509bbcb37e2c3a0e5e539e1cb1450e73f10294d97b45e111ad588cd6b6a68ac",
+      "bytes": 6929
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/SelectionRefinementPreview.tsx",
@@ -15191,8 +15191,8 @@
     },
     {
       "path": "src/ui/canvas/selectionRefinementPlacement.ts",
-      "sha256": "ca8b71d2baa57042437e1429f64072e4bd65266c0102acdec9cdc2ffdcbfb40b",
-      "bytes": 1589
+      "sha256": "a68dd7017364b0b688b2575c473f44693700441386a7232c7aca976a695496c8",
+      "bytes": 4995
     },
     {
       "path": "src/ui/canvas/snapshot/boundedCompositeSnapshot.ts",
@@ -15466,8 +15466,8 @@
     },
     {
       "path": "src/ui/dialogs/SelectionAdjustDialog.tsx",
-      "sha256": "de036b7b676a01e2c0075907ad479c96bda2fe8f02f780a8110e593ee1ca9134",
-      "bytes": 8168
+      "sha256": "c5846eea69bdac18194179acc0d4a708b13ba98b29a04d0dad226cae1e43d28f",
+      "bytes": 11344
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.copy.ts",
