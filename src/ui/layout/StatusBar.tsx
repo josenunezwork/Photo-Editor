@@ -322,6 +322,7 @@ export function StatusBar() {
   const askAreaArmed = useAskAreaHint().askAreaToolMode !== 'idle';
   const hintMeta = toolHintStatusMeta(activeTool, {
     transformMode,
+    lassoMode: toolOptions.lassoMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument: document !== null,
