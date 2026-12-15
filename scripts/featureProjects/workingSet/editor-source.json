@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "24478905e59d62aed7de5622bf883f2a61fe5f4d",
-  "editorRevision": "24478905e59d62aed7de5622bf883f2a61fe5f4d",
+  "qualifiedBase": "ab17ca94e1ae778a1eed2fb7aad9cfe6284fa90a",
+  "editorRevision": "ab17ca94e1ae778a1eed2fb7aad9cfe6284fa90a",
   "files": [
     {
       "path": "index.html",
@@ -26,8 +26,8 @@
     },
     {
       "path": "public/_headers",
-      "sha256": "0a3ba376135cd375fbbd7b1bc31e01b3c3a7f6ea38ee5bb3be5623693a052138",
-      "bytes": 2063
+      "sha256": "0730a3b155a8431f1efebfd355762b15bd5f9d3dae03473134e704b3e87e76b3",
+      "bytes": 2091
     },
     {
       "path": "public/icon-192.png",
@@ -91,8 +91,8 @@
     },
     {
       "path": "public/sw.js",
-      "sha256": "fcff8939ca8840a31bb58c37d0a36bb37af9d93690cc3e1c4a48bf003ad2669e",
-      "bytes": 6618
+      "sha256": "2272291c9e7ae970db917ae4d3f1b7430e31c1ab0c05d0af2e16b4a634dee5cf",
+      "bytes": 9911
     },
     {
       "path": "scripts/agent-invariant-gemini-canary.ts",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "56a53569924a13f890ded6b7ec477067937a34cabe7f5edb067543781384dc82",
-      "bytes": 209673
+      "sha256": "9638c69eb603ecf5f3dde5d91bd699d10e784118b3a7eae840c0da2b738d821e",
+      "bytes": 210560
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -2441,8 +2441,8 @@
     },
     {
       "path": "scripts/sw-build.ts",
-      "sha256": "4815b1dc24e3e9723ff2aa0aa81edf5623686a5ba4d6b7aa08220af35a3ed80c",
-      "bytes": 40989
+      "sha256": "af441e243c0a89f251b1a30caf1f4de2af17337778f7afd331bad19c32004e5c",
+      "bytes": 46063
     },
     {
       "path": "scripts/validate-automation.ts",
@@ -9036,8 +9036,8 @@
     },
     {
       "path": "src/lib/image/libheifWasm.ts",
-      "sha256": "4c51be69bee22dccd5f71e479738a9b2639eae36846e549aa95270c21755347f",
-      "bytes": 2754
+      "sha256": "2accdb6711f75d2fd7ada87ec65ada14c6b48ef6f54ec45209b69b40e3b25cab",
+      "bytes": 2861
     },
     {
       "path": "src/lib/image/nclxColorProfile.ts",
@@ -10241,8 +10241,8 @@
     },
     {
       "path": "src/lib/platform/swUpdate.ts",
-      "sha256": "62e14f813e0fa17d86a09190c962b197fcd91717eb147c4585894bb646f55762",
-      "bytes": 7492
+      "sha256": "2b4b6dcbe58076f219e8101ac3acf000fb7d50dbea7ed27f03fbc220454036b9",
+      "bytes": 7509
     },
     {
       "path": "src/lib/platform/tileEncode.worker.ts",
@@ -19821,8 +19821,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "d255ce1cfa20ee71a68565a0083a486612540f4eeeef40be86d8fbf4cfa06f56",
-      "bytes": 178172
+      "sha256": "23b60ab6013c307f76425751883f6bd3d04554ed9574644f600ec17f16330634",
+      "bytes": 178002
     }
   ]
 }
