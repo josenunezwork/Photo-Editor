@@ -12,6 +12,7 @@ import { initialAskSetScope } from './askSetProjectScope';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import { Switch } from '@/ui/primitives/Switch';
@@ -359,17 +360,25 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       <Switch label={COPY.match} checked={mode === 'match'} disabled={running || adding || preparing || !!outcomes} onChange={event => setMode(event.target.checked ? 'match' : 'same')} rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" />
       <p className="text-[12px] text-secondary">{mode === 'same' ? `${COPY.same}: ${COPY.sameMeaning}` : COPY.matchMeaning}</p>
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-        {targets.map((target, index) => <label key={target.id} className="grid min-w-0 gap-1 text-[12px]">
-          <span className="relative aspect-square overflow-hidden rounded border border-border bg-canvas">
-            {target.preview ? <img alt="" src={target.preview.url} className="h-full w-full object-contain" /> : null}
-            <input type="checkbox" aria-label={target.name} checked={!!target.preview && selected.has(target.id)} disabled={!target.preview || running || adding || preparing || !!outcomes}
-              aria-describedby={target.preview ? undefined : `${leftOutId}-${index}`}
-              className="absolute left-1 top-1" onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(target.id); else next.delete(target.id); return next; })} />
-          </span>
-          <span className="break-words [overflow-wrap:anywhere]" title={target.name}>{target.name}</span>
+        {targets.map((target, index) => <div key={target.id} className="grid min-w-0 content-start gap-1 text-[12px]">
+          <Checkbox
+            aria-label={target.name}
+            aria-describedby={target.preview ? undefined : `${leftOutId}-${index}`}
+            checked={!!target.preview && selected.has(target.id)}
+            disabled={!target.preview || running || adding || preparing || !!outcomes}
+            className="min-w-0"
+            rowClassName="relative !grid w-full min-w-0 items-start gap-1 [&_input]:absolute [&_input]:left-1.5 [&_input]:top-1.5 [&_input]:z-10"
+            label={<>
+              <span className="block aspect-square overflow-hidden rounded border border-border bg-canvas">
+                {target.preview ? <img alt="" src={target.preview.url} className="h-full w-full object-contain" /> : null}
+              </span>
+              <span className="mt-1 block break-words [overflow-wrap:anywhere]" title={target.name}>{target.name}</span>
+            </>}
+            onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(target.id); else next.delete(target.id); return next; })}
+          />
           {target.reason ? <span className="text-secondary">{target.reason}</span> : null}
           {target.preview ? null : <span id={`${leftOutId}-${index}`} className="text-secondary">{ASK_SET_LEFT_OUT}</span>}
-        </label>)}
+        </div>)}
       </div>
       {!targets.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
       <input hidden ref={picker} type="file" accept="image/*" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void add(files); }} />
