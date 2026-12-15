@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6c78c6779d34479181992250aabf3635838552b0",
-  "editorRevision": "6c78c6779d34479181992250aabf3635838552b0",
+  "qualifiedBase": "5456ce8307c81155f979efd70dcbae33c9ac92ae",
+  "editorRevision": "5456ce8307c81155f979efd70dcbae33c9ac92ae",
   "files": [
     {
       "path": "index.html",
@@ -13856,8 +13856,8 @@
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
-      "sha256": "43bbb36e3242c2ea4ae4ae4bcc41332f835480201bf62a79181fad31043b9f29",
-      "bytes": 3178
+      "sha256": "482f584a5e0c97653d914e37fdd3dde525ca6316ae62c03e35ff95f57fd8e44c",
+      "bytes": 3204
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -15256,8 +15256,8 @@
     },
     {
       "path": "src/ui/dialogs/ClearHistoryDialog.tsx",
-      "sha256": "f324ed1d76864bd88fd72e6ef4fba8e2eee54655664e7176142161a147e6674b",
-      "bytes": 5805
+      "sha256": "cbf7ca45715266c731eb4edf9dce7d5ffc9565c65c52feaa67b521cbd7e9a766",
+      "bytes": 6080
     },
     {
       "path": "src/ui/dialogs/CloseDocumentDialog.copy.ts",
@@ -15366,13 +15366,13 @@
     },
     {
       "path": "src/ui/dialogs/LayerUngroupDialogHost.tsx",
-      "sha256": "1a94127b3706b2d3c358cb98c5f1b6e44c2bb4f5c3aec0a4cdb9c7dacd2b5b00",
-      "bytes": 10094
+      "sha256": "ab91cb958679dc5f5e4dfca4593742c477648586732c03470af4c41ea9a707c0",
+      "bytes": 10305
     },
     {
       "path": "src/ui/dialogs/LayeredExportDialog.tsx",
-      "sha256": "ba750a2928e67ba1ec3418e764e372f84e9c4e0c49efd7e9ef4b020083dfd54f",
-      "bytes": 8837
+      "sha256": "6b5ae695e02bab0d9809e7f5db21d3aa70af31f55eafe543e805a5866f0862f1",
+      "bytes": 8890
     },
     {
       "path": "src/ui/dialogs/LayeredExportReportComparison.tsx",
@@ -15381,8 +15381,8 @@
     },
     {
       "path": "src/ui/dialogs/MaskCommandDialog.tsx",
-      "sha256": "cd00c577aab01f755e232b270a1914f63bb999b67df0eac39bfa959d86398515",
-      "bytes": 4007
+      "sha256": "6c8c138c113e64338c00cb1152e6277f26289cbbc3bfc063bc35e1621142acb0",
+      "bytes": 4596
     },
     {
       "path": "src/ui/dialogs/NewGroupDialog.tsx",
@@ -15461,8 +15461,8 @@
     },
     {
       "path": "src/ui/dialogs/SelectionAdjustDialog.tsx",
-      "sha256": "bab618d4032faa526d0111ea1f31563292b672c850d99ab95dfd541d2979b590",
-      "bytes": 7504
+      "sha256": "de036b7b676a01e2c0075907ad479c96bda2fe8f02f780a8110e593ee1ca9134",
+      "bytes": 8168
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.copy.ts",
@@ -16371,8 +16371,8 @@
     },
     {
       "path": "src/ui/layout/shape-selection-lazy/ShapeSelectionDialog.tsx",
-      "sha256": "3dfa8146bbc735f62b9a25522fd46793d20e4bb3f56b73a820729953c40889fd",
-      "bytes": 10288
+      "sha256": "0ded7290f0bb715c03b47be7c9535f7109127ce0377ccce16c61e3334c162188",
+      "bytes": 12519
     },
     {
       "path": "src/ui/layout/shape-selection-lazy/shapeSelectionModel.ts",
@@ -16446,8 +16446,8 @@
     },
     {
       "path": "src/ui/layout/vector-anchor-geometry-lazy/VectorAnchorGeometryDialog.tsx",
-      "sha256": "cf4ac4ef469fb3beeb506a2cb8f7ccaad0fa90f34c20ce4cb1bae672d4b238d3",
-      "bytes": 11189
+      "sha256": "e2d96b3c6fc8969c014acf8479c3845d7ebb144ed2fa40c0905c67447c64e7a4",
+      "bytes": 12957
     },
     {
       "path": "src/ui/layout/vector-anchor-geometry-lazy/vectorAnchorGeometryModel.ts",
@@ -16511,8 +16511,8 @@
     },
     {
       "path": "src/ui/panels/LayerMoveDialog.tsx",
-      "sha256": "76e810af50daffa27ac830e522bf2e004395ec9c5a2ec43c71cd03330a854e65",
-      "bytes": 6509
+      "sha256": "bfa8454efb3b7a3ebf5dc8f8cfd76181a849162a78c8d17b6b7c6ec5c90ac60c",
+      "bytes": 8010
     },
     {
       "path": "src/ui/panels/LayerOpacityControl.tsx",
@@ -17656,8 +17656,8 @@
     },
     {
       "path": "src/ui/primitives/Select.tsx",
-      "sha256": "977d90ae04f5506d624aadee23f452e6623d2a1a7c573d294a74d8acca7f0d39",
-      "bytes": 16720
+      "sha256": "6b4100ff4d00eab1c8f12073d107b656df9449f3f987d5bad52f5c2348023fff",
+      "bytes": 16936
     },
     {
       "path": "src/ui/primitives/Separator.tsx",
@@ -17751,8 +17751,8 @@
     },
     {
       "path": "src/ui/primitives/selectMeta.ts",
-      "sha256": "83d4f2f5d26f6e3958d2972f0a04620692c1d5820fe4523aa53a61c0c92e3386",
-      "bytes": 2871
+      "sha256": "7eb94eccdc8d539b73022e900c747173caa63a8c7624cf71978222226e0dfe27",
+      "bytes": 2998
     },
     {
       "path": "src/ui/primitives/sliderMeta.ts",
