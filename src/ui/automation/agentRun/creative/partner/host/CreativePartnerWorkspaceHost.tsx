@@ -1298,6 +1298,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const document = expectedDocument ?? useEditorStore.getState().document;
     if (!live || !document || useEditorStore.getState().document !== document || checkingRef.current) return false;
     checkingRef.current = true;
+    // Stop takes the quick preview off the photo, which can end this read of it. What ends that way is not a failure
+    // of the photo or of the words, so nothing is said about either.
+    const stopsBefore = stopCount.current;
     draftReplacement.retireReview();
     setChecking(true);
     setFailure(null); setSubjectSourceFailure(null);
@@ -1311,6 +1314,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const result = await live.admitSource(document);
       if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
       if (result.code !== 'admitted') {
+        if (stopCount.current !== stopsBefore) return false;
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
           setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
             ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered'
@@ -1323,7 +1327,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       admittedDocument.current = document;
       publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
       return true;
-    } catch { if (mounted.current) setFailure(COPY.admitFailed); return false; }
+    } catch { if (mounted.current && stopCount.current === stopsBefore) setFailure(COPY.admitFailed); return false; }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
   // An editor selection marks the area to change and leaves the photo as it was. Without this, a selection made
@@ -1563,6 +1567,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return;
     }
     if (!initialRequest.cancel()) return;
+    stopCount.current++;
     clearPendingInitialPreview();
     settleFirstRequest(held.request, 'returned');
     if (composerRef.current?.isConnected) composerRef.current.focus({ preventScroll: true });

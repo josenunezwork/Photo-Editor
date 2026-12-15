@@ -32,7 +32,7 @@ import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWor
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
-import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { ASK_STARTING_POINTS_COPY } from '@/ui/automation/agentRun/creative/partner/askStartingPointsCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -2222,6 +2222,29 @@ describe('Ask production workspace host', () => {
     expect(document.activeElement).toBe(composer);
     await act(async () => { paint.flush(); await Promise.resolve(); });
     expect(admitSource).not.toHaveBeenCalled(); expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['refuses the photo', async () => ({ code: 'refused' as const, reason: 'unsupported' as const })],
+    ['fails', async () => { throw new Error('read ended'); }],
+  ])('says nothing about the photo or the words when a stopped first request ends in a check that %s', async (_how, end) => {
+    const { dispatch, admitSource } = sessionFixture();
+    let finish!: () => void;
+    admitSource.mockImplementationOnce((() => new Promise<void>(resolve => { finish = resolve; }).then(end)) as never);
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    composer.focus();
+    fireEvent.change(composer, { target: { value: 'brighten it' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(admitSource).toHaveBeenCalledOnce());
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    await act(async () => { finish(); await Promise.resolve(); });
+    await waitFor(() => expect(screen.getByText(HOST_COPY.pendingRequestCancelled)).toBeTruthy());
+    expect(document.body.textContent).not.toContain(ASK_REFUSAL_COPY.unsupported);
+    expect(document.body.textContent).not.toContain(ASK_THREAD_COPY.cannot);
+    expect(document.body.textContent).not.toContain(HOST_COPY.admitFailed);
+    expect(composer.value).toBe('brighten it'); expect(dispatch).not.toHaveBeenCalled();
   });
 
   it.each([
