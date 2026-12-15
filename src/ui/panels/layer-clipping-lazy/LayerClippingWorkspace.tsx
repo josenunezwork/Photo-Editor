@@ -96,6 +96,7 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
     open
     restoreFocusToOpener={false}
     subtitle={COPY.subtitle(documentName, review.rows.length)}
+    subtitleTitle={COPY.subtitle(documentName, review.rows.length)}
     surfaceWidthClass="w-[min(560px,calc(100vw-24px))]"
     title={COPY.title}>
     <div className="space-y-4"
