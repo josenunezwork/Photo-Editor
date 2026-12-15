@@ -76,11 +76,55 @@ describe('SAM selection source and publication lifecycle', () => {
   it('keeps alternatives inert and accepts the selected mask with its captured source', async () => {
     const host = renderHost(); const user = await connect(); await markPoint();
     await user.click(screen.getByRole('button', { name: copy.generate }));
+    const first = await screen.findByRole('radio', { name: new RegExp(`^${copy.candidate(0)}`) });
     const second = await screen.findByRole('radio', { name: new RegExp(`^${copy.candidate(1)}`) });
-    expect(second.textContent).toContain(copy.score['predicted-iou'](.6));
+    expect(first.textContent).toContain('90% predicted quality');
+    expect(second.textContent).toContain('60% predicted quality');
+    expect(second.textContent).not.toContain('Predicted mask quality:');
     await user.click(second); expect(host.publishAcceptedSelection).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: copy.use }));
     expect(host.publishAcceptedSelection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ document: host.captureSource.mock.results[0]!.value.document, documentId: 'd', revision: 1 }), new Float32Array([0, 1, 0, 0]), copy.selectionLabel, 'selection');
+  });
+  it('draws a distinct mask thumbnail per candidate from the in-memory mask without extra worker calls and supports radiogroup arrow keys', async () => {
+    const host = renderHost(); const user = await connect(); await markPoint();
+    await user.click(screen.getByRole('button', { name: copy.generate }));
+    const group = await screen.findByRole('radiogroup', { name: copy.alternatives });
+    const first = screen.getByRole('radio', { name: new RegExp(`^${copy.candidate(0)}`) });
+    const second = screen.getByRole('radio', { name: new RegExp(`^${copy.candidate(1)}`) });
+    expect(group.contains(first)).toBe(true);
+    expect(segment).toHaveBeenCalledOnce();
+
+    const firstThumb = first.querySelector('[data-sam-mask-thumb] svg');
+    const secondThumb = second.querySelector('[data-sam-mask-thumb] svg');
+    expect(firstThumb?.getAttribute('viewBox')).toBe('0 0 2 2');
+    expect(secondThumb?.getAttribute('viewBox')).toBe('0 0 2 2');
+    const firstPath = firstThumb?.querySelector('path')?.getAttribute('d');
+    const secondPath = secondThumb?.querySelector('path')?.getAttribute('d');
+    expect(firstPath).toBe('M0 0h1v1h-1Z');
+    expect(secondPath).toBe('M1 0h1v1h-1Z');
+
+    expect(first.getAttribute('aria-checked')).toBe('true');
+    expect(first.tabIndex).toBe(0);
+    expect(second.getAttribute('aria-checked')).toBe('false');
+    expect(second.tabIndex).toBe(-1);
+
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(second);
+    expect(second.getAttribute('aria-checked')).toBe('true');
+    expect(second.tabIndex).toBe(0);
+    expect(first.tabIndex).toBe(-1);
+
+    fireEvent.keyDown(second, { key: 'Home' });
+    expect(document.activeElement).toBe(first);
+    expect(first.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.keyDown(first, { key: 'End' });
+    expect(document.activeElement).toBe(second);
+    expect(second.getAttribute('aria-checked')).toBe('true');
+
+    expect(segment).toHaveBeenCalledOnce();
+    expect(host.publishAcceptedSelection).not.toHaveBeenCalled();
   });
   it.each(['source', 'pairing', 'cancel'] as const)('rejects late inference after %s changes', async action => {
     const inference = deferred<SamSelectionResponse>(); segment.mockReturnValueOnce(inference.promise);

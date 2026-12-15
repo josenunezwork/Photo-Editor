@@ -65,11 +65,12 @@ describe('SAM dialog copy on the desktop route', () => {
     const one = await generate(vi.fn<Models['segment']>(async () => ({ ok: true, value: { width: W, height: H, alpha: new Uint8Array(W * H).fill(255) } })));
     expect(one.hasAttribute('title')).toBe(false);
     expect(one.textContent).toBe(copy.candidate(0));
+    expect(one.querySelector('[data-sam-mask-thumb] svg path')?.getAttribute('d')).toBe('M0 0h2v1h-2ZM0 1h2v1h-2Z');
     cleanup();
     await generate(vi.fn<Models['segment']>(async () => ({ ok: true, value: { width: W, height: H, alpha: new Uint8Array(W * H), masks: [0.9, 0.6, 0.3, 0.2].map(score => ({ alpha: new Uint8Array(W * H).fill(255), score })) } })));
     const last = await screen.findByRole('radio', { name: new RegExp(`^${copy.candidate(3)}`) });
-    expect(screen.getByRole('radio', { name: new RegExp(`^${copy.candidate(0)}`) }).textContent).toContain(copy.score['predicted-iou'](0.9));
-    expect(last.textContent).toContain(copy.score['predicted-iou'](0.2));
+    expect(screen.getByRole('radio', { name: new RegExp(`^${copy.candidate(0)}`) }).textContent).toContain('90% predicted quality');
+    expect(last.textContent).toContain('20% predicted quality');
   });
 });
 
