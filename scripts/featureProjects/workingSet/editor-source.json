@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b2bb4581feb3fb824aa58b1f7c328371ca518ac4",
-  "editorRevision": "b2bb4581feb3fb824aa58b1f7c328371ca518ac4",
+  "qualifiedBase": "007013da6ccfed3894a9528d3e3d7dd925761a91",
+  "editorRevision": "007013da6ccfed3894a9528d3e3d7dd925761a91",
   "files": [
     {
       "path": "index.html",
@@ -17856,8 +17856,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "c9e9ab7efc559179deed75aa0830faf78ff673d5fe0e3ad0db0e2f27684c3815",
-      "bytes": 235206
+      "sha256": "0557b9ea04397d29caac95b35974ae1e7601f392d5764edfc5c8be98f2fd8456",
+      "bytes": 235521
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -19446,8 +19446,8 @@
     },
     {
       "path": "src/ui/projects/projectVersionReviewCopy.ts",
-      "sha256": "0796c488eef6ab5eaecb6f1f31c56c9cc69b87fcbe14ef4babd67c9316737b93",
-      "bytes": 781
+      "sha256": "d111bbbfcd31814779e045d171f4b30fdf0f4763dd4a8d6b815a2a0e6f997b44",
+      "bytes": 687
     },
     {
       "path": "src/ui/projects/projectVersionSaveCopy.ts",
@@ -19721,8 +19721,8 @@
     },
     {
       "path": "src/ui/projects/version-review-lazy/ProjectVersionReviewDialog.tsx",
-      "sha256": "c0a38ac98f50b6fc7bce170aadce52e9d7403d6c495fb4ae90d2f8113b8fdbb4",
-      "bytes": 21954
+      "sha256": "d5ac891a590ade814b62f693de7e84c03d5b950572ba8d83d09f362b73e539e2",
+      "bytes": 22985
     },
     {
       "path": "src/ui/projects/version-review-lazy/originalVersionPreview.ts",
@@ -19746,13 +19746,13 @@
     },
     {
       "path": "src/ui/projects/version-review-lazy/versionReviewCopy.ts",
-      "sha256": "dc35802764de4e54ee42869b346dc20d9a01e36a9b43a449ca0a1f99f4b24612",
-      "bytes": 3451
+      "sha256": "c28d534d48be76fb1e0beda24352f288052afc091152de213508ab3f4e433ae0",
+      "bytes": 3489
     },
     {
       "path": "src/ui/projects/version-review-lazy/versionReviewModel.ts",
-      "sha256": "ba83c984b534a97f7ab85bda0d2cff82956a8420b7ffda608086e33c5649aa5a",
-      "bytes": 4490
+      "sha256": "a2be5991881600592c920d134447c9713dd2a975bc2247373b4b203c25e3df0e",
+      "bytes": 4534
     },
     {
       "path": "src/vite-env.d.ts",
