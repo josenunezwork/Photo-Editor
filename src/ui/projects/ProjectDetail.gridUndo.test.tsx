@@ -622,11 +622,13 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
       const id = await open({ selected: ['b'], selectionMode: true });
       await flagBoth(user);
       await reaches(id, [[null, null], [null, 'pick']]);
+      tile('a').focus();
       return { id, photo: 'b', button: await screen.findByRole('button', { name: SELECTION.undoMarks }) };
     },
     'Undo Rename': async (user: ReturnType<typeof userEvent.setup>) => {
       const id = await open({ selected: ['b'] });
       await renameTo(user, 'b', 'Door');
+      tile('a').focus();
       return { id, photo: 'b', button: await screen.findByRole('button', { name: PROJECT_GRID_COPY.undo }) };
     },
     'Ask’s Undo': async (user: ReturnType<typeof userEvent.setup>) => {
@@ -717,6 +719,73 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     expect(await marks(id)).toEqual([[5, 'pick'], [null, 'pick']]);
     await undoKey();
     await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+  });
+
+  it('closes the result of a batch that was undone while it was still saving', async () => {
+    const user = userEvent.setup();
+    const id = await open(BOTH);
+    const answer = holdNextWrite();
+    await flagBoth(user);
+    await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    await answer();
+    await reaches(id, [[null, null], [null, null]]);
+    expect(await screen.findByText(SELECTION.marksUndone)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: SELECTION.results })).toBeNull();
+  });
+
+  it('says nothing when a button’s change was already undone by the key', async () => {
+    const user = userEvent.setup();
+    const id = await open(BOTH);
+    await press('a', '2');
+    await reaches(id, [[2, null], [null, null]]);
+    await idle();
+    await flagBoth(user);
+    await reaches(id, [[2, 'pick'], [null, 'pick']]);
+    const button = await screen.findByRole('button', { name: SELECTION.undoMarks });
+    await idle();
+    act(() => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await reaches(id, [[2, null], [null, null]]);
+    await settle();
+    expect(screen.getByText(SELECTION.marksUndone)).toBeTruthy();
+    expect(screen.queryByText(SELECTION.undoNewerFirst)).toBeNull();
+    expect(await marks(id)).toEqual([[2, null], [null, null]]);
+  });
+
+  it('drops a waiting Cmd+Z, and takes no focus, once the person has left for the editor', async () => {
+    const user = userEvent.setup();
+    const { useEditorStore } = await import('@/state/editorStore');
+    const { id, button } = await undoButtons['the batch result'](user);
+    await idle();
+    button.focus();
+    const answer = holdNextWrite();
+    await press('a', '5');
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    act(() => useEditorStore.setState({ hubOpen: false }));
+    await answer();
+    await settle();
+    expect([...document.querySelectorAll('[data-project-photo-target]')]).not.toContain(document.activeElement);
+    act(() => useEditorStore.setState({ hubOpen: true }));
+    await settle();
+    expect(await marks(id)).toEqual([[5, null], [null, 'pick']]);
+  });
+
+  it('drops a waiting Cmd+Z when the person left and came back before its turn', async () => {
+    const { useEditorStore } = await import('@/state/editorStore');
+    const id = await open();
+    const answer = holdNextWrite();
+    await press('a', '5');
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    act(() => useEditorStore.setState({ hubOpen: false }));
+    act(() => useEditorStore.setState({ hubOpen: true }));
+    await answer();
+    await settle();
+    expect(await marks(id)).toEqual([[5, null], [null, null]]);
     await undoKey();
     await reaches(id, [[null, null], [null, null]]);
   });

@@ -79,6 +79,25 @@ it('starts an undo only after every write asked for before it is in the order, a
   expect(takeAll('turns-other')).toEqual([elsewhere]);
 });
 
+it('keeps a write asked for late behind the ones still waiting', async () => {
+  let landFirst!: () => void, landThird!: () => void;
+  const started: string[] = [];
+  const turn = (name: string, done?: Promise<void>) => inProjectTurn('queue', async () => { started.push(name); await done; });
+  const first = turn('first', new Promise(resolve => { landFirst = resolve; }));
+  const second = turn('second');
+  const third = turn('third', new Promise(resolve => { landThird = resolve; }));
+  landFirst();
+  await first;
+  await second;
+  const fourth = turn('fourth');
+  await Promise.resolve();
+  expect(started).toEqual(['first', 'second', 'third']);
+  landThird();
+  await third;
+  await fourth;
+  expect(started).toEqual(['first', 'second', 'third', 'fourth']);
+});
+
 it('goes on at once after a write that failed, and after five seconds past one that never settles', async () => {
   vi.useFakeTimers();
   const failed = recordedWrite('stuck', async () => { throw new Error('storage unavailable'); }, () => change('stuck'));
