@@ -75,6 +75,9 @@ describe('CloseDocumentDialog', () => {
 
     expect(screen.getByText(CLOSE_DOCUMENT_DIALOG_COPY.noFile)).toBeTruthy();
     expect(screen.getByText(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice)).toBeTruthy();
+    expect(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice).toBe(
+      'Save a Copy downloads a file. This document stays open until you close it.',
+    );
     expect(screen.queryByRole('button', { name: 'Save and Close' })).toBeNull();
     const copy = screen.getByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy });
     expect(copy.className).toContain('bg-action');
