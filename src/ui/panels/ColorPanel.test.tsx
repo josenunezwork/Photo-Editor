@@ -1127,6 +1127,8 @@ describe('ColorPanel saved picks', () => {
 
     await user.click(screen.getByRole('button', { name: 'Clear all saved picks' }));
     expect(screen.getByRole('alertdialog', { name: 'Clear Saved Picks' })).toBeTruthy();
+    expect(screen.getByText('2 saved picks removed')).toBeTruthy();
+    expect(screen.getByText('Canvas and current colors stay')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Clear Saved Picks' }));
     await waitFor(() => expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]));
   });
