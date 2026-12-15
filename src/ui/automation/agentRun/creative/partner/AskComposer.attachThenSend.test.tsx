@@ -143,6 +143,49 @@ describe('AskComposer: an image attached just before Enter', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it('a reload hold waiting on a fresh read still expires ASK_HELD_SEND_MS after the Enter press', async () => {
+    vi.useFakeTimers();
+    const onSubmit = vi.fn();
+    const mounted = render(<AskComposer {...props({ text: WORDS, onSubmit, canSubmit: false, holdSendWhileReloading: true })} />);
+    enter();
+    act(() => { vi.advanceTimersByTime(ASK_HELD_SEND_MS - 1000); });
+    drop(png('slow.png'));
+    act(() => { vi.advanceTimersByTime(900); });
+    mounted.rerender(<AskComposer {...props({ text: WORDS, onSubmit, canSubmit: true, holdSendWhileReloading: true })} />);
+    expect(onSubmit).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(2100); });
+    await settle({ width: 640, height: 320 });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('Enter during reload while a read is fresh still sends when reload ends after the read goes stale', () => {
+    vi.useFakeTimers();
+    const onSubmit = vi.fn();
+    const mounted = render(<AskComposer {...props({ text: WORDS, onSubmit, canSubmit: false, holdSendWhileReloading: true })} />);
+    drop(png('hang.png'));
+    act(() => { vi.advanceTimersByTime(1000); });
+    enter();
+    act(() => { vi.advanceTimersByTime(ASK_HELD_SEND_MS - 900); });
+    mounted.rerender(<AskComposer {...props({ text: WORDS, onSubmit, canSubmit: true, holdSendWhileReloading: true })} />);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reload hold waiting on a fresh unreadable read sends once and keeps the unreadable line if it settles in time', async () => {
+    vi.useFakeTimers();
+    const onSubmit = vi.fn();
+    const mounted = render(<AskComposer {...props({ text: WORDS, onSubmit, canSubmit: false, holdSendWhileReloading: true })} />);
+    enter();
+    act(() => { vi.advanceTimersByTime(1000); });
+    drop(png('broken.png'));
+    act(() => { vi.advanceTimersByTime(500); });
+    mounted.rerender(<AskComposer {...props({ text: WORDS, onSubmit, canSubmit: true, holdSendWhileReloading: false })} />);
+    expect(onSubmit).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(500); });
+    await settle(null);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(unreadableLine()?.textContent).toBe(ASK_REFERENCE_ATTACHMENT_COPY.unreadable('broken.png'));
+  });
+
   it('sends immediately and once when no read is in flight', () => {
     const onSubmit = vi.fn();
     render(<AskComposer {...props({ text: WORDS, onSubmit })} />);
