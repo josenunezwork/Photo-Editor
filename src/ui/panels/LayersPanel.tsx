@@ -3695,7 +3695,7 @@ interface LayerWorkflowLauncherProps {
   disabled: boolean;
   icon: LucideIcon;
   label: string;
-  launcherRef: RefObject<HTMLButtonElement | null>;
+  launcherRef: RefObject<HTMLButtonElement>;
   onOpen: () => void;
   tooltip: string;
 }
