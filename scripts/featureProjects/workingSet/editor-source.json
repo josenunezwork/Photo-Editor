@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9dce705d121763e9f2f9017c3184e500aca69161",
-  "editorRevision": "9dce705d121763e9f2f9017c3184e500aca69161",
+  "qualifiedBase": "9b0b4ffa9c6045b847db550d860eb205214be819",
+  "editorRevision": "9b0b4ffa9c6045b847db550d860eb205214be819",
   "files": [
     {
       "path": "index.html",
@@ -12851,8 +12851,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "f8de21cd4c388f32ca66332d7b683b4a3356e4eb468ad892c22946a0d72c0858",
-      "bytes": 217041
+      "sha256": "0996c919a305849dab0bb30e0db25dab1723ffb4b5471a28adeb8593dec811dc",
+      "bytes": 220233
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
@@ -18661,8 +18661,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodTeachStep.tsx",
-      "sha256": "c04d736597961a63faa9b947eec04b7024dff6b8625d0d5618337e7ed85dc63b",
-      "bytes": 59767
+      "sha256": "3b3e1d3c2c639491173bdc2b0a506456e1ec87a26f3bc738b0c833badc10c96c",
+      "bytes": 69276
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodUndoAll.tsx",
