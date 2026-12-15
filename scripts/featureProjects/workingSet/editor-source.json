@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b6f97ccc02a0c24c4245d7ec391c941f5fc4d23f",
-  "editorRevision": "b6f97ccc02a0c24c4245d7ec391c941f5fc4d23f",
+  "qualifiedBase": "0653739655e4f486a243393ef418dbee99ced685",
+  "editorRevision": "0653739655e4f486a243393ef418dbee99ced685",
   "files": [
     {
       "path": "index.html",
@@ -16161,8 +16161,8 @@
     },
     {
       "path": "src/ui/layout/CommandPalette.tsx",
-      "sha256": "b60fd0c398439b91fec63a80f1aa345d79ba3e36179d12bbdba4b3e2f58c7e90",
-      "bytes": 60645
+      "sha256": "caadf2e85d22a906565e4389ac4cfe463ead98a17cb0dc7178448c7d2668b150",
+      "bytes": 60020
     },
     {
       "path": "src/ui/layout/CropSessionOptions.tsx",
