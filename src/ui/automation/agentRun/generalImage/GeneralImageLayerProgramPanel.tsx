@@ -60,8 +60,12 @@ function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | 
   if (checking && !verdict) {
     return { label: COPY.verdictChecking, tone: 'text-secondary', Icon: Clock3, state: 'checking' };
   }
+  const unchecked = hasDraft
+    ? { label: `${COPY.intentDone} · ${FAILURE_COPY.notChecked.toLowerCase()}`, tone: 'text-secondary', Icon: Clock3, state: 'unchecked' }
+    : { label: null, tone: 'text-muted', Icon: Clock3, state: 'pending' };
   switch (verdict?.state) {
     case 'clean':
+      if (verdict.reviewIncomplete === true) return unchecked;
       return verdict.productConcerns?.length
         ? { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'clean' }
         : { label: COPY.verdictClean, tone: 'text-success', Icon: CheckCircle2, state: 'clean' };
@@ -70,7 +74,8 @@ function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | 
     case 'partial':
       return { label: hasDraft ? COPY.verdictPartial : COPY.verdictNoDraft, tone: 'text-danger', Icon: AlertCircle, state: 'partial' };
     default:
-      return { label: COPY.verdictChecking, tone: 'text-secondary', Icon: Clock3, state: 'pending' };
+      // Never claim "Checking…" once nothing is running; an unchecked draft reads "Done · not checked", and with no draft drop the badge.
+      return unchecked;
   }
 }
 
@@ -228,13 +233,15 @@ export function GeneralImageLayerProgramPanel({
     >
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-[12px] font-medium text-primary">{COPY.planTitle}</h4>
-        <span
-          data-general-image-verdict-badge={banner.state}
-          className={`inline-flex items-center gap-1 text-[11px] font-medium ${banner.tone}`}
-        >
-          <BannerIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span>{banner.label}</span>
-        </span>
+        {banner.label ? (
+          <span
+            data-general-image-verdict-badge={banner.state}
+            className={`inline-flex items-center gap-1 text-[11px] font-medium ${banner.tone}`}
+          >
+            <BannerIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>{banner.label}</span>
+          </span>
+        ) : null}
       </div>
 
       {program.intent.length > 0 ? (
