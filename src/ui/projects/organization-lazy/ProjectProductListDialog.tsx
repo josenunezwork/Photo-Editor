@@ -15,6 +15,7 @@ import {
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { FileSpreadsheet, Upload } from 'lucide-react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import {
@@ -269,43 +270,45 @@ export function ProjectProductListDialog({
         data-product-list-matched={item.photo.id}
         key={item.photo.id}
       >
-        <label className="flex min-w-0 cursor-pointer items-center gap-2.5 p-2">
-          <input
-            aria-label={COPY.includeMatchLabel(item.photo.title, code)}
-            checked={checked}
-            className="focus-ring h-4 w-4 shrink-0 accent-accent"
-            data-product-list-check={item.photo.id}
-            disabled={saving}
-            onChange={(event) => togglePhotoChecked(item.photo.id, event.currentTarget.checked)}
-            type="checkbox"
-          />
-          <LibraryThumbnailImage
-            className="h-full w-full object-contain"
-            fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
-            value={item.photo.thumbnail}
-            wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-[12px] font-semibold text-primary" title={code}>
-                {code}
-              </span>
-              {item.imagePosition !== undefined && item.imagePosition > 1 ? (
-                <span className="numeric shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] text-secondary">
-                  {COPY.imageOrderBadge(item.imagePosition)}
+        <Checkbox
+          aria-label={COPY.includeMatchLabel(item.photo.title, code)}
+          checked={checked}
+          className="!flex w-full min-w-0"
+          data-product-list-check={item.photo.id}
+          disabled={saving}
+          label={
+            <span className="flex min-w-0 items-center gap-2.5">
+              <LibraryThumbnailImage
+                className="h-full w-full object-contain"
+                fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
+                value={item.photo.thumbnail}
+                wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
+              />
+              <span className="block min-w-0 flex-1 leading-normal">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate text-[12px] font-semibold text-primary" title={code}>
+                    {code}
+                  </span>
+                  {item.imagePosition !== undefined && item.imagePosition > 1 ? (
+                    <span className="numeric shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] text-secondary">
+                      {COPY.imageOrderBadge(item.imagePosition)}
+                    </span>
+                  ) : null}
                 </span>
-              ) : null}
-            </div>
-            {item.candidate.title ? (
-              <p className="truncate text-[11px] text-secondary" title={item.candidate.title}>
-                {item.candidate.title}
-              </p>
-            ) : null}
-            <p className="truncate text-[11px] text-muted" title={item.photo.title}>
-              {item.photo.title}
-            </p>
-          </div>
-        </label>
+                {item.candidate.title ? (
+                  <span className="block truncate text-[11px] text-secondary" title={item.candidate.title}>
+                    {item.candidate.title}
+                  </span>
+                ) : null}
+                <span className="block truncate text-[11px] text-muted" title={item.photo.title}>
+                  {item.photo.title}
+                </span>
+              </span>
+            </span>
+          }
+          onChange={(event) => togglePhotoChecked(item.photo.id, event.currentTarget.checked)}
+          rowClassName="!flex w-full min-w-0 items-center gap-2.5 p-2 [&>span]:flex-1"
+        />
       </article>
     );
   };

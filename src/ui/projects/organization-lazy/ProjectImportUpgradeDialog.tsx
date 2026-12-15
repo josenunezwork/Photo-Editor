@@ -4,6 +4,7 @@ import { RefreshCw, X } from 'lucide-react';
 import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import {
   DIALOG_BODY_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -153,81 +154,81 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                     }`}
                   >
                     <div className="flex flex-wrap items-start gap-3">
-                      <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
-                        <input
-                          type="checkbox"
-                          className="focus-ring mt-1 h-4 w-4 shrink-0"
-                          checked={checked}
-                          disabled={replacing !== null}
-                          aria-label={COPY.pairCheckboxLabel(
-                            pair.title,
-                            pair.existingWidth,
-                            pair.existingHeight,
-                            pair.incomingWidth,
-                            pair.incomingHeight,
-                          )}
-                          onChange={event => togglePair(pair.existingId, event.currentTarget.checked)}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate text-[13px] font-medium text-primary" title={pair.title}>
-                              {pair.title}
-                            </span>
-                            {existingRef?.rating ? (
-                              <span className="rounded bg-input px-1.5 py-0.5 text-[11px] text-primary">
-                                {COPY.starsBadge(existingRef.rating)}
+                      <Checkbox
+                        aria-label={COPY.pairCheckboxLabel(
+                          pair.title,
+                          pair.existingWidth,
+                          pair.existingHeight,
+                          pair.incomingWidth,
+                          pair.incomingHeight,
+                        )}
+                        checked={checked}
+                        className="!flex min-w-0 flex-1"
+                        disabled={replacing !== null}
+                        label={
+                          <span className="block min-w-0 leading-normal">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-[13px] font-medium text-primary" title={pair.title}>
+                                {pair.title}
                               </span>
-                            ) : null}
-                            {existingRef?.flag ? (
-                              <span className="rounded bg-input px-1.5 py-0.5 text-[11px] text-primary">
-                                {existingRef.flag === 'pick' ? COPY.pickBadge : COPY.rejectBadge}
-                              </span>
-                            ) : null}
-                            {versionCount > 0 ? (
-                              <span className="rounded bg-input px-1.5 py-0.5 text-[11px] text-secondary">
-                                {COPY.versionsBadge(versionCount)}
-                              </span>
-                            ) : null}
-                          </span>
-
-                          <span className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
-                            <span className="flex items-center gap-2.5 rounded border border-border bg-panel p-2">
-                              <LibraryThumbnailImage
-                                value={existingRef?.thumbnail}
-                                className="h-full w-full object-contain"
-                                wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
-                                fallback={<span className="text-[11px] text-secondary">—</span>}
-                              />
-                              <span className="min-w-0">
-                                <span className="block text-[11px] text-secondary">{COPY.currentLabel}</span>
-                                <span className="block text-[12px] font-medium tabular-nums text-primary">
-                                  {dimensionText(pair.existingWidth, pair.existingHeight)}
+                              {existingRef?.rating ? (
+                                <span className="rounded bg-input px-1.5 py-0.5 text-[11px] text-primary">
+                                  {COPY.starsBadge(existingRef.rating)}
                                 </span>
-                              </span>
+                              ) : null}
+                              {existingRef?.flag ? (
+                                <span className="rounded bg-input px-1.5 py-0.5 text-[11px] text-primary">
+                                  {existingRef.flag === 'pick' ? COPY.pickBadge : COPY.rejectBadge}
+                                </span>
+                              ) : null}
+                              {versionCount > 0 ? (
+                                <span className="rounded bg-input px-1.5 py-0.5 text-[11px] text-secondary">
+                                  {COPY.versionsBadge(versionCount)}
+                                </span>
+                              ) : null}
                             </span>
 
-                            <span aria-hidden="true" className="text-[14px] text-secondary">→</span>
-
-                            <span className="flex items-center gap-2.5 rounded border border-border bg-panel p-2">
-                              <LibraryThumbnailImage
-                                value={incomingRef?.thumbnail}
-                                className="h-full w-full object-contain"
-                                wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
-                                fallback={<span className="text-[11px] text-secondary">—</span>}
-                              />
-                              <span className="min-w-0">
-                                <span className="block text-[11px] text-secondary">{COPY.incomingLabel}</span>
-                                <span className="block text-[12px] font-medium tabular-nums text-primary">
-                                  {dimensionText(pair.incomingWidth, pair.incomingHeight)}
+                            <span className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+                              <span className="flex items-center gap-2.5 rounded border border-border bg-panel p-2">
+                                <LibraryThumbnailImage
+                                  value={existingRef?.thumbnail}
+                                  className="h-full w-full object-contain"
+                                  wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
+                                  fallback={<span className="text-[11px] text-secondary">—</span>}
+                                />
+                                <span className="min-w-0">
+                                  <span className="block text-[11px] text-secondary">{COPY.currentLabel}</span>
+                                  <span className="block text-[12px] font-medium tabular-nums text-primary">
+                                    {dimensionText(pair.existingWidth, pair.existingHeight)}
+                                  </span>
                                 </span>
-                                <span className="block truncate text-[11px] text-secondary" title={pair.incomingFileName}>
-                                  {pair.incomingFileName}
+                              </span>
+
+                              <span aria-hidden="true" className="text-[14px] text-secondary">→</span>
+
+                              <span className="flex items-center gap-2.5 rounded border border-border bg-panel p-2">
+                                <LibraryThumbnailImage
+                                  value={incomingRef?.thumbnail}
+                                  className="h-full w-full object-contain"
+                                  wrapperClassName="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded bg-input"
+                                  fallback={<span className="text-[11px] text-secondary">—</span>}
+                                />
+                                <span className="min-w-0">
+                                  <span className="block text-[11px] text-secondary">{COPY.incomingLabel}</span>
+                                  <span className="block text-[12px] font-medium tabular-nums text-primary">
+                                    {dimensionText(pair.incomingWidth, pair.incomingHeight)}
+                                  </span>
+                                  <span className="block truncate text-[11px] text-secondary" title={pair.incomingFileName}>
+                                    {pair.incomingFileName}
+                                  </span>
                                 </span>
                               </span>
                             </span>
                           </span>
-                        </span>
-                      </label>
+                        }
+                        onChange={event => togglePair(pair.existingId, event.currentTarget.checked)}
+                        rowClassName="!flex w-full min-w-0 !items-start gap-2.5 [&>input]:mt-1 [&>span]:flex-1"
+                      />
                     </div>
                     {pair.hasEdits ? (
                       <p

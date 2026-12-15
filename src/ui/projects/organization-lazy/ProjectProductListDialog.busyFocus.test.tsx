@@ -59,8 +59,14 @@ describe('product list busy controls', () => {
     const csv = ['Handle,Title,Variant SKU', 'blue,Locker Blue,63362BL-A', 'gray,Locker Gray,61362GY-A'].join('\n');
     fireEvent.change(input, { target: { files: [new File([csv], 'products.csv', { type: 'text/csv' })] } });
     await screen.findByText(COPY.matchedHeading(1));
-    const stemCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-stem"]')!;
-    const containedCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-1"]')!;
+    const stemCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('63362BL-A', '63362BL-A'),
+    });
+    const containedCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('01-61362GY-A_f1', '61362GY-A'),
+    });
+    expect(stemCheck.getAttribute('data-product-list-check')).toBe('doc-stem');
+    expect(containedCheck.getAttribute('data-product-list-check')).toBe('doc-1');
     expect(stemCheck.checked).toBe(true);
     expect(containedCheck.checked).toBe(false);
 
@@ -83,12 +89,18 @@ describe('product list busy controls', () => {
     }
     expect(onClose).not.toHaveBeenCalled();
     expect(pick).not.toHaveBeenCalled();
+    expect(stemCheck.disabled).toBe(true);
+    expect(containedCheck.disabled).toBe(true);
+    expect(stemCheck.closest('label')?.hasAttribute('data-disabled')).toBe(true);
     expect(stemCheck.checked).toBe(true);
     expect(containedCheck.checked).toBe(false);
     expect(saveProjectProductListMatches).toHaveBeenCalledTimes(1);
 
     await act(async () => { hold.failSave!(); });
     await screen.findByText(COPY.saveFailed);
+    expect(stemCheck.disabled).toBe(false);
+    expect(containedCheck.disabled).toBe(false);
+    expect(stemCheck.closest('label')?.hasAttribute('data-disabled')).toBe(false);
     for (const button of [cancel, choose, toggleMatched, toggleContained]) expect(button.getAttribute('aria-disabled')).toBeNull();
     await user.click(toggleContained);
     expect(containedCheck.checked).toBe(true);
