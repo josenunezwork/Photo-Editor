@@ -66,9 +66,12 @@ function makeBrowser() {
   const browser = {
     storage, online: true, windows: 1, freeEntries: Infinity,
     /** Registers the deployed worker. False when it did not install, which leaves the active one in charge. */
-    async update(source = deployed.worker): Promise<boolean> {
-      const worker = start(source);
+    async update({ activate = true } = {}): Promise<boolean> {
+      // Completion times order the builds; real deploys are further apart than a millisecond.
+      await new Promise((resolve) => setTimeout(resolve, 3));
+      const worker = start(deployed.worker);
       try { await run(worker, 'install', {}); } catch { return false; }
+      if (!activate) return true;
       await run(worker, 'activate', {});
       active = worker;
       return true;
@@ -133,7 +136,6 @@ function makeBrowser() {
         open: async (name: string) => open(name),
         keys: async () => [...storage.keys()],
         delete: async (name: string) => storage.delete(name),
-        match: async (url: string, options: { cacheName: string }) => open(options.cacheName).match(url),
       },
       fetch: (target: string | { url: string }, init?: RequestInit) => browser.online
         ? fetch(typeof target === 'string' ? target : target.url, init)
@@ -256,6 +258,14 @@ describe('moving between deploys', () => {
     await expectWholeBuildOffline(browser, 'A');
   });
 
+  it('gives a reload the new build whole while its worker is stored but still waiting', async () => {
+    const browser = await installed();
+    deployed = makeBuild('B');
+    expect(await browser.update({ activate: false })).toBe(true);
+    await expectWholeBuildOffline(browser, 'B');
+    expect(await browser.text('assets/dialog-A.js')).toBe(makeBuild('A').files.get('assets/dialog-A.js'));
+  });
+
   it('keeps serving a tab opened before the deploy its own chunks', async () => {
     const browser = await installed();
     deployed = makeBuild('B');
@@ -289,8 +299,6 @@ describe('moving between deploys', () => {
     expect(requested).toEqual([]);
     await expectWholeBuildOffline(browser, 'A');
 
-    // Real deploys are further apart than a millisecond, which is what orders them.
-    await new Promise((resolve) => setTimeout(resolve, 5));
     deployed = makeBuild('C');
     await browser.update();
     expect([...browser.storage.keys()].filter((name) => name.includes('gimpshop-A'))).toHaveLength(1);
