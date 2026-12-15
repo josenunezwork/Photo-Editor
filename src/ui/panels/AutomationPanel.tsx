@@ -86,7 +86,7 @@ import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectMission/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
-import { TooltipIconButton } from '@/ui/primitives';
+import { Select, TooltipIconButton } from '@/ui/primitives';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
@@ -305,6 +305,9 @@ function creativeBriefPlanSummary(result: AutomationCreativeBriefAgentPlan): str
 const loadOpenAiResponsesProtocol = () => import('@/lib/automation/provider/responsesProtocol');
 const loadOpenAiAutomationBrowser = () => import('@/lib/automation/provider/openaiBrowser');
 const loadOpenAiAutomationSmoke = () => import('@/lib/automation/provider/openaiSmoke');
+
+/** Radix Select items cannot carry an empty string; used only when libraryProjects is empty, so it cannot collide with a real project id. */
+const NO_SAVED_PROJECTS_VALUE = '__no-saved-projects__';
 
 export function AutomationPanel() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
@@ -2112,17 +2115,17 @@ export function AutomationPanel() {
       ) : null}
 
       <div className="rounded border border-border bg-input p-2">
-        <label className="mb-1 block text-[12px] font-medium text-primary" htmlFor="automation-recipe-select">Recipe</label>
-        <select
-          className="focus-ring h-9 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-primary outline-none"
-          id="automation-recipe-select"
-          onChange={(event) => setSelectedRecipeId(event.currentTarget.value)}
+        <span className="mb-1 block text-[12px] font-medium text-primary" id="automation-recipe-select">Recipe</span>
+        <Select
+          className="h-9 w-full text-[12px] [&>span]:truncate [&>svg]:shrink-0"
+          label="Recipe"
+          onChange={setSelectedRecipeId}
+          options={recipes.map((recipe) => ({
+            label: recipe.name + (customRecipeIds.has(recipe.id) ? ' (Custom)' : ''),
+            value: recipe.id,
+          }))}
           value={selectedRecipe.id}
-        >
-          {recipes.map((recipe) => (
-            <option key={recipe.id} value={recipe.id}>{recipe.name + (customRecipeIds.has(recipe.id) ? ' (Custom)' : '')}</option>
-          ))}
-        </select>
+        />
         <div className="mb-2 mt-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">{selectedRecipe.name}</div>
@@ -2302,23 +2305,22 @@ export function AutomationPanel() {
         />
         {batchSource === 'project' ? (
           <>
-            <select
-              aria-label="Batch project"
-              className="focus-ring mb-1.5 h-8 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-secondary outline-none"
-              data-automation-batch-project-select="ready"
-              onChange={(event) => setBatchProjectId(event.currentTarget.value)}
-              value={batchProjectId}
-            >
-              {libraryProjects.length === 0 ? (
-                <option value="">No saved projects</option>
-              ) : (
-                libraryProjects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name + ' (' + project.documents.length.toString() + ')'}
-                  </option>
-                ))
-              )}
-            </select>
+            <div className="mb-1.5" data-automation-batch-project-select="ready">
+              <Select
+                className="h-8 w-full text-[12px] text-secondary [&>span]:truncate [&>svg]:shrink-0"
+                label="Batch project"
+                onChange={(next) => {
+                  if (libraryProjects.some((project) => project.id === next)) setBatchProjectId(next);
+                }}
+                options={libraryProjects.length === 0
+                  ? [{ label: 'No saved projects', value: NO_SAVED_PROJECTS_VALUE }]
+                  : libraryProjects.map((project) => ({
+                      label: project.name + ' (' + project.documents.length.toString() + ')',
+                      value: project.id,
+                    }))}
+                value={libraryProjects.length === 0 ? NO_SAVED_PROJECTS_VALUE : batchProjectId}
+              />
+            </div>
             <div className="mb-1.5 text-[11px] leading-4 text-muted">
               Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
             </div>
