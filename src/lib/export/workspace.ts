@@ -1,4 +1,4 @@
-import { checkedRgba8BufferByteLength, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
+import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
@@ -47,8 +47,6 @@ export { clampExportScale, MAX_EXPORT_SCALE, MIN_EXPORT_SCALE };
 
 export const EXPORT_WORKSPACE_PRESETS_STORAGE_KEY = 'gimpshop:export-workspace-presets';
 export const EXPORT_ESTIMATE_MAX_PIXELS = 64_000_000;
-/** The largest square whose pixels fit in memory; a larger one can only fail when it is saved. */
-export const MAX_EXPORT_SQUARE_EDGE = Math.floor(Math.sqrt(MAX_RGBA8_BUFFER_BYTES / 4));
 export const MAX_EXPORT_QUEUE_ITEMS = 8;
 export const MAX_EXPORT_PRESETS = 12;
 
@@ -71,22 +69,6 @@ export function exportTargetDimensions(
     height: Math.max(1, Math.round(sourceHeight * safeScale)),
     width: Math.max(1, Math.round(sourceWidth * safeScale)),
   };
-}
-
-export function exportScaleFromWidth(sourceWidth: number | null, targetWidth: number): number {
-  if (!sourceWidth || !finitePositive(sourceWidth) || !finitePositive(targetWidth)) {
-    return 1;
-  }
-
-  return clampExportScale(targetWidth / sourceWidth);
-}
-
-export function exportScaleFromHeight(sourceHeight: number | null, targetHeight: number): number {
-  if (!sourceHeight || !finitePositive(sourceHeight) || !finitePositive(targetHeight)) {
-    return 1;
-  }
-
-  return clampExportScale(targetHeight / sourceHeight);
 }
 
 export function exportScaleLabel(scale: number): string {
@@ -145,9 +127,9 @@ function exportScaleIsQueued(targets: readonly ExportSizeTarget[], scale: number
  * already in the queue. Walks the ladder, then halves the smallest queued scale
  * until the result is free, so the answer is always a usable number.
  */
-export function nextFreeExportScale(targets: readonly ExportSizeTarget[]): number {
+export function nextFreeExportScale(targets: readonly ExportSizeTarget[], maxScale = MAX_EXPORT_SCALE): number {
   for (const scale of EXPORT_SCALE_LADDER) {
-    if (!exportScaleIsQueued(targets, scale)) {
+    if (scale <= maxScale && !exportScaleIsQueued(targets, scale)) {
       return clampExportScale(scale);
     }
   }
@@ -175,6 +157,8 @@ export function exportTargetValidationError(
   }
 
   try {
+    // The photo is read at its own size first, so one too large to read cannot be exported smaller either.
+    checkedRgba8BufferByteLength(sourceWidth!, sourceHeight!, 'Photo');
     checkedRgba8BufferByteLength(dimensions.width, dimensions.height, 'Export target');
     if (squareSize !== undefined) checkedRgba8BufferByteLength(squareSize, squareSize, 'Export target');
     return null;

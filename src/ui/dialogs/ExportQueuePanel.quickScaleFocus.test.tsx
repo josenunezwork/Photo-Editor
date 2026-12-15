@@ -21,7 +21,7 @@ function Harness({ scales, onEdit }: { scales: number[]; onEdit: (action: Export
     activeId: 1, items: scales.map((scale, index) => ({ id: index + 1, included: true, scale, suffix: '' })), nextId: scales.length + 1,
   }));
   const rows = projectExportQueue(queue.items, 'photo', 'png', 100, 100);
-  return <TooltipProvider><ExportQueuePanel deepColor={false} documentId="d" error={null} open queue={queue} rows={rows}
+  return <TooltipProvider><ExportQueuePanel deepColor={false} documentId="d" error={null} limits={null} open queue={queue} rows={rows}
     onEdit={(action) => {
       onEdit(action);
       if (action.type === 'add') {

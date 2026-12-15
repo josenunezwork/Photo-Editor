@@ -1,9 +1,10 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
+import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
 import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
-import { normalizeImageDpi } from './resolution';
+import { MAX_WEBP_DIMENSION, normalizeImageDpi } from './resolution';
 import {
   blobMatchesExportFormat,
   exportMimeType,
@@ -346,6 +347,8 @@ async function encodeBrowserRaster(
   quality: number | undefined,
   alpha: boolean,
 ): Promise<Blob> {
+  // The browser would write a cropped picture and report success.
+  if (mimeType === 'image/webp' && Math.max(width, height) > MAX_WEBP_DIMENSION) throw new Error(EXPORT_DELIVERY_COPY.webpTooLarge);
   // putImageData consumes the bytes synchronously. A clamped view of an ordinary
   // buffer preserves the same RGBA bytes without allocating another full raster.
   const imageBytes = data.buffer instanceof ArrayBuffer
