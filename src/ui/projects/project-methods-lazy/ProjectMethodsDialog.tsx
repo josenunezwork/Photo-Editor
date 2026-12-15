@@ -74,6 +74,7 @@ import { filterSampleOptionsByTitle } from './projectMethodSampleFilter';
 import { PROJECT_METHOD_SAMPLE_FILTER_COPY as FIND_COPY } from './projectMethodSampleFilterCopy';
 import { ProjectMethodMiddleName } from './ProjectMethodMiddleName';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { PROJECT_METHOD_STEP_TRAIL_COPY as TRAIL_COPY } from './projectMethodStepTrailCopy';
 import { sampleReadinessText, sharedSampleReason } from './projectMethodSampleNotes';
 import { affectedRunIds, defaultRunScope } from './projectMethodAffectedScope';
 import { PROJECT_METHODS_RUN_SCOPE_COPY as SCOPE_COPY } from './projectMethodsRunScopeCopy';
@@ -149,19 +150,26 @@ const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: 'mx-auto w-ful
 /** Where each authoring view sits on the Samples · Look · Check · Apply trail. */
 const STEP_TRAIL_INDEX: Partial<Record<View, number>> = { samples: 0, request: 1, proof: 2, run: 3 };
 
-/** A calm, read-only stepper beside the step title: numbered steps, the current one filled, finished ones checked. */
+/**
+ * The step's lead element: a full-width, read-only stepper under the step title. Each step shows its number (a check
+ * once done), its name and one line on what it does, so the steps still to come are visible before they start.
+ */
 function ProjectMethodStepTrail({ current }: { current: number }) {
-  return <ol aria-label={COPY.stepTrailLabel} className="flex shrink-0 items-center gap-1.5" data-project-method-step-trail="true">
+  return <ol aria-label={COPY.stepTrailLabel} className="grid w-full basis-full grid-cols-4 gap-1 rounded-floating bg-control-fill p-1 ring-1 ring-inset ring-hairline" data-project-method-step-trail="true">
     {COPY.stepTrail.map((step, index) => {
       const state = index < current ? 'done' : index === current ? 'current' : 'upcoming';
-      return <li aria-current={state === 'current' ? 'step' : undefined} className="flex items-center gap-1.5" data-project-method-step-state={state} key={step}>
-        {index > 0 ? <span aria-hidden="true" className={`h-px w-4 ${index <= current ? 'bg-accent' : 'bg-border'}`} /> : null}
-        <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold tabular-nums ${
-          state === 'current' ? 'bg-action text-white' : state === 'done' ? 'bg-accent-surface text-accent' : 'border border-border text-secondary'}`}
+      return <li aria-current={state === 'current' ? 'step' : undefined}
+        className={`flex min-w-0 items-center gap-2.5 rounded px-3 py-2 ${state === 'current' ? 'bg-elevated shadow-sm ring-1 ring-inset ring-accent' : ''}`}
+        data-project-method-step-state={state} key={step}>
+        <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[12px] font-semibold tabular-nums ${
+          state === 'current' ? 'bg-action text-white' : state === 'done' ? 'bg-accent-surface text-accent' : 'bg-elevated text-secondary ring-1 ring-inset ring-hairline'}`}
           data-project-method-step-number={state === 'done' ? undefined : 'true'}>
-          {state === 'done' ? <Check className="h-3 w-3" /> : index + 1}
+          {state === 'done' ? <Check className="h-3.5 w-3.5" /> : index + 1}
         </span>
-        <span className={`text-[12px] ${state === 'current' ? 'font-semibold text-primary' : 'text-secondary'}`} data-project-method-step-label="true">{step}</span>
+        <span className="grid min-w-0">
+          <span className={`truncate text-[13px] ${state === 'upcoming' ? 'font-medium text-secondary' : 'font-semibold text-primary'}`} data-project-method-step-label="true">{step}</span>
+          <span className="truncate text-[11px] text-muted">{TRAIL_COPY.captions[index]}</span>
+        </span>
         {state === 'done' ? <span className="sr-only">{` (${COPY.stepDone})`}</span> : null}
       </li>;
     })}
@@ -1619,7 +1627,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           ) : null}
           {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : <>
             {(!currentInventory || currentInventory.pending.length > 0) ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(options?.length ?? 0, scopeIds.length)}</p> : null}
-            <ul className="grid grid-cols-6 gap-2" onKeyDown={event => {
+            <ul className="grid grid-cols-5 gap-3" onKeyDown={event => {
               if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
               const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
               const index = buttons.findIndex(button => button === event.target);
@@ -1644,25 +1652,26 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   : note?.kind === 'unchecked' ? COPY.sampleCheckUnavailableShort
                     : note ? COPY.sampleNeedsCheckShort : null;
                 return <li className="min-w-0" key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(title)} aria-pressed={chosen}
-                  className="focus-ring group grid h-full w-full min-w-0 content-start gap-1 rounded-lg p-1 text-left transition-colors duration-150 hover:bg-panel-raised aria-pressed:bg-accent-surface"
+                  className="focus-ring group grid h-full w-full min-w-0 content-start gap-1.5 rounded-floating p-1 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
                   data-project-method-sample-option={id}
                   onFocus={() => setFocusedSampleId(id)} tabIndex={id === sampleTabStop ? 0 : -1}
                   onClick={() => setManualSamples(chosen ? samples.filter(item => item !== id) : [...samples, id])} type="button">
-                  <span className={`relative grid aspect-square w-full place-items-center overflow-hidden rounded-lg bg-input ${chosen ? 'ring-2 ring-accent' : 'group-hover:ring-1 group-hover:ring-border'}`}>
+                  <span className={`relative grid aspect-square w-full place-items-center overflow-hidden rounded-floating bg-control-fill ${chosen ? 'ring-[3px] ring-accent ring-offset-2 ring-offset-elevated' : 'ring-1 ring-hairline group-hover:ring-control-track'}`}>
                     {hasPreview ? <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /> : null}
                     {unavailable ? <span className="px-1 text-center text-[11px] text-secondary">{COPY.samplePreviewUnavailable}</span> : null}
-                    {suggestedHere ? <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[11px] text-white">{COPY.suggested}</span> : null}
                     {/* The check sits top-left like the project grid's: filled when chosen, an empty ring on hover or focus. */}
-                    <span aria-hidden="true" className={`absolute left-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full transition-opacity duration-150 ${chosen
-                      ? 'bg-action text-white shadow-sm'
+                    <span aria-hidden="true" className={`absolute left-2 top-2 grid h-6 w-6 place-items-center rounded-full transition-opacity duration-150 ${chosen
+                      ? 'bg-action text-white shadow-sm ring-2 ring-white'
                       : 'border-2 border-white bg-black/25 opacity-0 shadow-sm group-hover:opacity-100 group-focus-visible:opacity-100'}`}
                       data-project-method-sample-check={chosen ? 'chosen' : 'available'}>
-                      {chosen ? <Check className="h-3 w-3" /> : null}
+                      {chosen ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}
                     </span>
                   </span>
-                  <ProjectMethodMiddleName className="text-[11px] text-secondary" name={title} />
+                  <ProjectMethodMiddleName className={`text-[12px] ${chosen ? 'font-medium text-primary' : 'text-secondary'}`} name={title} />
                   {/* Every tile reserves this line so rows are even; the whole note stays the button's description. */}
-                  <span className="flex min-h-4 min-w-0 items-center gap-1 text-[11px] text-secondary">
+                  <span className="flex min-h-4 min-w-0 items-center gap-2 text-[11px] text-secondary">
+                    {/* A suggestion is a word on the caption line, not a badge over the photo. */}
+                    {suggestedHere ? <span className="shrink-0 font-medium text-accent">{COPY.suggested}</span> : null}
                     {note ? <span className="flex min-w-0 items-center gap-1" data-project-method-sample-status={note.kind} title={note.text}>
                       <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${note.kind === 'needs-check' ? 'bg-warn' : 'bg-secondary'}`} />
                       {/* When the short word is the whole note (Checking…), it is the description itself. */}
