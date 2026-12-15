@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "524175651d7d9e6cdbdefa7e78947954941664dd",
-  "editorRevision": "524175651d7d9e6cdbdefa7e78947954941664dd",
+  "qualifiedBase": "9a5818a28c7eb865a7537480784a5b80d00b2c04",
+  "editorRevision": "9a5818a28c7eb865a7537480784a5b80d00b2c04",
   "files": [
     {
       "path": "index.html",
@@ -18456,8 +18456,8 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectArchiveReceiptDialog.tsx",
-      "sha256": "11645e1f4ef08ca9dbc5f593defd166d76d5658c5188e942749191909466ab02",
-      "bytes": 3757
+      "sha256": "88b43166d10ad842f03b83b4692f212039c106826ba3038c85a4b8e8fd7ac542",
+      "bytes": 11303
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectCollectionAppendDialog.tsx",
