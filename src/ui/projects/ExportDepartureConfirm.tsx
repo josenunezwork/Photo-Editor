@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Square } from 'lucide-react';
 import { ConfirmDialog } from '@/ui/primitives';
+import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { registerExportDepartureGuard } from './exportDepartureGuard';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 
@@ -9,6 +11,13 @@ interface ExportDepartureConfirmProps {
   /** Stops the running export through the workflow's own cancellation path. */
   onStop: () => void;
 }
+
+/** What leaving does to the running export, as the confirmation's rows. */
+const DEPARTURE_FACTS: readonly DialogFact[] = [
+  { label: 'The export stops', tone: 'warn' },
+  { label: 'Photos already exported', value: 'Kept', tone: 'success' },
+  { label: 'Photos not yet exported', value: 'Skipped', tone: 'muted' },
+];
 
 /** Asks before an in-app departure would stop a running export. Renders nothing otherwise. */
 export function ExportDepartureConfirm({ running, onStop }: ExportDepartureConfirmProps) {
@@ -29,6 +38,8 @@ export function ExportDepartureConfirm({ running, onStop }: ExportDepartureConfi
       body={copy.body}
       cancelLabel={copy.keep}
       confirmLabel={copy.stop}
+      facts={DEPARTURE_FACTS}
+      icon={Square}
       onConfirm={() => {
         const target = pending;
         if (!target) return;
@@ -40,6 +51,7 @@ export function ExportDepartureConfirm({ running, onStop }: ExportDepartureConfi
       onOpenChange={open => { if (!open) setPending(null); }}
       open={pending !== null}
       title={copy.title}
+      tone="warn"
     />
   );
 }
