@@ -139,7 +139,7 @@ const MAC_GLYPHS: Readonly<Record<string, string>> = { Ctrl: '⌃', Alt: '⌥', 
 const MAC_GLYPH_ORDER = ['Ctrl', 'Alt', 'Shift', 'Cmd'];
 /** The Windows and Linux order: Ctrl+Alt+Shift+Key. */
 const OTHER_MODIFIER_ORDER = ['Ctrl', 'Alt', 'Shift'];
-const PLAIN_KEY = /^(.|F\d{1,2}|Enter|Esc|Home|End|Tab|Space|Backspace|Delete)$/;
+const PLAIN_KEY = /^(.|F\d{1,2}|Enter|Esc|Home|End|Tab|Space|Backspace|Delete|Arrows)$/;
 
 /** Splits `Cmd+Shift+Z` into modifiers and key; `Cmd++` keeps `+` as the key. */
 function splitChord(chord: string): { mods: string[]; key: string } {

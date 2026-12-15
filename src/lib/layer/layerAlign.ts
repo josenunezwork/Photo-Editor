@@ -163,6 +163,20 @@ export interface LayerCommandBlock {
   alreadySatisfied: boolean;
 }
 
+export const LAYER_STACK_END_REASON = {
+  top: 'Already at the top of this stack',
+  bottom: 'Already at the bottom of this stack',
+} as const;
+
+/** Why a step up (1) or down (-1), or a move to that end, would leave the layer where it is; null when it can move. */
+export function layerMoveEndRefusal(layers: readonly Layer[], layer: Layer, direction: -1 | 1): LayerCommandBlock | null {
+  const siblings = layers.filter((candidate) => candidate.parentId === layer.parentId);
+  const end = direction > 0 ? siblings[siblings.length - 1] : siblings[0];
+  return end?.id === layer.id
+    ? { reason: LAYER_STACK_END_REASON[direction > 0 ? 'top' : 'bottom'], alreadySatisfied: true }
+    : null;
+}
+
 /**
  * The crop intersects the stored unrotated box with the bounds, so a rotated or
  * perspective layer would lose the wrong pixels and jump.

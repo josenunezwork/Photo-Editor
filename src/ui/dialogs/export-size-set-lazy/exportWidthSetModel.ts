@@ -1,8 +1,8 @@
-import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
+import { exportScaleForSide } from '@/lib/export/exportSizeLimits';
 import { exportFileNamePreview } from '@/lib/export/summary';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import {
-  exportScaleFromWidth, exportTargetDimensions, MAX_EXPORT_QUEUE_ITEMS, MIN_EXPORT_SCALE, MAX_EXPORT_SCALE, type ExportSizeTarget,
+  exportTargetDimensions, MAX_EXPORT_QUEUE_ITEMS, MIN_EXPORT_SCALE, MAX_EXPORT_SCALE, type ExportSizeTarget,
 } from '@/lib/export/workspace';
 import { sameExportWidthSetContext, type ExportWidthSetContext } from '@/ui/dialogs/ExportWidthSetOwner';
 import { projectExportQueue, type ExportQueueRow } from '@/ui/dialogs/exportWorkspaceModel';
@@ -44,9 +44,10 @@ export function reviewExportWidthSet(text: string, context: ExportWidthSetContex
   if (parts.length < 1 || parts.length > MAX_EXPORT_QUEUE_ITEMS) return empty(exportWidthSetTooMany(parts.length));
   const widths = parts.map(Number);
   const photoWidth = context.width;
+  const limits = { minScale: MIN_EXPORT_SCALE, maxScale: context.maxScale };
   const targets = widths.map((requestedWidth, index) => ({
     id: index + 1,
-    scale: exportScaleFromWidth(context.width, requestedWidth),
+    scale: exportScaleForSide(photoWidth, requestedWidth, limits),
     suffix: '-' + requestedWidth.toString() + 'w',
   }));
   const projected = projectExportQueue(targets, context.fileName, context.format, context.width, context.height);
@@ -58,9 +59,9 @@ export function reviewExportWidthSet(text: string, context: ExportWidthSetContex
     return {
       ...row, requestedWidth,
       note: requestedWidth > photoWidth ? exportWidthSetUpscale(photoWidth, Math.round(requestedWidth / photoWidth * 100)) : null,
-      error: requestedWidth > MAX_IMAGE_DATA_DIMENSION ? COPY.widthLimit
-        : dimensions.width !== requestedWidth && dimensions.width !== null && dimensions.height !== null
-          ? exportWidthSetUnattainable(dimensions.width, dimensions.height) : row.error,
+      // Past the limit, the size named here is the largest (or smallest) that can be saved.
+      error: row.error ?? (dimensions.width !== requestedWidth && dimensions.width !== null && dimensions.height !== null
+        ? exportWidthSetUnattainable(dimensions.width, dimensions.height) : null),
     };
   });
   return { context, text, before, rows, error: rows.some((row) => row.error) ? COPY.invalid : null };

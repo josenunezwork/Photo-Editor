@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DRAFT_SUBMIT_HELD_NOTICE } from '@/ui/primitives/useDraftSubmitGuard';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -696,22 +697,71 @@ describe('ExportDialog', () => {
     }
   });
 
-  it('shows one effective size while refusing a remembered target over the memory limit', () => {
+  it('opens a remembered scale past the memory limit at the largest size that saves, and says so', async () => {
+    const user = userEvent.setup({ delay: null });
     expect(saveLastExportPreset({ ...rememberedJpeg, size: { kind: 'scale', value: 8 } })).toBe(true);
     try {
       const { onSubmit } = renderExportDialog({ documentWidth: 2_000, documentHeight: 1_341, expandOptions: false });
-      const refusal = exportTargetValidationError(2_000, 1_341, 8)!;
-      expect(refusal).toContain('RGBA memory');
-      expect(sizeField(EXPORT_WORKSPACE_COPY.scale)).toHaveProperty('value', '800');
-      expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toHaveProperty('value', '16000');
-      expect(sizeField(EXPORT_WORKSPACE_COPY.height)).toHaveProperty('value', '10728');
-      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(16_000, 10_728));
-      const exportButton = screen.getByRole('button', { name: exportActionLabel(exportSelectedActionLabel(1), refusal) });
-      expect(exportButton).toHaveProperty('disabled', true);
-      fireEvent.click(exportButton);
-      expect(onSubmit).not.toHaveBeenCalled();
+      expect(exportTargetValidationError(2_000, 1_341, 8)).toContain('RGBA memory');
+      const width = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value), height = Number(sizeField(EXPORT_WORKSPACE_COPY.height).value);
+      expect(width).toBeGreaterThan(14_000);
+      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(width, height));
+      expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_000, width, 'px'))).toBeTruthy();
+      expect(loadLastExportPreset()?.size).toEqual({ kind: 'scale', value: 8 });
+      const exportButton = screen.getByRole('button', { name: exportSelectedActionLabel(1) });
+      expect(exportButton).toHaveProperty('disabled', false);
+      await user.click(exportButton);
+      expect(onSubmit).toHaveBeenCalledTimes(1);
     } finally {
       localStorage.removeItem('gimpshop:export-last-used:v1');
+    }
+  });
+
+  it('reduces a WebP to a side WebP can hold', () => {
+    renderExportDialog({ documentWidth: 16_384, documentHeight: 1_000, initialFormat: 'webp', initialQuality: 0.82 });
+    const width = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value);
+    expect(width).toBe(16_382);
+    expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_384, width, 'px'))).toBeTruthy();
+  });
+
+  it('keeps Export ready when two sizes both shrink to what WebP can hold, and says they became one', async () => {
+    const user = userEvent.setup({ delay: null });
+    const { onSubmit } = renderExportDialog({ documentWidth: 8_200, documentHeight: 1_000, initialFormat: 'png' });
+    await user.click(screen.getByRole('button', { name: '200%' }));
+    await user.click(screen.getByRole('button', { name: '300%' }));
+    expect(screen.getByRole('button', { name: exportSelectedActionLabel(3) })).toBeTruthy();
+    await selectValue(user, 'Export format', 'webp');
+    const kept = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value);
+    expect(kept).toBeGreaterThan(16_380);
+    expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_400, kept, 'px') + ' 2 sizes came out the same, so they are now one.')).toBeTruthy();
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('fits an area larger than the canvas whose WebP preview was refused for its size, instead of stopping at the failed preview', async () => {
+    const user = userEvent.setup({ delay: null });
+    const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() });
+    class PreviewWorker {
+      onmessage: ((event: { data: object }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage({ id, options }: { id: number; options: EncodeOptions }) {
+        queueMicrotask(() => this.onmessage?.({ data: (options.scale ?? 1) > 0.9999
+          ? { id, error: EXPORT_DELIVERY_COPY.webpTooLarge } : { id, blob: new Blob(['x'], { type: 'image/webp' }) } }));
+      }
+    }
+    vi.stubGlobal('Worker', PreviewWorker);
+    const actions = createCanvasActions();
+    actions.readExportPreviewPixels = vi.fn(async (): Promise<PixelBuffer> => ({ width: 16_384, height: 10, data: new Uint8Array(4) }));
+    try {
+      renderExportDialog({ actions, documentWidth: 1_000, documentHeight: 10, hasSelection: true, initialFormat: 'webp' });
+      await user.click(screen.getByRole('radio', { name: 'Selection' }));
+      await waitFor(() => expect(sizeField(EXPORT_WORKSPACE_COPY.width).value).toBe('16382'));
+      expect(screen.queryByText(EXPORT_WORKSPACE_COPY.previewFailed)).toBeNull();
+    } finally {
+      cleanup(); vi.unstubAllGlobals();
+      Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
     }
   });
 

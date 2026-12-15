@@ -24,6 +24,7 @@ const SLIDER_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'Arrow
  * when unchanged; a cancelled pointer drops the preview.
  */
 function MaskNumber({
+  kind,
   label,
   unit,
   value,
@@ -31,6 +32,7 @@ function MaskNumber({
   max,
   onCommit,
 }: {
+  kind: 'feather' | 'density';
   label: string;
   unit: string;
   value: number;
@@ -53,67 +55,84 @@ function MaskNumber({
     setPreview(null);
     if (!cancel && pending !== null && pending !== latest.current.value) latest.current.onCommit(pending);
   };
+  const resetToDefault = () => {
+    finish(true);
+    setNotice(null);
+    if (defaultValue !== latest.current.value) latest.current.onCommit(defaultValue);
+  };
   useEffect(() => () => { gesture.current.pending = null; }, []);
   const name = label.split(' (')[0]!;
   const shown = preview ?? value;
   const sliderValue = Number.isFinite(shown) ? Math.min(max, Math.max(0, shown)) : 0;
   return (
-    <div className="space-y-1.5">
-      <p className="text-[12px] text-secondary">{label}</p>
-      <div className="grid grid-cols-[1fr_84px] items-center gap-3">
-        <div
-          onKeyDownCapture={(event) => {
-            if (event.key === 'Escape' && gesture.current.pending !== null) {
-              event.preventDefault(); event.stopPropagation();
-              finish(true);
-            } else if (SLIDER_STEP_KEYS.has(event.key) && !event.nativeEvent.isComposing) {
-              gesture.current.keys.add(event.key);
-            }
-          }}
-          onKeyUpCapture={(event) => {
-            if (!SLIDER_STEP_KEYS.has(event.key) || gesture.current.pointer !== null) return;
-            gesture.current.keys.delete(event.key);
-            if (gesture.current.keys.size === 0) finish();
-          }}
-          onBlurCapture={() => finish()}
-          onPointerDownCapture={(event) => {
-            if (event.button !== 0 || gesture.current.pointer !== null) return;
-            if (gesture.current.keys.size > 0) finish();
-            gesture.current.pointer = event.pointerId;
-          }}
-          // Radix skips its commit when a drag ends where it started, so the release closes the gesture itself.
-          onPointerUpCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(); }}
-          onPointerCancelCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(true); }}
-          onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(true); }}
+    <div className="space-y-1.5" data-mask-properties-slider-row={kind}>
+      <div className="flex items-center justify-between gap-2">
+        <span
+          className="min-w-0 cursor-default select-none truncate text-[12px] font-medium text-primary"
+          onDoubleClick={resetToDefault}
+          title={`Double-click to reset to ${defaultValue} ${unit}`}
         >
-          <Slider
-            deferKeyboardCommit
-            label={label}
+          {name}
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <DraftNumberInput
+            aria-label={label}
+            className="selection:bg-action selection:text-white"
+            label=""
             max={max}
             min={0}
-            onChange={(next) => { setNotice(null); gesture.current.pending = next; setPreview(next); }}
-            onCommit={() => {
-              // Radix commits on every keydown, repeats included: hold it until the last key is released.
-              if (gesture.current.pointer !== null || gesture.current.keys.size === 0) finish();
+            onClamp={(typed, committed) => {
+              if (committed === value) onCommit(committed);
+              setNotice(clampNoticeText(name, typed, committed, unit) + ' You typed ' + typed.toLocaleString('en-US') + '.');
             }}
-            onThumbDoubleClick={() => { finish(true); setNotice(null); if (defaultValue !== latest.current.value) onCommit(defaultValue); }}
+            onCommit={(next) => { setNotice(null); onCommit(next); }}
             step={1}
-            value={sliderValue}
-            valueText={`${sliderValue} ${unit}`}
+            value={shown}
+            variant="inline"
           />
+          <span aria-hidden="true" className="text-[12px] tabular-nums text-secondary">{unit}</span>
         </div>
-        <DraftNumberInput
-          aria-label={label}
-          label=""
+      </div>
+      <div
+        onKeyDownCapture={(event) => {
+          if (event.key === 'Escape' && gesture.current.pending !== null) {
+            event.preventDefault(); event.stopPropagation();
+            finish(true);
+          } else if (SLIDER_STEP_KEYS.has(event.key) && !event.nativeEvent.isComposing) {
+            gesture.current.keys.add(event.key);
+          }
+        }}
+        onKeyUpCapture={(event) => {
+          if (!SLIDER_STEP_KEYS.has(event.key) || gesture.current.pointer !== null) return;
+          gesture.current.keys.delete(event.key);
+          if (gesture.current.keys.size === 0) finish();
+        }}
+        onBlurCapture={() => finish()}
+        onPointerDownCapture={(event) => {
+          if (event.button !== 0 || gesture.current.pointer !== null) return;
+          if (gesture.current.keys.size > 0) finish();
+          gesture.current.pointer = event.pointerId;
+        }}
+        // Radix skips its commit when a drag ends where it started, so the release closes the gesture itself.
+        onPointerUpCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(); }}
+        onPointerCancelCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(true); }}
+        onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(true); }}
+      >
+        <Slider
+          deferKeyboardCommit
+          fineDrag
+          label={label}
           max={max}
           min={0}
-          onClamp={(typed, committed) => {
-            if (committed === value) onCommit(committed);
-            setNotice(clampNoticeText(name, typed, committed, unit) + ' You typed ' + typed.toLocaleString('en-US') + '.');
+          onChange={(next) => { setNotice(null); gesture.current.pending = next; setPreview(next); }}
+          onCommit={() => {
+            // Radix commits on every keydown, repeats included: hold it until the last key is released.
+            if (gesture.current.pointer !== null || gesture.current.keys.size === 0) finish();
           }}
-          onCommit={(next) => { setNotice(null); onCommit(next); }}
+          onThumbDoubleClick={resetToDefault}
           step={1}
-          value={shown}
+          value={sliderValue}
+          valueText={`${sliderValue} ${unit}`}
         />
       </div>
       <ClampNotice text={notice} />
@@ -193,8 +212,8 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
                 onClick={() => view.toggle(documentId, layer.id, mode)}>{mode === 'alone' ? COPY.alone : COPY.overlay}</button>)}
             </div>
           </div>
-          <MaskNumber key={layer.id + ':feather'} defaultValue={0} label={COPY.feather} unit="px" max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
-          <MaskNumber key={layer.id + ':density'} defaultValue={100} label={COPY.density} unit="%" max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
+          <MaskNumber key={layer.id + ':feather'} kind="feather" defaultValue={0} label={COPY.feather} unit="px" max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
+          <MaskNumber key={layer.id + ':density'} kind="density" defaultValue={100} label={COPY.density} unit="%" max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
           {destinations.length > 0 ? <DialogDetails summary={COPY.copyOpen}>
             <div className="flex items-center gap-1.5">
               <Select className="min-w-0 flex-1" label={COPY.copyTo} value={destinationId} onChange={value => { setCopyTarget(value); setCopyResult(null); }}

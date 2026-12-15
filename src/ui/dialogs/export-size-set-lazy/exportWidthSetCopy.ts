@@ -34,7 +34,6 @@ export const EXPORT_WIDTH_SET_COPY = {
   ready: 'Ready to replace the size list.',
   draft: 'The widths changed. Check them again before replacing the size list.',
   invalid: "Some widths can't be used. Fix them and check again; nothing was changed.",
-  widthLimit: 'This width is larger than the maximum size.',
 } as const;
 
 export function exportWidthSetChangesSummary(beforeCount: number, afterCount: number): string {

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { historyRecipeMintBlockerCopy } from '@/lib/automation/recipe/historyRecipeRecorder';
 import { loadCustomAutomationRecipes, persistCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -9,6 +10,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { HISTORY_RECORDER_COPY as COPY, historyRecorderCounts, historyRecorderRangeRow, historyRecorderSaved } from '@/ui/panels/history-recorder-lazy/historyRecorderCopy';
 
 import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
+import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 
 type SelectStubProps = {
   disabled?: boolean;
@@ -103,16 +105,40 @@ describe('HistoryRecipeRecorderDialog', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('names an unsupported selected command and refuses to save a partial range', () => {
+  it('shows each blocked step inline with its reason, omits any separate blockers card list, and refuses to save a partial range', () => {
     installHistory();
     openRecorder();
     chooseRange(0, 1);
-    expect(within(screen.getByRole('region', { name: COPY.blockers })).getByText(historyRecorderRangeRow(0, 'Paint Stroke'))).toBeTruthy();
+    const list = screen.getByRole('list', { name: COPY.historyList });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    const expectedReason = historyRecipeMintBlockerCopy({
+      historyIndex: 0,
+      label: 'Paint Stroke',
+      reason: 'missing-exact-step',
+    });
+    expect(within(items[0]!).getByText(historyRecorderRangeRow(0, 'Paint Stroke'))).toBeTruthy();
+    expect(within(items[0]!).getByText(expectedReason)).toBeTruthy();
+    expect(within(items[1]!).getByText(historyRecorderRangeRow(1, 'Change layer opacity'))).toBeTruthy();
+    expect(within(items[1]!).queryByText(expectedReason)).toBeNull();
+    // No duplicate "Commands Blocking This Recipe" card list below the step list.
+    expect(screen.queryByRole('region', { name: /Commands Blocking/i })).toBeNull();
+    expect(screen.queryByText(/Commands Blocking/i)).toBeNull();
+    expect(within(list).getAllByText(historyRecorderRangeRow(0, 'Paint Stroke'))).toHaveLength(1);
+    expect(screen.getAllByText(expectedReason)).toHaveLength(1);
+
     expect(screen.getByText(COPY.blocked)).toBeTruthy();
+    expect(COPY.blocked).not.toMatch(/listed below/i);
     expect(screen.getByText(COPY.boundary)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.save }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     expect(loadCustomAutomationRecipes()).toEqual([]);
+
+    // Narrowing the range clears the inline blocker subtitle on the out-of-range row.
+    chooseRange(1, 1);
+    expect(within(list).queryByText(expectedReason)).toBeNull();
+    expect(screen.queryByText(COPY.blocked)).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.save }).hasAttribute('disabled')).toBe(false);
   });
 
   it('retires a changed source preview and preserves drafts through explicit renewal', () => {
@@ -164,11 +190,13 @@ describe('HistoryRecipeRecorderDialog', () => {
     expect(COPY.refused).toBe('Couldn’t save. Nothing was changed. Try again.');
   });
 
-  it('uses the shared Dialog shell with icon tile, subtitle, header close button, and initial focus on Recipe Name', () => {
+  it('uses the shared Dialog shell with icon tile, subtitle, header close button, ellipsis-free dialog title, and initial focus on Recipe Name', () => {
     installHistory();
     openRecorder();
     const dialog = screen.getByRole('dialog');
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    expect(COPY.title).toBe('Save These Steps as a Recipe');
+    expect(HISTORY_RECIPE_WORKFLOW_COPY.title).toBe('Save These Steps as a Recipe…');
     expect(screen.getByRole('heading', { name: 'Save These Steps as a Recipe' })).toBeTruthy();
     expect(dialog.textContent).toContain('From “Recipe source” · 2 steps selected');
 
@@ -215,20 +243,21 @@ describe('HistoryRecipeRecorderDialog', () => {
     expect(recipeDetails?.textContent).toContain(recipes[1]!.id);
   });
 
-  it('folds blockers beyond five into a collapsed disclosure and renders no sub-11px text', () => {
+  it('keeps many blocked steps inline in the scrollable step list without a duplicate section and renders no sub-11px text', () => {
     useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Many blockers'));
     useEditorStore.getState().setHubOpen(false);
     for (let i = 1; i <= 7; i += 1) {
       useEditorStore.getState().commitCompletedResourceCommand(`Paint ${i.toString()}`, () => undefined, () => undefined);
     }
     openRecorder();
-    const blockersRegion = screen.getByRole('region', { name: COPY.blockers });
-    const overflow = blockersRegion.querySelector('details');
-    expect(overflow).not.toBeNull();
-    expect(overflow?.hasAttribute('open')).toBe(false);
-    expect(overflow?.textContent).toContain('2 more blocking steps');
-    expect(overflow?.textContent).toContain(historyRecorderRangeRow(5, 'Paint 6'));
-    expect(overflow?.textContent).toContain(historyRecorderRangeRow(6, 'Paint 7'));
+    const list = screen.getByRole('list', { name: COPY.historyList });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(7);
+    expect(within(items[5]!).getByText(historyRecorderRangeRow(5, 'Paint 6'))).toBeTruthy();
+    expect(within(items[6]!).getByText(historyRecorderRangeRow(6, 'Paint 7'))).toBeTruthy();
+    expect(within(list).getAllByText('This command did not retain an exact reusable recipe step.')).toHaveLength(7);
+    expect(screen.queryByRole('region', { name: /Commands Blocking/i })).toBeNull();
+    expect(screen.queryByText(/more blocking/i)).toBeNull();
 
     const dialog = screen.getByRole('dialog');
     expect(dialog.innerHTML).not.toContain('text-[10px]');

@@ -52,3 +52,28 @@ it('names each destination option by its full layer name for assistive technolog
   fireEvent.keyDown(screen.getByRole('combobox', { name: COPY.destination }), { key: 'ArrowDown' });
   for (const name of long) expect(screen.getByRole('option', { name: new RegExp(name) })).toBeTruthy();
 });
+
+it('shows source-to-destination preview, warns when replacing an existing mask, and focuses the select', () => {
+  const layers = [
+    createRasterLayer({ id: 'l0', name: 'Hero Bowl', width: 2, height: 1, hasMask: true }),
+    createRasterLayer({ id: 'l1', name: 'Shadow Copy', width: 2, height: 1, hasMask: true }),
+  ];
+  useEditorStore.getState().setDocument(createDocument({ name: 'Mask', width: 2, height: 1, activeLayerId: 'l0', layers }));
+  useEditorStore.getState().setLayerThumbnails({
+    l0: { mask: 'data:image/png;base64,srcmask' },
+    l1: { layer: 'data:image/png;base64,destlayer' },
+  });
+  openMaskCommand('copyTo', 'l0');
+  render(<TooltipProvider><MaskCommandDialog request={useMaskCommandStore.getState().request!} /></TooltipProvider>);
+
+  expect(screen.getByRole('heading', { name: 'Copy Mask to Layer' })).toBeTruthy();
+  expect(screen.getByText('From Hero Bowl · Layer mask')).toBeTruthy();
+  const trigger = screen.getByRole('combobox', { name: COPY.destination });
+  expect(document.activeElement).toBe(trigger);
+
+  const preview = document.querySelector('[data-mask-command-preview="copyTo"]');
+  expect(preview?.querySelector('[data-mask-command-source-thumb="layer"]')).not.toBeNull();
+  expect(preview?.querySelector('[data-mask-command-dest-thumb="layer"]')).not.toBeNull();
+  expect(preview?.textContent).toContain('2. Shadow Copy');
+  expect(preview?.textContent).toContain('Replaces existing mask');
+});
