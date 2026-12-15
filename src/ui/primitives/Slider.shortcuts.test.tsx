@@ -17,6 +17,10 @@ vi.stubGlobal('ResizeObserver', class {
   observe() {}
   unobserve() {}
 });
+// jsdom may lack PointerEvent; without it `button` is dropped and the slider ignores the press.
+if (typeof window.PointerEvent === 'undefined') {
+  vi.stubGlobal('PointerEvent', class extends MouseEvent {});
+}
 Object.assign(Element.prototype, { hasPointerCapture: () => false, releasePointerCapture: () => {}, setPointerCapture: () => {} });
 
 const dialogs = {
