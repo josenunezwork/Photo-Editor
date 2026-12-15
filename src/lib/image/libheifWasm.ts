@@ -8,6 +8,9 @@
  */
 import createLibheif from 'libheif-js/libheif-wasm/libheif.js';
 
+/** Exact size of the package's binary; a test holds it to the installed file. */
+export const LIBHEIF_WASM_BYTES = 1_463_506;
+
 const binaryUrl = () => new URL('../../../node_modules/libheif-js/libheif-wasm/libheif.wasm', import.meta.url);
 
 async function readBinary(): Promise<Uint8Array> {
@@ -19,16 +22,26 @@ async function readBinary(): Promise<Uint8Array> {
     const nodeUrl = await import(/* @vite-ignore */ urlName) as { fileURLToPath(url: URL): string };
     return new Uint8Array(await fs.readFile(nodeUrl.fileURLToPath(url)));
   }
-  // Offline and not cached, the service worker answers 503 rather than failing the fetch.
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`libheif.wasm: HTTP ${String(response.status)}`);
-  return new Uint8Array(await response.arrayBuffer());
+  for (let attempt = 1; ; attempt++) {
+    // `reload` passes a bad copy the browser's own cache may hold.
+    const response = await fetch(url, { cache: attempt === 1 ? 'default' : 'reload' });
+    // Offline and not cached, the service worker answers 503 rather than failing the fetch.
+    if (!response.ok) throw new Error(`libheif.wasm: HTTP ${String(response.status)}`);
+    const binary = new Uint8Array(await response.arrayBuffer());
+    if (binary.length === LIBHEIF_WASM_BYTES) return binary;
+    // A download cut short, or a network sign-in page. It arrived as a 200, so the service worker kept it.
+    await forgetCachedBinary(url);
+    if (attempt === 2) throw new Error(`libheif.wasm: ${String(binary.length)} bytes, expected ${String(LIBHEIF_WASM_BYTES)}`);
+  }
+}
+
+async function forgetCachedBinary(url: URL): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  for (const name of await caches.keys()) await (await caches.open(name)).delete(url, { ignoreVary: true });
 }
 
 /** Resolves once the binary has arrived, so any rejection is a failed download; the returned call starts one decoder. */
 export default async function loadLibheif(): Promise<() => unknown> {
   const wasmBinary = await readBinary();
-  // "\0asm": a network sign-in page can answer 200 with HTML.
-  if (wasmBinary[0] !== 0 || wasmBinary[1] !== 0x61 || wasmBinary[2] !== 0x73 || wasmBinary[3] !== 0x6d) throw new Error('libheif.wasm: not a WebAssembly file');
   return () => createLibheif({ wasmBinary });
 }

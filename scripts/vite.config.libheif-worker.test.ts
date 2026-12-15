@@ -106,7 +106,7 @@ describe('HEIC decoder worker boundary', () => {
     const source = readFileSync(decodeModule, 'utf8');
     const result = callHook(plugin, 'transform', source, decodeModule) as { code: string };
     expect(result.code).not.toContain("import('./libheifWasm')");
-    expect(result.code).toContain(`new URL('../${libheifPageChunkFileName()}', self.location.href).href`);
+    expect(result.code).toContain(`new URL('../${libheifPageChunkFileName()}#' + performance.now(), self.location.href).href`);
     expect(callHook(plugin, 'transform', source, resolve(root, 'src/lib/image/open.ts'))).toBeNull();
     expect(() => callHook(plugin, 'transform', source.replace("import('./libheifWasm')", "import('./otherLoader')"), decodeModule))
       .toThrow(/no longer contains/);

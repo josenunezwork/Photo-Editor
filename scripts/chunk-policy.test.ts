@@ -52,7 +52,6 @@ describe('isAgentRunOnDemandChunkName', () => {
       'agent-leaf',
       'agent-reviewed-areas',
       'agent-ask-context',
-      'agent-ask-draft',
       'agent-ask-replay',
       'agent-ask-export',
       'agent-preparation-shared',
@@ -67,7 +66,6 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-run-contracts')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-reviewed-areas')).toBe(true);
-    expect(isAgentRunOnDemandChunkName('agent-ask-draft')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agentRunReplay')).toBe(false);
     expect(isAgentRunOnDemandChunkName('interactiveRunCheckpoint')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-image-task')).toBe(true);
@@ -78,7 +76,6 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect(isAgentRunOnDemandChunkName('agentRunFutureFeature')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-run-extra')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-reviewed-areas-extra')).toBe(false);
-    expect(isAgentRunOnDemandChunkName('agent-ask-draft-extra')).toBe(false);
   });
 });
 

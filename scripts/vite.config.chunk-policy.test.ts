@@ -376,20 +376,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('native-selection')).toBe('native-selection-lazy/[name]-[hash].js');
   });
 
-  it('keeps only the first-draft controls in the dedicated Agent chunk', () => {
-    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-      expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/AskStrength.tsx', mode))
-        .toBe('agent-ask-draft');
-      // AskExperience imports AskBeforePreview statically, so it belongs with the workspace.
-      for (const name of ['AskStrengthExtra', 'AskBeforePreview', 'AskExperience']) {
-        expect(manualChunkForPinnedSource(`/project/src/ui/automation/agentRun/creative/partner/${name}.tsx`, mode))
-          .toBe('agent-run');
-      }
-    }
-    expect(emittedChunkFileName('agent-ask-draft')).toBe('agent-lazy/[name]-[hash].js');
-    expect(emittedChunkFileName('agent-ask-draft-extra')).toBe('assets/[name]-[hash].js');
-  });
-
   it('fetches canvas extension separately from the Ask workspace', () => {
     expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts'))
       .toBe('canvas-extension');
@@ -1084,7 +1070,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creative/candidateInitialDocumentV1.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creative/creativeCandidateProposal.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creative/creativeCandidateTemplate.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts': ['agent-ask-draft', 'agent-run'],
   'src/lib/automation/agent/creative/creativeSeriesManifest.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creative/creativeSessionTypes.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creative/creativeSessionValidation.ts': ['agent-project', 'agent-run'],
@@ -1438,7 +1423,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/activity/askStatusCopy.ts': ['agent-run-contracts', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts': ['segmentation-worker-math', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts': ['canvas-extension', 'agent-run'],
@@ -2309,10 +2293,20 @@ function runtimeImports(path: string): string[] {
     if (named !== undefined && named.split(',').map(part => part.trim()).filter(Boolean).every(part => part.startsWith('type '))) continue;
     specifiers.push(match[3]!);
   }
+  return resolveSourceImports(path, specifiers);
+}
+
+/** Modules `path` loads with `import('…')`; `import('…').Type` and `typeof import('…')` are types, not loads. */
+function dynamicImports(path: string): string[] {
+  const source = readFileSync(resolve(process.cwd(), path), 'utf8').replace(/^\s*(?:\/\/|\*).*$/gmu, '');
+  return resolveSourceImports(path, [...source.matchAll(/(?<!typeof )\bimport\('([^'?]+)'\)(?!\.[A-Z])/gu)].map(match => match[1]!));
+}
+
+function resolveSourceImports(path: string, specifiers: readonly string[]): string[] {
   return specifiers.flatMap(specifier => {
     const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
-    if (base === undefined) return [];
+    if (base === undefined || specifier.includes('?')) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
       try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
     }
@@ -2501,6 +2495,50 @@ describe('the batch-export-review load closure', () => {
 });
 
 /**
+ * A person can open Ask, lose the connection (or have a deploy replace the files), and still expect Keep to work. On
+ * 2026-12-15 the Keep code sat in its own chunk that only Keep fetched: Keep was refused and never recovered.
+ */
+describe('opening Ask loads everything Keep needs', () => {
+  const KEEP_ENTRIES = {
+    'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts': ['src/ui/canvas/agent/creativePartnerKeepCommits.ts', 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts'],
+    'src/ui/automation/agentRun/creative/partner/AskExperience.tsx': ['src/ui/automation/agentRun/creative/partner/AskStrength.tsx'],
+  } as const;
+
+  it.each(['standalone', 'hosted', 'agentic'] as const)('in the %s build', mode => {
+    const chunkOf = (path: string) => manualChunkForPinnedSource(`/repo/${path}`, mode);
+    // What an open Ask has: every chunk its own chunk reaches through static imports.
+    const loaded = new Set<string | undefined>(['agent-run']);
+    const files = sourceFiles(resolve(process.cwd(), 'src'));
+    const seen = new Set(files.filter(path => chunkOf(path) === 'agent-run'));
+    for (const path of seen) {
+      loaded.add(chunkOf(path));
+      for (const dependency of runtimeImports(path)) seen.add(dependency);
+    }
+
+    const keep = new Map<string, string>();
+    for (const [entry, modules] of Object.entries(KEEP_ENTRIES)) {
+      for (const module of modules) {
+        expect(dynamicImports(entry), entry).toContain(module);
+        keep.set(module, entry);
+      }
+    }
+    // Keep's own modules count with what they import on demand; the modules those share with Ask, with their static imports.
+    const own = new Set(keep.keys());
+    for (const [path] of keep) {
+      const onDemand = own.has(path) ? dynamicImports(path) : [];
+      for (const dependency of onDemand) own.add(dependency);
+      for (const dependency of [...runtimeImports(path), ...onDemand]) if (!keep.has(dependency)) keep.set(dependency, path);
+    }
+    expect(keep.has('src/ui/canvas/agent/creativePartnerKeptProof.ts')).toBe(true);
+    expect(keep.has('src/lib/automation/agent/creative/creativePartnerNativeKeep.ts')).toBe(true);
+    const missing = [...keep].filter(([path]) => !loaded.has(chunkOf(path))
+      && !emittedChunkFileName(chunkOf(path)!).startsWith('assets/'))
+      .map(([path, from]) => `${from} -> ${path} (${chunkOf(path)!})`);
+    expect(missing).toEqual([]);
+  });
+});
+
+/**
  * Ask's workspace (`agent-run`) statically imports these chunks. An import back into Ask closes a cycle: the browser
  * then evaluates the shared chunk first, so a constant it reads while loading is still uninitialised (2026-12-11), and
  * every surface that wants one small helper downloads all of Ask (the 2026-12-13 budget failure).
@@ -2513,9 +2551,9 @@ describe('the chunks Ask imports do not import Ask back', () => {
     const chunkOf = (path: string) => manualChunkForPinnedSource(`/repo/${path}`, mode);
     const files = sourceFiles(resolve(process.cwd(), 'src'));
     for (const [chunk, banned] of [
-      ['agent-leaf', ['agent-run', 'agent-provider', 'agent-project', 'agent-ask-draft']],
-      ['agent-provider', ['agent-run', 'agent-project', 'agent-ask-draft']],
-      ['agent-project', ['agent-run', 'agent-ask-draft']],
+      ['agent-leaf', ['agent-run', 'agent-provider', 'agent-project']],
+      ['agent-provider', ['agent-run', 'agent-project']],
+      ['agent-project', ['agent-run']],
     ] as const) {
       const sources = files.filter(path => chunkOf(path) === chunk && !UNSHIPPED.includes(path));
       expect(sources.length, chunk).toBeGreaterThan(10);
@@ -2524,14 +2562,6 @@ describe('the chunks Ask imports do not import Ask back', () => {
         .map(dependency => `${path} -> ${dependency}`));
       expect(backEdges, chunk).toEqual([]);
     }
-  });
-
-  it('keeps the draft and Keep chunk behind a dynamic import', () => {
-    const files = sourceFiles(resolve(process.cwd(), 'src'));
-    const chunkOf = (path: string) => manualChunkForPinnedSource(`/repo/${path}`, 'standalone');
-    const eager = files.filter(path => chunkOf(path) === 'agent-run').flatMap(path => runtimeImports(path)
-      .filter(dependency => chunkOf(dependency) === 'agent-ask-draft').map(dependency => `${path} -> ${dependency}`));
-    expect(eager).toEqual([]);
   });
 
   it('routes the shared leaf chunk to the Agent first-use root', () => {

@@ -611,7 +611,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/logoPlacementCopy.ts' },
   // Engine-connection copy names the look planners; a leaf here keeps agent-run from statically pulling agent-image-task.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodAuthoringLimits.ts' },
-  // Ask imports these statically, so in `agent-ask-draft` they made every Ask open download the draft and Keep code.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/askMarkedSpotCanvas.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
   // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
@@ -1386,12 +1385,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSourceOpacity.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts' },
-  // Keep-only: the candidate adapter imports these on demand at Keep. Unpinned, Rollup puts them in a
-  // precached chunk that statically imports agent-run; in agent-run every Ask open pays for them.
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepCommits.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts' },
+  // Keep must work once Ask is open, offline or after a deploy has replaced the files, so its code loads with Ask.
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepCommits.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts' },
   // The project Context body (lazy in CreativePartnerWorkspaceHost) and the modules only it reaches. Exact, not a
   // `context/` prefix: contextCopy, the return card and open questions stay in agent-run for their eager callers.
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx' },
@@ -1498,8 +1496,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesReviewPanel.tsx' },
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.tsx' },
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts' },
-  // Draft-only controls load when Ask has a draft, after the workspace opens.
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
+  // The draft's strength control loads with Ask, as Keep does.
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
   // The workspace imports project export only after a matching request.
   { chunk: 'agent-ask-export', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx' },
   { chunk: 'agent-ask-export', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts' },
@@ -2058,7 +2056,9 @@ export function libheifFromPageChunk(): Plugin {
       if (!id.endsWith('/src/lib/image/foreignImageDecode.ts')) return null;
       if (!source.includes(literal)) this.error(`foreignImageDecode.ts no longer contains ${literal}; update the worker-build rewrite with it.`);
       // Every worker-build output root is one directory below the app root (`workerOutputFileName`, `workerEntryFileName`).
-      const pageFile = `import(/* @vite-ignore */ new URL('../${libheifPageChunkFileName()}', self.location.href).href)`;
+      // A Chromium worker remembers a failed import by its full URL, so each attempt has its own fragment. Neither the
+      // server nor the service worker sees a fragment, and a decoder that loaded is not imported again.
+      const pageFile = `import(/* @vite-ignore */ new URL('../${libheifPageChunkFileName()}#' + performance.now(), self.location.href).href)`;
       return { code: source.replace(literal, pageFile), map: null };
     },
     resolveId(source, importer) {

@@ -380,7 +380,6 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-leaf',
   'agent-reviewed-areas',
   'agent-ask-context',
-  'agent-ask-draft',
   'agent-ask-replay',
   'agent-ask-export',
   'agent-preparation-shared',
@@ -400,7 +399,7 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 /**
  * Small Ask and Agent modules that other first-use surfaces (Projects, methods, the history recorder) also read:
  * money, copy, key storage, request parsers. In `agent-run` each of those surfaces downloaded all of Ask for them.
- * Nothing here may statically import `agent-run`, `agent-provider`, `agent-project` or `agent-ask-draft`.
+ * Nothing here may statically import `agent-run`, `agent-provider` or `agent-project`.
  * `providerKeyStore.ts` joins in standalone and agentic only (Hosted Privacy owns it there), so `vite.config.ts` pins it.
  */
 export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
@@ -427,7 +426,6 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
   'src/lib/automation/agent/trust/agentExportAuthority.ts',
   'src/lib/automation/core/agentTurnWireBudget.ts',
-  'src/lib/automation/core/modelOperationRanges.ts',
   'src/lib/automation/generalImage/discovery.ts',
   'src/lib/automation/generalImage/localFrameRequest.ts',
   'src/lib/automation/generalImage/markedSpotHeal.ts',
