@@ -57,8 +57,10 @@ const fullFrame: SavedSelection = {
 
 function makeRequest(entries: SavedSelection[] = [silhouette, fullFrame]): SavedSelectionDialogRequest {
   return {
+    token: {},
     mode: 'load',
     documentId: 'doc-1',
+    documentReplacementEpoch: 0,
     document: new WeakRef({} as never),
     entries: new WeakRef(entries),
   };
