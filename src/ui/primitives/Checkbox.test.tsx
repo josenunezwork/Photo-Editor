@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Checkbox } from './Checkbox';
+import { Checkbox, ChoiceControl } from './Checkbox';
+import { Switch } from './Switch';
 import { TooltipProvider } from './Tooltip';
 
 afterEach(cleanup);
@@ -35,10 +36,43 @@ describe('Checkbox', () => {
     expect(box.indeterminate).toBe(false);
   });
 
-  it('ties the description to the input', () => {
-    render(<Checkbox description="Runs on this device." label="Cut out" onChange={() => {}} />);
+  it('ties the description to the input and keeps checkbox/radio indent at pl-6', () => {
+    render(
+      <>
+        <Checkbox description="Runs on this device." label="Cut out" onChange={() => {}} />
+        <ChoiceControl description="Smaller files." label="JPEG" name="fmt" onChange={() => {}} type="radio" />
+      </>,
+    );
     const box = screen.getByRole('checkbox', { name: 'Cut out' });
-    expect(document.getElementById(box.getAttribute('aria-describedby')!)?.textContent).toBe('Runs on this device.');
+    const boxDescription = document.getElementById(box.getAttribute('aria-describedby')!);
+    expect(boxDescription?.textContent).toBe('Runs on this device.');
+    expect(boxDescription?.className).toContain('pl-6');
+    expect(boxDescription?.className).not.toContain('pl-[calc(30px+0.5rem)]');
+
+    const radio = screen.getByRole('radio', { name: 'JPEG' });
+    const radioDescription = document.getElementById(radio.getAttribute('aria-describedby')!);
+    expect(radioDescription?.textContent).toBe('Smaller files.');
+    expect(radioDescription?.className).toContain('pl-6');
+    expect(radioDescription?.className).not.toContain('pl-[calc(30px+0.5rem)]');
+  });
+
+  it('indents switch descriptions by track width plus row gap instead of pl-6', () => {
+    render(
+      <>
+        <ChoiceControl description="Visible at 800% zoom and higher." label="Show pixel grid" onChange={() => {}} role="switch" type="checkbox" />
+        <Switch description="Treat files as standard sRGB." label="Standard colour (sRGB)" onChange={() => {}} />
+      </>,
+    );
+    for (const [label, expectedText] of [
+      ['Show pixel grid', 'Visible at 800% zoom and higher.'],
+      ['Standard colour (sRGB)', 'Treat files as standard sRGB.'],
+    ]) {
+      const control = screen.getByRole('switch', { name: label });
+      const description = document.getElementById(control.getAttribute('aria-describedby')!);
+      expect(description?.textContent).toBe(expectedText);
+      expect(description?.className).toContain('pl-[calc(30px+0.5rem)]');
+      expect(description?.className).not.toContain('pl-6');
+    }
   });
 
   it('keeps a refused checkbox focusable, unchanged, and described by its reason', () => {
