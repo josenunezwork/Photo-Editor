@@ -1031,8 +1031,20 @@ export function LayersPanel() {
   const mergeConfirmationOwnerRef = useRef<LayerConfirmationOwner | null>(null);
   const moveOwnerRef = useRef<LayerMoveOwner | null>(null);
   const moveNoticeWitnessRef = useRef<LayerMoveNoticeWitness | null>(null);
+  const moveLauncherRef = useRef<HTMLButtonElement | null>(null);
+  const moveDialogOpenRef = useRef(false);
+  // Kept quiet across close so focus restoration to the launcher does not immediately reopen its tooltip.
+  const moveLauncherTooltipQuietRef = useRef(false);
   const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+  const [moveLauncherTooltipOpen, setMoveLauncherTooltipOpen] = useState(false);
   const [moveNotice, setMoveNotice] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    moveDialogOpenRef.current = moveDialogOpen;
+    if (moveDialogOpen) {
+      moveLauncherTooltipQuietRef.current = true;
+      setMoveLauncherTooltipOpen(false);
+    }
+  }, [moveDialogOpen]);
   useEffect(() => {
     const unsubscribe = useEditorStore.subscribe((state) => {
       if (deleteConfirmationOwnerRef.current && !layerConfirmationIsCurrent(deleteConfirmationOwnerRef.current, state)) {
@@ -1952,7 +1964,14 @@ export function LayersPanel() {
     moveOwnerRef.current = captureLayerMoveOwner();
     moveNoticeWitnessRef.current = null;
     setMoveNotice(null);
-    setMoveDialogOpen(moveOwnerRef.current !== null);
+    const shouldOpen = moveOwnerRef.current !== null;
+    if (shouldOpen) {
+      rememberDialogOpener(moveLauncherRef.current);
+      moveDialogOpenRef.current = true;
+      moveLauncherTooltipQuietRef.current = true;
+      setMoveLauncherTooltipOpen(false);
+    }
+    setMoveDialogOpen(shouldOpen);
   };
   const confirmLayerMove = (targetId: string, position: LayerDropPosition) => {
     const owner = moveOwnerRef.current;
@@ -2913,12 +2932,26 @@ export function LayersPanel() {
         <div className="flex items-center gap-1">
           {showMoveControls ? <>
           {/* The Move Layer dialog's launcher: aria-disabled, not disabled, so its refusal stays a focusable name. */}
-          <Tooltip content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable} side="bottom">
+          <Tooltip
+            content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable}
+            onOpenChange={(next) => {
+              setMoveLauncherTooltipOpen(next && !moveDialogOpenRef.current && !moveLauncherTooltipQuietRef.current);
+            }}
+            open={!moveDialogOpen && moveLauncherTooltipOpen}
+            side="bottom"
+          >
             <IconButton
               aria-disabled={!activeLayer || layerFilterActive}
               className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
               label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? layerMoveTitle(selectionCount) : LAYER_MOVE_COPY.unavailable}
+              onBlur={() => {
+                if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
+              }}
               onClick={() => { if (activeLayer && !layerFilterActive) requestLayerMove(); }}
+              onPointerMove={() => {
+                if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
+              }}
+              ref={moveLauncherRef}
               size="sm"
             >
               <MoveVertical aria-hidden="true" className="h-4 w-4" />
