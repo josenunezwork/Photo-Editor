@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown, Palette, Trash2 } from 'lucide-react';
 import {
   brandKitFileName,
   deleteBrandKit,
@@ -16,13 +17,15 @@ import {
 import { saveTextFile } from '@/lib/export/encode';
 import { ConfirmDialog, Dialog } from '@/ui/primitives';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
-import { PRIMARY, SECONDARY as BUTTON } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, SECONDARY_LIFTED as BUTTON } from '@/ui/projects/projectButtonStyles';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
-const SECTION = 'grid gap-3 rounded border border-border bg-panel p-3';
-const INPUT = 'focus-ring min-h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary';
+// Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
+const SECTION = 'grid gap-3 rounded-floating bg-control-fill p-3 ring-1 ring-inset ring-hairline';
+const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 const KEEP_CURRENT = '__keep__';
 /** Where focus goes once the form or a delete leaves the list: a kit's Edit button, or New Brand Kit…. */
 type FocusReturn = { readonly kitId: string } | 'new';
@@ -86,7 +89,7 @@ function readFileText(file: Blob): Promise<string> {
 function SwatchRow({ swatches }: { readonly swatches: readonly string[] }) {
   if (!swatches.length) return null;
   return <span className="flex items-center gap-1" data-brand-kit-swatches="true">
-    {swatches.map(swatch => <span aria-label={swatch} className="h-3.5 w-3.5 rounded-full border border-border" key={swatch}
+    {swatches.map(swatch => <span aria-label={swatch} className="h-4 w-4 rounded-full ring-1 ring-inset ring-hairline" key={swatch}
       role="img" style={{ backgroundColor: swatch }} />)}
   </span>;
 }
@@ -280,7 +283,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   // While the look is prepared the save has already read the form, so the fields hold still until it lands.
   const editForm = (patch: Partial<FormState>) => { if (form && !busy) setForm({ ...form, ...patch }); };
 
-  const formView = form ? <form aria-labelledby="brand-kit-form-title" className={SECTION} data-brand-kit-form="true"
+  const formView = form ? <form aria-labelledby="brand-kit-form-title" className="grid gap-3" data-brand-kit-form="true"
     onSubmit={event => { event.preventDefault(); void submit(); }}>
     <h3 className="text-[13px] font-semibold text-primary" id="brand-kit-form-title">{form.editing ? COPY.formEditTitle : COPY.formNewTitle}</h3>
     <label className="grid gap-1 text-[12px] text-secondary">
@@ -289,12 +292,15 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     </label>
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.lookFieldLabel}
-      <select className={INPUT} ref={lookSelect} disabled={busy || (looks === null && !form.editing)}
-        onChange={event => editForm({ lookKey: event.currentTarget.value })} value={form.lookKey}>
-        {form.editing ? <option value={KEEP_CURRENT}>{COPY.keepCurrentLook(form.editing.lookName)}</option>
-          : <option value="">{COPY.chooseLook}</option>}
-        {(looks ?? []).map(look => <option key={lookKeyOf(look)} value={lookKeyOf(look)}>{COPY.lookOption(look.name, look.projectName)}</option>)}
-      </select>
+      <span className="relative flex">
+        <select className={`${INPUT} appearance-none pr-7 disabled:opacity-50`} ref={lookSelect} disabled={busy || (looks === null && !form.editing)}
+          onChange={event => editForm({ lookKey: event.currentTarget.value })} value={form.lookKey}>
+          {form.editing ? <option value={KEEP_CURRENT}>{COPY.keepCurrentLook(form.editing.lookName)}</option>
+            : <option value="">{COPY.chooseLook}</option>}
+          {(looks ?? []).map(look => <option key={lookKeyOf(look)} value={lookKeyOf(look)}>{COPY.lookOption(look.name, look.projectName)}</option>)}
+        </select>
+        <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+      </span>
     </label>
     {looksFailed ? <div className="flex flex-wrap items-center gap-2">
       <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
@@ -306,24 +312,25 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       {COPY.swatchesLabel}
       <input className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}
         placeholder="#ffffff, #f4f3ef" value={form.swatches} />
-      <span className="text-[11px]">{COPY.swatchesHint}</span>
+      <span className="flex items-center gap-2 text-[11px] text-muted">
+        <SwatchRow swatches={normalizeBrandKitSwatches(form.swatches.split(',')) ?? []} />{COPY.swatchesHint}</span>
     </label>
     <div className="flex flex-wrap justify-end gap-2">
       {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
-      <button aria-disabled={busy || undefined} className={BUTTON} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
+      <button aria-disabled={busy || undefined} className={GHOST} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
       <button aria-disabled={busy || undefined} className={PRIMARY} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
     </div>
   </form> : null;
 
   return <>
-    <Dialog description={COPY.description} dismissable={!busy} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
+    <Dialog description={COPY.description} dismissable={!busy} icon={Palette} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
       <div className="grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
-        {error ? <p className="rounded border border-danger bg-danger-surface px-2 py-1 text-[12px] text-primary" role="alert">{error}</p> : null}
+        {error ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error}</p> : null}
         {message ? <p className="text-[12px] text-secondary" role="status">{message}</p> : null}
         {formView ?? <div className="grid gap-3" ref={list}>
-          {state.status === 'ok' && !kits.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
+          {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.empty} /> : null}
           {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
             {kits.map(kit => <li className={`${SECTION} grid-cols-[1fr_auto] items-center`} data-brand-kit-id={kit.id} key={kit.id}>
               <div className="grid min-w-0 gap-1">
@@ -335,8 +342,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
               </div>
               <div className="flex flex-wrap justify-end gap-2">
                 <button aria-label={`${COPY.edit} ${kit.name}`} className={BUTTON} data-brand-kit-edit="true" {...refused} onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
-                <button aria-label={`${COPY.saveToFile} ${kit.name}`} className={BUTTON} onClick={() => saveToFile(kit)} type="button">{COPY.saveToFile}</button>
-                <button aria-label={`${COPY.delete} ${kit.name}`} className={BUTTON} {...refused} onClick={() => { if (writable) setDeleting(kit); }} type="button">{COPY.delete}</button>
+                <button aria-label={`${COPY.saveToFile} ${kit.name}`} className={GHOST} onClick={() => saveToFile(kit)} type="button">{COPY.saveToFile}</button>
+                <button aria-label={`${COPY.delete} ${kit.name}`} className={GHOST} {...refused} onClick={() => { if (writable) setDeleting(kit); }} type="button">{COPY.delete}</button>
               </div>
             </li>)}
           </ul> : null}
@@ -349,7 +356,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
           onChange={event => void openFile(event.currentTarget.files?.[0])} ref={fileInput} tabIndex={-1} type="file" />
       </div>
     </Dialog>
-    <ConfirmDialog body={deleting ? COPY.deleteBody(deleting.name) : ''} confirmLabel={COPY.deleteConfirm}
+    <ConfirmDialog body={deleting ? COPY.deleteBody(deleting.name) : ''} confirmLabel={COPY.deleteConfirm} icon={Trash2} tone="danger"
       onConfirm={confirmDelete} onOpenChange={next => { if (!next) setDeleting(null); }} open={deleting !== null} title={COPY.deleteTitle} />
   </>;
 }
