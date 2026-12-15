@@ -68,3 +68,21 @@ it('names an out-of-range size and its range while other fields are valid, and c
   fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
   expect(onApply).toHaveBeenCalledExactlyOnceWith({ kind: 'patch', style: { color: '#ff304f', fontSize: 60 } });
 });
+
+it('keeps every action select closed while layer defaults are on', () => {
+  renderEditor();
+  fireEvent.click(screen.getByRole('checkbox', { name: COPY.defaults }));
+  for (const name of [COPY.font, COPY.color, COPY.size, COPY.italic]) {
+    const trigger = screen.getByRole('combobox', { name: name === COPY.italic ? COPY.italic : COPY.action(name) });
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(screen.queryAllByRole('option'), name).toHaveLength(0);
+    expect(trigger.getAttribute('aria-disabled') ?? trigger.getAttribute('disabled'), name).not.toBeNull();
+  }
+});
+
+it('leaves no label pointing at an element that is not there', () => {
+  renderEditor();
+  for (const label of document.querySelectorAll('label[for]')) {
+    expect(document.getElementById(label.getAttribute('for')!), label.textContent ?? '').not.toBeNull();
+  }
+});

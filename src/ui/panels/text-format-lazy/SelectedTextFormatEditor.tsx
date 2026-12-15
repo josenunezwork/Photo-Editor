@@ -50,7 +50,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
       <label className="text-[12px] text-primary" htmlFor={`${id}-${field}`}>{labels[field]}</label>
       <p className="text-[11px] text-secondary" id={`${id}-${field}-current`}>{current(summaryValue)}</p>
       <div className="grid grid-cols-2 gap-2">
-        <Select describedBy={field === 'fontStretch' ? `${id}-${field}-help` : undefined} label={COPY.action(labels[field])}
+        <Select disabled={disabled || draft.defaults} describedBy={field === 'fontStretch' ? `${id}-${field}-help` : undefined} label={COPY.action(labels[field])}
           onChange={next => setDraft(previous => ({ ...previous, [field]: next === 'unchanged' ? null : String(initial) }))}
           options={SET_OPTIONS} value={value === null ? 'unchanged' : 'set'} />
         <input {...invalidProps(field, `${id}-${field}-current ${id}-${field}-range${field === 'fontStretch' ? ` ${id}-${field}-help` : ''}`)} className={controlClass}
@@ -91,9 +91,9 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
       <p className="text-[11px] leading-5 text-secondary">{COPY.defaultsHelp}</p>
       <fieldset className="space-y-3 disabled:opacity-50" disabled={draft.defaults}>
         <div className="space-y-1">
-          <label className="text-[12px] text-primary" htmlFor={`${id}-font`}>{COPY.font}</label>
+          <span className="text-[12px] text-primary">{COPY.font}</span>
           <p className="break-words text-[11px] text-secondary">{current(summary.fontFamily)}</p>
-          <Select describedBy={invalidField === 'fontFamily' ? validationId : undefined} invalid={invalidField === 'fontFamily'} label={COPY.action(COPY.font)}
+          <Select disabled={disabled || draft.defaults} describedBy={invalidField === 'fontFamily' ? validationId : undefined} invalid={invalidField === 'fontFamily'} label={COPY.action(COPY.font)}
             onChange={next => setDraft(previous => ({ ...previous, fontFamily: next === 'unchanged' ? null : summary.fontFamily ?? 'sans-serif' }))}
             options={SET_OPTIONS} value={draft.fontFamily === null ? 'unchanged' : 'set'} />
           {draft.fontFamily !== null ? <FontBrowser disabled={disabled || draft.defaults} value={draft.fontFamily}
@@ -103,7 +103,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
           <label className="text-[12px] text-primary" htmlFor={`${id}-color`}>{COPY.color}</label>
           <p className="text-[11px] text-secondary">{current(summary.color)}</p>
           <div className="grid grid-cols-2 gap-2">
-            <Select label={COPY.action(COPY.color)} options={SET_OPTIONS} value={draft.color === null ? 'unchanged' : 'set'}
+            <Select disabled={disabled || draft.defaults} label={COPY.action(COPY.color)} options={SET_OPTIONS} value={draft.color === null ? 'unchanged' : 'set'}
               onChange={next => setDraft(previous => ({ ...previous, color: next === 'unchanged' ? null : /^#[0-9a-f]{6}$/i.test(summary.color ?? '') ? summary.color : '#000000' }))} />
             <input {...invalidProps('color', `${id}-color-help`)} className={controlClass} disabled={draft.color === null}
               id={`${id}-color`} onChange={event => setDraft(previous => ({ ...previous, color: event.target.value }))}
@@ -114,9 +114,9 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
         {numericRow('fontSize')}
         {numericRow('fontWeight')}
         <div className="space-y-1">
-          <label className="text-[12px] text-primary" htmlFor={`${id}-italic`}>{COPY.italic}</label>
+          <span className="text-[12px] text-primary">{COPY.italic}</span>
           <p className="text-[11px] text-secondary">{current(summary.italic)}</p>
-          <Select label={COPY.italic} value={draft.italic === null ? 'unchanged' : draft.italic ? 'on' : 'off'}
+          <Select disabled={disabled || draft.defaults} label={COPY.italic} value={draft.italic === null ? 'unchanged' : draft.italic ? 'on' : 'off'}
             onChange={next => setDraft(previous => ({ ...previous, italic: next === 'unchanged' ? null : next === 'on' }))}
             options={[{ value: 'unchanged', label: COPY.unchanged }, { value: 'on', label: COPY.on }, { value: 'off', label: COPY.off }]} />
         </div>

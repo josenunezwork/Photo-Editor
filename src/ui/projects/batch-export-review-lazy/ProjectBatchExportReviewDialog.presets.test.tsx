@@ -174,3 +174,13 @@ it('does not carry an open delete confirm over to a preset saved afterwards', as
   expect(readBatchExportPresets()).toHaveLength(2);
   expect(screen.getByRole('button', { name: COPY.presets.deleteLabel('B') })).toBeTruthy();
 });
+
+it('lists a stored preset whose id looks like a placeholder as an ordinary preset', async () => {
+  localStorage.setItem(BATCH_EXPORT_PRESETS_STORAGE_KEY, JSON.stringify([
+    { id: '__none__', name: 'Legacy', settings: { format: 'png', longEdgePreset: '1600', namingPattern: 'sku', customPrefix: 'x', sourceChoice: 'edited', quality: 90, customLongEdgePx: 2048 } },
+  ]));
+  const user = userEvent.setup();
+  renderDialog();
+  await choosePreset(user, 'Legacy');
+  expect(presetShown()).toBe('Legacy');
+});

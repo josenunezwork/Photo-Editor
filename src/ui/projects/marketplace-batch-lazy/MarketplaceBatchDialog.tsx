@@ -24,7 +24,7 @@ import { cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, Mark
 
 type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string; captured?: boolean; preview?: Blob; failed?: boolean; cutoutReason?: string };
 /** Radix items cannot carry an empty value, so the prompt row has its own; choosing it does nothing. */
-const PROJECT_PROMPT = '__choose__';
+const projectPromptValue = (ids: readonly string[]) => { let value = '__choose__'; while (ids.includes(value)) value += '_'; return value; };
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
 const secondary = 'focus-ring min-h-8 rounded bg-control-fill px-3 py-1.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
 const quietIcon = 'focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
@@ -45,6 +45,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const canvasActions = providedActions ?? availableActions;
   const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get);
   const projects = useLibraryStore(state => state.projects);
+  const promptValue = projectPromptValue(projects.map(project => project.id));
   const readPixels = canvasActions?.readExportPreviewPixels;
   const [items, setItems] = useState<Listed[]>(() => sourceDocument && readPixels ? [{ item: openDocumentItem(sourceDocument, () => useEditorStore.getState().document, readPixels), route: { route: 'local' }, size: dimensionText(sourceDocument.width, sourceDocument.height) }] : []), [profiles, setProfiles] = useState<string[]>(['amazon-main']);
   const [walmart, setWalmart] = useState(''), [shadow, setShadow] = useState<ShadowPresetId>('none'), [includeWarnings, setIncludeWarnings] = useState(false);
@@ -221,7 +222,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
           <span className="mr-auto text-[12px] text-secondary">{COPY.dropHint}</span><span className="basis-full sm:hidden" />
           <label className={secondary + ' inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
           {supportsDirectoryPicker() && <button className={secondary} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
-          <div className="flex min-w-0 basis-full items-center gap-2 pl-10 text-[12px] text-secondary"><span className="shrink-0">{COPY.addProject}</span> <Select className="w-full min-w-0 max-w-64" disabled={locked} label={COPY.addProject} onChange={value => { const project = projects.find(p => p.id === value); if (project) void add(projectDocumentItems(project)); }} options={[{ value: PROJECT_PROMPT, label: COPY.chooseProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]} value={PROJECT_PROMPT} /></div>
+          <div className="flex min-w-0 basis-full items-center gap-2 pl-10 text-[12px] text-secondary"><span className="shrink-0">{COPY.addProject}</span> <Select className="w-full min-w-0 max-w-64" disabled={locked} label={COPY.addProject} onChange={value => { const project = projects.find(p => p.id === value); if (project) void add(projectDocumentItems(project)); }} options={[{ value: promptValue, label: COPY.chooseProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]} value={promptValue} /></div>
         </div>
         {items.length > 0 && <ul aria-label={COPY.images} className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill">{items.map((entry, index) => <li className="flex flex-wrap items-center gap-3 px-3 py-2" key={`${entry.item.id}-${index}`}>
           {sourceUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded object-contain" style={checker} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />

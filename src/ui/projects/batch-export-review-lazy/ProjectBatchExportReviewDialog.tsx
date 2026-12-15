@@ -95,7 +95,8 @@ const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
 /** Radix items cannot carry an empty value, so a prompt row has its own; choosing it does nothing. */
 const INSERT_PROMPT = '__insert__';
-const PRESET_NONE = '__none__';
+/** A value no stored preset id can equal: the row is chosen by this, never by a stored id. */
+const presetNoneValue = (ids: readonly string[]) => { let value = '__none__'; while (ids.includes(value)) value += '_'; return value; };
 const SELECT_CLASS = 'h-8 w-full text-[13px] [@media(pointer:coarse)]:min-h-11';
 const GROUP_CLASS = 'grid gap-2';
 const GROUP_LABEL_CLASS = DIALOG_SECTION_LABEL_CLASS;
@@ -276,6 +277,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
     setStatus(COPY.presets.deleted(chosen.name));
     selectRef.current?.focus();
   };
+  const noneValue = presetNoneValue(presets.map(preset => preset.id));
   return (
     <div className="grid gap-1.5" data-batch-export-presets="true">
       <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
@@ -289,11 +291,11 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
             if (next) onApply(next);
           }}
           options={[
-            { value: PRESET_NONE, label: COPY.presets.none },
+            { value: noneValue, label: COPY.presets.none },
             ...presets.map(preset => ({ value: preset.id, label: preset.id === chosenId && changed ? COPY.presets.changed(preset.name) : preset.name })),
           ]}
           triggerRef={selectRef}
-          value={chosen ? chosen.id : PRESET_NONE}
+          value={chosen ? chosen.id : noneValue}
         />
         {chosen && canSave ? (
           <>
