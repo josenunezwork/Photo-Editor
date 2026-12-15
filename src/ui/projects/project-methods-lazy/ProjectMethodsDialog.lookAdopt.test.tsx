@@ -87,7 +87,7 @@ it('with a suggestion on the page that the dialog never took, closing hands noth
 it('opened from Change… and closed with no change, hands nothing back', async () => {
   const { onLookSettings, onClose, close } = open(handoff);
   const margin = await screen.findByRole('slider', { name: COPY.margin });
-  expect((margin as HTMLInputElement).value).toBe('7.5');
+  expect(margin.getAttribute('aria-valuenow')).toBe('7.5');
   close();
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(onLookSettings).not.toHaveBeenCalled();
@@ -96,7 +96,8 @@ it('opened from Change… and closed with no change, hands nothing back', async 
 it('opened from Change…, a margin the person moves is handed back once, marked as theirs', async () => {
   const { onLookSettings, close } = open(handoff);
   const margin = await screen.findByRole('slider', { name: COPY.margin });
-  fireEvent.change(margin, { target: { value: '12' } });
+  const steps = Math.round((12 - Number(margin.getAttribute('aria-valuenow'))) / 0.5);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(margin, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
   close();
   expect(onLookSettings).toHaveBeenCalledTimes(1);
   expect(onLookSettings.mock.calls[0]![0]).toMatchObject({ margin: 0.12, marginSetByPerson: true, background: cardSettings.background });

@@ -2,7 +2,7 @@
 import vm from 'node:vm';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   CapabilitySandboxError,
@@ -38,6 +38,10 @@ import {
   type TeachStepClientPort,
 } from './projectMethodTeachStepFlow';
 import * as teachStepFlow from './projectMethodTeachStepFlow';
+
+const polyfilled = ['hasPointerCapture', 'releasePointerCapture', 'setPointerCapture', 'scrollIntoView'] as const;
+beforeAll(() => { for (const key of polyfilled) Object.defineProperty(Element.prototype, key, { configurable: true, value: () => false }); });
+afterAll(() => { for (const key of polyfilled) Reflect.deleteProperty(Element.prototype, key); });
 
 let connectionState: EngineConnection = { phase: 'connected', worker: candidateFixtureStatus };
 const connectionListeners = new Set<() => void>();
@@ -623,8 +627,12 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     const nameInput = screen.getByLabelText(COPY.stepNameLabel) as HTMLInputElement;
     expect(nameInput.value).toBe('Hold number sheets and hardware kits');
     // Each held example preserves its recorded hold reason (kits = 2, sheet = 3) — never glare (9).
-    const values = [...document.querySelectorAll('select')].map(el => (el as HTMLSelectElement).value).sort();
-    expect(values).toEqual(['2', '2', '3']);
+    const reasons = screen.getAllByRole('combobox', { name: COPY.verdictReasonLabel }).map(el => el.textContent).sort();
+    expect(reasons).toEqual([
+      'Kit with several separate parts.',
+      'Kit with several separate parts.',
+      'Sheet of labels or repeated items.',
+    ]);
   });
 
   it('defaults verdict reasons from group kind (kits/sheets) and leaves ambiguous cutout groups unset until chosen', async () => {
@@ -655,11 +663,10 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
 
     // Must NOT default to "Severe glare or reflection on the product." (code 9); stays unset and blocks Write Step.
     await waitFor(() => expect(document.querySelector('[data-teach-step-blocker="missing-verdict-reasons"]')).not.toBeNull());
-    const selects = [...document.querySelectorAll('select')] as HTMLSelectElement[];
+    const selects = screen.getAllByRole('combobox', { name: COPY.verdictReasonLabel });
     expect(selects.length).toBeGreaterThanOrEqual(2);
     for (const select of selects) {
-      expect(select.value).toBe('');
-      expect(select.selectedOptions[0]?.textContent).toBe(COPY.verdictReasonPlaceholder);
+      expect(select.textContent).toContain(COPY.verdictReasonPlaceholder);
     }
 
     const shareBox = document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement;
@@ -669,7 +676,8 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
 
     // Changing a sample label asks for fresh confirmation before sending.
     for (const select of selects) {
-      await user.selectOptions(select, '2');
+      await user.click(select);
+      await user.click(await screen.findByRole('option', { name: 'Kit with several separate parts.' }));
     }
     await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
     expect(shareBox.checked).toBe(false);
