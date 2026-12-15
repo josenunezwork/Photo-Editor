@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5f5f717aed16160c657857f5e6c8689c221bf69b",
-  "editorRevision": "5f5f717aed16160c657857f5e6c8689c221bf69b",
+  "qualifiedBase": "da8544958832f5d47acb53390c61d349a4b56006",
+  "editorRevision": "da8544958832f5d47acb53390c61d349a4b56006",
   "files": [
     {
       "path": "index.html",
@@ -16556,8 +16556,8 @@
     },
     {
       "path": "src/ui/panels/LayerSelectionWorkspace.tsx",
-      "sha256": "9e6ce1fac5c3afc22d5a50f1554378e0b5b738f0582204169adbe0dd2bdd735f",
-      "bytes": 14454
+      "sha256": "f04d9655bdffb32d0336d36734715178643152ba795e96d42aac0f5e11af7c29",
+      "bytes": 14522
     },
     {
       "path": "src/ui/panels/LayerWorkflowFilters.tsx",
@@ -16566,8 +16566,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "4384b2e0b07787b8c8f7450deabc429c9488c9091d179d3ba4ea39fb0711fc6b",
-      "bytes": 183965
+      "sha256": "893e3f4a2d97c4c6c3e8f4901e98ae76ba0a643ef561fe9e06a29425bcb45a0d",
+      "bytes": 184210
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
