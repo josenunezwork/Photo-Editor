@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "61fb4e01ec3b34c932dcd9bd9d33ec281ed84ebc",
-  "editorRevision": "61fb4e01ec3b34c932dcd9bd9d33ec281ed84ebc",
+  "qualifiedBase": "49179870ca1ab79090baa20d1ff5552efaefe2b7",
+  "editorRevision": "49179870ca1ab79090baa20d1ff5552efaefe2b7",
   "files": [
     {
       "path": "index.html",
@@ -15271,13 +15271,13 @@
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
-      "sha256": "41fb7f820fd36da8bb1fe200f19de955ff3bb125ca5aaa146be8b5df9ea87b45",
-      "bytes": 6834
+      "sha256": "38d54954e9a6a16e854fb3384da4cafecd56f872f84d12cb8e5a67703b52bb3e",
+      "bytes": 20992
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialogHost.tsx",
-      "sha256": "12465b34713e5db9ca385fc237de2d3587b5e1fc2b18073482e735a898ef06a5",
-      "bytes": 11835
+      "sha256": "2495dd456eb5d07065cedfabdf1b13a9b09e0d0ef406d4de83037351975c96fb",
+      "bytes": 12634
     },
     {
       "path": "src/ui/dialogs/DocumentSizeDialog.tsx",
