@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "93d4fd6ca55dc4925fdd83cce0cc1977680b618c",
-  "editorRevision": "93d4fd6ca55dc4925fdd83cce0cc1977680b618c",
+  "qualifiedBase": "1e2113f8af6789f4ce58bb7736971c463e1cbca9",
+  "editorRevision": "1e2113f8af6789f4ce58bb7736971c463e1cbca9",
   "files": [
     {
       "path": "index.html",
@@ -16911,8 +16911,8 @@
     },
     {
       "path": "src/ui/panels/layer-naming-lazy/LayerNamingWorkspace.tsx",
-      "sha256": "6588c0e88e8e5b5b5565c5c8855da954012e68f796f7783efae01a20fe34db97",
-      "bytes": 10103
+      "sha256": "1917a69f7444cab18063e1c173ae4c5e2b5739bcfc0aa4f4de445bdfb96b47ec",
+      "bytes": 10234
     },
     {
       "path": "src/ui/panels/layer-naming-lazy/layerNamingCopy.ts",
