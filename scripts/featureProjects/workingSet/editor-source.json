@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5456ce8307c81155f979efd70dcbae33c9ac92ae",
-  "editorRevision": "5456ce8307c81155f979efd70dcbae33c9ac92ae",
+  "qualifiedBase": "d56f6438e38e28cd24ac4eef6b09f13fe22993c8",
+  "editorRevision": "d56f6438e38e28cd24ac4eef6b09f13fe22993c8",
   "files": [
     {
       "path": "index.html",
@@ -13566,8 +13566,8 @@
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsDialog.tsx",
-      "sha256": "e75043bf7b814e6f0406725f20220c1fd8e5ea91254e4249f5f859d74d077236",
-      "bytes": 141535
+      "sha256": "1653f80418c36945817e5e7c1be901afb62f0c8dae2bf5fb2db7dd1e48bd094e",
+      "bytes": 145635
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsHistorySearch.tsx",
@@ -15491,8 +15491,8 @@
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
-      "sha256": "a2a93f46fdf52dd8e27d3700f252a56745e187528a41b7f2f320099e2fc396f6",
-      "bytes": 29493
+      "sha256": "e0b988fa3b5e8142c0e58cb37cc25be48dec7912ba29094a35270fe2775b8401",
+      "bytes": 30164
     },
     {
       "path": "src/ui/dialogs/accounts/accountsCopy.ts",
@@ -15931,8 +15931,8 @@
     },
     {
       "path": "src/ui/hub/BrandKitsDialog.tsx",
-      "sha256": "487e6e693d2778419c45b2905bd334c477cc2dab6a9affddab8077e082f7fa69",
-      "bytes": 18284
+      "sha256": "1e1a5aaf62dd0f63a6588586899842a669c65bc6702b2ee86af86073888c7dfd",
+      "bytes": 19667
     },
     {
       "path": "src/ui/hub/ContinueStrip.tsx",
@@ -18671,8 +18671,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "81068f07eb4373d76b84c836d6c4dbe9d51e4828c418a98e5fb5a644ea49a9b5",
-      "bytes": 127012
+      "sha256": "00e2dcf338681bfac996daa74645f53e2595483d4db36007e6d690ceefbbd9e5",
+      "bytes": 128645
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
@@ -19023,6 +19023,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectMethodSlowPhoto.ts",
       "sha256": "d05a585df150679c398ca5a78d00055ca952b8909b16a4c5dbd44439d3178c53",
       "bytes": 3255
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodStepTrailCopy.ts",
+      "sha256": "dd0381cf192295f194b697f14fdd5e564d84c641c6eb39dd36de4a11c1217f18",
+      "bytes": 344
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodStorageFullCopy.ts",
