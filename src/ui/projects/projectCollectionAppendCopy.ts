@@ -26,6 +26,7 @@ export const PROJECT_COLLECTION_APPEND_COPY = {
   open: 'Open Project',
   refresh: 'Refresh Projects',
   close: 'Close',
+  cancel: 'Cancel',
   return: 'Return to Selection',
   preparing: 'Checking the source and local destinations…',
   checking: 'Checking the selected destination…',

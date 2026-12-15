@@ -78,6 +78,28 @@ is applied.
   protections listed below. Prefer a CDN/proxy in front that re-adds them, or
   use one of the recommended hosts.
 
+**Serve the files exactly as built.** The service worker carries the SHA-256 of every file in `dist/` and installs
+only when the host returns those bytes. The page is the one exception, because some hosts add a script to it: it must
+name all of the build's scripts and styles and must not be a redirect. An edited page is replaced by the exact one as
+soon as the host sends it. A host that changes any other file leaves the
+site working online, but the deploy never installs for offline use and returning visitors stay on the build they have.
+Switch off features that edit files or the page (script or analytics injection, HTML minifying, email obfuscation).
+`_headers` marks the page `no-transform`, which not every such feature respects.
+
+**Let browsers keep `/assets/`.** An install that is interrupted starts again on the next visit, and continues quickly
+only because the browser's own cache still holds the files that arrived. `_headers` makes them cacheable. A host that
+sends `Cache-Control: no-store` for `/assets/` can keep a visitor on an unreliable connection from ever finishing an
+install, so that they get neither offline use nor later updates.
+
+**Check what is live after each publish.** `deploy-static.yml` does this itself. Set the optional repository variable
+`STATIC_APP_URL` to the public address so that the check sees the features of your own domain. Netlify's
+connected-repository route and manual uploads do not run that workflow, so run it by hand. The address
+appears in full in the workflow log, so never put a password or token in it:
+
+```bash
+npx vite-node scripts/smoke-static-deployment.ts https://<your-site>/
+```
+
 ### 3. `deploy-static.yml` repository setup
 
 To use the checked-in static publish workflow, configure the standalone

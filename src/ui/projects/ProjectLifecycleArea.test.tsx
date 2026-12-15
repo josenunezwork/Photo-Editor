@@ -23,6 +23,7 @@ it('keeps permanent removal behind its irreversible confirmation', async () => {
   fireEvent.click(screen.getByRole('button', { name: COPY.permanent }));
   expect(remove).not.toHaveBeenCalled();
   expect(screen.getByText(COPY.permanentBody(project.name))).toBeTruthy();
+  expect(screen.getByRole('list', { name: COPY.permanentTitle }).textContent).toContain('This cannot be undone');
   fireEvent.click(screen.getByRole('button', { name: COPY.permanentConfirm }));
   await waitFor(() => expect(remove).toHaveBeenCalledWith(project.id, project.deletedAt));
 });

@@ -2,7 +2,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const RAMP_EDITOR_COPY = {
   title: 'Edit Gradient Map Ramp',
-  description: 'Edit the ramp, then Apply. The strips show the ramp, not your photo.',
+  subtitle: 'The strips show the ramp, not your photo.',
+  stops: 'Stops',
+  rules: 'Stop rules',
   original: 'Original Ramp',
   candidate: 'New Ramp',
   stopChooser: 'Ramp stops',

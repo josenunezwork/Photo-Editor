@@ -1,11 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { Palette, X } from 'lucide-react';
 
 import type { GradientRamp } from '@/model/AdjustmentNode';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
-import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
+import {
+  DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass,
+} from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -24,7 +29,9 @@ export interface GradientRampReviewProps {
   readonly dispatch: (owner: GradientRampReviewOwner, candidate: GradientRamp, presented: () => boolean) => GradientRampApplyResult;
 }
 
-const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-1.5 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const QUIET_BUTTON = 'focus-ring h-8 shrink-0 rounded bg-control-fill px-3 text-[12px] font-medium text-primary hover:bg-control-fill-hover disabled:opacity-50';
+const STOP_PILL = 'focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary hover:bg-control-fill-hover disabled:opacity-50 '
+  + 'aria-pressed:bg-accent-surface aria-pressed:font-medium aria-pressed:shadow-[inset_0_0_0_1.5px_var(--accent)]';
 
 /** Uncontrolled text preserves native text Undo; only valid blur/Enter values settle into the detached ramp. */
 function RampField({ name, label, value, valid, disabled, onCommit }: {
@@ -51,7 +58,7 @@ function RampField({ name, label, value, valid, disabled, onCommit }: {
     setInvalid(false);
   };
   return <label className="block space-y-1 text-[12px] text-secondary">{label}
-    <input aria-invalid={invalid || undefined} autoComplete="off" className="focus-ring block w-full rounded border border-control bg-input px-2 py-1 text-primary tabular-nums"
+    <input aria-invalid={invalid || undefined} autoComplete="off" className="focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary tabular-nums hover:bg-control-fill-hover"
       data-draft-active={dirty ? 'true' : undefined} defaultValue={value} disabled={disabled} maxLength={name === 'color' ? 7 : 64} name={name}
       onBlur={settle} onCompositionEnd={(event) => {
         composingRef.current = false;
@@ -97,6 +104,8 @@ export function GradientRampReview({ owner, original, available, message, onClos
   const wasEnabledRef = useRef(false);
   const limitsId = useId();
   const closeMeta = dialogCloseMeta(COPY.title);
+  const closeTooltip = useQuietCloseTooltip(true);
+  const firstStopRef = useRef<HTMLButtonElement | null>(null);
   const selected = candidate.stops.find((stop) => stop.id === selectedId)!;
   const enabled = available && !finished;
   const atMost = candidate.stops.length >= 32;
@@ -138,7 +147,9 @@ export function GradientRampReview({ owner, original, available, message, onClos
           // Loading grants no focus: the live visit must still own its opener at first presentation.
           if (!onPresent(owner)) { event.preventDefault(); return; }
           presentedRef.current = true;
-        }} onCloseAutoFocus={(event) => {
+          // The close button would otherwise take focus (and its tooltip); start on the first stop instead.
+          if (enabled && firstStopRef.current) { event.preventDefault(); firstStopRef.current.focus({ preventScroll: true }); }
+        }} onKeyDownCapture={closeTooltip.wake} onPointerMove={closeTooltip.wake} onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (!presentedRef.current) return;
           const active = globalThis.document.activeElement;
@@ -152,42 +163,65 @@ export function GradientRampReview({ owner, original, available, message, onClos
         }} onEscapeKeyDown={(event) => {
           if (event.isComposing || event.keyCode === 229 || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
         }}>
-        <div className={DIALOG_HEADER_CLASS}>
-          <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
-          <Tooltip content={closeMeta.tooltip} side="bottom"><DialogPrimitive.Close asChild>
+        <div className={DIALOG_HEADER_RICH_CLASS}>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <DialogIconTile icon={Palette} tone="tool" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+              <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS}>{COPY.subtitle}</DialogPrimitive.Description>
+            </div>
+          </div>
+          <Tooltip content={closeMeta.tooltip} {...closeTooltip.tooltip} side="bottom"><DialogPrimitive.Close asChild>
             <IconButton label={closeMeta.ariaLabel} size="lg"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </DialogPrimitive.Close></Tooltip>
         </div>
         <div className={DIALOG_BODY_CLASS}>
-          <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.description}</DialogPrimitive.Description>
           <div className="space-y-4" data-gradient-ramp-review={owner.token}>
-            {[{ label: COPY.original, ramp: original }, { label: COPY.candidate, ramp: candidate }].map(({ label, ramp }) => <div className="space-y-1" key={label}>
-              <p className="text-[12px] text-secondary">{label}</p>
-              <div aria-hidden="true" className="h-9 rounded border border-border" style={{ backgroundImage: rampPreview(ramp), backgroundSize: 'auto, 12px 12px' }} />
-            </div>)}
-            <p className="text-[12px] text-secondary" id={limitsId}>{COPY.stopCount(candidate.stops.length)} · {COPY.limits}</p>
-            <div aria-label={COPY.stopChooser} className="flex flex-wrap gap-1" role="group">
-              {candidate.stops.map((stop, index) => <button aria-pressed={stop.id === selectedId} className={BUTTON} disabled={!enabled}
-                key={stop.id} onClick={() => { if (settleFields()) setSelectedId(stop.id); }} type="button">{COPY.stopLabel(index)}</button>)}
+            <div className="space-y-3">
+              {[{ label: COPY.original, ramp: original }, { label: COPY.candidate, ramp: candidate }].map(({ label, ramp }) => <div className="space-y-1.5" key={label}>
+                <p className={DIALOG_SECTION_LABEL_CLASS}>{label}</p>
+                <div aria-hidden="true" className="h-9 rounded-floating shadow-[inset_0_0_0_1px_rgba(0,0,0,0.1)]" style={{ backgroundImage: rampPreview(ramp), backgroundSize: 'auto, 12px 12px' }} />
+              </div>)}
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.stops}</p>
+                <p className="text-[12px] text-secondary">{COPY.stopCount(candidate.stops.length)}</p>
+              </div>
+              <div aria-label={COPY.stopChooser} className="flex flex-wrap gap-1.5" role="group">
+                {candidate.stops.map((stop, index) => <button aria-pressed={stop.id === selectedId} className={STOP_PILL}
+                  disabled={!enabled} key={stop.id} onClick={() => { if (settleFields()) setSelectedId(stop.id); }}
+                  ref={index === 0 ? firstStopRef : undefined} type="button">
+                  <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.2)]" style={{ backgroundColor: stop.color }} />
+                  {COPY.stopLabel(index)}
+                </button>)}
+              </div>
             </div>
             <form className="space-y-3" onSubmit={(event) => event.preventDefault()} ref={formRef}>
-              <h3 className="text-[12px] font-medium text-primary">{COPY.stopLabel(candidate.stops.findIndex((stop) => stop.id === selectedId))}</h3>
-              <div className="grid grid-cols-2 gap-3" key={selectedId}>
+              <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.stopLabel(candidate.stops.findIndex((stop) => stop.id === selectedId))}</h3>
+              <div className="grid grid-cols-3 gap-3" key={selectedId}>
                 <RampField disabled={!enabled} label={COPY.position} name="offset" onCommit={(text) => commitField('offset', text)} valid={(text) => rampNumber(text) !== null} value={String(selected.offset)} />
                 <RampField disabled={!enabled} label={COPY.opacity} name="opacity" onCommit={(text) => commitField('opacity', text)} valid={(text) => rampNumber(text) !== null} value={String(selected.opacity)} />
-                <RampField disabled={!enabled} label={COPY.hex} name="color" onCommit={(text) => commitField('color', text)} valid={(text) => /^#[0-9a-f]{6}$/i.test(text)} value={selected.color} />
-                <ColorSwatch disabled={!enabled} label={COPY.color} onChange={(color) => {
-                  if (!enabled || formRef.current?.querySelector('[data-ramp-composing="true"]')) return;
-                  const input = formRef.current?.elements.namedItem('color');
-                  if (input instanceof HTMLInputElement) { input.value = color; input.dispatchEvent(new Event('input', { bubbles: true })); }
-                  commitField('color', color);
-                }} value={selected.color} />
+                <div className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <RampField disabled={!enabled} label={COPY.hex} name="color" onCommit={(text) => commitField('color', text)} valid={(text) => /^#[0-9a-f]{6}$/i.test(text)} value={selected.color} />
+                  </div>
+                  <div className="flex h-8 shrink-0 items-center">
+                    <ColorSwatch disabled={!enabled} hideLabel label={COPY.color} onChange={(color) => {
+                      if (!enabled || formRef.current?.querySelector('[data-ramp-composing="true"]')) return;
+                      const input = formRef.current?.elements.namedItem('color');
+                      if (input instanceof HTMLInputElement) { input.value = color; input.dispatchEvent(new Event('input', { bubbles: true })); }
+                      commitField('color', color);
+                    }} value={selected.color} />
+                  </div>
+                </div>
               </div>
-              <RampField disabled={!enabled} label={COPY.addPosition} name="addPosition" onCommit={setAddPosition} valid={(text) => rampNumber(text) !== null} value={addPosition} />
-              <p className="text-[12px] text-secondary">{COPY.addHelp}</p>
-              <div className="flex gap-2">
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <RampField disabled={!enabled} label={COPY.addPosition} name="addPosition" onCommit={setAddPosition} valid={(text) => rampNumber(text) !== null} value={addPosition} />
+                </div>
                 {/* At a limit Add and Remove are aria-disabled, not disabled: a disabled button drops the caret to body. */}
-                <button aria-describedby={atMost ? limitsId : undefined} aria-disabled={atMost || undefined} className={BUTTON + (atMost ? ' cursor-not-allowed opacity-50' : '')}
+                <button aria-describedby={atMost ? limitsId : undefined} aria-disabled={atMost || undefined} className={QUIET_BUTTON + (atMost ? ' cursor-not-allowed opacity-50' : '')}
                   disabled={!enabled} onClick={() => {
                   if (atMost) { setLocalMessage(COPY.limits); return; }
                   const next = settleFields();
@@ -199,7 +233,7 @@ export function GradientRampReview({ owner, original, available, message, onClos
                   publishDraft({ stops: [...next.stops, added].sort((left, right) => left.offset - right.offset) });
                   setSelectedId(added.id);
                 }} type="button">{COPY.add}</button>
-                <button aria-describedby={atLeast ? limitsId : undefined} aria-disabled={atLeast || undefined} className={BUTTON + (atLeast ? ' cursor-not-allowed opacity-50' : '')}
+                <button aria-describedby={atLeast ? limitsId : undefined} aria-disabled={atLeast || undefined} className={QUIET_BUTTON + (atLeast ? ' cursor-not-allowed opacity-50' : '')}
                   disabled={!enabled} onClick={() => {
                   if (atLeast) { setLocalMessage(COPY.limits); return; }
                   const next = settleFields();
@@ -210,17 +244,23 @@ export function GradientRampReview({ owner, original, available, message, onClos
                 }} type="button">{COPY.remove}</button>
               </div>
             </form>
+            <DialogDetails summary={COPY.rules}>
+              <div className="space-y-1.5">
+                <p id={limitsId}>{COPY.limits}</p>
+                <p>{COPY.addHelp}</p>
+              </div>
+            </DialogDetails>
             {message || localMessage || !enabled ? <p className="text-[12px] text-primary" role="status">{message || localMessage || COPY.unavailable}</p> : null}
-            <div className="flex justify-end gap-2">
-              <button className={BUTTON} onClick={onClose} ref={cancelRef} type="button">{COPY.cancel}</button>
-              <button className="focus-ring rounded border border-action-border bg-action px-3 py-1.5 text-[12px] text-white hover:bg-action-hover disabled:opacity-50" disabled={!enabled} onClick={() => {
-                const next = settleFields();
-                if (!next) return;
-                setFinished(true);
-                dispatch(owner, next, () => enabled);
-              }} type="button">{COPY.apply}</button>
-            </div>
           </div>
+        </div>
+        <div className={DIALOG_PINNED_FOOTER_CLASS}>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} ref={cancelRef} type="button">{COPY.cancel}</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!enabled} onClick={() => {
+            const next = settleFields();
+            if (!next) return;
+            setFinished(true);
+            dispatch(owner, next, () => enabled);
+          }} type="button">{COPY.apply}</button>
         </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

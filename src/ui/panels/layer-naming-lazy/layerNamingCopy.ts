@@ -3,6 +3,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const LAYER_NAMING_COPY = {
   title: 'Rename Selected Layers',
   description: 'Every selected layer, top to bottom. Nothing changes until you choose Rename Layers.',
+  rules: 'Renaming rules',
+  subtitle: (documentName: string, count: number) => `${documentName} · ${countNoun(count, 'layer')}`,
   behavior: 'A selected group renames only the group. Hidden and locked layers can be renamed here.',
   nameHint: 'Leading and trailing spaces are removed from edited names. Duplicate names are allowed. Existing unedited names stay exact.',
   baseName: 'Base name',

@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { basename, resolve, sep } from 'node:path';
 import { argv as nodeArgv, env as nodeEnv } from 'node:process';
 import { defineConfig, type Plugin } from 'vite';
-import { deriveCacheVersion, offlinePreloadPlugin, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
+import { deriveCacheVersion, offlinePreloadPlugin, stampServiceWorker, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
   EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
@@ -243,19 +243,8 @@ function hostedArtifactPostBuild() {
         writeFileSync(resolve(dist, 'sw.js'), hostedServiceWorkerKillSwitch, 'utf8');
         return;
       }
-      // Non-hosted (standalone/PWA) build: stamp the offline worker's cache
-      // name with a build-derived version so every deploy ships byte-different
-      // worker source and the browser actually re-installs it. public/sw.js is
-      // copied verbatim into dist by Vite, so we rewrite the emitted copy.
-      const swPath = resolve(dist, 'sw.js');
-      const source = readFileSync(swPath, 'utf8');
-      writeFileSync(swPath, rewriteServiceWorkerVersion(source, deriveCacheVersion(buildSha)), 'utf8');
-
-      // Emit the install-time precache list. The worker warms these into
-      // Cache Storage on install so a client that goes offline after a deploy
-      // still resolves the brand-new hashed chunks referenced by index.html.
-      // Sourcemaps are 'hidden' (never fetched at runtime), so precaching them
-      // would only bloat the install — list every asset except the .map files.
+      // Non-hosted (standalone/PWA) build: list what the offline worker stores at install. Sourcemaps are 'hidden'
+      // (never fetched at runtime), so the list leaves them out.
       const emittedFiles = (directory: string): string[] => {
         try {
           return (readdirSync(directory, { recursive: true, encoding: 'utf8' }) as string[])
@@ -373,11 +362,16 @@ function hostedArtifactPostBuild() {
         // builder's tests rather than accidental-by-omission.
         worker: emittedFiles(resolve(dist, 'worker-lazy')),
       };
-      writeFileSync(
-        resolve(dist, 'precache-manifest.json'),
-        standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths, optionalRoots),
-        'utf8',
+      const precacheManifest = standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths, optionalRoots);
+      writeFileSync(resolve(dist, 'precache-manifest.json'), precacheManifest, 'utf8');
+      // Last, because it digests the files as they ship. public/sw.js was copied verbatim, so stamp the emitted copy.
+      const swPath = resolve(dist, 'sw.js');
+      const shipped = new Map(emittedFiles(dist).filter((path) => !path.startsWith('.vite'))
+        .map((path) => [path, readFileSync(resolve(dist, path))] as const));
+      const worker = stampServiceWorker(
+        readFileSync(swPath, 'utf8'), deriveCacheVersion(buildSha), shipped, JSON.parse(precacheManifest) as string[],
       );
+      writeFileSync(swPath, worker, 'utf8');
     },
   };
 }

@@ -55,7 +55,7 @@ function NavigatorActionButton({
   tooltip: string;
 }) {
   const reasonId = useId();
-  const className = 'focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-input aria-disabled:hover:text-secondary';
+  const className = 'focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-control-fill aria-disabled:hover:text-secondary';
 
   // One <button> in both states: swapping elements when availability flips (Cmd+D clears the
   // selection, the active layer becomes a group) would drop keyboard focus to the page body.
@@ -337,7 +337,7 @@ export function NavigatorPanel() {
             // the 1.6 aspect the dpr-scaled width/height attributes give it, and recenter()
             // normalises pointer coordinates through getBoundingClientRect(), so the click mapping
             // is exact at any rendered size.
-            className="focus-ring h-auto w-full max-w-[240px] cursor-pointer rounded border border-border bg-canvas"
+            className="focus-ring h-auto w-full max-w-[240px] cursor-pointer rounded-floating bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)]"
             onKeyDown={handleKeyDown}
             onPointerDown={(event) => {
               if (!event.isPrimary || event.button !== 0) return;
@@ -389,7 +389,7 @@ export function NavigatorPanel() {
           </div>
           <div className="flex w-full max-w-[240px] items-center justify-end gap-1">
             <TooltipIconButton
-              className="border-border bg-input hover:bg-hover"
+              className="bg-control-fill hover:bg-control-fill-hover"
               label={fitMeta.label}
               onClick={fitToWindow}
               side="top"
@@ -401,7 +401,7 @@ export function NavigatorPanel() {
             <Tooltip content={actualSizeMeta.tooltip} side="top">
               <button
                 aria-label={actualSizeMeta.label}
-                className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                className="focus-ring h-7 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                 onClick={actualSize}
                 type="button"
               >
@@ -438,7 +438,7 @@ export function NavigatorPanel() {
             // so a polite live region announced a stream instead of one settled result. The block
             // stays plain readable text, and the same sentence is available on demand as the
             // minimap's accessible name and the zoom slider's value text.
-            <div className="grid w-full max-w-[240px] gap-1 rounded border border-border bg-input px-2 py-1.5 text-[10px] text-muted">
+            <div className="grid w-full max-w-[240px] gap-1 rounded-floating bg-control-fill px-2.5 py-2 text-[11px] text-muted">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span>Document</span>
                 <span className="numeric truncate text-secondary">{summary.documentLabel}</span>

@@ -43,7 +43,9 @@ mapping. No exposure substitute or claim to reconstruct clipped detail is made.
 Drafts write no History. The person's explicit Keep publishes the exact proven
 frame in one native History command, and Undo restores the original document and
 pixels. More/Less and Strength change only owned draft values; a toggle has no
-amount to scale. Removing a vignette affects only Ask's owned slot. Existing
+amount to scale. Strength scales the look of the pixels and never their geometry:
+a crop, a straighten or a reframe stays exactly as it was asked for, and has no
+strength of its own. Words such as "a bit less" still adjust a straighten. Removing a vignette affects only Ask's owned slot. Existing
 command IDs, record versions, consent, spending and worker protocols remain
 unchanged. Older builds cannot parse newly admitted operation kinds.
 

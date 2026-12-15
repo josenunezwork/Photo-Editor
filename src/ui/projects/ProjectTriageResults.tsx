@@ -5,7 +5,7 @@ import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { projectChangeUndone, useProjectChanges } from '@/state/projectChangeOrder';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectUndoButton } from './ProjectUndoButton';
-import { clearProjectTriage, flagProjectTriage } from './projectTriageActions';
+import { clearProjectTriage, flagProjectTriage, reviewProjectPhotosAgain } from './projectTriageActions';
 
 // Closing hides the review only: its flags stay, and stay undoable with Cmd+Z.
 const KEEP_FLAGS_CLOSE = 'Keep flags and close';
@@ -36,7 +36,8 @@ export function ProjectTriageResults({ projectId, createdAt, documents, onSelect
     {view.message && result && !flagsUndone ? <p role="status" className="text-[12px] text-secondary">{view.message}</p> : null}
     <div className="flex flex-wrap gap-2">
       {chosen.length > 0 ? <>
-        {saved === null ? <button className={button} type="button" disabled={disabled || view.busy} onClick={() => void flagProjectTriage()}>{COPY.flag}</button> : null}
+        {saved === null && view.refused !== 'changed' ? <button className={button} type="button" disabled={disabled || view.busy} onClick={() => void flagProjectTriage()}>{COPY.flag}</button> : null}
+        {view.refused === 'changed' || view.refused === 'unread' ? <button className={button} type="button" disabled={disabled || view.busy} onClick={() => void reviewProjectPhotosAgain()}>{COPY.again}</button> : null}
         <button className={button} type="button" disabled={disabled || view.busy} onClick={() => onSelect(chosen)}>{COPY.select}</button>
       </> : null}
       {saved !== null && changes[0] === saved ? <ProjectUndoButton busy={disabled || view.busy} className={button + ' aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={() => onUndo(saved)}>{COPY.undo}</ProjectUndoButton> : null}
