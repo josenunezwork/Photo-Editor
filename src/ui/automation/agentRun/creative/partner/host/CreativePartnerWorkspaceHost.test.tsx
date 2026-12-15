@@ -17,9 +17,12 @@ import { act, cleanup, fireEvent, render as renderTesting, screen, waitFor, with
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
+import type { CreativeAssignmentControllerV1, CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
-import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentSourceFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createBlankDocument, type Document as EditorDocument } from '@/model/Document';
 import { commandPublishedForWitness, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
@@ -3710,4 +3713,235 @@ it('undoes only the newer Ask Keep after an Engine Keep', async () => {
     fireEvent.keyDown(composer, { key: 'Enter' });
     await waitFor(() => expect(useEditorStore.getState().document!.layers).toEqual(engineLayers));
   } finally { generalImageSessionSetup.clear(); }
+});
+
+describe('Stop, with the real coordinator behind Ask', () => {
+  let closeTabs = () => undefined as void;
+  afterEach(() => closeTabs());
+  /** Each visit to a photo gets its own coordinator, as in the app; `hold` leaves a photo edit unfinished. */
+  async function stopFixture() {
+    const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
+    const { createEmptyDocumentTab } = await import('@/lib/document/documentTabs');
+    const hold = { render: false, evaluate: false, slow: false }, ended: (() => void)[] = [];
+    const visits: { controller: CreativeAssignmentControllerV1; texts: string[]; keep: { settle: () => void } }[] = [];
+    const base = sessionFixture().session;
+    actions.createCreativePartnerSession.mockImplementation(async () => {
+      const source = creativeAssignmentSourceFixtureV1(), texts: string[] = [];
+      const held = (signal: AbortSignal) => new Promise<{ code: 'refused'; reason: 'cancelled' }>(resolve => {
+        const end = () => resolve({ code: 'refused', reason: 'cancelled' });
+        if (hold.slow) ended.push(end); else signal.addEventListener('abort', end); });
+      const stages: CreativeAssignmentStagePortsV1 = {
+        observe: async request => ({ code: 'observed', source: request.attempt.source }),
+        interpret: async request => { texts.push(request.text); return interpretCreativeAssignmentLocallyV1(request); },
+        propose: async request => {
+          const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `branch-${request.attempt.attemptId}`,
+            parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph: request.graph });
+          return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
+        },
+        render: async (request, signal) => {
+          if (hold.render) return held(signal);
+          const frame = { frameId: `frame-${request.draft.branchId}`, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest,
+            attempt: request.attempt, renderGeneration: 1, quality: 'exact' as const };
+          return { code: 'draft-ready', draft: request.draft, frame, evidence: [{ evidenceId: `proof-${frame.frameId}`,
+            binding: { attempt: request.attempt, branchId: frame.branchId, graphDigest: frame.graphDigest, frameId: frame.frameId, renderGeneration: 1, quality: 'exact', contextManifestDigest: null },
+            clauseIds: [], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null }] };
+        },
+        evaluate: async (request, signal) => hold.evaluate ? held(signal)
+          : { code: 'evaluated', evaluation: { disposition: 'present', branchId: request.draft.branchId, clauseIds: [], evidence: request.evidence } },
+        dismissPreview: vi.fn(), release: vi.fn(),
+      };
+      const controller = createCreativeAssignmentCoordinatorV1({ sessionId: 'session-1', assignmentId: 'assignment-1', source,
+        graph: { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null }, stages,
+        coverage: { getSnapshot: () => creativeAssignmentViewFixtureV1().allowance, admit: () => ({ code: 'admitted' }), revoke: vi.fn(),
+          continue: () => ({ code: 'covered' }), coversRequest: () => true } as Parameters<typeof createCreativeAssignmentCoordinatorV1>[0]['coverage'] });
+      const { client, host } = controller;
+      const visit = { controller, texts, keep: { settle: () => undefined as void } };
+      const offerKeep = () => {
+        const { displayedFrame: frame, currentDraft: draft, execution, publicationReview, publication } = client.getView();
+        if (!frame || !draft || execution !== 'idle' || publicationReview || publication === 'committing') return;
+        host.notify({ type: 'publication-review-prepared', review: { reviewId: `review-${frame.frameId}`, source, branchId: draft.branchId, graphDigest: draft.graphDigest,
+          finalFrameId: frame.frameId, proofDigests: ['d'.repeat(64)], destination: 'active-document', count: 1 } });
+      };
+      client.subscribe(() => queueMicrotask(offerKeep));
+      visits.push(visit);
+      return { ...base, client, dispose: vi.fn(), keep: vi.fn(async (review: { reviewId: string; branchId: string }) => {
+        const outcome = await new Promise<{ code: 'refused'; reason: 'cancelled'; reviewId: string }>(resolve => {
+          visit.keep.settle = () => { resolve({ code: 'refused', reason: 'cancelled', reviewId: review.reviewId }); };
+          host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
+        });
+        host.notify({ type: 'publication-settled', outcome });
+        return outcome;
+      }) };
+    });
+    const photos = ['A', 'B'].map(name => createBlankDocument(8, 8, name));
+    useEditorStore.setState({ document: photos[0]! });
+    useDocumentTabsStore.setState({ tabs: photos.map(document => ({ ...createEmptyDocumentTab(document.id), kind: 'document', session: { ...useEditorStore.getState().captureDocumentSession(), document } })) });
+    closeTabs = () => useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    await waitFor(() => expect(visits.length).toBeGreaterThan(0));
+    const latest = () => visits.at(-1)!, view = () => latest().controller.client.getView();
+    const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+    const idle = () => waitFor(() => expect(view().execution).toBe('idle'));
+    return { hold, ended, photos, latest, view, box, idle,
+      ask: async (text: string) => {
+        await act(async () => { fireEvent.change(box(), { target: { value: text } }); });
+        await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }); });
+      },
+      press: async (name: string) => { const [control] = await screen.findAllByRole('button', { name }); await act(async () => { fireEvent.click(control!); }); },
+      /** Leaves for another photo and comes back, which rebuilds this photo's draft from the remembered words. */
+      revisit: async () => {
+        const before = visits.length;
+        await act(async () => { useEditorStore.setState({ document: photos[1]! }); });
+        await waitFor(() => expect(visits.length).toBe(before + 1));
+        await act(async () => { useEditorStore.setState({ document: photos[0]! }); });
+        await waitFor(() => expect(visits.length).toBe(before + 2));
+        await waitFor(() => expect(view().execution).toBe('idle'));
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+        return latest().texts;
+      } };
+  }
+  const kinds = (f: Awaited<ReturnType<typeof stopFixture>>) => f.view().currentDraft?.graph.operations.map(operation => operation.kind).sort();
+
+  it('remembers the earlier draft and the new words for the photo, not the stopped request', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold.render = true;
+    await f.ask('add contrast');
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    await f.press(ASK_COPY.stop);
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    f.hold.render = false;
+    await f.ask('make it warmer'); await f.idle();
+    expect(kinds(f)).toEqual(['exposure', 'temperature']);
+    expect(await f.revisit()).toEqual(['brighten it', 'make it warmer']);
+    expect(kinds(f)).toEqual(['exposure', 'temperature']);
+  });
+
+  it.each([['checking', true], ['rendering', false]])('remembers a request stopped while %s when its draft was on the photo: %s', async (stage, remembered) => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold[stage === 'checking' ? 'evaluate' : 'render'] = true;
+    await f.ask('make it warmer');
+    await waitFor(() => expect(f.view().execution).toBe(stage === 'checking' ? 'evaluating' : 'rendering'));
+    await f.press(ASK_COPY.stop);
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    f.hold.evaluate = f.hold.render = false;
+    expect(await f.revisit()).toEqual(remembered ? ['brighten it', 'make it warmer'] : ['brighten it']);
+  });
+
+  it('remembers the stopped request again once Continue finishes it', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold.render = true;
+    await f.ask('make it warmer');
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    await f.press(ASK_COPY.stop);
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    f.hold.render = false;
+    await f.press(ASK_COPY.resume); await f.idle();
+    expect(await f.revisit()).toEqual(['brighten it', 'make it warmer']);
+  });
+
+  it('withdraws words typed while the stopped request was still ending, and Continue still remembers that request', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold.render = f.hold.slow = true;
+    await f.ask('make it warmer');
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    await f.press(ASK_COPY.stop);
+    expect(f.view().execution).toBe('stopping');
+    await f.ask('add contrast');
+    expect(f.view().successor?.text).toBe('add contrast');
+    await f.press(ASK_COPY.stop);
+    expect(f.box().value).toBe('add contrast');
+    await act(async () => { for (const end of f.ended) end(); });
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    f.hold.render = f.hold.slow = false;
+    await f.press(ASK_COPY.resume); await f.idle();
+    expect(f.latest().texts).toEqual(['brighten it', 'make it warmer', 'make it warmer']);
+    expect(await f.revisit()).toEqual(['brighten it', 'make it warmer']);
+  });
+
+  it('stops rebuilding a photo\'s draft on Stop, and does not start it again by itself', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    await f.ask('make it warmer'); await f.idle();
+    await act(async () => { useEditorStore.setState({ document: f.photos[1]! }); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    f.hold.render = true;
+    await act(async () => { useEditorStore.setState({ document: f.photos[0]! }); });
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    await act(async () => { fireEvent.keyDown(f.box(), { key: 'Escape' }); });
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    expect(f.latest().texts).toEqual(['brighten it']);
+    f.hold.render = false;
+    await f.ask('add contrast'); await f.idle();
+    expect(await f.revisit()).toEqual(['add contrast']);
+  });
+
+  it('sends nothing behind an Undo when Stop is pressed before the photo is ready again', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    const listeners = new Set<() => void>();
+    const fixture = sessionFixture();
+    let ready!: () => void;
+    actions.createCreativePartnerSession.mockResolvedValue({ ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      refersToKeep: (text: string) => text === 'undo that',
+      keep: vi.fn(async (review: { reviewId: string; branchId: string }) => {
+        const historyCommand = commitAskTestLayer();
+        view = { ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
+        for (const listener of [...listeners]) listener();
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+      }) });
+    useEditorStore.setState({ document: createBlankDocument(12, 8, 'Photo') });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    await act(async () => { fireEvent.click(keep); });
+    await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+    fixture.admitSource.mockClear();
+    fixture.admitSource.mockImplementation(() => new Promise(resolve => { ready = () => resolve({ code: 'admitted' }); }));
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    await act(async () => { fireEvent.change(box, { target: { value: 'undo that and try cooler' } }); });
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+    await waitFor(() => expect(fixture.admitSource).toHaveBeenCalledOnce(), { timeout: 2000 });
+    const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+    options.open = true;
+    await act(async () => { fireEvent.click(await within(options).findByRole('button', { name: ASK_COPY.stop })); });
+    await act(async () => { ready(); await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(fixture.dispatch.mock.calls.map(call => ((call as unknown[])[0] as { type: string }).type)).toEqual(['stop']);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toMatch(/cooler$/);
+  });
+
+  it('puts words that were waiting for a stopped Keep back in the box on the next Stop, and starts none of them', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    await waitFor(() => expect(f.view().actions.keep.enabled).toBe(true));
+    await f.press(ASK_COPY.keep);
+    await waitFor(() => expect(f.view().publication).toBe('committing'));
+    await act(async () => { f.latest().controller.client.dispatch({ type: 'stop' }); });
+    await f.ask('make it warmer');
+    expect(f.view().successor?.text).toBe('make it warmer');
+    await act(async () => { fireEvent.change(f.box(), { target: { value: 'and sharper' } }); });
+    await f.press(ASK_COPY.stop);
+    expect(f.box().value).toBe('make it warmer\nand sharper');
+    expect(screen.queryByText('make it warmer', { selector: '[data-ask-request] *' })).toBeNull();
+    await act(async () => { f.latest().keep.settle(); });
+    await f.idle();
+    expect(f.latest().texts).toEqual(['brighten it']);
+    expect(screen.queryByText(ASK_REFUSAL_COPY.cancelled)).toBeNull();
+    expect(await f.revisit()).toEqual(['brighten it']);
+  });
+
+  it('cancels a part that was still to be marked for the stopped request', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold.render = true;
+    await f.ask('add contrast');
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    act(() => { beginAskAreaPendingRequest({ key: 'request-9', text: 'add contrast', prompt: 'Mark the part', mode: 'area' } as never); });
+    await f.press(ASK_COPY.stop);
+    expect(getAskAreaRawState().pendingRequest).toBeNull();
+  });
 });

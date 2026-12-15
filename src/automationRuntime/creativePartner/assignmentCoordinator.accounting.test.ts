@@ -51,7 +51,7 @@ it.each([{ revise: false, mode: 'collaborate' }, { revise: true, mode: 'guide' }
       { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
   const helper = createCreativePartnerProviderStagesV1({ localStages: local, interpretModel: async request => interpretCreativeAssignmentForModelV1(request),
-    host: { sourceIsCovered: () => true, attemptIsCurrent: attempt => {
+    host: { sourceIsCovered: () => true, recipientIsCurrent: () => true, attemptIsCurrent: attempt => {
       const view = controller?.client.getView();
       return view?.inputContext?.workEpoch === attempt.workEpoch && view.execution !== 'stopped' && view.execution !== 'stopping';
     }, contextIsCurrent: () => true },
@@ -172,7 +172,7 @@ it('offers a revised sharing review for a correction, sends its own wording and 
       { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
   const helper = createCreativePartnerProviderStagesV1({ localStages: local, interpretModel: async request => interpretCreativeAssignmentForModelV1(request),
-    host: { sourceIsCovered: () => true, attemptIsCurrent: attempt => {
+    host: { sourceIsCovered: () => true, recipientIsCurrent: () => true, attemptIsCurrent: attempt => {
       const view = controller?.client.getView();
       return view?.inputContext?.workEpoch === attempt.workEpoch && view.execution !== 'stopped' && view.execution !== 'stopping';
     }, contextIsCurrent: () => true },
@@ -291,7 +291,7 @@ it('reviews this submission beside eight carried unmet clauses without spending 
       { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
   const helper = createCreativePartnerProviderStagesV1({ localStages: local, interpretModel: async request => interpretCreativeAssignmentForModelV1(request),
-    host: { sourceIsCovered: () => true, attemptIsCurrent: attempt => {
+    host: { sourceIsCovered: () => true, recipientIsCurrent: () => true, attemptIsCurrent: attempt => {
       const view = controller?.client.getView();
       return view?.inputContext?.workEpoch === attempt.workEpoch && view.execution !== 'stopped' && view.execution !== 'stopping';
     }, contextIsCurrent: () => true },

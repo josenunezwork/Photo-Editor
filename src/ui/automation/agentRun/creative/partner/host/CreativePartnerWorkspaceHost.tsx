@@ -793,8 +793,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setPeekRequested(next);
   }, []);
   const replacementRefusal = (): string | null => {
-    const execution = sessionRef.current?.client.getView().execution;
-    if (execution === 'stopping' || execution === 'stopped') return ASK_DRAFT_REPLACEMENT_COPY.stopped;
     const refusal = requestDraftRefusal();
     if (refusal && refusal !== 'unsent-words') return refusal === 'composing' ? ASK_DRAFT_REPLACEMENT_COPY.composing
       : refusal === 'checking-source' ? ASK_DRAFT_REPLACEMENT_COPY.checking
@@ -1234,6 +1232,45 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setMessages(current => [...current, { id: requestId ?? nextAskMessageId(current), role: 'user', text, ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
       requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
+  const stopCount = useRef(0);
+  const returnToBox = (text: string) => {
+    publishDraft({ text: [text, draftRef.current.text].filter(Boolean).join('\n'), context: sessionRef.current?.client.getView().inputContext ?? null });
+    setAskWorkspaceComposerOccupied(true);
+  };
+  /**
+   * Words that had not started go back in the box. A request cut short leaves the remembered requests, so the photo's
+   * draft is rebuilt from what made it; one whose draft was already on the photo stays.
+   */
+  const settleStoppedRequests = (live: CreativePartnerCanvasSessionV1, queued: string | null) => {
+    if (restoringRef.current) {
+      conversation.pending = []; conversation.candidate = []; conversation.sequence = []; conversation.interrupted = null;
+      return;
+    }
+    if (queued !== null) {
+      conversation.pending = conversation.pending.slice(0, -1);
+      conversation.candidate = conversation.candidate.slice(0, -1);
+      setMessages(current => {
+        const last = current.at(-1);
+        return last?.role === 'user' && last.text === queued && last.reply === undefined ? current.slice(0, -1) : current;
+      });
+      returnToBox(queued);
+    }
+    const after = live.client.getView();
+    if (after.currentDraft && after.currentDraft.intentRevision === after.inputContext?.intentRevision) {
+      conversation.sequence = [...conversation.candidate];
+      conversation.interrupted = null;
+      return;
+    }
+    const unfinished = conversation.candidate.length - conversation.sequence.length;
+    if (unfinished <= 0) {
+      // Withdrawing words that had only waited leaves the request already cut short as it was.
+      if (queued === null) conversation.interrupted = null;
+      return;
+    }
+    conversation.interrupted = { candidate: conversation.candidate, pending: conversation.pending };
+    conversation.candidate = [...conversation.sequence];
+    conversation.pending = conversation.pending.slice(0, -unfinished);
+  };
   const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>, generation: number) => {
     conversation.generation++;
     conversation.strength = null;
@@ -1359,11 +1396,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     conversation.candidate = [];
     settledUndoCursor.current = useEditorStore.getState().history;
     const receipt = settled.payload;
+    const stopsBefore = stopCount.current;
     // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
     window.setTimeout(() => {
       if (!mounted.current || useEditorStore.getState().document !== preimage) return;
       void admitSource(followUpText ?? undefined, preimage).then(admitted => {
         if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) return;
+        if (stopCount.current !== stopsBefore) {
+          if (followUpText) returnToBox(followUpText);
+          return;
+        }
         if (followUpText) {
           setUndone(false);
           if (!live) return;
@@ -1715,6 +1757,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     const generation = initialRequest.captureDraftGeneration();
     const dismissingView = input.type === 'dismiss-preview' ? live.client.getView() : null;
+    const queued = input.type === 'stop' ? live.client.getView().successor?.text ?? null : null;
+    if (input.type === 'stop') {
+      stopCount.current++;
+      const armed = getAskAreaRawState().pendingRequest;
+      if (armed && !isEngineAskAreaRequest(armed.key)) cancelAskAreaPendingRequest(armed.key);
+    }
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
     const result = live.client.dispatch(input);
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
@@ -1725,13 +1773,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       conversation.pending = [];
       conversation.candidate = [];
       conversation.sequence = [];
+      conversation.interrupted = null;
       conversation.draftLook = null;
       setMessages(current => settleAskMessages(current, 'discard'));
     }
     if (input.type === 'stop' && result.code === 'accepted') {
-      conversation.pending = [];
+      settleStoppedRequests(live, queued);
       conversation.draftLook = null;
       live.demonstration.retireStagingForStop();
+    }
+    if (input.type === 'continue' && result.code === 'accepted' && conversation.interrupted) {
+      ({ candidate: conversation.candidate, pending: conversation.pending } = conversation.interrupted);
+      conversation.interrupted = null;
     }
     if (result.code === 'accepted' && input.type === 'continue' && notice?.session === live && sessionRef.current === live) {
       setFailure(current => current === notice ? null : current);
@@ -2375,9 +2428,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const lookName = keepingView.brief?.originalText ?? '';
     const beforeKeep = useEditorStore.getState().document;
     setUndone(false);
+    const stopsBefore = stopCount.current;
     const outcome = await live.keep(review);
-    if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
-    else if (outcome.code === 'committed') {
+    if (outcome.code === 'refused') {
+      // A Keep the person stopped has not failed; Keep is offered again.
+      if (stopCount.current === stopsBefore) setFailure(ASK_REFUSAL_COPY[outcome.reason]);
+    } else if (outcome.code === 'committed') {
       recordAskKeepCommand(outcome.historyCommand);
       rememberKeep(keepingView, beforeKeep);
       if (!mounted.current) return !batch;
