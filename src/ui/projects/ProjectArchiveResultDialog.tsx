@@ -1,7 +1,9 @@
+import { Archive, CircleCheck, TriangleAlert } from 'lucide-react';
 import { useRef } from 'react';
 
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogStatRow } from '@/ui/primitives/dialogParts';
 
 import { archiveCountLabel, archiveResultSummary, type ArchiveResultItem } from './projectArchiveResultModel';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
@@ -39,6 +41,9 @@ export function ProjectArchiveResultDialog({
   const isEmpty = receipt ? receipt.includedCount === 0 : summary.kind === 'empty';
   const shownExcluded = receipt ? receipt.rows.flatMap(row => row.kind === 'excluded' ? [{ title: row.title, reason: row.reason }] : []) : excluded;
   const status = receipt?.requestStatus ?? requestStatus;
+  // Success only for a ready, complete backup: no skipped photos, no rows left out, no failed or uncertain download.
+  const needsAttention = status === 'failed' || status === 'uncertain' || shownExcluded.length > 0
+    || (receipt ? receipt.excludedCount > 0 || !receipt.detailsAvailable : false);
 
   return (
     <Dialog
@@ -47,7 +52,8 @@ export function ProjectArchiveResultDialog({
           ? COPY.emptyDescription
           : projectArchiveCountSummary(archiveCountLabel(includedCount, 'photo'), archiveCountLabel(excluded.length, 'photo'), excluded.length)
       }
-      descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
+      descriptionClassName="text-[12px] leading-5 text-secondary"
+      icon={isEmpty ? Archive : needsAttention ? TriangleAlert : CircleCheck}
       initialFocusRef={cancelRef}
       onOpenChange={onOpenChange}
       open={open}
@@ -55,14 +61,27 @@ export function ProjectArchiveResultDialog({
       showCloseButton={false}
       surfaceWidthClass="w-[min(32rem,calc(100vw-2rem))]"
       title={title}
+      tone={isEmpty ? 'tool' : needsAttention ? 'warn' : 'success'}
     >
-      {receipt ? <div className="mt-3 space-y-2 break-words text-[12px] text-secondary">
-        <p>{receipt.projectName ?? COPY.unavailableName}</p>
-        <p>{receipt.filename} · {projectArchiveByteCount(receipt.byteCount)}</p>
-        <p>{projectArchiveSourceCounts(receipt)}</p>
-        <p>{COPY.scope}</p>
-        {!receipt.detailsAvailable ? <p className="text-primary">{COPY.unavailableDetails}</p> : null}
-        <p>{COPY.prepared}</p>
+      {receipt ? <div className="mt-3 space-y-3 break-words">
+        <DialogStatRow
+          label="Backup totals"
+          stats={[
+            { label: 'Backed up', value: receipt.includedCount.toString() },
+            { label: 'Skipped', value: receipt.excludedCount.toString() },
+            { label: 'Size', value: projectArchiveByteCount(receipt.byteCount) },
+          ]}
+        />
+        <ul aria-label="Backup details" className="space-y-1 px-1 text-[12px] text-secondary">
+          <li className="text-primary">{receipt.projectName ?? COPY.unavailableName}</li>
+          <li>{receipt.filename}</li>
+          <li>{projectArchiveSourceCounts(receipt)}</li>
+          {!receipt.detailsAvailable ? <li className="flex items-start gap-1.5 text-primary"><TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />{COPY.unavailableDetails}</li> : null}
+        </ul>
+        <DialogDetails summary="How it works">
+          <p className="mb-2 leading-5">{COPY.scope}</p>
+          <p className="leading-5">{COPY.prepared}</p>
+        </DialogDetails>
       </div> : null}
       {included.length > 0 ? (
         <section className="mt-3" aria-label={COPY.addedPhotos}>
@@ -79,7 +98,7 @@ export function ProjectArchiveResultDialog({
       ) : null}
       {shownExcluded.length > 0 ? (
         <section className="mt-3" aria-label={COPY.skippedPhotos}>
-          <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Skipped</p>
+          <p className={`${DIALOG_SECTION_LABEL_CLASS} mb-1 flex items-center gap-1.5`}><TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 text-warn" />Skipped</p>
           <ul className="max-h-40 space-y-1.5 overflow-y-auto rounded border border-border bg-panel p-2">
           {shownExcluded.map((item, index) => (
             <li className="rounded bg-input px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>
