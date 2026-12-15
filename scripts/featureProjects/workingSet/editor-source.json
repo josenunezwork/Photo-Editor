@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "53f73b59e94a00448936f9778e2ec4c6db1513f5",
-  "editorRevision": "53f73b59e94a00448936f9778e2ec4c6db1513f5",
+  "qualifiedBase": "ed16a6df7d2bf810ac7e16f2eff541d5f269ed6f",
+  "editorRevision": "ed16a6df7d2bf810ac7e16f2eff541d5f269ed6f",
   "files": [
     {
       "path": "index.html",
@@ -16501,8 +16501,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "05fc7107ad859bfc0f96f81a6c5cc31c4bb03ac46750434c483a1f6ea89a238b",
-      "bytes": 92207
+      "sha256": "a53f570ef5527f6ead86d851eaa8f6e287d2da7854a19db9be3eaaeeee3bf29f",
+      "bytes": 92265
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
