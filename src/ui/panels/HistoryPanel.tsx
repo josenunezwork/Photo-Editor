@@ -235,9 +235,6 @@ export const HISTORY_FIND_ENTRY_THRESHOLD = 12;
 
 const HISTORY_SMALL_ACTION_CLASS =
   'focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95';
-/** Matches `HistoryActionButton`'s refused look: a seat that ignores clicks must not look live. */
-const HISTORY_SMALL_ACTION_REFUSED_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100';
 const HISTORY_MENU_CONTENT_CLASS =
   'z-50 max-w-[min(320px,calc(100vw-24px))] min-w-[200px] rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
 const HISTORY_MENU_ITEM_BASE_CLASS =
