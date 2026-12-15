@@ -768,7 +768,7 @@ type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadow
   readonly background: NonNullable<LocalMethodCandidate['background']>;
 };
 type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'height' | 'rgba' | 'alpha'>
-  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected' | 'bodyAltered'>>
+  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected' | 'bodyAltered' | 'backdropAtEdge'>>
   & { readonly addedShadowAlpha?: Uint8Array | null };
 type RasterInspection = ReturnType<typeof inspectLocalMethodRaster>;
 
@@ -1063,7 +1063,8 @@ function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRas
   }
   for (let i = 0; i < 64; i++) if (tileCounts[i]! >= 12) localMax = Math.max(localMax, Math.sqrt(tileSquares[i]! / tileCounts[i]!));
   values.set('background-evenness', count ? Math.sqrt(square / count) : null);
-  values.set('background-residual', count ? localMax : null);
+  // Old backdrop left in the product's edge counts as background left over, when it would show on the new one.
+  values.set('background-residual', count ? Math.max(localMax, rendered.backdropAtEdge ?? 0) : null);
   return { values, failure, count, localMax };
 }
 
