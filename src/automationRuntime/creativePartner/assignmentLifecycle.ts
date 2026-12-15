@@ -67,7 +67,7 @@ export function assignmentActionAvailabilityV1(state: Omit<AssignmentLifecycleV1
     if (state.disposed) return refused('cancelled');
     if ((id === 'start-taste' || id === 'answer-taste' || id === 'view-taste' || id === 'finish-taste') && !state.tasteAvailable) return refused('unsupported');
     if (id === 'set-involvement' || id === 'dismiss-preview') return { enabled: true };
-    if (id === 'stop') return stopped && !committing ? refused('cancelled') : { enabled: true };
+    if (id === 'stop') return stopped ? refused('cancelled') : { enabled: true };
     if (id === 'reconcile-source') return committing ? refused('busy') : view.publication === 'uncertain'
       ? refused('recovery-required') : view.sourceStatus === 'current' ? refused('stale-source') : { enabled: true };
     if (id === 'accept-demonstration') return busy || committing ? refused('busy')
@@ -75,8 +75,10 @@ export function assignmentActionAvailabilityV1(state: Omit<AssignmentLifecycleV1
     if (unavailable) return refused(unavailable);
     if (id === 'continue') return busy || committing ? refused('busy')
       : view.execution === 'paused' || view.execution === 'stopped' || view.decision?.kind === 'permission' ? { enabled: true } : refused('busy');
-    if (stopped) return refused('cancelled');
+    // Stopping is how a person asks for something else, so new words need no Continue first. They get no permission
+    // from it: Stop revoked the allowance, and the sharing boundary asks again before anything is sent.
     if (id === 'submit' || id === 'steer') return { enabled: true };
+    if (stopped) return refused('cancelled');
     // MAGIC1 L2: like a typed follow-up, a strength change may arrive while a draft renders and
     // supersedes it; it needs an unkept change to scale and never runs during a Keep.
     if (id === 'set-strength') return committing ? refused('busy') : view.strength !== null ? { enabled: true } : refused('needs-target');

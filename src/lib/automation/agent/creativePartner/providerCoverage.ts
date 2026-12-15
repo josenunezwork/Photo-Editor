@@ -10,6 +10,8 @@ export interface CreativePartnerCoverageHostV1 {
   imageIsCurrentAndCovered(image: CreativePartnerProviderImageV1, request: CreativePartnerProviderRequestV1): boolean;
   attemptIsCurrent(attempt: CreativeAssignmentAttemptV1): boolean;
   contextIsCurrent(context: ProjectContextManifestV1 | null): boolean;
+  /** Whether the person's current choice is still the provider and model the agreement names. */
+  recipientIsCurrent(provider: CreativePartnerSharingScopeV1['provider'], model: string): boolean;
 }
 export interface CreativePartnerCoverageReviewV1 { readonly token: object; readonly scope: CreativePartnerSharingScopeV1; }
 /** The exact text and treatments a prepared request may carry, derived from one submitted brief. */
@@ -28,7 +30,7 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
   let ledger: ReturnType<typeof createCreativePartnerProviderLedgerV1> | null = null;
   const leases = new Map<object, { reservation: object; request: CreativePartnerProviderRequestV1; generation: number; controller: AbortController }>();
   const safely = (check: () => boolean) => { try { return check() === true; } catch { return false; } };
-  const scopeCurrent = () => scope !== null && safely(() => host.contextIsCurrent(scope!.context));
+  const scopeCurrent = () => scope !== null && safely(() => host.contextIsCurrent(scope!.context)) && safely(() => host.recipientIsCurrent(scope!.provider, scope!.model));
   const sourceCovered = (source: CreativeAssignmentSourceV1) => scope !== null && safely(() => host.sourceIsCovered(source, scope!.sources));
   const attemptCurrent = (attempt: CreativeAssignmentAttemptV1) => scope !== null && attempt.assignmentId === scope.assignmentId && attempt.sessionId === scope.sessionId
     && sourceCovered(attempt.source) && safely(() => host.attemptIsCurrent(attempt));
@@ -61,10 +63,10 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
      * approving it had already spent a request. Both ceilings are asked here.
      */
     admit(attempt, stage) {
+      // Read before permission: a review only renews permission, never the requests, drafts or time already used.
+      if (stage === 'propose' && ledger && !ledger.couldFundProposal()) return { code: 'refused', reason: 'allowance-exhausted' };
       if (!current()) return { code: 'refused', reason: 'permission-required' };
       if (!attemptCurrent(attempt)) return { code: 'refused', reason: 'stale-attempt' };
-      const accounting = ledger!.getSnapshot();
-      if (stage === 'propose' && accounting.modelAttemptsSpent >= accounting.modelAttemptsLimit) return { code: 'refused', reason: 'allowance-exhausted' };
       return ledger!.canRequest(stage === 'propose' ? 'proposal' : 'review') ? { code: 'admitted' } : { code: 'refused', reason: 'allowance-exhausted' };
     },
     revoke() { live = false; invalidateHandles(); ledger?.stop(); },
