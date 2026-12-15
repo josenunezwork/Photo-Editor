@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2fd0b01f1deac1cd6d8c5025da909ae663d9dd09",
-  "editorRevision": "2fd0b01f1deac1cd6d8c5025da909ae663d9dd09",
+  "qualifiedBase": "6ab88172c4bc4be8659f1161f5b82959b7393f23",
+  "editorRevision": "6ab88172c4bc4be8659f1161f5b82959b7393f23",
   "files": [
     {
       "path": "index.html",
@@ -10521,8 +10521,8 @@
     },
     {
       "path": "src/lib/selection/refinementMask.ts",
-      "sha256": "ce29a33cd31bdfa468edd5087a244040677f8a86dce6418bbbd15818108861e7",
-      "bytes": 3918
+      "sha256": "8e33516b5428061a926fc933e3e5e8bbc864a261b1e1f583f8de41794c21a45c",
+      "bytes": 4312
     },
     {
       "path": "src/lib/selection/samSelectionEntryCopy.ts",
@@ -16901,8 +16901,8 @@
     },
     {
       "path": "src/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewCopy.ts",
-      "sha256": "c15a398357bccd8fc52b8438ec888dd632f91c78b2989b3caacc75cdb4e51c09",
-      "bytes": 3786
+      "sha256": "42787261e2ecbb21226fca2b7ba8078acf447539f9a6f6189e9dec669a924220",
+      "bytes": 3798
     },
     {
       "path": "src/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewModel.ts",
