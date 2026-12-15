@@ -305,7 +305,7 @@ describe('GeneralImageLayerProgramPanel review states for a shown draft', () => 
 
   it('an unfinished review marks only the steps it did not cover as Not checked', () => {
     const two = sampleProgram;
-    const measured: Doubt = { layerId: 'l-badge', primitive: 'seam', about: 'what', from: 'measured', gating: false, note: 'Edge halo.' };
+    const measured: Doubt = { layerId: 'l-badge', primitive: 'seam', about: 'what', from: 'measured', gating: false, box: { left: 1000, top: 1000, right: 2000, bottom: 2000 }, note: 'Edge halo.' };
     render(<GeneralImageLayerProgramPanel program={two} verdict={{ state: 'look', doubts: [measured], reviewIncomplete: true }} hasDraft />);
     const rows = [...document.querySelectorAll('[data-general-image-intent-id]')];
     expect(rows[0]!.getAttribute('data-general-image-intent-status')).toBe('look');
