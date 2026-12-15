@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Doubt, LayerProgram, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
+import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { GENERAL_IMAGE_CHECK_BUDGET_COPY as CHECK_COPY } from './generalImagePlainNotes';
 
 afterEach(cleanup);
@@ -319,5 +320,60 @@ describe('GeneralImageLayerProgramPanel review states for a shown draft', () => 
     const rows = [...document.querySelectorAll('[data-general-image-intent-id]')];
     expect(rows[0]!.getAttribute('data-general-image-intent-status')).toBe('cannot-meet');
     expect(rows[1]!.getAttribute('data-general-image-intent-status')).toBe('unchecked');
+  });
+
+  it.each([
+    ['explicit checking=false (terminal or awaiting-keep with no critic)', false],
+    ['omitted checking prop', undefined],
+  ])('on-device draft with no verdict and no review running (%s): header reads Done · not checked, never Checking', (_name, checking) => {
+    const { container } = render(
+      <GeneralImageLayerProgramPanel program={oneStep} verdict={null} checking={checking} hasDraft />,
+    );
+    expect(container.querySelector('[data-general-image-verdict-badge="unchecked"]')?.textContent).toBe('Done · not checked');
+    expect(container.querySelector('[data-general-image-verdict-state]')?.getAttribute('data-general-image-verdict-state')).toBe('unchecked');
+    expect(screen.queryByText(COPY.verdictChecking)).toBeNull();
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('unchecked');
+    expect(status().textContent).toContain(FAILURE_COPY.notChecked);
+  });
+
+  it('no draft, no verdict, and no review running: drops the activity badge instead of claiming Checking or Done', () => {
+    const { container } = render(
+      <GeneralImageLayerProgramPanel program={oneStep} verdict={null} checking={false} hasDraft={false} />,
+    );
+    expect(container.querySelector('[data-general-image-verdict-badge]')).toBeNull();
+    expect(container.querySelector('[data-general-image-verdict-state]')?.getAttribute('data-general-image-verdict-state')).toBe('pending');
+    expect(screen.queryByText(COPY.verdictChecking)).toBeNull();
+    expect(screen.queryByText('Done · not checked')).toBeNull();
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('pending');
+  });
+
+  it('clean verdict marked reviewIncomplete never claims Ready to keep or Checking', () => {
+    const { container } = render(
+      <GeneralImageLayerProgramPanel program={oneStep} verdict={{ state: 'clean', doubts: [], reviewIncomplete: true }} checking={false} hasDraft />,
+    );
+    expect(container.querySelector('[data-general-image-verdict-badge="unchecked"]')?.textContent).toBe('Done · not checked');
+    expect(screen.queryByText(COPY.verdictClean)).toBeNull();
+    expect(screen.queryByText(COPY.verdictChecking)).toBeNull();
+  });
+
+  it.each([
+    ['hasDraft=true', true],
+    ['hasDraft=false', false],
+  ])('clean reviewIncomplete verdict with measured productConcerns keeps the Have a look before keeping warning badge (%s)', (_label, hasDraft) => {
+    const concern = 'Measured a change in hardware tint.';
+    const { container } = render(
+      <GeneralImageLayerProgramPanel
+        program={oneStep}
+        verdict={{ state: 'clean', doubts: [], reviewIncomplete: true, productConcerns: [concern] }}
+        checking={false}
+        hasDraft={hasDraft}
+      />,
+    );
+    expect(screen.getByText(concern)).toBeTruthy();
+    expect(screen.getByText(COPY.verdictLook)).toBeTruthy();
+    const badge = container.querySelector('[data-general-image-verdict-badge]');
+    expect(badge?.getAttribute('data-general-image-verdict-badge')).toBe('clean');
+    expect(badge?.className).toContain('text-warn');
+    expect(screen.queryByText('Done · not checked')).toBeNull();
   });
 });
