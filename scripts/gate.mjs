@@ -461,6 +461,7 @@ export const UNIT_GUARDS = [
   ['scripts/source-closure.test.ts', 'Verify every hand-kept source-closure list covers its real runtime import graph.'],
   ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
   ['src/state/editorStore.publicSurface.test.ts', 'Protect editor store public action and state surface.'],
+  ['src/ui/displayNumber.contract.test.ts', 'Protect display number formatting and irregular countNoun plurals across UI and shell source.'],
 ];
 
 // Broad patches use the complete corpus before paying dependency-discovery cost.
