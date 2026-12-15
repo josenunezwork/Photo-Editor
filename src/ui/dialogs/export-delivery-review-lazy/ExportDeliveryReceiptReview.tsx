@@ -1,62 +1,127 @@
-import { CircleHelp, Download, Minus } from 'lucide-react';
+import { Check, Minus, TriangleAlert, X } from 'lucide-react';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { ExportDeliveryReceiptReviewProps } from '@/ui/dialogs/ExportDeliveryReceiptOwner';
+import type { ExportDeliveryReceiptFile } from '@/ui/dialogs/exportDeliveryReceiptModel';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
+import { IconButton } from '@/ui/primitives/IconButton';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, type DialogFact } from '@/ui/primitives/dialogParts';
 import {
   EXPORT_DELIVERY_RECEIPT_COPY as COPY, exportReceiptByteLimit, exportReceiptFileCount,
-  exportReceiptFileSettings, exportReceiptOutcome, exportReceiptScope, exportReceiptSource,
+  exportReceiptFileSettings, exportReceiptFileValue, exportReceiptMoreFiles, exportReceiptOutcome,
+  exportReceiptScope, exportReceiptSource,
 } from './exportDeliveryReceiptCopy';
+
+function fileStatusText(status: ExportDeliveryReceiptFile['status']): string {
+  if (status === 'download-requested') return COPY.requested;
+  if (status === 'request-unconfirmed') return COPY.unconfirmed;
+  return COPY.notRequested;
+}
+
+function fileToFact(file: ExportDeliveryReceiptFile): DialogFact {
+  if (file.status === 'download-requested') {
+    return { glyph: Check, label: file.fileName, tone: 'success', value: exportReceiptFileValue(file) };
+  }
+  if (file.status === 'request-unconfirmed') {
+    return { glyph: TriangleAlert, label: file.fileName, tone: 'warn', value: exportReceiptFileValue(file) };
+  }
+  return {
+    glyph: Minus,
+    label: file.fileName,
+    tone: file.reason ? 'danger' : 'muted',
+    value: exportReceiptFileValue(file),
+  };
+}
 
 /** In-place metadata inspection receives no live record or delivery callback. */
 export function ExportDeliveryReceiptReview({ receipt, onReturn }: ExportDeliveryReceiptReviewProps) {
   const details = receipt.details;
-  return <section id="export-delivery-receipt-review" aria-label={COPY.title}
-    className="space-y-3 rounded border border-accent-muted bg-input p-3 text-[11px] leading-4">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h4 className="font-semibold text-primary">{COPY.title}</h4>
-      <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-        onClick={(event) => onReturn(event.currentTarget)} type="button">{COPY.close}</button>
+  const notableFiles = details
+    ? details.files.filter((file) => Boolean(file.reason || file.omitted || file.earlierUnconfirmed || file.sourceChanged))
+    : [];
+
+  return <section
+    aria-label={COPY.title}
+    className="space-y-3 border-t border-hairline pt-3 text-[12px] leading-5"
+    id="export-delivery-receipt-review"
+  >
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <h4 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.title}</h4>
+        {details ? <span className="truncate text-[11px] text-muted">{exportReceiptScope(details.scope)}</span> : null}
+      </div>
+      <IconButton label={COPY.close} onClick={(event) => onReturn(event.currentTarget)} size="sm">
+        <X aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
+      </IconButton>
     </div>
-    <p className="text-primary">{exportReceiptOutcome(receipt.outcome)}</p>
-    <p className="text-secondary">{COPY.plan}</p>
-    <p className="text-secondary">{COPY.handoff}</p>
-    <p className="text-secondary">{COPY.names}</p>
+
     {details ? <>
-      <dl className="space-y-1 break-words text-secondary">
-        <div><dt className="font-medium text-primary">{COPY.source}</dt><dd>{exportReceiptSource(details.source)}</dd></div>
-        <div><dt>{COPY.sourceId}</dt><dd className="break-all">{details.source.documentId}</dd></div>
-        {details.source.activeLayerId ? <div><dt>{COPY.layerId}</dt><dd className="break-all">{details.source.activeLayerId}</dd></div> : null}
-        <div><dt>{COPY.scope}</dt><dd>{exportReceiptScope(details.scope)}</dd></div>
-      </dl>
-      <p className="text-secondary">{exportReceiptFileCount(receipt.counts.total, details.queuedCount)}</p>
-      <ol className="space-y-2">
-        {details.files.map((file, index) => <li key={index} className="space-y-1 rounded border border-border bg-panel p-2">
-          <dl className="space-y-1 text-secondary">
-            <div><dt className="font-medium text-primary">{COPY.returnedName}</dt><dd className="break-all">{file.fileName}</dd></div>
-            <div><dt>{COPY.plannedName}</dt><dd className="break-all">{file.plannedFileName}</dd></div>
-            <div><dt>{COPY.dimensions}</dt><dd>{dimensionText(file.width, file.height)}</dd></div>
-            <div><dt>{COPY.settings}</dt><dd className="break-words">{exportReceiptFileSettings(file)}</dd></div>
+      <DialogChecklist
+        facts={details.files.map(fileToFact)}
+        label={COPY.filesLabel}
+        moreLabel={exportReceiptMoreFiles}
+      />
+      {notableFiles.length > 0 ? <ul aria-label={COPY.notesLabel} className="space-y-1.5">
+        {notableFiles.map((file, index) => (
+          <li
+            className="space-y-0.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary"
+            key={`${file.fileName}-${index.toString()}`}
+          >
+            <p className="break-all font-medium">{file.fileName}</p>
+            {file.reason ? <p className="break-words">{file.reason}</p> : null}
+            {file.omitted ? <p className="text-secondary">{COPY.omitted}</p> : null}
+            {file.earlierUnconfirmed ? <p className="text-secondary">{COPY.earlier}</p> : null}
+            {file.sourceChanged ? <p className="text-secondary">{COPY.sourceChanged}</p> : null}
+          </li>
+        ))}
+      </ul> : null}
+    </> : <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary">
+      {receipt.detailsUnavailable === 'oversized'
+        ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.oversized
+        : EXPORT_DELIVERY_RECEIPT_OWNER_COPY.unavailable}
+    </p>}
+
+    {/* Internal IDs, revision numbers, and browser-download caveats stay tucked out of the main view. */}
+    <DialogDetails summary={COPY.supportDetails}>
+      <div className="space-y-3 rounded-floating bg-control-fill p-3 text-[11px] leading-4 text-secondary">
+        <div className="space-y-1.5">
+          <p className="font-medium text-primary">{exportReceiptOutcome(receipt.outcome)}</p>
+          <p>{COPY.plan}</p>
+          <p>{COPY.handoff}</p>
+          <p>{COPY.names}</p>
+        </div>
+        {details ? <>
+          <dl className="space-y-1.5 border-t border-hairline pt-2.5 break-words">
+            <div><dt className="font-medium text-primary">{COPY.source}</dt><dd>{exportReceiptSource(details.source)}</dd></div>
+            <div><dt className="font-medium text-primary">{COPY.scope}</dt><dd>{exportReceiptScope(details.scope)}</dd></div>
+            <div><dt className="font-medium text-primary">{COPY.sourceId}</dt><dd className="break-all font-mono">{details.source.documentId}</dd></div>
+            {details.source.activeLayerId ? (
+              <div><dt className="font-medium text-primary">{COPY.layerId}</dt><dd className="break-all font-mono">{details.source.activeLayerId}</dd></div>
+            ) : null}
           </dl>
-          <p className="text-secondary">{exportReceiptByteLimit(file.maxBytes)}</p>
-          <p className="flex items-center gap-1 font-medium text-primary">
-            {file.status === 'download-requested' ? <Download aria-hidden="true" className="size-3" />
-              : file.status === 'request-unconfirmed' ? <CircleHelp aria-hidden="true" className="size-3" /> : <Minus aria-hidden="true" className="size-3" />}
-            {file.status === 'download-requested' ? COPY.requested
-              : file.status === 'request-unconfirmed' ? COPY.unconfirmed : COPY.notRequested}</p>
-          {file.omitted ? <p className="text-secondary">{COPY.omitted}</p> : null}
-          {file.earlierUnconfirmed ? <p className="text-secondary">{COPY.earlier}</p> : null}
-          {file.reason ? <p className="break-words text-primary">{file.reason}</p> : null}
-          {file.sourceChanged ? <p className="text-secondary">{COPY.sourceChanged}</p> : null}
-          {file.metadata ? <div className="space-y-1 break-words text-secondary">
-            <h5 className="font-medium text-primary">{COPY.metadata}</h5>
-            <dl className="space-y-1">
-              {(['author', 'copyright', 'description'] as const).map((field) => file.metadata?.[field]
-                ? <div key={field}><dt>{COPY[field]}</dt><dd className="whitespace-pre-wrap">{file.metadata[field]}</dd></div> : null)}
-            </dl>
-          </div> : <p className="text-secondary">{COPY.noMetadata}</p>}
-        </li>)}
-      </ol>
-    </> : <p className="text-primary">{receipt.detailsUnavailable === 'oversized'
-      ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.oversized : EXPORT_DELIVERY_RECEIPT_OWNER_COPY.unavailable}</p>}
+          <p>{exportReceiptFileCount(receipt.counts.total, details.queuedCount)}</p>
+          <ol className="divide-y divide-hairline border-t border-hairline">
+            {details.files.map((file, index) => (
+              <li className="space-y-1 py-2.5 first:pt-2.5 last:pb-0" key={`${file.fileName}-${index.toString()}`}>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="break-all font-medium text-primary">{file.fileName}</span>
+                  <span className="shrink-0 text-secondary">{fileStatusText(file.status)}</span>
+                </div>
+                {file.plannedFileName !== file.fileName ? (
+                  <p className="break-all">{COPY.plannedName}: {file.plannedFileName}</p>
+                ) : null}
+                <p className="tabular-nums">{COPY.dimensions}: {dimensionText(file.width, file.height)}</p>
+                <p className="break-words">{COPY.settings}: {exportReceiptFileSettings(file)}</p>
+                <p>{exportReceiptByteLimit(file.maxBytes)}</p>
+                {file.metadata ? <dl className="space-y-0.5 pt-0.5 break-words">
+                  <dt className="font-medium text-primary">{COPY.metadata}</dt>
+                  {(['author', 'copyright', 'description'] as const).map((field) => file.metadata?.[field]
+                    ? <dd className="whitespace-pre-wrap" key={field}>{COPY[field]}: {file.metadata[field]}</dd> : null)}
+                </dl> : <p>{COPY.noMetadata}</p>}
+              </li>
+            ))}
+          </ol>
+        </> : null}
+      </div>
+    </DialogDetails>
   </section>;
 }

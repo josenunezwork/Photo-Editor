@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ExportDeliveryReceipt, ExportDeliveryReceiptFile } from '@/ui/dialogs/exportDeliveryReceiptModel';
-import { exportReceiptFileSettings, exportReceiptSource } from './exportDeliveryReceiptCopy';
+import {
+  exportReceiptFileSettings,
+  exportReceiptFileValue,
+  exportReceiptMoreFiles,
+  exportReceiptSource,
+} from './exportDeliveryReceiptCopy';
 
 type ReceiptSource = NonNullable<ExportDeliveryReceipt['details']>['source'];
 
@@ -61,5 +66,19 @@ describe('export delivery receipt copy units', () => {
     expect(nearWhole).not.toContain('72.009');
 
     expect(exportReceiptSource(makeSource({ documentDpi: 72.4 }))).toContain('72.4 dpi');
+  });
+
+  it('formats compact checklist values and overflow file counts', () => {
+    expect(exportReceiptFileValue(makeFile({ width: 960, height: 720, format: 'jpeg', quality: 0.82 }))).toBe(
+      '960 × 720 · JPEG 82%',
+    );
+    expect(exportReceiptFileValue(makeFile({ width: 1200, height: 800, format: 'png', quality: undefined }))).toBe(
+      '1,200 × 800 · PNG',
+    );
+    expect(exportReceiptFileValue(makeFile({ width: 800, height: 600, format: 'webp', quality: 0.8 }))).toBe(
+      '800 × 600 · WebP 80%',
+    );
+    expect(exportReceiptMoreFiles(1)).toBe('1 more file');
+    expect(exportReceiptMoreFiles(3)).toBe('3 more files');
   });
 });

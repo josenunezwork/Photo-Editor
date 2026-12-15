@@ -3,9 +3,12 @@ import { countNoun, dimensionText, percentText } from '@/lib/shell/copyFormat';
 import type { ExportDeliveryReceipt, ExportDeliveryReceiptFile } from '@/ui/dialogs/exportDeliveryReceiptModel';
 
 export const EXPORT_DELIVERY_RECEIPT_COPY = {
-  title: 'Last Export',
+  title: 'File details',
   close: 'Close',
-  plan: 'This shows the last export, file by file. You can’t retry or export from here.',
+  filesLabel: 'Exported files',
+  notesLabel: 'Export notes',
+  supportDetails: 'Details for support',
+  plan: 'Read-only record of the last export. You can’t retry or export from here.',
   handoff: '“Sent to Downloads” means the browser was asked to download the file. Check your Downloads folder to be sure. A file marked “Not sure it downloaded” may still have downloaded.',
   names: 'File names show what the browser saved when known, otherwise the planned name.',
   source: 'Source',
@@ -47,6 +50,12 @@ export const exportReceiptFileSettings = (file: ExportDeliveryReceiptFile) =>
   (file.format === 'webp' ? 'WebP' : file.format.toUpperCase()) + ' · ' + file.bitDepth.toString() + '-bit'
     + ' · Background: ' + file.background + (file.quality === undefined ? '' : ' · Quality: ' + Math.round(file.quality * 100).toString() + '%')
     + ' · Scale: ' + percentText(file.scale, 2) + (file.suffix ? ' · Suffix: “' + file.suffix + '”' : '');
+export const exportReceiptFileValue = (file: ExportDeliveryReceiptFile) => {
+  const format = file.format === 'webp' ? 'WebP' : file.format.toUpperCase();
+  const quality = file.quality === undefined ? '' : ' ' + Math.round(file.quality * 100).toString() + '%';
+  return file.width.toLocaleString('en-US') + ' × ' + file.height.toLocaleString('en-US') + ' · ' + format + quality;
+};
+export const exportReceiptMoreFiles = (count: number) => countNoun(count, 'more file');
 export const exportReceiptByteLimit = (maximum: number | undefined) => maximum === undefined
   ? EXPORT_DELIVERY_RECEIPT_COPY.noLimit : 'Files up to ' + countNoun(maximum, 'byte');
 export const exportReceiptFileCount = (total: number, queued: number) =>
