@@ -1234,6 +1234,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                 <button
                   aria-label={HISTORY_MORE_ACTIONS_LABEL}
                   className={HISTORY_SMALL_ACTION_CLASS}
+                  onKeyDown={imeSafeActivation}
                   ref={historyMoreTriggerRef}
                   type="button"
                 >
@@ -1271,6 +1272,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                     ? dropdownItemDisabledMeta(RECIPE_RECORDER_LABEL, true, recipeRecorderTooltip).ariaLabel
                     : RECIPE_RECORDER_LABEL}
                   className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, recipeRecorderDisabled && 'cursor-not-allowed')}
+                  onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (recipeRecorderDisabled) {
                       event.preventDefault();
@@ -1286,6 +1288,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                   aria-disabled={copySummaryDisabled || undefined}
                   aria-label={copyMeta.ariaLabel}
                   className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, copySummaryDisabled && 'cursor-not-allowed')}
+                  onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (copySummaryDisabled) {
                       event.preventDefault();
@@ -1300,6 +1303,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                   aria-disabled={clearDisabled || undefined}
                   aria-label={clearMeta.ariaLabel}
                   className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, clearDisabled && 'cursor-not-allowed')}
+                  onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (clearDisabled) {
                       event.preventDefault();
@@ -1801,6 +1805,9 @@ export function HistoryBookmarkRow({
               // panel and without Radix pulling focus back onto the trigger over a focused row.
               event.preventDefault();
               if (pending === 'reveal') {
+                // Restore focus to the trigger first so a refused reveal leaves focus on the trigger
+                // rather than document.body; a successful reveal moves focus onto the timeline row.
+                trigger.focus({ preventScroll: true });
                 onReveal(bookmark, trigger);
                 return;
               }
@@ -1840,6 +1847,7 @@ export function HistoryBookmarkRow({
             <DropdownMenu.Item
               aria-label={historyBookmarkRenameLabel(bookmark.name)}
               className={HISTORY_MENU_ITEM_CLASS}
+              onKeyDown={imeSafeActivation}
               onSelect={() => { pendingActionRef.current = 'rename'; }}
             >
               <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
@@ -1849,6 +1857,7 @@ export function HistoryBookmarkRow({
             <DropdownMenu.Item
               aria-label={historyBookmarkDeleteLabel(bookmark.name)}
               className={clsx(HISTORY_MENU_ITEM_BASE_CLASS, 'text-danger data-[highlighted]:bg-danger-surface data-[highlighted]:text-primary')}
+              onKeyDown={imeSafeActivation}
               onSelect={() => { pendingActionRef.current = 'delete'; }}
             >
               <Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />

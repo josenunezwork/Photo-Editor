@@ -74,6 +74,7 @@ describe('HistoryBookmarkRow keeps every action on one line without crushing the
 
     await user.click(reveal);
     expect(handlers.onReveal).toHaveBeenCalledWith(bookmark, more);
+    expect(document.activeElement).toBe(more);
 
     await user.click(more);
     await user.click(await screen.findByRole('menuitem', { name: historyBookmarkReturnReviewLabel('Sky tone') }));
@@ -88,23 +89,34 @@ describe('HistoryBookmarkRow keeps every action on one line without crushing the
     expect(handlers.onDelete).toHaveBeenCalledWith(bookmark);
   });
 
-  it('keeps the IME guard on the actions trigger and reveal/review menu items', async () => {
+  it('keeps the IME guard on the actions trigger and every bookmark menu item', async () => {
     const handlers = renderBookmarkRow();
     const more = screen.getByRole('button', { name: 'More actions for bookmark Sky tone' });
-    // Composing Enter must not open the actions menu.
+    // Composing Enter or Space must not open the actions menu.
     expect(fireEvent.keyDown(more, { key: 'Enter', keyCode: 229 })).toBe(false);
+    expect(fireEvent.keyDown(more, { key: ' ', keyCode: 229 })).toBe(false);
     expect(more.getAttribute('aria-expanded')).toBe('false');
     // Plain Enter opens the menu (Radix consumes Enter via preventDefault).
     fireEvent.keyDown(more, { key: 'Enter', keyCode: 13 });
     expect(more.getAttribute('aria-expanded')).toBe('true');
 
-    for (const name of [historySnapshotRevealLabel('Sky tone'), historyBookmarkReturnReviewLabel('Sky tone')]) {
+    for (const name of [
+      historySnapshotRevealLabel('Sky tone'),
+      historyBookmarkReturnReviewLabel('Sky tone'),
+      historyBookmarkRenameLabel('Sky tone'),
+      historyBookmarkDeleteLabel('Sky tone'),
+    ]) {
       const item = await screen.findByRole('menuitem', { name });
-      const composing = fireEvent.keyDown(item, { key: 'Enter', keyCode: 229 });
-      expect(composing, name).toBe(false);
+      item.focus();
+      expect(fireEvent.keyDown(item, { key: 'Enter', keyCode: 229 }), `${name} Enter`).toBe(false);
+      expect(more.getAttribute('aria-expanded'), `${name} stays open after composing Enter`).toBe('true');
+      expect(fireEvent.keyDown(item, { key: ' ', keyCode: 229 }), `${name} Space`).toBe(false);
+      expect(more.getAttribute('aria-expanded'), `${name} stays open after composing Space`).toBe('true');
     }
     expect(handlers.onReveal).not.toHaveBeenCalled();
     expect(handlers.onReview).not.toHaveBeenCalled();
+    expect(handlers.onRename).not.toHaveBeenCalled();
+    expect(handlers.onDelete).not.toHaveBeenCalled();
   });
 });
 
