@@ -92,7 +92,7 @@ import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarC
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1534,7 +1534,7 @@ function GradientRampEditor({
                     min={0}
                     onClamp={(typed, committed) => setOpacityNotice({ id: stop.id, text: clampNoticeText(toolOptionsBarCopy.gradientStopOpacity(index + 1), typed, committed, '%') })}
                     onCommit={(opacity) => { setOpacityNotice(null); updateStop(stop.id, { opacity: opacity / 100 }); }}
-                    value={stop.opacity * 100}
+                    value={roundForDisplay(stop.opacity * 100, 1)}
                   />
                   <span aria-hidden="true">%</span>
                 </div>
