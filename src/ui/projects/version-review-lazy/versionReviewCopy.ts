@@ -21,6 +21,7 @@ export const VERSION_REVIEW_COPY = {
   sideBySide: 'Side by Side',
   split: 'Split',
   zoomGroupLabel: 'Comparison zoom controls',
+  zoomHelpLabel: 'Zoom and pan help',
   fit: 'Fit',
   halfSize: '50%',
   actualSize: '100%',

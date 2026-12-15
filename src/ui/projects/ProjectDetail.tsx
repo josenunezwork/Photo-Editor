@@ -104,7 +104,7 @@ import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
 
 import { addCurrentDocument } from './addCurrentDocument';
@@ -787,6 +787,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     restore: (resolved, target) => beginRestoreVersion(resolved.ref, resolved.version, resolved.description, target),
   });
   const VersionReviewBody = versionReview.view?.Body;
+  const [versionReviewFooterHost, setVersionReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
@@ -3764,14 +3765,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         />
       ) : null}
 
-      {versionReview.view ? <Dialog description={PROJECT_VERSION_REVIEW_COPY.description}
+      {versionReview.view ? <Dialog icon={History}
         footer={
-          <button className={'focus-ring rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
-            onClick={versionReview.close} ref={versionReview.closeRef} type="button">{PROJECT_VERSION_REVIEW_COPY.close}</button>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <button className={DIALOG_CANCEL_BUTTON_CLASS}
+              onClick={versionReview.close} ref={versionReview.closeRef} type="button">{PROJECT_VERSION_REVIEW_COPY.close}</button>
+            <div className="flex flex-wrap items-center gap-2" data-version-review-footer-actions="true" ref={setVersionReviewFooterHost} />
+          </div>
         }
         initialFocusRef={versionReview.closeRef} onOpenChange={open => { if (!open) versionReview.close(); }} open
+        subtitle={PROJECT_VERSION_REVIEW_COPY.subtitle}
         surfaceWidthClass="w-[min(1380px,calc(100vw-2rem))]" title={PROJECT_VERSION_REVIEW_COPY.title}>
         {VersionReviewBody ? <VersionReviewBody target={versionReview.view.target} current={versionReview.view.current}
+          footerHost={versionReviewFooterHost}
           prepare={versionReview.view.prepare} openCopy={versionReview.view.openCopy} restore={versionReview.view.restore} />
           : <p className="mt-3 text-[12px] leading-5 text-secondary" role={versionReview.view.failed ? 'alert' : 'status'}>
             {versionReview.view.failed ? PROJECT_VERSION_REVIEW_COPY.unavailable : PROJECT_VERSION_REVIEW_COPY.loading}
