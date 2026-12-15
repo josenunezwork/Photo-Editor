@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "da7f72c49f9a30c31db1b26b64d3545a6a3fa006",
-  "editorRevision": "da7f72c49f9a30c31db1b26b64d3545a6a3fa006",
+  "qualifiedBase": "7f8235334cf2c36510171538487f89e3d2b6fc2c",
+  "editorRevision": "7f8235334cf2c36510171538487f89e3d2b6fc2c",
   "files": [
     {
       "path": "index.html",
@@ -16751,13 +16751,13 @@
     },
     {
       "path": "src/ui/panels/effect-color-review-lazy/EffectColorReview.tsx",
-      "sha256": "ecbbcdde007ae2a7eb2485f59a810e499dfb5ab6e69e0de5a2692092733e9f1e",
-      "bytes": 13529
+      "sha256": "c0e5c80817e952b5516f02d80dee71b593489924a74231bb62a7e66bc0a83dc1",
+      "bytes": 14334
     },
     {
       "path": "src/ui/panels/effect-color-review-lazy/effectColorReviewCopy.ts",
-      "sha256": "8560c8ac905642404ea4d354d81596b829de9d1f4278f8942858558c87f44a11",
-      "bytes": 1199
+      "sha256": "c8aebe276bb6cf1be0a96320c3c88d934cc80161438fac7f895e24073ddf150f",
+      "bytes": 1209
     },
     {
       "path": "src/ui/panels/effect-color-review-lazy/effectColorReviewModel.ts",
