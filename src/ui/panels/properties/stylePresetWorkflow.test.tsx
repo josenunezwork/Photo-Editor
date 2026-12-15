@@ -269,7 +269,7 @@ it('shows why Save is unavailable when the name is empty, and Save does nothing'
   const reason = screen.getByText('Name the preset to save it.');
   expect(submit.getAttribute('aria-disabled')).toBe('true');
   expect(submit.getAttribute('aria-describedby')).toBe(reason.id);
-  fireEvent.submit(submit.closest('form')!); expect(onSave).not.toHaveBeenCalled();
+  fireEvent.submit(document.querySelector('form')!); expect(onSave).not.toHaveBeenCalled();
   view.rerender(<TooltipProvider><LayerStylePresetWorkspace {...actions} review={{ ...empty, name: 'Glow' }} paramLabel={(_type, name) => name} /></TooltipProvider>);
   expect(screen.queryByText('Name the preset to save it.')).toBeNull();
   expect(screen.getByRole('button', { name: STYLE_PRESET_COPY.save }).hasAttribute('aria-describedby')).toBe(false);

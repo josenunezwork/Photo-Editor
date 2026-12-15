@@ -27,7 +27,7 @@ describe('Save Look copy', () => {
     const reason = screen.getByText('Name the Look to save it.');
     expect(submit.getAttribute('aria-disabled')).toBe('true');
     expect(submit.getAttribute('aria-describedby')).toBe(reason.id);
-    fireEvent.submit(submit.closest('form')!);
+    fireEvent.submit(document.querySelector('form')!);
     expect(onSave).not.toHaveBeenCalled();
   });
 });
