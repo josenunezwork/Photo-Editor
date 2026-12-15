@@ -1,5 +1,5 @@
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import { formatBytes } from '@/lib/dimensions';
+import { formatBytes } from '@/lib/document/documentStats';
 
 export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
   title: 'Photographic Merge',
