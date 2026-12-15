@@ -25,6 +25,7 @@ import {
   exportTargetDimensions,
   exportTargetValidationError,
   formatExportBytes,
+  MAX_EXPORT_SQUARE_EDGE,
   type ExportPreviewBackdrop,
   type ExportSizeTarget,
 } from '@/lib/export/workspace';
@@ -35,7 +36,9 @@ import {
 } from '@/ui/dialogs/exportDeepColorCopy';
 import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SIZE_LABEL, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
-import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
@@ -247,6 +250,8 @@ export function ExportDialog({
   const [quickPresetId, setQuickPresetId] = useState('');
   const [presetSaveNotice, setPresetSaveNotice] = useState('');
   const [squareSize, setSquareSize] = useState<number | undefined>();
+  const [squareNotice, setSquareNotice] = useState<string | null>(null);
+  const sizeGuard = useDraftSubmitGuard();
   const [samplePreview, setSamplePreview] = useState<string | null>(null);
   const pixelsCacheRef = useRef<{ key: string; pixels: PixelBuffer } | null>(null);
   const sampleCacheRef = useRef<{ key: string; sample: import('@/lib/export/previewEstimate').ExportPreviewSample } | null>(null);
@@ -1496,8 +1501,8 @@ export function ExportDialog({
     background: exportBackground, deepColor, metadata: deliveryMetadataSupported && hasMetadata,
   }) : '';
   // The reason Export is refused, in the footer beside it unless the panel that owns it already says it.
-  const footerReason = exporting || partialBatch || primaryDisabledReason === sourceReason || primaryDisabledReason === displayedQueueError
-    ? null : primaryDisabledReason;
+  const footerReason = sizeGuard.notice ?? (exporting || partialBatch || primaryDisabledReason === sourceReason
+    || primaryDisabledReason === displayedQueueError ? null : primaryDisabledReason);
   // A remembered scope that fell back is said in both forms; only the full form shows the scope choice.
   const scopeNotice = scopeFallbackNotice ? (
     <div
@@ -1788,18 +1793,20 @@ export function ExportDialog({
                 </div> : null}
                 {scopeNotice}
 
-                {squareSize !== undefined ? <label className="block text-[11px] text-secondary">
-                  {EXPORT_FLOW_COPY.square}
-                  <input aria-label={EXPORT_FLOW_COPY.square} type="number" min={1} max={32768} value={squareSize}
-                    className="focus-ring ml-2 h-8 w-24 rounded border border-border bg-input px-2 text-primary"
-                    onChange={event => {
-                      const edge = Number(event.currentTarget.value);
-                      if (!Number.isSafeInteger(edge) || edge < 1 || edge > 32768) return;
-                      setSquareSize(edge);
-                      setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
-                    }} />
+                {squareSize !== undefined ? <div className="text-[11px] text-secondary">
+                  <div className="w-44">
+                    <DraftNumberInput label={EXPORT_FLOW_COPY.square} max={MAX_EXPORT_SQUARE_EDGE} min={1} step={1} value={squareSize}
+                      onClamp={(typed, committed) => setSquareNotice(clampNoticeText(EXPORT_FLOW_COPY.square, typed, committed, 'px'))}
+                      onCommit={(value) => {
+                        const edge = Math.round(value);
+                        setSquareNotice(null);
+                        setSquareSize(edge);
+                        setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
+                      }} />
+                  </div>
+                  <ClampNotice text={squareNotice} />
                   <span className="mt-1 block text-[10px]">{EXPORT_FLOW_COPY.squareHint}</span>
-                </label> : null}
+                </div> : null}
                 <section aria-label={EXPORT_IMAGE_COPY.outputLabel} className="space-y-3" data-export-output="true">
                   <label className="block">
                     <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>{EXPORT_IMAGE_COPY.fileNameLabel}</span>
@@ -2223,7 +2230,8 @@ export function ExportDialog({
                       aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
                       className={DIALOG_CANCEL_BUTTON_CLASS}
                       disabled={exportDisabledReason !== null}
-                      onClick={() => { void submit('restart'); }}
+                      {...sizeGuard.press}
+                      onClick={(event) => { if (sizeGuard.admit(event)) void submit('restart'); }}
                       type="button"
                     >
                       {EXPORT_WORKSPACE_COPY.restart}
@@ -2236,8 +2244,12 @@ export function ExportDialog({
                     aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
                     className={`${DIALOG_SUBMIT_BUTTON_CLASS} inline-flex items-center gap-1.5`}
                     disabled={!settledComplete && primaryDisabledReason !== null}
+                    {...sizeGuard.press}
                     onClick={(event) => {
-                      if (!settledComplete) return;
+                      if (!settledComplete) {
+                        if (!sizeGuard.admit(event)) event.preventDefault();
+                        return;
+                      }
                       event.preventDefault();
                       if (!exportAbortRef.current && visit.active) onOpenChange(false);
                     }}

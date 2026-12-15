@@ -64,6 +64,9 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Download, FileImage, FileType2, Globe } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
+import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { Select } from '@/ui/primitives/Select';
 import { Slider } from '@/ui/primitives/Slider';
 import {
@@ -818,6 +821,8 @@ export function ProjectBatchExportReviewDialog({
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const square = draft.longEdgePreset === 'square';
+  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
+  const sizeGuard = useDraftSubmitGuard();
   const losslessWebp = draft.format === 'webp' && draft.quality === MAX_BATCH_EXPORT_QUALITY;
   const lossyWebp = draft.format === 'webp' && !losslessWebp;
   const offerExactWhite = draft.format === 'jpeg' && draft.background !== 'black'
@@ -1002,7 +1007,8 @@ export function ProjectBatchExportReviewDialog({
                 : folderTemplateProblem ? `${formId}-folder-template-help` : altTextProblem ? `${formId}-alt-text-help`
                 : fileSizeInvalid ? `${formId}-file-limit-help` : undefined}
               title={exportProblem ?? undefined}
-              onClick={confirmWhere}
+              {...sizeGuard.press}
+              onClick={(event) => { if (sizeGuard.admit(event)) confirmWhere(); }}
               type="button"
             >
               {severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
@@ -1141,12 +1147,13 @@ export function ProjectBatchExportReviewDialog({
             <Select
               className={SELECT_CLASS}
               label={COPY.longEdgeLabel}
-              onChange={(value) =>
+              onChange={(value) => {
+                setSizeNotice(null);
                 setDraft((current) => ({
                   ...current,
                   longEdgePreset: value as BatchExportLongEdgePreset,
-                }))
-              }
+                }));
+              }}
               options={longEdgeSelectOptions}
               value={draft.longEdgePreset}
             />
@@ -1166,28 +1173,23 @@ export function ProjectBatchExportReviewDialog({
             >
               {square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel}
             </label>
-            <input
+            <DraftNumberInput
               aria-describedby={`${formId}-size-help`}
-              className={`${FIELD_CLASS} numeric`}
               id={`${formId}-custom-size`}
+              label=""
               max={square ? MAX_BATCH_EXPORT_SQUARE_EDGE_PX : MAX_BATCH_EXPORT_LONG_EDGE_PX}
               min={MIN_BATCH_EXPORT_LONG_EDGE_PX}
-              onBlur={(event) => {
-                const edge = clampBatchExportLongEdgePx(Number(event.currentTarget.value), square);
-                setDraft((current) => ({
-                  ...current,
-                  customLongEdgePx: edge,
-                }));
+              onClamp={(typed, committed) => setSizeNotice(
+                clampNoticeText((square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel).split(' (')[0]!, typed, committed, 'px'))}
+              onCommit={(edge) => {
+                setSizeNotice(null);
+                setDraft((current) => ({ ...current, customLongEdgePx: Math.round(edge) }));
               }}
-              onChange={(event) => {
-                const parsed = Number(event.currentTarget.value);
-                if (Number.isFinite(parsed) && parsed > 0) {
-                  setDraft((current) => ({ ...current, customLongEdgePx: Math.round(parsed) }));
-                }
-              }}
-              type="number"
-              value={draft.customLongEdgePx}
+              step={1}
+              // A long edge can be longer than the largest square, and the export clamps it: show the number it will use.
+              value={clampBatchExportLongEdgePx(draft.customLongEdgePx, square)}
             />
+            <ClampNotice text={[sizeNotice, sizeGuard.notice].filter(Boolean).join(' ') || null} />
           </div>
         ) : null}
 

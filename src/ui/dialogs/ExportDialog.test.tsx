@@ -778,6 +778,7 @@ describe('ExportDialog', () => {
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
     const square = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square });
     fireEvent.change(square, { target: { value: '1800' } });
+    fireEvent.blur(square);
     expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
     await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
     expect(screen.getByText(EXPORT_FLOW_COPY.presetSaved)).toBeTruthy();
@@ -819,6 +820,7 @@ describe('ExportDialog', () => {
     expect(presets.selectedOptions[0]?.textContent).toBe(builtInName);
     const square = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square });
     fireEvent.change(square, { target: { value: '1200' } });
+    fireEvent.blur(square);
     expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
     const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
     await user.click(scale);
