@@ -171,3 +171,91 @@ it('after Stop, a request for the provider is reviewed before anything is sent, 
   await f.stop();
   expect(f.client.getView().allowance).toMatchObject({ requestsSpent: 2, requestsLimit: 6 });
 });
+
+/** Waits long enough for anything Ask would send by itself. */
+const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+const declineReview = async (f: Awaited<ReturnType<typeof setup>>) => {
+  await waitFor(() => expect(f.provider.controls.getView().review).not.toBeNull());
+  // The two steps of the review's own Cancel button.
+  await act(async () => { f.provider.controls.cancel(); f.client.dispatch({ type: 'stop' }); });
+  await waitFor(() => expect(f.client.getView().execution).toBe('stopped'));
+};
+
+it('after Stop, Ask sends none of its own alternatives', async () => {
+  const f = await setup();
+  const texts = () => f.interpret.mock.calls.map(([request]) => (request as { text: string }).text);
+  f.interpret.mockImplementation(async (request, signal) => (request as { text: string }).text === 'Make the background white'
+    ? new Promise(resolve => { signal.addEventListener('abort', () => resolve({ code: 'refused', reason: 'cancelled' })); })
+    : interpretCreativeAssignmentLocallyV1(request));
+  await f.ask('Replace the background with a beach at sunset');
+  await waitFor(() => expect(texts()).toEqual(['Replace the background with a beach at sunset', 'Make the background white']));
+  await act(async () => { f.client.dispatch({ type: 'stop' }); });
+  await waitFor(() => expect(f.client.getView().execution).toBe('stopped'));
+  await settle();
+  expect(texts()).toHaveLength(2);
+  expect(f.client.getView().execution).toBe('stopped');
+  // Continue finishes the request it stopped; it does not start Ask's alternatives again.
+  f.interpret.mockResolvedValue({ code: 'refused', reason: 'unsupported' });
+  await f.press(ASK_COPY.resume);
+  await settle();
+  expect(texts().slice(2)).toEqual(['Make the background white']);
+  await f.ask('brighten it');
+  await settle();
+  expect(texts().slice(3)).toEqual(['brighten it']);
+});
+
+it.each(['brighten it', 'make it warmer'])('Continue after declining the review of "%s" raises that review again and sends nothing', async words => {
+  const f = await setup('model');
+  await f.ask('brighten it'); await f.approve();
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await f.stop();
+  await f.ask(words);
+  await declineReview(f);
+  await f.press(ASK_COPY.resume);
+  await waitFor(() => expect(f.provider.controls.getView().review?.scope.selectedText).toContain(words));
+  await settle();
+  expect(sent).toHaveLength(1);
+  expect(f.client.getView().allowance).toMatchObject({ status: 'revoked', requestsSpent: 1 });
+});
+
+it('Continue after the provider was switched asks for the provider now chosen', async () => {
+  const f = await setup('model');
+  await f.ask('brighten it'); await f.approve();
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await f.stop();
+  const other = sent[0]!.provider === 'openai' ? 'gemini' : 'openai';
+  await act(async () => { f.provider.controls.setProvider(other); });
+  await f.press(ASK_COPY.resume);
+  await waitFor(() => expect(f.provider.controls.getView().review?.scope.provider).toBe(other));
+  await settle();
+  expect(sent).toHaveLength(1);
+});
+
+it('after Stop, Continue and Stop again, the review of new words shares only them', async () => {
+  const f = await setup('model');
+  await f.ask('brighten it'); await f.approve();
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await f.stop();
+  await f.press(ASK_COPY.resume);
+  await waitFor(() => expect(sent).toHaveLength(2));
+  await f.stop();
+  await f.ask('make it warmer');
+  await waitFor(() => expect(f.provider.controls.getView().review).not.toBeNull());
+  expect(f.provider.controls.getView().review?.scope).toMatchObject({ selectedText: ['make it warmer'], operations: ['temperature'] });
+  await f.approve();
+  await waitFor(() => expect(sent).toHaveLength(3));
+  expect(sent[2]).toMatchObject({ text: 'make it warmer', operations: ['temperature'] });
+  await f.stop();
+  expect(f.client.getView().allowance.requestsSpent).toBe(3);
+});
+
+it('Stop with nothing running says nothing stopped and offers no Continue', async () => {
+  const f = await setup();
+  await f.ask('brighten it');
+  await waitFor(() => expect(f.client.getView().currentDraft).not.toBeNull());
+  await waitFor(() => expect(f.client.getView().execution).toBe('idle'));
+  await act(async () => { f.client.dispatch({ type: 'stop' }); });
+  await settle();
+  expect(shown(STOPPED)).toHaveLength(0);
+  expect(button(ASK_COPY.resume)).toBeNull();
+});

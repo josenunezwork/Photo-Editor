@@ -250,12 +250,12 @@ describe('mounted model route capture and evidence seams', () => {
 
   /**
    * CP0 §5 and §7. Stop aborts cancellable work and revokes the live execution handles, but the
-   * settled, displayed, unkept draft is the last settled view and stays. Explicit Continue
-   * revalidates the same agreement — spent counters intact — and the correction is prepared from
-   * that retained draft, so its request carries the draft's own native frame as the `derived`
-   * image instead of refusing `stale-frame` with nothing to share.
+   * settled, displayed, unkept draft is the last settled view and stays. Nothing was cut short, so
+   * there is nothing to Continue: the next words are reviewed again — spent counters intact — and
+   * the correction is prepared from that retained draft, so its request carries the draft's own
+   * native frame as the `derived` image instead of refusing `stale-frame` with nothing to share.
    */
-  it('retains the settled draft through Stop, so Continue prepares the correction from it', async () => {
+  it('retains the settled draft through Stop, so the next words prepare the correction from it', async () => {
     const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request));
     await f.submit('Make it warmer');
     await f.approveSharing();
@@ -265,7 +265,7 @@ describe('mounted model route capture and evidence seams', () => {
     const spent = f.allowance().requestsSpent;
 
     expect(f.session.client.dispatch({ type: 'stop' }).code).toBe('accepted');
-    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    expect(f.session.client.getView()).toMatchObject({ execution: 'idle', refusal: null });
     // Stop is not Undo and not Dismiss: the checked draft is still displayed and still the view's.
     expect(f.isDisplayed(draft!.branchId)).toBe(true);
     expect(f.session.client.getView().currentDraft).toEqual(draft);
@@ -274,13 +274,14 @@ describe('mounted model route capture and evidence seams', () => {
     expect(f.allowance().requestsSpent).toBe(spent);
     expect(f.purposes()).toBe('proposal,review');
 
-    expect(f.session.client.dispatch({ type: 'continue' }).code).toBe('accepted');
+    expect(f.session.client.dispatch({ type: 'continue' }).code).toBe('refused');
     await f.submit('Make it warmer');
+    await f.approveSharing(2);
     await f.settled('proposal,review,proposal,review');
     const correction = f.requests[2]!;
     expect(correction.images.map(part => part.role)).toEqual(['derived']);
     expect(correction.images[0]!.branchId).toBe(draft!.branchId);
-    // Continue revalidated the same agreement rather than minting a new one.
+    // The approval revalidated the same agreement rather than minting a new one.
     expect(f.allowance()).toMatchObject({ requestsSpent: 4, allowanceId: f.session.client.getView().allowance.allowanceId });
     expect(new Set(f.requests.map(request => request.requestId)).size).toBe(4);
   });
@@ -480,15 +481,69 @@ describe('mounted model route capture and evidence seams', () => {
     expect(f.allowance().requestsSpent).toBe(4);
   });
 
-  it('offers Keep again when Continue goes back to a checked draft', async () => {
+  it('offers Keep again by itself when Stop had nothing to interrupt', async () => {
     const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request));
     await f.submit('Make it warmer');
     await f.approveSharing();
     await f.settled('proposal,review');
     await vi.waitFor(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
     f.session.client.dispatch({ type: 'stop' });
-    expect(f.session.client.getView().actions.keep.enabled).toBe(false);
-    f.session.client.dispatch({ type: 'continue' });
     await vi.waitFor(() => expect(f.session.client.getView().actions.keep.enabled).toBe(true));
+  });
+
+  /** Continue restores a permission only for the request it was given to. A declined review was never given one. */
+  it.each(['Make it warmer', 'Make it cooler'])('raises the review again when "%s" was declined after Stop, and sends nothing', async words => {
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request));
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await f.settled('proposal,review');
+    f.session.client.dispatch({ type: 'stop' });
+    await f.submit(words);
+    for (let declined = 0; declined < 2; declined++) {
+      await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+      f.cancelSharingReview();
+      await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+      expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
+    }
+    await vi.waitFor(() => expect(f.session.provider.getView().review?.scope.selectedText).toContain(words));
+    expect(f.purposes()).toBe('proposal,review');
+    expect(f.allowance()).toMatchObject({ status: 'revoked', requestsSpent: 2, modelAttemptsSpent: 1 });
+    await f.approveSharing(2);
+    await f.settled('proposal,review,proposal,review');
+    expect(f.allowance()).toMatchObject({ status: 'current', requestsSpent: 4 });
+  });
+
+  it.each([['gemini', false], ['openai', true]] as const)('after a switch of provider ending at %s, Continue restores the permission: %s', async (last, restores) => {
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request),
+      { before: async () => { if (f.requests.length === 1) await new Promise(() => undefined); } });
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+    f.session.client.dispatch({ type: 'stop' });
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    f.session.provider.setProvider('gemini');
+    f.session.provider.setProvider(last);
+    expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
+    if (restores) { await f.settled('proposal,proposal,review'); return; }
+    await vi.waitFor(() => expect(f.session.provider.getView().review?.scope.provider).toBe('gemini'));
+    expect(f.purposes()).toBe('proposal');
+    expect(f.allowance()).toMatchObject({ status: 'revoked', requestsSpent: 1 });
+  });
+
+  it('keeps a paid draft on the photo when Stop cut its check short and a question follows', async () => {
+    const f = await fixture(request => request.purpose === 'review' ? review(request) : proposal(request),
+      { before: async request => { if (request.purpose === 'review') await new Promise(() => undefined); } });
+    await f.submit('Make it warmer');
+    await f.approveSharing();
+    await vi.waitFor(() => expect(f.purposes()).toBe('proposal,review'));
+    const draft = f.session.client.getView().currentDraft!;
+    f.session.client.dispatch({ type: 'stop' });
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('stopped'));
+    await f.submit('Make it a little less warm');
+    await vi.waitFor(() => expect(f.session.provider.getView().review).not.toBeNull());
+    expect(f.session.client.getView().currentDraft).toEqual(draft);
+    expect(f.isDisplayed(draft.branchId)).toBe(true);
+    expect(f.session.provider.getView().review?.images.map(image => image.role)).toEqual(['original']);
+    expect(f.purposes()).toBe('proposal,review');
   });
 });

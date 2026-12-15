@@ -427,7 +427,9 @@ export function AskExperience(props: AskExperienceProps) {
   const hasRetouchTools = hasTools && toolCommands.some(command => command.id === 'tool:heal' || command.id === 'tool.heal')
     && toolCommands.some(command => command.id === 'tool:clone' || command.id === 'tool.clone');
   // An over-large request still drafts what fits (the clause ledger), so its budget refusal does not unname the draft.
-  const currentRequestDrafted = (currentFailure === null || view.refusal === 'clause-budget' && subjectBackgroundFailure === null) && latestMessage?.replyDrafted !== false
+  // Stopped while its draft was being checked: the draft is on the photo, so the request has been answered.
+  const stoppedWithDraft = askIsStopped(view) && view.refusal === 'cancelled' && view.reply?.kind === 'draft';
+  const currentRequestDrafted = (currentFailure === null || (view.refusal === 'clause-budget' || stoppedWithDraft) && subjectBackgroundFailure === null) && latestMessage?.replyDrafted !== false
     && (view.reply?.kind === 'draft' || (view.currentDraft !== null && view.reply?.kind !== 'hint' && !onDeviceCannot));
   const replyRequestKey = `${view.sessionId}:${latestMessage?.id ?? view.assignmentId}`;
   const firstEnginePromptRef = useRef<{ sessionId: string; messageId: string | null }>({
@@ -859,8 +861,10 @@ export function AskExperience(props: AskExperienceProps) {
   // for it join the conversation.
   useEffect(() => {
     const context = view.inputContext;
-    if (!substituteReady || !latestMessage || !context) return;
     const current = substitute.current;
+    // Stop ends these too: after it, only the person's own words start anything.
+    if (askIsStopped(view)) { if (current) current.step = 'done'; return; }
+    if (!substituteReady || !latestMessage || !context) return;
     const send = (state: AskSubstitute, type: 'submit' | 'steer', text: string) => {
       state.sent = text; state.revision = view.viewRevision;
       emit(type === 'submit' ? { type: 'submit', text, context } : { type: 'steer', text, context });

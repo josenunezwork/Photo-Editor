@@ -5,29 +5,43 @@ Status: draft (mb-askstop). Product decision taken under the owner's delegation.
 ## Context
 
 After Stop, Ask refused every new request until Continue, and Continue ran the stopped request again. A person who
-stopped because they wanted something else had to run the thing they did not want first.
+stopped because they wanted something else had to run the thing they did not want first. Continue also restored the
+sharing permission Stop had revoked, whatever had happened since.
 
 ## Decision
 
+What was finished when Stop was pressed:
+
+- A draft already visible on the photo is finished, even if it was still being checked. New words build on it, and
+  Continue returns to it without rendering again.
+- Only a draft that never became visible is dropped, with its part of the request. New words then start from what stood
+  before that request, however many times it was stopped and continued.
+- Words that had not started go back in the box, and their unanswered message leaves the conversation.
+
 What may now happen:
 
-- Words typed after Stop start a new request. If the stopped run, or a Keep, is still settling, they wait for it.
-- The new request starts from what stood before the stopped run. The stopped run's unfinished draft and its parts of the
-  request are dropped, and an earlier draft it had replaced is shown again. A draft that was already finished stays.
-- Continue belongs to the stopped work. It runs the newest words that were stopped, and is gone once a new request starts.
+- Words typed after Stop start a new request. If the stopped run, or a Keep, is still settling, they wait for it. If
+  Stop is what ended the Keep, they build on the draft that was not kept.
+- Ask says Stopped and offers Continue only when something was cut short. Stop with nothing running revokes the sharing
+  permission and leaves Ask as it was. A Keep leaves nothing to continue: the photo is kept, or Keep is offered again.
+- A new request, Discard, or a change of photo or project context ends what Continue would have gone back to.
 
-What still may not:
+What may not:
 
-- Stop revokes the sharing allowance. A new request never restores it, even when its words are the ones the allowance
-  covered: a request for a provider raises a sharing review, and nothing is sent until that review is approved.
-- Continue no longer passes a sharing review that has not been approved. Before, a direct Continue during the review
-  could restore the older allowance.
-- Approving the new review resets no count. Requests, drafts, revisions, time and expiry carry over. When the allowance
-  is used up, Ask says so and raises no review.
+- After Stop, only the person starts anything. Ask's own alternatives, a part still to be marked and a request waiting
+  behind an Undo end with it.
+- Stop revokes the sharing permission. A new request never restores it, even with the same words: a sharing review is
+  raised, and nothing is sent until it is approved.
+- Continue restores a permission only for the request it was given to, and only while the provider, model, photo and
+  words are still the ones it covered. Otherwise, and after a review was declined, the review is raised again.
+- No count is reset. Requests, drafts, revisions, time and expiry carry over. When requests, drafts or working time are
+  used up, Ask says so and raises no review.
 - Nothing a stopped run returns late is shown, kept or used. A request already sent stays counted.
 
 ## Consequences
 
-Continue after Stop is unchanged: it still restores the existing allowance, as the person's explicit choice to go on.
-Tests: `AskExperience.stopped.test.tsx`, `assignmentCoordinator.test.ts`,
-`creativePartnerCanvasHost.providerCapture.test.ts`.
+Continue no longer runs words typed while the stopped request was settling; they are in the box instead. Stop in More
+Options on a finished draft shows no Stopped line.
+
+Tests: `AskExperience.stopped.test.tsx`, `CreativePartnerWorkspaceHost.test.tsx`, `assignmentCoordinator.test.ts`,
+`providerCoverage.test.ts`, `creativePartnerCanvasHost.providerCapture.test.ts`.

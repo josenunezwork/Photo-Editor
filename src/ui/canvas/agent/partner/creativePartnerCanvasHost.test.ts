@@ -1195,9 +1195,8 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(view.brief?.clauses.map(clause => clause.assessment)).toEqual(['mechanically-verified', 'unserved']);
     const clauseIds = view.decision?.clauseIds;
     expect(f.session.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
-    expect(f.session.client.getView()).toMatchObject({ execution: 'stopped', publication: 'none', publicationReview: null });
+    expect(f.session.client.getView()).toMatchObject({ execution: 'awaiting-choice', publication: 'none', publicationReview: null });
     expect(f.session.client.getView().decision?.kind).toBe('partial');
-    expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const refreshed = f.session.client.getView();
     expect(refreshed.decision).toMatchObject({ kind: 'partial', clauseIds });
@@ -1331,12 +1330,11 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.client).not.toHaveProperty('keep');
   });
 
-  it('withdraws a prepared review on Stop and prepares a fresh review after Continue', async () => {
+  it('withdraws a prepared review on Stop and prepares a fresh one', async () => {
     const f = fixture();
     const previous = await f.ready();
     expect(f.session.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
-    expect(f.session.client.getView()).toMatchObject({ execution: 'stopped', publication: 'none', publicationReview: null });
-    expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
+    expect(f.session.client.getView()).toMatchObject({ execution: 'idle', publication: 'none', publicationReview: null });
     await vi.waitFor(() => expect(f.adapter.preparePublicationReview).toHaveBeenCalledTimes(2));
     const refreshed = f.session.client.getView().publicationReview;
     expect(refreshed).not.toBeNull();

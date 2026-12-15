@@ -67,7 +67,7 @@ export function assignmentActionAvailabilityV1(state: Omit<AssignmentLifecycleV1
     if (state.disposed) return refused('cancelled');
     if ((id === 'start-taste' || id === 'answer-taste' || id === 'view-taste' || id === 'finish-taste') && !state.tasteAvailable) return refused('unsupported');
     if (id === 'set-involvement' || id === 'dismiss-preview') return { enabled: true };
-    if (id === 'stop') return stopped && !committing ? refused('cancelled') : { enabled: true };
+    if (id === 'stop') return stopped ? refused('cancelled') : { enabled: true };
     if (id === 'reconcile-source') return committing ? refused('busy') : view.publication === 'uncertain'
       ? refused('recovery-required') : view.sourceStatus === 'current' ? refused('stale-source') : { enabled: true };
     if (id === 'accept-demonstration') return busy || committing ? refused('busy')
