@@ -65,10 +65,12 @@ function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | 
     : { label: null, tone: 'text-muted', Icon: Clock3, state: 'pending' };
   switch (verdict?.state) {
     case 'clean':
+      // Check measured productConcerns before reviewIncomplete so an incomplete review never hides a product warning.
+      if (verdict.productConcerns?.length) {
+        return { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'clean' };
+      }
       if (verdict.reviewIncomplete === true) return unchecked;
-      return verdict.productConcerns?.length
-        ? { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'clean' }
-        : { label: COPY.verdictClean, tone: 'text-success', Icon: CheckCircle2, state: 'clean' };
+      return { label: COPY.verdictClean, tone: 'text-success', Icon: CheckCircle2, state: 'clean' };
     case 'look':
       return { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'look' };
     case 'partial':

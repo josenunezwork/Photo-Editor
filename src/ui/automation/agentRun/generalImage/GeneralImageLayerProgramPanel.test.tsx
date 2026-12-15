@@ -355,4 +355,25 @@ describe('GeneralImageLayerProgramPanel review states for a shown draft', () => 
     expect(screen.queryByText(COPY.verdictClean)).toBeNull();
     expect(screen.queryByText(COPY.verdictChecking)).toBeNull();
   });
+
+  it.each([
+    ['hasDraft=true', true],
+    ['hasDraft=false', false],
+  ])('clean reviewIncomplete verdict with measured productConcerns keeps the Have a look before keeping warning badge (%s)', (_label, hasDraft) => {
+    const concern = 'Measured a change in hardware tint.';
+    const { container } = render(
+      <GeneralImageLayerProgramPanel
+        program={oneStep}
+        verdict={{ state: 'clean', doubts: [], reviewIncomplete: true, productConcerns: [concern] }}
+        checking={false}
+        hasDraft={hasDraft}
+      />,
+    );
+    expect(screen.getByText(concern)).toBeTruthy();
+    expect(screen.getByText(COPY.verdictLook)).toBeTruthy();
+    const badge = container.querySelector('[data-general-image-verdict-badge]');
+    expect(badge?.getAttribute('data-general-image-verdict-badge')).toBe('clean');
+    expect(badge?.className).toContain('text-warn');
+    expect(screen.queryByText('Done · not checked')).toBeNull();
+  });
 });
