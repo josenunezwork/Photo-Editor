@@ -258,6 +258,9 @@ first"*. The `…to Selection` variants additionally require an active selection
 Fit/Fill/Crop use the target's bounding box, and — consistent with alignment — read the layer's raw
 offset/size box rather than its rotated outline.
 
+Crop is unavailable, and says why, when the layer is rotated, has perspective, lies wholly outside the
+target, or is already inside it.
+
 **Reset Layer Transform** returns the layer to offset `0,0`, rotation `0`, display size equal to
 source size, and no perspective quad. It is a no-op when the layer is already in that state.
 

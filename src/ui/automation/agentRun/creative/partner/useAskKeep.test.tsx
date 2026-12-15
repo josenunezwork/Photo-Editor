@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { canvasPresentationHeld } from '@/lib/shell/canvasPresentationHold';
+import { askStageCopy } from './askCopy';
 import { useAskKeep } from './useAskKeep';
 
 /** "Undo that" on a draft leaves the draft's operations in place at zero: the photo shows as it was. */
@@ -45,5 +46,16 @@ describe('Ask Keep holds the draft on the photo while it settles', () => {
       expect(canvasPresentationHeld()).toBe(false);
       hook.unmount();
     }
+  });
+});
+
+describe('Ask Keep after a Stop', () => {
+  it('gives the same reason as the thread, which names Continue', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const view = { ...checked, execution: 'stopped',
+      actions: { ...checked.actions, keep: { enabled: false, reason: 'cancelled' } } } as CreativeAssignmentViewV1;
+    const { result } = renderHook(() => useAskKeep({ view, onKeep: vi.fn(), progressing: false }));
+    expect(result.current.reason).toBe(askStageCopy(view));
+    expect(result.current.reason).toContain('Continue');
   });
 });

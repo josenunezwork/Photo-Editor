@@ -19,6 +19,8 @@ export interface PaletteCommand {
   keywords?: string;
   enabled: boolean;
   disabledReason?: string;
+  /** Disabled only because the document is already as the command would leave it; see `EditorCommandSource`. */
+  alreadySatisfied?: boolean;
   /** The command deliberately transfers focus after the palette closes. */
   managesFocusOnClose?: boolean;
   run: () => unknown | Promise<unknown>;
