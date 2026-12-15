@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "73b73db1899cc1aa9bef34d128788b341fa14a43",
-  "editorRevision": "73b73db1899cc1aa9bef34d128788b341fa14a43",
+  "qualifiedBase": "e0b9da948e30167ae483497a62c504ad1163843d",
+  "editorRevision": "e0b9da948e30167ae483497a62c504ad1163843d",
   "files": [
     {
       "path": "index.html",
@@ -16481,8 +16481,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "30b2d3976b003cba20969a11dffa2892c6ad6ca1210cf2bcad01fa64be772009",
-      "bytes": 101472
+      "sha256": "2f5fde9e3cf3e823d1947554dd5c531782d3d95f84fedbf3819174a87878bf81",
+      "bytes": 106351
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
