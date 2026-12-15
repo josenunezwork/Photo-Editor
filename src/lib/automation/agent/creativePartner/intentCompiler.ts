@@ -2708,11 +2708,16 @@ function applyProgramValues(
   return updateCreativeAssignmentProgramV1(program, operations) ?? refuse('invalid-input');
 }
 
+/** Where the photo's edges fall and how it is turned: exactly what was asked for, or not at all. */
+const GEOMETRY_KINDS: ReadonlySet<OperationKind> = new Set(['crop', 'straighten', 'frame-subject']);
+/** The part of a request that has a strength: its look. A toggle and a change of geometry have none. */
+export const creativeAssignmentStrengthChangesV1 = (before: PlanSnapshot, reference: PlanSnapshot): readonly CreativeAssignmentFieldChangeV1[] =>
+  creativeAssignmentFieldChangesV1(before, reference).filter(change => change.kind !== 'invert' && !GEOMETRY_KINDS.has(change.kind));
 /** MAGIC1 L2: the strength a draft may be set to, as a percentage of what its request asked. */
 export const CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1 = Object.freeze({ min: 0, max: 200, default: 100 });
 /**
- * MAGIC1 L2: the graph a request's change becomes at `percent` of its own values. Every amount field
- * the change moved goes to `before + (reference − before) × percent / 100`, rounded and held inside
+ * MAGIC1 L2: the graph a request's change becomes at `percent` of its own values. Every amount of its
+ * look (`creativeAssignmentStrengthChangesV1`) goes to `before + (reference − before) × percent / 100`, rounded and held inside
  * its native range; the rest of `request.graph` is untouched. Always computed from the 100 % graph,
  * so repeated strength changes never compound. Applied through the same slot semantics as model and
  * template values (`applyCreativeAssignmentOperationValuesV1`), one scope at a time.
@@ -2727,7 +2732,7 @@ export function scaleCreativeAssignmentChangeV1(
   const current = readCreativeAssignmentProgramV1(request.graph);
   if (!current || !before || !reference || !Number.isSafeInteger(percent) || percent < CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.min
     || percent > CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.max) return refuse('invalid-input');
-  const changes = creativeAssignmentFieldChangesV1(before, reference).filter(change => change.kind !== 'invert');
+  const changes = creativeAssignmentStrengthChangesV1(before, reference);
   if (changes.length === 0) return refuse('invalid-input');
   const groups = new Map<string, { scope: CreativeAssignmentScopeV1; operations: Map<OperationKind, Values> }>();
   for (const item of changes) {
@@ -2736,8 +2741,7 @@ export function scaleCreativeAssignmentChangeV1(
     const interpolated = item.from + (item.to - item.from) * percent / 100;
     if (item.field === 'softnessPermille' && item.from && item.to) {
       values[item.field] = Math.max(500, Math.min(2200, Math.round(interpolated)));
-    } else if (item.field !== 'squarePixels' && item.field !== 'softnessPermille'
-      && (item.field !== 'square' || values.squarePixels === undefined)) {
+    } else if (item.field !== 'softnessPermille') {
       values[item.field] = clampField(request.attempt.origin, item.kind, item.field, interpolated);
     }
     group.operations.set(item.kind, values);
