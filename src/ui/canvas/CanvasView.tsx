@@ -278,6 +278,7 @@ import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import { useActiveDocumentTabSync } from './hooks/useActiveDocumentTabSync';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
+import { extractedSwatchesToast } from './paletteExtractCopy';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
@@ -8999,7 +9000,7 @@ export function CanvasView() {
       }
 
       useEditorStore.getState().addSavedColors(hexes);
-      showToast('Extracted ' + hexes.length.toString() + ' colors to swatches', 'success');
+      showToast(extractedSwatchesToast(hexes.length), 'success');
     });
 
     return noOpReason
