@@ -72,4 +72,17 @@ describe('critic turn stall limit', () => {
     expect(view.modelCalls).toBe(0);
     expect(turns.reserved).toBe(0);
   });
+
+  it('an invalid receipt that resolves as the timer fires is not masked as a stall', async () => {
+    const { turns } = setup((_, signal) => new Promise(resolve => signal.addEventListener('abort', () => resolve({
+      proposal: { kind: 'layer-program-review', summary: '', findings: [] }, receipt: { invalid: true },
+    }))));
+    const pending = turns.propose(1, review('critic'));
+    const settled = pending.then(() => null, (error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(LIMIT + 1);
+    const error = await settled;
+    expect(error).toBeInstanceOf(ModelAdmissionError);
+    expect((error as ModelAdmissionError).reason).toBe('invalid-receipt');
+    expect(turns.invalidReceipt).toBe(true);
+  });
 });

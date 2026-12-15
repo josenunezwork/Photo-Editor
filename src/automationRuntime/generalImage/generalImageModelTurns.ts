@@ -191,13 +191,16 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
     const taskSignal = ports.signal();
     const stall = critic && request.role === 'critic' ? new AbortController() : null;
     const stallTimer = stall ? setTimeout(() => stall.abort(), GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS) : null;
+    let reconciling = false;
     try {
       const result = await ports.propose(request, stall ? AbortSignal.any([taskSignal, stall.signal]) : taskSignal);
       if (stallTimer !== null) clearTimeout(stallTimer);
+      reconciling = true;
       reconcileModelReceipt(result.receipt, request, reservation, run);
       return result.proposal;
     } catch (error) {
-      const stalled = stall?.signal.aborted === true && !taskSignal.aborted;
+      // A stall is only a failure of the call itself, never of reconciling an answer that did arrive.
+      const stalled = !reconciling && stall?.signal.aborted === true && !taskSignal.aborted;
       if (stallTimer !== null) clearTimeout(stallTimer);
       if (
         error instanceof GeneralImageUnsentModelRequestError
