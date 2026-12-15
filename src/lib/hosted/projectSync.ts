@@ -326,6 +326,13 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 // Errors
 // ---------------------------------------------------------------------------
 
+const SYNC_READ_TIMEOUT_MS = 20_000;
+const SYNC_UNAVAILABLE_MESSAGE = 'The cloud backup service could not be reached.';
+const SYNC_OFFLINE_MESSAGE = 'This device is offline, so Cloud backup could not be reached. Reconnect, then try again.';
+const SYNC_AUTH_EXPIRED_MESSAGE = 'Your sign-in expired. Sign in again to resume Cloud backup.';
+const SYNC_TIMEOUT_MESSAGE = 'The Cloud backup service did not respond in time. Check your connection and try again.';
+const JWT_EXPIRED_PATTERN = /\bJWT expired\b/i;
+
 function syncFailure(code: string, message: string, status = 502): HostedApiError {
   return new HostedApiError({ code, message, status });
 }
@@ -337,26 +344,70 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function isAuthExpiredError(error: unknown): boolean {
+  if (typeof error === 'string') return JWT_EXPIRED_PATTERN.test(error);
+  if (!isRecord(error)) return false;
+  if (error.code === 'PGRST301') return true;
+  return typeof error.message === 'string' && JWT_EXPIRED_PATTERN.test(error.message);
+}
+
 /** Await a supabase-style builder, throwing a normalized `HostedApiError` on failure. */
 async function runSync<T>(
   stage: string,
   request: PromiseLike<SyncResult>,
+  timeoutMs?: number,
 ): Promise<T> {
   let result: SyncResult;
+  let timer = null as ReturnType<typeof setTimeout> | null;
+  let timeoutError = null as HostedApiError | null;
   try {
-    result = await request;
+    if (timeoutMs !== undefined) {
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = globalThis.setTimeout(() => {
+          timeoutError = new HostedApiError({
+            code: 'project_sync_timeout',
+            details: { retryable: true, stage },
+            message: SYNC_TIMEOUT_MESSAGE,
+            status: 0,
+          });
+          reject(timeoutError);
+        }, timeoutMs);
+      });
+      result = await Promise.race([request, timeout]);
+    } else {
+      result = await request;
+    }
   } catch (cause) {
+    if (timeoutError !== null && cause === timeoutError) {
+      throw timeoutError;
+    }
     throw new HostedApiError({
       code: 'project_sync_unavailable',
       details: { retryable: true, stage },
-      message: errorMessage(cause, 'The cloud backup service could not be reached.'),
+      message: isOffline() ? SYNC_OFFLINE_MESSAGE : SYNC_UNAVAILABLE_MESSAGE,
       status: 0,
     });
+  } finally {
+    if (timer !== null) {
+      globalThis.clearTimeout(timer);
+    }
   }
   if (!isRecord(result)) {
     throw syncFailure('project_sync_invalid_response', `The cloud backup service returned an unreadable response (${stage}).`);
   }
   if (result.error != null) {
+    if (isAuthExpiredError(result.error)) {
+      throw new HostedApiError({
+        code: 'project_sync_auth_expired',
+        details: { retryable: false, stage },
+        message: SYNC_AUTH_EXPIRED_MESSAGE,
+        status: 401,
+      });
+    }
     throw new HostedApiError({
       code: 'project_sync_failed',
       details: { retryable: true, stage },
@@ -1021,7 +1072,11 @@ export async function createProjectSyncApi(client: SyncClient, userId: string): 
   const readApi: Omit<ProjectSyncApi, 'mutations'> = {
     getProtocol,
     async listRemote() {
-      const data = await runSync<unknown>('list', client.from(PROJECTS_TABLE).select(PROJECT_COLUMNS));
+      const data = await runSync<unknown>(
+        'list',
+        client.from(PROJECTS_TABLE).select(PROJECT_COLUMNS),
+        SYNC_READ_TIMEOUT_MS,
+      );
       if (!Array.isArray(data)) {
         throw syncFailure('project_sync_invalid_response', 'The cloud project list was malformed.');
       }
@@ -1032,6 +1087,7 @@ export async function createProjectSyncApi(client: SyncClient, userId: string): 
       const data = await runSync<unknown>(
         'fetch',
         client.from(PROJECTS_TABLE).select(PROJECT_COLUMNS).eq('id', id),
+        SYNC_READ_TIMEOUT_MS,
       );
       if (!Array.isArray(data)) {
         throw syncFailure('project_sync_invalid_response', 'The cloud project response was malformed.');
