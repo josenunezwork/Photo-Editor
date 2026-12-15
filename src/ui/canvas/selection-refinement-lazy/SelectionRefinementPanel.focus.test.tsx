@@ -71,3 +71,17 @@ it('Save keeps focus when the selection goes empty and names the reason', () => 
   fireEvent.click(save);
   expect(workflow.save).toHaveBeenCalledTimes(1);
 });
+
+it('uses one filled primary action on the right, a quiet secondary Save, and borderless segmented modes', () => {
+  renderLive({});
+  const apply = screen.getByRole('button', { name: COPY.apply });
+  const save = screen.getByRole('button', { name: COPY.save });
+  expect(apply.className).toContain('bg-action');
+  expect(save.className).not.toContain('bg-action');
+  expect(save.className).not.toContain('border-border');
+  const group = screen.getByRole('group', { name: COPY.operation });
+  for (const btn of group.querySelectorAll('button')) {
+    expect(btn.className).not.toContain('bg-input');
+    expect(btn.className).toContain('border-transparent');
+  }
+});

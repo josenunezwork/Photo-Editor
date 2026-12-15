@@ -127,4 +127,14 @@ describe('compact Save reason', () => {
     fireEvent.click(save);
     expect(onSave).toHaveBeenCalledTimes(1);
   });
+
+  it('uses segmented adjustment controls, a filled primary Apply, and a quiet Save in compact mode', () => {
+    renderDialog('shrink', 8, { compact: { ready: true } });
+    const group = screen.getByRole('group', { name: COPY.operation });
+    expect(group.querySelectorAll('button[aria-pressed="true"]').length).toBe(1);
+    expect(group.querySelector('button[aria-pressed="true"]')?.textContent).toBe(COPY.operations.shrink);
+    expect(applyButton().className).toContain('bg-action');
+    expect(saveButton().className).not.toContain('bg-action');
+    expect(saveButton().className).not.toContain('border-border');
+  });
 });
