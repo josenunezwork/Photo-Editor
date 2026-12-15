@@ -175,6 +175,16 @@ function ProjectMethodStepTrail({ current }: { current: number }) {
     })}
   </ol>;
 }
+/**
+ * Sample grid columns that fill every row the same: 6 photos as two rows of 3, 8 as two rows of 4, 10 as two of 5.
+ * Small sets keep tiles at most ~200 px so two rows and the stepper fit the fixed frame; larger sets use 5 columns
+ * and scroll.
+ */
+function sampleGridClass(count: number): string {
+  if (count === 4 || count === 8) return 'grid-cols-4';
+  if (count === 5 || count >= 9) return 'grid-cols-5';
+  return 'mx-auto w-full max-w-[624px] grid-cols-3';
+}
 type RunScope = 'affected' | 'new' | 'waiting' | 'size-choice' | 'group' | 'selection' | 'project';
 
 function SmallerPhotosNotice({ photos, size, onSelect }: {
@@ -1627,7 +1637,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           ) : null}
           {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : <>
             {(!currentInventory || currentInventory.pending.length > 0) ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(options?.length ?? 0, scopeIds.length)}</p> : null}
-            <ul className="grid grid-cols-5 gap-3" onKeyDown={event => {
+            <ul className={`grid gap-3 ${sampleGridClass(shownSampleOptions.length)}`} onKeyDown={event => {
               if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
               const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
               const index = buttons.findIndex(button => button === event.target);

@@ -60,6 +60,9 @@ it('Activity, Looks and Accounts keep the redesigned header and controls', () =>
   expect(looks).toContain('{TRAIL_COPY.captions[index]}');
   expect(looks).toContain('grid w-full basis-full grid-cols-4');
   expect(looks).not.toContain('absolute bottom-1 left-1 rounded-full');
+  // Rows fill evenly: six samples are two rows of three.
+  expect(looks).toContain('sampleGridClass(shownSampleOptions.length)');
+  expect(looks).toMatch(/return 'mx-auto w-full max-w-\[624px\] grid-cols-3';/u);
 
   const accounts = source('src/ui/dialogs/accounts/DesktopAccountsDialog.tsx');
   expect(accounts).toContain('icon={UserRoundCog} tone="ask"');
