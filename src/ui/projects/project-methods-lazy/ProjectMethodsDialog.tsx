@@ -144,9 +144,10 @@ const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1 [overflow:clip]';
 const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
 /**
  * Short views centre one column instead of stretching a single row across the frame: Apply at 560 px; Saved Looks at
- * 720 px, because its four header actions and a look row's three buttons wrap into a second line at 560.
+ * 720 px, because its four header actions and a look row's three buttons wrap into a second line at 560. Apply narrows
+ * everything but its step header, so the stepper keeps the full width its four captions need.
  */
-const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: 'mx-auto w-full max-w-[560px]', list: 'mx-auto w-full max-w-[720px]' };
+const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: '[&>*:not([data-project-method-step-header])]:mx-auto [&>*:not([data-project-method-step-header])]:w-full [&>*:not([data-project-method-step-header])]:max-w-[560px]', list: 'mx-auto w-full max-w-[720px]' };
 /** Where each authoring view sits on the Samples · Look · Check · Apply trail. */
 const STEP_TRAIL_INDEX: Partial<Record<View, number>> = { samples: 0, request: 1, proof: 2, run: 3 };
 
@@ -1847,11 +1848,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {runScopeOptions.length === 1
             ? <p className="text-[12px] text-primary">{runScopeOptions[0]!.label}</p>
             : runScopeOptions.length > 1 ? <div className="grid gap-1" data-project-method-scope="true">
-              <p className="text-[11px] text-secondary">{COPY.runScopeLabel}</p>
               {runScopeOptions.length <= 3
-                ? <div><ToggleGroup items={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} label={COPY.runScopeLabel}
+                ? <div className="grid gap-1"><p className="text-[11px] text-secondary">{COPY.runScopeLabel}</p><ToggleGroup items={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} label={COPY.runScopeLabel}
                   onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }} value={effectiveRunScope} /></div>
-                : <RadioGroup hideLabel label={COPY.runScopeLabel} name="project-method-scope" value={effectiveRunScope}
+                : <RadioGroup label={COPY.runScopeLabel} name="project-method-scope" value={effectiveRunScope}
                   onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }}
                   options={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} />}
             </div> : null}
