@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a69f0e49c3b7b6898514bb4f29330cd2b4d36a92",
-  "editorRevision": "a69f0e49c3b7b6898514bb4f29330cd2b4d36a92",
+  "qualifiedBase": "dc0108425d5dea66d80f87a8166b315c91e452ea",
+  "editorRevision": "dc0108425d5dea66d80f87a8166b315c91e452ea",
   "files": [
     {
       "path": "index.html",
@@ -15506,13 +15506,13 @@
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
-      "sha256": "9b340b54f936bf6d9b6294b7bf91aafd94b6377262d0d5ee2fc7488722149a1a",
-      "bytes": 1113
+      "sha256": "dd94f9c5a5378085573d901e7fb5efe7b74d3c4a0fe1dc67c156bbdaac4d2b01",
+      "bytes": 1243
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.tsx",
-      "sha256": "0685ec8b7650566df8708dead41b474559f2a43a976bb90909b790c700f4c829",
-      "bytes": 10689
+      "sha256": "ea41f2a3fd804483456af10e8c72806ced2bab6d51914e6a520dc2699b68931a",
+      "bytes": 19142
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
