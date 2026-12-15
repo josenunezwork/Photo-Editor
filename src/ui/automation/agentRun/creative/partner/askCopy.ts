@@ -132,7 +132,7 @@ export const ASK_COPY = Object.freeze({
   initialLabel: 'Describe a change…', correctionLabel: 'What would you change next?',
   submit: 'Show Me', submitEngine: 'Send to Engine', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
-  /** Under a failed or stopped request: send the same words again, or put them back in the box to reword. */
+  /** Under a failed request: send the same words again, or put them back in the box to reword. */
   tryAgain: 'Try Again', editWords: 'Edit Words',
   answersWaitForWords: 'Send or clear your words to use these answers.',
   useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
@@ -333,9 +333,21 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
     interpreting: 'Reading your request…', proposing: 'Choosing a direction…', rendering: 'Making your draft…',
     evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
-    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: 'Stopping…', stopped: 'Stopped. Ask for another change when you’re ready.',
+    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: 'Stopping…', stopped: `Stopped. Choose ${ASK_COPY.resume} to go on.`,
   };
   return phases[view.execution];
+}
+
+/**
+ * Why Ask refused. Stop reports itself as the refusal `cancelled`, and until Continue every new request is refused with
+ * the same word, so while stopped the reason is the stage line, which names Continue.
+ */
+export function askRefusalLine(view: CreativeAssignmentViewV1, reason: CreativeAssignmentRefusalV1): string {
+  return reason === 'cancelled' && askIsStopped(view) ? askStageCopy(view) : ASK_REFUSAL_COPY[reason];
+}
+
+export function askIsStopped(view: CreativeAssignmentViewV1): boolean {
+  return view.execution === 'stopping' || view.execution === 'stopped';
 }
 
 export function askUnavailableFollowUpHint(view: CreativeAssignmentViewV1): string | null {
@@ -367,7 +379,7 @@ export function askCanvasStatusLine(view: CreativeAssignmentViewV1, canAdmitCurr
     return ASK_COPY.clarification(view.brief?.clauses.find(clause => clause.support === 'needs-clarification')?.wording ?? view.brief?.originalText ?? '',
       view.currentDraft !== null);
   }
-  if (view.refusal) return ASK_REFUSAL_COPY[view.refusal];
+  if (view.refusal) return askRefusalLine(view, view.refusal);
   if (!view.source && canAdmitCurrentPhoto) return ASK_COPY.readyToAdmit;
   return askStageCopy(view);
 }
