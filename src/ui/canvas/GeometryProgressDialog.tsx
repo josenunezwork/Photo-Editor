@@ -38,7 +38,7 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
   return createPortal(
     <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center" data-geometry-progress="true">
       <div ref={surface} tabIndex={-1} aria-label={geometryEditProgressTitle} aria-modal="true" role="dialog"
-        className="pointer-events-auto flex outline-none items-center gap-3 rounded-lg border border-border bg-panel px-4 py-3 text-[12px] font-medium text-primary shadow-xl shadow-black/40"
+        className="pointer-events-auto flex outline-none items-center gap-3 rounded-dialog bg-elevated px-4 py-3 text-[12px] font-medium text-primary shadow-dialog"
         onPointerDown={event => event.stopPropagation()}
         onKeyDown={event => {
           event.stopPropagation();
@@ -47,7 +47,7 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
         <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
         <span aria-live="polite" role="status">{busyWorkAnnouncement(work.label)}</span>
         {work.cancel ? <button ref={cancel} type="button" aria-keyshortcuts="Escape" aria-label={cancelBusyWorkLabel(work.label)}
-          className="focus-ring h-8 rounded border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary"
+          className="focus-ring h-8 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
           onClick={work.cancel}>{contentAwareScaleCancelButtonText}</button> : null}
       </div>
     </div>, globalThis.document.body,

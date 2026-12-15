@@ -1,4 +1,5 @@
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
+import { Layers } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, Select, Tooltip } from '@/ui/primitives';
@@ -64,7 +65,7 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
       : state.result?.status === 'download-unconfirmed' ? COPY.unconfirmed
         : state.result?.status === 'discarded' ? COPY.discarded : phase === 'failed' ? COPY.notRequested : '';
   return <Dialog open={request !== null} onOpenChange={(open) => { if (!open) close(); }}
-    title={COPY.title} description={COPY.description} initialFocusRef={inputRef}
+    title={COPY.title} description={COPY.description} icon={Layers} initialFocusRef={inputRef}
     surfaceWidthClass={reference.details ? 'w-[min(920px,calc(100vw-32px))]' : 'w-[min(560px,calc(100vw-32px))]'}>
     <form className="mt-4 space-y-4" aria-busy={pending} onSubmit={(event) => { event.preventDefault(); if (!frozen) prepareFromControl(); }}>
       <div className="space-y-1.5">
