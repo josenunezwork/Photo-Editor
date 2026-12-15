@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a95cac3483907ee748e6e973b12388e226376410",
-  "editorRevision": "a95cac3483907ee748e6e973b12388e226376410",
+  "qualifiedBase": "24478905e59d62aed7de5622bf883f2a61fe5f4d",
+  "editorRevision": "24478905e59d62aed7de5622bf883f2a61fe5f4d",
   "files": [
     {
       "path": "index.html",
@@ -17156,8 +17156,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "3135450ddd698f9cb2474d8094add12187b577847e96372f96121adbbf8bb0bd",
-      "bytes": 11530
+      "sha256": "5ec31fe213b567335916f716c263ea2912695d954c87f53881df40fcb8e039e5",
+      "bytes": 11501
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
@@ -17166,8 +17166,8 @@
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
-      "sha256": "2c8f1f5ff923cb5717fd6b2ba63bf22233e854bf1e4edd181cb90b81aeed1f0d",
-      "bytes": 7647
+      "sha256": "17781857185e91cf468869e799fe1a2aa6ad9482c18fd271b9cf0009cb8932ec",
+      "bytes": 7635
     },
     {
       "path": "src/ui/panels/properties/SaveLookWorkspace.tsx",
