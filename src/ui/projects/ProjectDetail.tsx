@@ -1409,7 +1409,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const beginRestoreVersion = (ref: LibraryDocumentRef, version: LibraryDocumentVersion, description: string, reviewTarget?: VersionReviewTarget) => {
     if (documentWorkRef.current || restoreVisitRef.current?.active || !selection.isCurrentView()) return;
     if (ref.source.kind !== 'snapshot') return;
-    const target: ProjectVersionRestoreTarget = { projectId: project.id, ref: { id: ref.id, title: ref.title }, version: { id: version.id }, description };
+    const target: ProjectVersionRestoreTarget = { projectId: project.id, ref: { id: ref.id, title: ref.title }, version: { id: version.id }, description, savedAt: version.savedAt };
     restoreVisitRef.current = { target, expected: {
       expectedProjectCreatedAt: project.createdAt, expectedHeadTileDocumentId: ref.source.tileDocumentId,
       expectedHeadRevisionAtAdd: ref.revisionAtAdd, expectedVersionTileDocumentId: version.tileDocumentId,

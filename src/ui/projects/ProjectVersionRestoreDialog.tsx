@@ -15,6 +15,8 @@ export interface ProjectVersionRestoreTarget {
   readonly description: string;
   /** Thumbnail of the saved version, shown when the caller has one. */
   readonly thumbnailSrc?: string;
+  /** When the version was saved (ms since epoch); the date card is left out without it. */
+  readonly savedAt?: number;
 }
 
 export type ProjectVersionRestoreOutcome =
@@ -28,16 +30,13 @@ interface RestorePresentation {
   view?: Exclude<ProjectVersionViewOutcome, 'shown'>;
 }
 
-/** Short cards from the version description ("Version 2 of 5 · “title” · 3 Dec"); a description without that shape adds no card. */
+/** Cards from structured data only; a missing or invalid savedAt leaves its card out. */
 function restoreStats(target: ProjectVersionRestoreTarget): { label: string; value: string }[] {
   const stats = [{ label: 'Photo', value: target.ref.title }];
-  const position = /^Version (\d+ of \d+)/.exec(target.description)?.[1];
-  if (position) stats.push({ label: 'Version', value: position });
-  const parts = target.description.split(' · ');
-  const saved = parts.length > 1 ? parts[parts.length - 1] : undefined;
-  // The date alone is the card; the time stays in the sentence above.
-  const day = saved ? /^.*?\b\d{4}\b/.exec(saved)?.[0] ?? saved : undefined;
-  if (day) stats.push({ label: 'Version saved', value: day });
+  const date = target.savedAt === undefined ? null : new Date(target.savedAt);
+  if (date && Number.isFinite(date.getTime())) {
+    stats.push({ label: 'Version saved', value: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date) });
+  }
   return stats;
 }
 

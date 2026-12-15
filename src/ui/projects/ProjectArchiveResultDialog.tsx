@@ -41,6 +41,9 @@ export function ProjectArchiveResultDialog({
   const isEmpty = receipt ? receipt.includedCount === 0 : summary.kind === 'empty';
   const shownExcluded = receipt ? receipt.rows.flatMap(row => row.kind === 'excluded' ? [{ title: row.title, reason: row.reason }] : []) : excluded;
   const status = receipt?.requestStatus ?? requestStatus;
+  // Success only for a ready, complete backup: no skipped photos, no rows left out, no failed or uncertain download.
+  const needsAttention = status === 'failed' || status === 'uncertain' || shownExcluded.length > 0
+    || (receipt ? receipt.excludedCount > 0 || !receipt.detailsAvailable : false);
 
   return (
     <Dialog
@@ -50,7 +53,7 @@ export function ProjectArchiveResultDialog({
           : projectArchiveCountSummary(archiveCountLabel(includedCount, 'photo'), archiveCountLabel(excluded.length, 'photo'), excluded.length)
       }
       descriptionClassName="text-[12px] leading-5 text-secondary"
-      icon={isEmpty ? Archive : CircleCheck}
+      icon={isEmpty ? Archive : needsAttention ? TriangleAlert : CircleCheck}
       initialFocusRef={cancelRef}
       onOpenChange={onOpenChange}
       open={open}
@@ -58,7 +61,7 @@ export function ProjectArchiveResultDialog({
       showCloseButton={false}
       surfaceWidthClass="w-[min(32rem,calc(100vw-2rem))]"
       title={title}
-      tone={isEmpty ? 'tool' : 'success'}
+      tone={isEmpty ? 'tool' : needsAttention ? 'warn' : 'success'}
     >
       {receipt ? <div className="mt-3 space-y-3 break-words">
         <DialogStatRow
