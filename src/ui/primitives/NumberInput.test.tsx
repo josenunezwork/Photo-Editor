@@ -106,3 +106,36 @@ describe('NumberInput disabled readout', () => {
     expect(input.className).not.toContain('justify-end');
   });
 });
+
+describe('NumberInput inline variant sizing', () => {
+  it('gives one- and two-digit values breathing room while keeping the max width and right alignment', () => {
+    render(<NumberInput aria-label="Threshold" label="" max={255} min={0} readOnly value={8} variant="inline" />);
+    const input = screen.getByRole('spinbutton', { name: 'Threshold' });
+    const tokens = input.className.split(/\s+/);
+
+    expect(tokens).toContain('min-w-[4.5ch]');
+    expect(tokens).toContain('px-1.5');
+    expect(tokens).toContain('max-w-[9ch]');
+    expect(tokens).toContain('text-right');
+    expect(tokens).toContain('[field-sizing:content]');
+    expect(tokens).toContain('supports-[field-sizing:content]:w-auto');
+    expect(tokens).not.toContain('min-w-[3ch]');
+    expect(tokens).not.toContain('min-w-0');
+    expect(tokens).not.toContain('px-1');
+  });
+
+  it('leaves the default field variant untouched', () => {
+    render(<NumberInput aria-label="Width" label="W" readOnly value={1600} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+    const tokens = input.className.split(/\s+/);
+
+    expect(tokens).toContain('h-7');
+    expect(tokens).toContain('w-full');
+    expect(tokens).toContain('min-w-0');
+    expect(tokens).toContain('px-2');
+    expect(tokens).toContain('text-right');
+    expect(tokens).not.toContain('min-w-[4.5ch]');
+    expect(tokens).not.toContain('px-1.5');
+    expect(tokens).not.toContain('[field-sizing:content]');
+  });
+});
