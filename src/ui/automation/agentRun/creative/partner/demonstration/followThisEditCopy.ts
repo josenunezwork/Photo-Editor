@@ -1,7 +1,7 @@
 import type { DemonstrationRefusalV1, DemonstrationValueV1 } from '@/lib/automation/agent/creativePartner/demonstration/demonstrationSpanClassifier';
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationFailureV1 } from '@/automationRuntime/creativePartner/demonstrationOutcome';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, numberText } from '@/lib/shell/copyFormat';
 
 export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   title: 'Follow This Edit',
@@ -26,8 +26,8 @@ export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   noReplay: 'This uses the final values as a direction. It does not apply your edit twice or save a preference.',
   steps: (count: number) => countNoun(count, 'History step'),
   value: (value: DemonstrationValueV1) => value.kind === 'exposure'
-    ? `Exposure ${(value.exposureMilliEv / 1000).toFixed(3)} EV`
-    : `Temperature ${(value.temperaturePermille / 1000).toFixed(3)}`,
+    ? `Exposure ${numberText(value.exposureMilliEv / 1000, 3)} EV`
+    : `Temperature ${numberText(value.temperaturePermille / 1000, 3)}`,
 });
 const DEMONSTRATION_REFUSAL_COPY: Readonly<Record<DemonstrationRefusalV1, string>> = Object.freeze({
   'invalid-selection': 'Choose one to eight recent settled history steps.',
