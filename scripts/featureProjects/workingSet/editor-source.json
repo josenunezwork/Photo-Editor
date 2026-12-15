@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4d552733836c33b124f4ebb1c98f3e5a02289a66",
-  "editorRevision": "4d552733836c33b124f4ebb1c98f3e5a02289a66",
+  "qualifiedBase": "4c6f243839fab0870aa7332a820ef150c7024502",
+  "editorRevision": "4c6f243839fab0870aa7332a820ef150c7024502",
   "files": [
     {
       "path": "index.html",
@@ -2811,8 +2811,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageModelTurns.ts",
-      "sha256": "976ec6c3bd99532f29399f49aa515a7fbccb0cdcdbb929f03deb3d0d0829b900",
-      "bytes": 14306
+      "sha256": "81817585054b2e324832ec7446a8a0c0cdbc67303ee320e95ddcd25ae66dad99",
+      "bytes": 15579
     },
     {
       "path": "src/automationRuntime/generalImage/generalImagePaidJournalCopy.ts",
@@ -12751,8 +12751,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageLayerProgramPanel.tsx",
-      "sha256": "2fd39e58dc597bb0ad1607937ff2d05d120d05b98b48889ffe5b686f7e02a4b2",
-      "bytes": 21628
+      "sha256": "863c2a80df8b692bf0e28f18c0b1f2cd87f867569323e305a14ef3fc0a2737f2",
+      "bytes": 22256
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageMethodCompatibility.tsx",
@@ -12851,8 +12851,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "f8de21cd4c388f32ca66332d7b683b4a3356e4eb468ad892c22946a0d72c0858",
-      "bytes": 217041
+      "sha256": "01c8bb73d82571a4d3abecd6cd0402e70b4860c7f4ddf20133c7c3caebea84d0",
+      "bytes": 217994
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
@@ -13221,8 +13221,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageFailureCardCopy.ts",
-      "sha256": "284c39cac8e664d145a42b44d4c99078bfb17e2057e7b2c2dd79ddb5ec2dbf6c",
-      "bytes": 536
+      "sha256": "3295493ef7e5cf1a185b2ab031fb39bcd843a86157070291beaadf81549c0381",
+      "bytes": 950
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageFailureHelp.ts",
