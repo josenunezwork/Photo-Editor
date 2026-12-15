@@ -46,7 +46,7 @@ import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
-import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
@@ -1023,6 +1023,21 @@ function JobRow({
   const resumeUnavailableDescriptionId = `automation-job-${job.id}-resume-unavailable`;
   const requiresReview = automationJobRequiresReview(job);
   const isLook = job.plan.kind === 'project-method-v1';
+  // A started batch shows its counts as numbers (docs/design/dialog-language.md, "Stat row"); the sentence stays below.
+  const batchStats = job.batchSummary && job.status !== 'queued' ? [
+    { label: 'Done', value: `${job.batchSummary.completed}/${job.batchSummary.total}` },
+    { label: 'Skipped', value: String(job.batchSummary.skipped) },
+    ...(isLook ? [] : [{ label: 'Exported', value: String(job.batchSummary.exported) }]),
+  ] : null;
+  // Notices are rows with a glyph by meaning, not tinted paragraphs; every sentence stays whole.
+  const notices = [
+    interrupted ? { glyph: AlertTriangle, label: interrupted, tone: 'danger' } : null,
+    uncertainty && !interrupted ? { label: uncertainty, tone: 'warn' } : null,
+    failure ? { glyph: CircleAlert, label: failure, tone: 'danger' } : null,
+    resumeMessage ? { glyph: Play, label: resumeMessage, tone: 'muted' } : null,
+    interactiveRun.recoveryCopy ? { glyph: RefreshCw, label: interactiveRun.recoveryCopy, tone: 'muted' } : null,
+    requiresReview && project ? { label: `Review Before Trying Again${project.available ? ' in the project.' : ': project is unavailable.'}`, tone: 'warn' } : null,
+  ].filter((notice): notice is DialogFact => notice !== null);
   const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
   const progressLabel = isLook
     ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
@@ -1146,6 +1161,7 @@ function JobRow({
         </div>
       </div>
 
+      {batchStats ? <div className="mt-3"><DialogStatRow label="Photo counts" stats={batchStats} /></div> : null}
       {outcomeSummary && !isLook ? (
         <p
           className={
@@ -1158,49 +1174,7 @@ function JobRow({
           {outcomeSummary.text}
         </p>
       ) : null}
-      {interrupted ? (
-        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
-          <AlertTriangle
-            aria-hidden="true"
-            className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
-          />
-          {interrupted}
-        </p>
-      ) : null}
-      {uncertainty && !interrupted ? (
-        <p className="mt-3 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">
-          <AlertTriangle
-            aria-hidden="true"
-            className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
-          />
-          {uncertainty}
-        </p>
-      ) : null}
-      {failure ? (
-        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
-          <CircleAlert
-            aria-hidden="true"
-            className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
-          />
-          {failure}
-        </p>
-      ) : null}
-      {resumeMessage ? (
-        <p className="mt-3 text-[11px] leading-4 text-secondary">
-          {resumeMessage}
-        </p>
-      ) : null}
-      {interactiveRun.recoveryCopy ? (
-        <p className="mt-3 rounded border border-accent-muted bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
-          {interactiveRun.recoveryCopy}
-        </p>
-      ) : null}
-      {requiresReview && project ? (
-        <p className="mt-3 text-[11px] leading-4 text-secondary">
-          Review Before Trying Again
-          {project.available ? ' in the project.' : ': project is unavailable.'}
-        </p>
-      ) : null}
+      {notices.length > 0 ? <div className="mt-3"><DialogChecklist facts={notices} label="Notices" /></div> : null}
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Activity actions" role="group">
         {project?.available && onOpenProject ? (
           <button
@@ -2986,7 +2960,7 @@ export function AutomationJobsDialog({
             {!loading && !error && jobCount > 0 ? (
               <>
                 {activityCounts.length > 0 && !(activeCount === 1 && activityCounts.length === 1) ? (
-                  <section className="flex flex-wrap gap-1.5 text-[11px] text-secondary" aria-label="Activity summary">
+                  <section className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-secondary first:mt-0" aria-label="Activity summary">
                     {activityCounts.map(label => <p className="rounded-full bg-control-fill px-2.5 py-1 tabular-nums" key={label}>{label}</p>)}
                   </section>
                 ) : null}

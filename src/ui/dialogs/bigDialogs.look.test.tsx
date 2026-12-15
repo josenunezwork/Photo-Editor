@@ -48,10 +48,18 @@ it('Activity, Looks and Accounts keep the redesigned header and controls', () =>
   expect(jobs).toContain('<DialogIconTile icon={ListChecks} tone="tool" />');
   expect(jobs).toContain('bg-elevated text-primary [box-shadow:var(--shadow-dialog)]');
   expect(jobs).not.toMatch(/bg-input|bg-panel-raised/u);
+  // Job cards: counts as a stat row, notices as glyph rows instead of tinted paragraphs.
+  expect(jobs).toContain('<DialogStatRow label="Photo counts" stats={batchStats} />');
+  expect(jobs).toContain('<DialogChecklist facts={notices} label="Notices" />');
+  expect(jobs).not.toContain('rounded border border-danger bg-danger-surface p-2');
 
   const looks = source('src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx');
   expect(looks).toContain('icon={backInTitleBar ? undefined : SwatchBook}');
   expect(looks).not.toContain('type="radio"');
+  // The stepper leads the step with a caption per step; Suggested is a caption word, not a pill over the photo.
+  expect(looks).toContain('{TRAIL_COPY.captions[index]}');
+  expect(looks).toContain('grid w-full basis-full grid-cols-4');
+  expect(looks).not.toContain('absolute bottom-1 left-1 rounded-full');
 
   const accounts = source('src/ui/dialogs/accounts/DesktopAccountsDialog.tsx');
   expect(accounts).toContain('icon={UserRoundCog} tone="ask"');
