@@ -208,7 +208,7 @@ function SelectionRefinementVisit({ workflow, token }: { workflow: SelectionRefi
       style={position ? { left: position.x, top: position.y, right: 'auto' } : undefined}
       aria-labelledby="selection-refinement-title"
       data-selection-refinement
-      className="absolute right-3 top-14 z-30 flex max-h-[calc(100%-5rem)] w-[320px] max-w-[calc(100%-24px)] touch-auto flex-col overflow-hidden rounded-dialog bg-elevated text-[12px] text-primary shadow-dialog"
+      className="absolute right-3 top-14 z-30 flex max-h-[calc(100%-5rem)] w-[320px] max-w-[calc(100%-24px)] touch-auto flex-col overflow-hidden rounded-dialog bg-elevated text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
       onPointerDown={(event) => event.stopPropagation()} onPointerMove={(event) => event.stopPropagation()}
       onPointerUp={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()} onContextMenu={(event) => event.stopPropagation()}
