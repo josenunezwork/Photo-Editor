@@ -23,7 +23,7 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
   const shownPage = Math.min(page, lastPage);
   const start = shownPage * PAGE_SIZE;
   const selected = view.rows.filter(row => row.selected && row.status === 'ready').length;
-  return <div className="space-y-3 py-3">
+  return <div className="space-y-3">
     <DialogDetails summary={COPY.aboutRecovery}>
       <div className="space-y-2">
         <p>{COPY.description}</p>
