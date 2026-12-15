@@ -11,6 +11,7 @@ import { loadCreativeExamplesV1, saveCreativeExampleV1 } from '@/lib/library/cre
 import { deleteProjectContextRecordV1, loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { createProjectContextController, type ProjectContextController } from './projectContextController';
 import { ProjectContextWorkspaceAdapter, ProjectContextWorkspaceMount } from './ProjectContextWorkspaceAdapter';
 import { CONTEXT_SELECTION_COPY as SELECTION_COPY } from './contextSelectionCopy';
@@ -52,13 +53,13 @@ describe('mounted context adapter with real persistence', () => {
       installContext={install} invalidateContext={vi.fn()}
       canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()} />);
     const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
-    fireEvent.change(selector, { target: { value: 'project' } });
+    chooseSelectOption(selector, 'Evening Portraits');
     await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveNote }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: COPY.saveNote }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.note }), { target: { value: 'Keep the window light natural' } });
-    fireEvent.change(selector, { target: { value: 'other' } });
-    await waitFor(() => expect(screen.getByText('Daylight Portraits')).toBeTruthy());
-    fireEvent.change(selector, { target: { value: 'project' } });
+    chooseSelectOption(selector, 'Daylight Portraits');
+    await waitFor(() => expect(screen.getByText('Soft light')).toBeTruthy());
+    chooseSelectOption(selector, 'Evening Portraits');
     expect((await screen.findByRole('textbox', { name: COPY.note }) as HTMLInputElement).value).toBe('Keep the window light natural');
     expect(install).not.toHaveBeenCalled();
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [] });
@@ -73,7 +74,7 @@ describe('mounted context adapter with real persistence', () => {
       installContext={vi.fn()} invalidateContext={vi.fn()}
       canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()} />);
     const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
-    fireEvent.change(selector, { target: { value: 'project' } });
+    chooseSelectOption(selector, 'Evening Portraits');
     await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveNote }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: COPY.saveNote }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.note }), { target: { value: 'Avoid orange window light' } });
@@ -82,13 +83,13 @@ describe('mounted context adapter with real persistence', () => {
     fireEvent.click(within(record).getByRole('button', { name: COPY.inspect }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.useAsInstruction }));
     await screen.findByTestId('project-instruction-diff');
-    fireEvent.change(selector, { target: { value: 'other' } });
-    fireEvent.change(selector, { target: { value: 'project' } });
+    chooseSelectOption(selector, 'Daylight Portraits');
+    chooseSelectOption(selector, 'Evening Portraits');
     expect(await screen.findByTestId('project-instruction-diff')).toBeTruthy();
     expect(screen.getByText('Avoid orange window light')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.closeInspection }));
-    fireEvent.change(selector, { target: { value: 'other' } });
-    fireEvent.change(selector, { target: { value: 'project' } });
+    chooseSelectOption(selector, 'Daylight Portraits');
+    chooseSelectOption(selector, 'Evening Portraits');
     await waitFor(() => expect(screen.queryByRole('button', { name: COPY.closeInspection })).toBeNull());
   });
 
@@ -101,7 +102,7 @@ describe('mounted context adapter with real persistence', () => {
       installContext={vi.fn()} invalidateContext={vi.fn()}
       captureDirection={async () => ({ example, preview: pngFixture(), isCurrent: () => true })} canCaptureDirection consumedManifest={null} onReturnToConversation={vi.fn()} />);
     const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
-    fireEvent.change(selector, { target: { value: 'project' } });
+    chooseSelectOption(selector, 'Evening Portraits');
     await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveDirectionOpen }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: COPY.saveDirectionOpen }));
     fireEvent.change(await screen.findByRole('textbox', { name: COPY.directionName }), { target: { value: 'Soft amber' } });
@@ -110,8 +111,8 @@ describe('mounted context adapter with real persistence', () => {
     fireEvent.click(within(record).getByRole('button', { name: new RegExp(`^${COPY.inspect} Soft amber$`) }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.renameDirection }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.directionName }), { target: { value: 'Late amber' } });
-    fireEvent.change(selector, { target: { value: 'other' } });
-    fireEvent.change(selector, { target: { value: 'project' } });
+    chooseSelectOption(selector, 'Daylight Portraits');
+    chooseSelectOption(selector, 'Evening Portraits');
     expect((await screen.findByRole('textbox', { name: COPY.directionName }) as HTMLInputElement).value).toBe('Late amber');
   });
 
@@ -124,7 +125,7 @@ describe('mounted context adapter with real persistence', () => {
     expect(screen.getByText(COPY.noProject)).not.toBeNull();
     expect(screen.queryByRole('button', { name: COPY.saveDirectionOpen })).toBeNull();
     expect(install).not.toHaveBeenCalled(); expect(capture).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByRole('combobox', { name: COPY.projectSelection }), { target: { value: 'project' } });
+    chooseSelectOption(screen.getByRole('combobox', { name: COPY.projectSelection }), 'Evening Portraits');
     await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveDirectionOpen }) as HTMLButtonElement).disabled).toBe(false));
     expect(install).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: COPY.saveDirectionOpen }));
@@ -147,9 +148,34 @@ describe('mounted context adapter with real persistence', () => {
         records: [], briefRevision: inventory.brief?.updatedAt ?? null }} />);
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.includeReviewed }).getAttribute('aria-disabled')).toBe('false'));
     expect(install).not.toHaveBeenCalled();
-    expect((screen.getByRole('combobox', { name: COPY.projectSelection }) as HTMLSelectElement).value).toBe('project');
+    expect(screen.getByRole('combobox', { name: COPY.projectSelection }).textContent).toContain('Evening Portraits');
     fireEvent.click(screen.getByRole('button', { name: COPY.includeReviewed }));
     await waitFor(() => expect(install).toHaveBeenCalledOnce());
+  });
+
+  it('selects and reads a stored project whose id matches the chooser sentinel, and exposes the combobox trigger to open questions', async () => {
+    const legacy = { id: '__choose__', name: 'Legacy Sentinel Project', createdAt: 3, updatedAt: 3, documents: [],
+      brief: { objective: 'Legacy studio light', keep: [], avoid: [], successChecks: [], updatedAt: 3 } };
+    await saveProject(legacy);
+    useLibraryStore.setState({ projects: [...useLibraryStore.getState().projects, legacy] });
+    let chooserTarget: HTMLElement | null = null;
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" admission={{ begin: () => null }} recovery={{ getView: (() => { const view = Object.freeze({ retirement: null, busy: false, failure: null, notice: null }); return () => view; })(),
+        subscribe: () => () => undefined, startFresh: async () => false }}
+      installContext={vi.fn()} invalidateContext={vi.fn()}
+      onOpenQuestions={bridge => {
+        const result = bridge.open(null);
+        if (result.code === 'opened') chooserTarget = result.getTarget();
+        return () => undefined;
+      }}
+      canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()} />);
+    const selector = screen.getByRole('combobox', { name: COPY.projectSelection });
+    expect(chooserTarget).toBe(selector);
+    expect(screen.queryByTestId('project-context-workspace-adapter')).toBeNull();
+    chooseSelectOption(selector, 'Legacy Sentinel Project');
+    expect(await screen.findByTestId('project-context-workspace-adapter')).toBeTruthy();
+    expect(selector.textContent).toContain('Legacy Sentinel Project');
+    chooseSelectOption(selector, COPY.chooseProject);
+    await waitFor(() => expect(screen.queryByTestId('project-context-workspace-adapter')).toBeNull());
   });
 
   it('keeps the real hook usable after StrictMode reconnect and revokes on unmount', async () => {
