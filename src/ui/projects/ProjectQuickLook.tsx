@@ -223,7 +223,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           role="img"
           width={beforeImage.width}
         /> : source ? <img alt={photo.title} className="h-full w-full object-contain" src={source} /> : null}
-        <span className={versionLabel ? 'pointer-events-none absolute left-3 top-3 rounded-full bg-elevated/90 px-2.5 py-1 text-[12px] font-medium text-primary shadow-[0_1px_4px_rgba(0,0,0,0.25)]' : 'sr-only'} role="status">
+        <span className={versionLabel ? 'pointer-events-none absolute left-3 top-3 rounded-full bg-elevated px-2.5 py-1 text-[12px] font-medium text-primary shadow-[0_1px_4px_rgba(0,0,0,0.25)]' : 'sr-only'} role="status">
           {versionLabel}
         </span>
       </div>
