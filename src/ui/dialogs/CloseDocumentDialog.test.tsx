@@ -85,6 +85,22 @@ describe('CloseDocumentDialog', () => {
     expect(resolve).not.toHaveBeenCalledWith('discard');
   });
 
+  it('draws discard as the borderless filled danger primary, last, when nothing can be saved', async () => {
+    const user = userEvent.setup();
+    const resolve = vi.fn();
+    render(<CloseDocumentDialog request={{ canSave: false, canSaveCopy: false, resolve, title: 'Untitled' }} />);
+    const discard = screen.getByRole('button', { name: 'Close Without Saving' });
+    expect(discard.className).toContain('bg-danger-action');
+    expect(discard.className).not.toContain('border');
+    expect(discard.className).not.toContain('ring-inset');
+    expect(discard.parentElement?.lastElementChild).toBe(discard);
+    expect(discard.closest('[role="alertdialog"]')?.querySelector('[data-dialog-icon-tile="danger"]')).not.toBeNull();
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel.className).not.toContain('border');
+    await user.click(discard);
+    expect(resolve).toHaveBeenCalledWith('discard');
+  });
+
   it('shows the copy outcome and keeps Cancel available for the next close decision', async () => {
     const user = userEvent.setup();
     const resolve = vi.fn();
@@ -95,12 +111,12 @@ describe('CloseDocumentDialog', () => {
     expect(resolve).not.toHaveBeenCalledWith('discard');
   });
 
-  it('shows a warn header naming the document and a header × that cancels, never discards', async () => {
+  it('shows a danger header naming the document and a header × that cancels, never discards', async () => {
     const user = userEvent.setup();
     const resolve = vi.fn();
     render(<CloseDocumentDialog request={{ canSave: true, resolve, title: 'Beach' }} />);
     const dialog = screen.getByRole('alertdialog');
-    expect(dialog.querySelector('[data-dialog-icon-tile="warn"]')).not.toBeNull();
+    expect(dialog.querySelector('[data-dialog-icon-tile="danger"]')).not.toBeNull();
     expect(dialog.querySelector('[data-close-document-thumb]')).not.toBeNull();
     expect(screen.getByText('Beach')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
