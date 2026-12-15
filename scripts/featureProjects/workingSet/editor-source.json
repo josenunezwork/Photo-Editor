@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9a5818a28c7eb865a7537480784a5b80d00b2c04",
-  "editorRevision": "9a5818a28c7eb865a7537480784a5b80d00b2c04",
+  "qualifiedBase": "ea1812b12b9eff26a3454ef448ae1f9c52410bf2",
+  "editorRevision": "ea1812b12b9eff26a3454ef448ae1f9c52410bf2",
   "files": [
     {
       "path": "index.html",
@@ -17981,8 +17981,8 @@
     },
     {
       "path": "src/ui/projects/ProjectSnapshotFallbackDialog.tsx",
-      "sha256": "124417451ccf5a22adc783b9401b78bb889a826b2526990d3a374cac10da6f37",
-      "bytes": 716
+      "sha256": "591d70460847fae6cabf6093a1d7d1cb8b1da1c1f9cc016938e6795b9047e499",
+      "bytes": 5486
     },
     {
       "path": "src/ui/projects/ProjectSourceFilterFields.tsx",
@@ -19526,8 +19526,8 @@
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx",
-      "sha256": "f4b56a248d60af2a6d01b931eb47fe1bd942a6ff86bfb4b940e9d6d9a9da3ae6",
-      "bytes": 2652
+      "sha256": "030eeb5001c9bc8b19bef93e374600246785868fbe25c9a19eee587afeda833e",
+      "bytes": 14880
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/snapshotOpenCoordinator.ts",
