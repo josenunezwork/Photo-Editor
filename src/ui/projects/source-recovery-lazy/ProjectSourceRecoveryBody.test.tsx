@@ -24,12 +24,39 @@ function mount(view: SourceRecoveryView) {
 const review = (rows: SourceRecoveryRow[]): SourceRecoveryView => ({ phase: 'review', rows, message: COPY.reviewReady, stopping: false });
 
 describe('ProjectSourceRecoveryBody', () => {
+  it('folds the two long caveats into a collapsed About recovery disclosure', () => {
+    mount(review([row('a', 'ready', true)]));
+    expect(screen.getByRole('status').textContent).toBe(COPY.reviewReady);
+    const details = screen.getByText(COPY.aboutRecovery).closest('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain(COPY.description);
+    expect(details.textContent).toContain(COPY.stopHelp);
+    expect(screen.getByText(COPY.reviewReady).closest('details')).toBeNull();
+  });
+
+  it('shows Open Local Source as a quiet secondary button with an icon', () => {
+    mount(review([row('b', 'confirmed')]));
+    const open = screen.getByRole('button', { name: COPY.open });
+    expect(open.className).toContain('bg-control-fill');
+    expect(open.className).not.toContain('bg-action');
+    expect(open.className).not.toContain('border');
+    expect(open.querySelector('svg')).not.toBeNull();
+  });
+
+  it('puts the selected count left and the primary right in the footer', () => {
+    mount(review([row('a', 'ready', true), row('b', 'ready', true)]));
+    const footer = screen.getByTestId('source-recovery-footer');
+    expect(footer.className).toContain('justify-between');
+    expect(footer.firstElementChild?.textContent).toBe(COPY.selected(2));
+    expect(footer.lastElementChild).toBe(screen.getByRole('button', { name: COPY.start }));
+  });
+
   it('has one filled primary, borderless rows and a quiet pager', () => {
     const controller = mount(review([row('a', 'ready', true), row('b', 'confirmed')]));
     const primary = screen.getByRole('button', { name: COPY.start });
     expect(primary.className).toContain('bg-action');
     expect(primary.getAttribute('aria-disabled')).toBe('false');
-    const quiet = [screen.getByRole('button', { name: COPY.previous }), screen.getByRole('button', { name: COPY.next }), screen.getByRole('button', { name: COPY.open })];
+    const quiet = [screen.getByRole('button', { name: COPY.previous }), screen.getByRole('button', { name: COPY.next })];
     for (const button of quiet) {
       expect(button.className).not.toContain('border');
       expect(button.className).not.toContain('bg-action');
