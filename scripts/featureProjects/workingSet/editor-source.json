@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2efb93b2228306ebdae71b6da6e75985c24d6c68",
-  "editorRevision": "2efb93b2228306ebdae71b6da6e75985c24d6c68",
+  "qualifiedBase": "8bc9bfc889a67f414e7b020437d22b8837e2c125",
+  "editorRevision": "8bc9bfc889a67f414e7b020437d22b8837e2c125",
   "files": [
     {
       "path": "index.html",
@@ -17651,8 +17651,8 @@
     },
     {
       "path": "src/ui/primitives/SearchInput.tsx",
-      "sha256": "299c1097c7e915487fa497ce40df533d8a8787de835df798ba1b5407e2e2469f",
-      "bytes": 5482
+      "sha256": "8427d30a898ec723102d6514c12fcff0be8d642de6eb689bc8d515c956cd34dc",
+      "bytes": 6139
     },
     {
       "path": "src/ui/primitives/Select.tsx",
