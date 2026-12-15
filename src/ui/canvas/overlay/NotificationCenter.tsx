@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'lucide-react';
 
@@ -6,6 +6,8 @@ import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
+import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
+import { DIALOG_HEADER_RICH_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
 import { NOTIFICATION_CENTER_COPY } from './notificationCenterCopy';
@@ -78,6 +80,16 @@ async function exportDiagnostics(): Promise<DiagnosticExportOutcome> {
   }
 
   return 'unavailable';
+}
+
+/**
+ * A header button's tooltip. Opening the drawer moves focus onto the first button so the
+ * keyboard can reach the history; that focus must not float a tooltip over the header, so
+ * the tooltip stays shut until the pointer or the keyboard acts inside the drawer.
+ */
+function HeaderTip({ armed, children, content }: { armed: boolean; children: ReactNode; content: string }) {
+  const [shown, setShown] = useState(false);
+  return <Tooltip content={content} onOpenChange={setShown} open={armed && shown} side="top">{children}</Tooltip>;
 }
 
 interface NotificationCenterProps {
@@ -162,6 +174,7 @@ function useToastAutoDismiss(active: readonly EditorNotification[], paused: bool
 
 export function NotificationCenter({ active, activeDocumentId = null, history, historyVisible = true, onClearHistory, onDismiss }: NotificationCenterProps) {
   const [open, setOpen] = useState(false);
+  const [tipsArmed, setTipsArmed] = useState(false);
   const [diagnosticExportNotice, setDiagnosticExportNotice] = useState({ generation: 0, message: '' });
   const panelId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -216,7 +229,10 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setTipsArmed(false);
+      return;
+    }
     if (!historyVisible) {
       closePanel(false);
       return;
@@ -290,22 +306,27 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
           {open ? (
             <div
               aria-label="Recent notifications"
-              className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded border border-border bg-panel-raised shadow-xl shadow-black/40 [@media(pointer:coarse)]:bottom-12"
+              className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] [@media(pointer:coarse)]:bottom-12"
+              onKeyDownCapture={() => setTipsArmed(true)}
+              onPointerMoveCapture={() => setTipsArmed(true)}
               data-notification-center-open="true"
               id={panelId}
               ref={panelRef}
               role="region"
             >
-              <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-app px-2.5 [@media(pointer:coarse)]:h-auto [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:flex-wrap [@media(pointer:coarse)]:py-1">
-                <Bell aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
-                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-primary [@media(pointer:coarse)]:min-w-28">Recent notifications</span>
+              <header className={DIALOG_HEADER_RICH_CLASS + ' [@media(pointer:coarse)]:flex-wrap'}>
+                <DialogIconTile icon={Bell} tone="tool" />
+                <div className="flex min-w-0 flex-1 flex-col [@media(pointer:coarse)]:min-w-28">
+                  <span className="min-w-0 truncate text-[13px] font-semibold leading-5 text-primary">Recent notifications</span>
+                  <span className={DIALOG_SUBTITLE_CLASS}>{countNoun(history.length, 'notification')}{errorCount > 0 ? ' · ' + countNoun(errorCount, 'error') : ''}</span>
+                </div>
                 <div className="flex shrink-0 items-center gap-1 [@media(pointer:coarse)]:ml-auto">
-                  <Tooltip content="Export diagnostic details for a bug report" side="top">
+                  <HeaderTip armed={tipsArmed} content="Export diagnostic details for a bug report">
                     <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Export diagnostics" onClick={() => void exportDiagnosticDetails()} size="sm">
                       <Download aria-hidden="true" className="h-3 w-3" />
                     </IconButton>
-                  </Tooltip>
-                  <Tooltip content="Clear notification history" side="top">
+                  </HeaderTip>
+                  <HeaderTip armed={tipsArmed} content="Clear notification history">
                     <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Clear notification history" onClick={() => {
                       // Clearing removes the bell as well as this focused button.
                       // Return to the stable canvas and keep later history closed.
@@ -316,41 +337,42 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                     }} size="sm">
                       <Trash2 aria-hidden="true" className="h-3 w-3" />
                     </IconButton>
-                  </Tooltip>
+                  </HeaderTip>
                   <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Close recent notifications" onClick={() => closePanel()} size="sm">
                     <X aria-hidden="true" className="h-3 w-3" />
                   </IconButton>
                 </div>
               </header>
-              <p aria-atomic="true" aria-live="polite" className={diagnosticExportNotice.message ? 'border-b border-border px-2.5 py-1.5 text-[11px] text-secondary' : 'sr-only'} role="status">
+              <p aria-atomic="true" aria-live="polite" className={diagnosticExportNotice.message ? 'px-4 pb-2 text-[12px] text-secondary' : 'sr-only'} role="status">
                 <span data-diagnostic-export-generation={diagnosticExportNotice.generation} key={diagnosticExportNotice.generation}>
                   {diagnosticExportNotice.message}
                 </span>
               </p>
-              <div className="min-h-0 overflow-y-auto p-1.5">
+              <div className="min-h-0 overflow-y-auto px-2 pb-2">
                 {[...history].reverse().map((notification) => (
-                  <div className="flex items-start gap-2 rounded px-2 py-2 hover:bg-hover" key={notification.id}>
+                  <div className="flex items-start gap-2 rounded-floating px-2 py-2 hover:bg-control-fill" key={notification.id}>
                     {toneIcon(notification.tone)}
                     <div className="min-w-0 flex-1">
-                      <div className="break-words text-[11px] leading-4 text-secondary">{notification.message}</div>
+                      <div className="break-words text-[12px] leading-4 text-primary">{notification.message}</div>
                       {notification.details?.length ? (
-                        <details className="mt-1 text-[11px] leading-4 text-secondary">
-                          <summary className="focus-ring cursor-pointer rounded text-primary">{NOTIFICATION_CENTER_COPY.details}</summary>
-                          <ul className="mt-1 space-y-1">
-                            {notification.details.map((detail, index) => (
-                              <li className="break-words [overflow-wrap:anywhere]" key={index}>
-                                {detail.layerName ? <span>“{detail.layerName}” — </span> : null}{detail.message}
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
+                        <div className="mt-1">
+                          <DialogDetails summary={NOTIFICATION_CENTER_COPY.details}>
+                            <ul className="space-y-1 text-[12px] leading-4">
+                              {notification.details.map((detail, index) => (
+                                <li className="break-words [overflow-wrap:anywhere]" key={index}>
+                                  {detail.layerName ? <span>“{detail.layerName}” — </span> : null}{detail.message}
+                                </li>
+                              ))}
+                            </ul>
+                          </DialogDetails>
+                        </div>
                       ) : null}
-                      <div className="mt-0.5 text-[10px] text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
+                      <div className="mt-0.5 text-[11px] text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
                     </div>
                     {notification.action && ((notification.ending.kind !== 'condition' && !notification.undoCommand) || active.some((item) => item.id === notification.id))
                       && (notification.subject.kind === 'application' || notification.subject.documentId === activeDocumentId) ? (
                       <button
-                        className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                        className="focus-ring h-7 shrink-0 rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                         onClick={() => notification.action?.run()}
                         type="button"
                       >
