@@ -1156,9 +1156,8 @@ describe('HistoryPanel bookmark and action continuity', () => {
     await user.type(screen.getByLabelText('History bookmark name'), 'Second bookmark');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
 
-    const deleteSecond = screen.getByRole('button', { name: 'Delete bookmark Second bookmark' });
-    deleteSecond.focus();
-    await user.click(deleteSecond);
+    await user.click(screen.getByRole('button', { name: 'More actions for bookmark Second bookmark' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete bookmark Second bookmark' }));
 
     await waitFor(() => {
       expect(globalThis.document.activeElement).toBe(screen.getByRole('button', {
@@ -1180,7 +1179,8 @@ describe('HistoryPanel bookmark and action continuity', () => {
     await user.clear(screen.getByLabelText('History bookmark name'));
     await user.type(screen.getByLabelText('History bookmark name'), 'Original bookmark');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
-    await user.click(screen.getByRole('button', { name: 'Rename bookmark Original bookmark' }));
+    await user.click(screen.getByRole('button', { name: 'More actions for bookmark Original bookmark' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename bookmark Original bookmark' }));
     const nameField = screen.getByLabelText('History bookmark name') as HTMLInputElement;
     await user.clear(nameField);
     await user.type(nameField, 'Draft rename');
@@ -1208,7 +1208,8 @@ describe('HistoryPanel bookmark and action continuity', () => {
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
-    await user.click(screen.getByRole('button', { name: /Rename bookmark/ }));
+    await user.click(screen.getByRole('button', { name: /More actions for bookmark/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /Rename bookmark/ }));
     act(() => {
       useEditorStore.getState().undo();
       useEditorStore.getState().commitCompletedResourceCommand('Different edit', () => undefined, () => undefined);
@@ -1432,10 +1433,12 @@ describe('the current history row can show its own step number', () => {
     const view = renderRow(0, 0);
     const row = screen.getByRole('option');
 
-    // The row really is the `bg-active` case the admission table is consulted for.
-    expect(row.className).toContain('bg-active');
+    // The current row uses the tinted `bg-accent-surface` fill with primary index text so it stays
+    // high-contrast in both themes and never carries inadmissible prose tokens.
+    expect(row.className).toContain('bg-accent-surface');
 
     const className = indexSpan(view.container).className;
+    expect(className).toContain('text-primary');
     for (const token of inadmissibleProseTokens('bg-active')) {
       expect(className, token).not.toContain(token);
     }
@@ -1520,8 +1523,28 @@ describe('History reads short at dock width (P2-14)', () => {
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(HISTORY_SNAPSHOT_BOUNDARY)).toBeTruthy();
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
     // The panel's explainer is not repeated inside the dialog, and the chosen step is not restated.
     expect(dialog.textContent).not.toContain(HISTORY_SNAPSHOT_EXPLAINER);
     expect(dialog.textContent).not.toContain('Reviewed state');
+  });
+
+  it('hides the redundant Current step card at rest while keeping its return-focus host', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Quiet header'));
+    useEditorStore.getState().commitCompletedResourceCommand('First edit', () => undefined, () => undefined);
+    const { container } = render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const currentHost = container.querySelector<HTMLElement>('[data-history-current-state]');
+    expect(currentHost).toBeTruthy();
+    // At rest, no visible Current step box is painted above the timeline; the readout stays sr-only.
+    expect(currentHost?.className).not.toContain('bg-control-fill');
+    expect(currentHost?.querySelector('p')?.className).toContain('sr-only');
+    // Undo and Redo are quiet borderless icon buttons (no visible Undo/Redo text chrome).
+    const undo = screen.getByRole('button', { name: 'Undo First edit' });
+    const redo = screen.getByRole('button', { name: /redo/i });
+    expect(undo.textContent).toBe('');
+    expect(redo.textContent).toBe('');
+    expect(undo.className).not.toContain('border-border');
+    expect(redo.className).not.toContain('border-border');
   });
 });

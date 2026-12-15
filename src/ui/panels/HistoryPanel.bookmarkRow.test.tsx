@@ -44,50 +44,67 @@ function renderBookmarkRow() {
   return handlers;
 }
 
-describe('HistoryBookmarkRow keeps every action on one line', () => {
-  it('renders reveal and review as named icon buttons inside the one row, reachable by Tab', async () => {
+describe('HistoryBookmarkRow keeps every action on one line without crushing the name', () => {
+  it('collapses row actions into one More menu button reachable by Tab and invokes reveal, review, rename, and delete', async () => {
     const user = userEvent.setup();
     const handlers = renderBookmarkRow();
     const item = screen.getByRole('listitem');
 
     expect(item.className).not.toContain('flex-wrap');
+    // Only two buttons on the row itself: the bookmark jump button and one More actions trigger.
     const buttons = Array.from(item.querySelectorAll('button'));
-    expect(buttons).toHaveLength(5);
-    // No action takes a line of its own any more.
+    expect(buttons).toHaveLength(2);
     for (const button of buttons) expect(button.className).not.toMatch(/\bw-full\b/);
     expect(item.textContent).not.toContain('Show State in Timeline');
     expect(item.textContent).not.toContain('Review Return');
 
-    const reveal = screen.getByRole('button', { name: historySnapshotRevealLabel('Sky tone') });
-    const review = screen.getByRole('button', { name: historyBookmarkReturnReviewLabel('Sky tone') });
-    expect(reveal.getAttribute('data-history-snapshot-reveal-id')).toBe('bm-1');
+    const more = screen.getByRole('button', { name: 'More actions for bookmark Sky tone' });
+    expect(more.getAttribute('data-history-snapshot-reveal-id')).toBe('bm-1');
 
     await user.tab();
     expect(document.activeElement?.getAttribute('data-history-snapshot-id')).toBe('bm-1');
     await user.tab();
-    expect(document.activeElement).toBe(reveal);
-    await user.tab();
-    expect(document.activeElement).toBe(review);
-    await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: historyBookmarkRenameLabel('Sky tone') }));
-    await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: historyBookmarkDeleteLabel('Sky tone') }));
+    expect(document.activeElement).toBe(more);
+
+    await user.click(more);
+    const reveal = await screen.findByRole('menuitem', { name: historySnapshotRevealLabel('Sky tone') });
+    expect(screen.getByRole('menuitem', { name: historyBookmarkReturnReviewLabel('Sky tone') })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: historyBookmarkRenameLabel('Sky tone') })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: historyBookmarkDeleteLabel('Sky tone') })).toBeTruthy();
 
     await user.click(reveal);
-    expect(handlers.onReveal).toHaveBeenCalledWith(bookmark, expect.anything());
-    await user.click(review);
-    expect(handlers.onReview).toHaveBeenCalledWith(bookmark, review);
+    expect(handlers.onReveal).toHaveBeenCalledWith(bookmark, more);
+
+    await user.click(more);
+    await user.click(await screen.findByRole('menuitem', { name: historyBookmarkReturnReviewLabel('Sky tone') }));
+    expect(handlers.onReview).toHaveBeenCalledWith(bookmark, more);
+
+    await user.click(more);
+    await user.click(await screen.findByRole('menuitem', { name: historyBookmarkRenameLabel('Sky tone') }));
+    expect(handlers.onRename).toHaveBeenCalledWith(bookmark);
+
+    await user.click(more);
+    await user.click(await screen.findByRole('menuitem', { name: historyBookmarkDeleteLabel('Sky tone') }));
+    expect(handlers.onDelete).toHaveBeenCalledWith(bookmark);
   });
 
-  it('keeps the IME guard: Enter that confirms a composition does not press reveal or review', () => {
-    renderBookmarkRow();
+  it('keeps the IME guard on the actions trigger and reveal/review menu items', async () => {
+    const handlers = renderBookmarkRow();
+    const more = screen.getByRole('button', { name: 'More actions for bookmark Sky tone' });
+    // Composing Enter must not open the actions menu.
+    expect(fireEvent.keyDown(more, { key: 'Enter', keyCode: 229 })).toBe(false);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    // Plain Enter opens the menu (Radix consumes Enter via preventDefault).
+    fireEvent.keyDown(more, { key: 'Enter', keyCode: 13 });
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+
     for (const name of [historySnapshotRevealLabel('Sky tone'), historyBookmarkReturnReviewLabel('Sky tone')]) {
-      const button = screen.getByRole('button', { name });
-      const composing = fireEvent.keyDown(button, { key: 'Enter', keyCode: 229 });
+      const item = await screen.findByRole('menuitem', { name });
+      const composing = fireEvent.keyDown(item, { key: 'Enter', keyCode: 229 });
       expect(composing, name).toBe(false);
-      const plain = fireEvent.keyDown(button, { key: 'Enter', keyCode: 13 });
-      expect(plain, name).toBe(true);
     }
+    expect(handlers.onReveal).not.toHaveBeenCalled();
+    expect(handlers.onReview).not.toHaveBeenCalled();
   });
 });
 
