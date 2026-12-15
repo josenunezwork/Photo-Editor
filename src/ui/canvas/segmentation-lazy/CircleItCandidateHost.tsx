@@ -21,6 +21,8 @@ import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { PointShape, Selection } from '@/model/Selection';
 
+import { SELECTION_HUD_BOTTOM_INSET_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
+
 import {
   CIRCLE_IT_ACCEPT_LABEL,
   CIRCLE_IT_BACKGROUND_LABEL,
@@ -142,8 +144,20 @@ const BASE_KINDS: readonly LocalSegmentationSelectionCandidateKind[] = ['subject
 const CIRCLE_IT_HEADER_TITLE = 'Which part did you mean?';
 const MASK_THUMB_MAX_SIDE = 32;
 
-/** The one place this panel's bottom offset is written (see the note below). */
-const CIRCLE_IT_HOST_INSET_STYLE = { bottom: 'calc(1rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;
+/**
+ * The one place this panel's bottom offset is written.
+ *
+ * Reuses `canvasCornerSeats`'s bar-clearing seat (`3.5rem` on fine pointers,
+ * `4.5rem` on coarse, plus `--agent-canvas-reply-peek-inset`) instead of a
+ * viewport-relative `bottom-4` or `1rem` offset:
+ * - Clears the floating canvas bottom bar (`CanvasViewBar`, notification bell,
+ *   and `AutomationJobsLauncher` at `0.75rem + VIEW_BAR_HEIGHT_REM`) by `0.5rem`
+ *   in both pointer tiers so the bar never covers the picker's button row.
+ * - Preserves CR6c's measured phone-peek lift (`--agent-canvas-reply-peek-inset`,
+ *   `0px` when no strip is on screen), which an inline style cannot pair with a
+ *   coarse-pointer media query.
+ */
+const CIRCLE_IT_HOST_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
 const SECONDARY_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary ` +
@@ -467,7 +481,7 @@ export function CircleItCandidateHost({
     <section
       aria-busy={status === 'matching'}
       aria-label={CIRCLE_IT_CANDIDATE_GROUP_LABEL}
-      className="pointer-events-auto absolute left-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)]"
+      className={`pointer-events-auto absolute left-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] ${CIRCLE_IT_HOST_INSET_CLASS}`}
       data-testid="circle-it-candidate-host"
       /*
        * The ONE pointer handler on this surface, and it resolves nothing.
@@ -486,20 +500,6 @@ export function CircleItCandidateHost({
        * way.
        */
       onPointerDown={(event) => { event.stopPropagation(); }}
-      /*
-       * CR6c — the review sits above CR1's phone strip, not under it.
-       *
-       * `bottom-4` was a viewport-relative guess that held only while nothing
-       * else occupied the bottom of the canvas. North-star § 11.39's ring seat
-       * puts a non-modal strip exactly there, and Chromium proved the cost on
-       * 2026-09-05: at 375 px the strip covered this panel, a touch aimed at
-       * `Use Selected Region` landed on the strip's own control instead, and
-       * the ring was withdrawn by the press meant to accept it. The shipped
-       * remedy is the published measured inset the notification trigger already
-       * reads (`--agent-canvas-reply-peek-inset`), which is `0px` whenever no
-       * strip is on screen — so the desktop geometry is byte-identical.
-       */
-      style={CIRCLE_IT_HOST_INSET_STYLE}
     >
       <div className="flex items-center gap-2.5 px-4 pb-2 pt-3">
         <DialogIconTile icon={LassoSelect} tone="tool" />
