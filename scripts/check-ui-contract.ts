@@ -1854,7 +1854,6 @@ export const BUSY_DISABLED_BACKLOG: Readonly<Record<string, number>> = {
   'src/ui/creativeStudio/CreativeStudioRoot.tsx': 1,
   'src/ui/dialogs/accounts/DesktopAccountsDialog.tsx': 2,
   'src/ui/hosted/HostedAccessGateImpl.tsx': 1,
-  'src/ui/projects/ProjectDetail.tsx': 7,
 };
 
 /** Rule 19's backlog. Both clamp sweeps took it to zero before the rule landed, so every hit is a defect. */

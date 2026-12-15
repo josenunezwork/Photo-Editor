@@ -17,6 +17,6 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   return (await import('./projectTriageReview')).reviewProjectPhotos(projectId, request);
 }
 
-export async function flagProjectTriage(undo = false): Promise<void> {
-  return (await import('./projectTriageReview')).flagProjectTriage(undo);
+export async function flagProjectTriage(): Promise<void> {
+  return (await import('./projectTriageReview')).flagProjectTriage();
 }
