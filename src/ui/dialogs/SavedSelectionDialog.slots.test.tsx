@@ -103,10 +103,10 @@ afterEach(() => {
 });
 
 describe('SavedSelectionDialog slot ordinals', () => {
-  it('labels every stored selection with the slot number the agent addresses', async () => {
+  it('lists stored selections cleanly in store order and keeps each addressable slot in Details for support', async () => {
     render(<SavedSelectionDialog />);
 
-    await screen.findByRole('combobox', { name: 'Stored selection' });
+    const source = await screen.findByRole('combobox', { name: 'Stored selection' });
     const labels = slotLabels();
 
     expect(labels).toHaveLength(3);
@@ -115,7 +115,14 @@ describe('SavedSelectionDialog slot ordinals', () => {
       const entry = agentEntryAtSlot(slot);
 
       expect(entry).not.toBeNull();
-      expect(labels[slot - 1]).toMatch(new RegExp('^Slot ' + slot.toString() + ' · ' + entry!.name + ' — '));
+      expect(labels[slot - 1]).toBe(`${entry!.name} · ${entry!.bounds.w.toString()} × ${entry!.bounds.h.toString()}`);
+      expect(labels[slot - 1]).not.toMatch(/Slot |RLE|raw|KB/u);
+
+      fireEvent.change(source, { target: { value: entry!.id } });
+      const details = screen.getByText('Details for support').closest('details')!;
+      expect(details.open).toBe(false);
+      expect(within(details).getByText(`Slot ${slot.toString()}`)).toBeTruthy();
+      expect(within(details).getByText(new RegExp(`address this as slot ${slot.toString()}\\.`, 'u'))).toBeTruthy();
     }
   });
 
@@ -128,23 +135,35 @@ describe('SavedSelectionDialog slot ordinals', () => {
     useEditorStore.getState().openSavedSelectionDialog('load');
     render(<SavedSelectionDialog />);
 
-    // The user who remembers Face as “the second one I saved” is now told, on
-    // the surface they load from, that Face is slot 1 and Shirt is slot 2.
-    await screen.findByRole('combobox', { name: 'Stored selection' });
+    // The user who remembers Face as “the second one I saved” is now told, in
+    // Details for support, that Face is slot 1 and Shirt is slot 2.
+    const source = await screen.findByRole('combobox', { name: 'Stored selection' });
     expect(agentEntryAtSlot(2)?.name).toBe('Shirt');
-    expect(slotLabels()[0]).toMatch(/^Slot 1 · Face — /u);
-    expect(slotLabels()[1]).toMatch(/^Slot 2 · Shirt — /u);
+    expect(slotLabels()[0]).toBe('Face · 2 × 1');
+    expect(slotLabels()[1]).toBe('Shirt · 2 × 1');
+
+    const details = screen.getByText('Details for support').closest('details')!;
+    expect(within(details).getByText('Slot 1')).toBeTruthy();
+    expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
+
+    fireEvent.change(source, { target: { value: agentEntryAtSlot(2)!.id } });
+    expect(within(details).getByText('Slot 2')).toBeTruthy();
+    expect(within(details).getByText(/address this as slot 2\./u)).toBeTruthy();
   });
 
-  it('names the addressable slot once, in the source picker, and adds only the slot address below it', async () => {
+  it('keeps the source picker clean and moves the slot address and technical mask summary into Details for support', async () => {
     render(<SavedSelectionDialog />);
 
     const source = await screen.findByRole('combobox', { name: 'Stored selection' });
-    const label = savedSelectionOptionLabel(agentEntryAtSlot(1)!, 1);
-    // The picker names the row; the readout under it no longer repeats the name.
-    expect(within(source).getByRole('option', { name: label })).toBeTruthy();
-    expect(screen.queryByText(label, { selector: 'p' })).toBeNull();
-    expect(screen.getByText(/address this as slot 1\./u)).toBeTruthy();
+    const entry = agentEntryAtSlot(1)!;
+    const legacyLabel = savedSelectionOptionLabel(entry, 1);
+
+    expect(within(source).getByRole('option', { name: 'Sky · 2 × 1' })).toBeTruthy();
+    expect(screen.queryByText(legacyLabel, { selector: 'p' })).toBeNull();
+    const details = screen.getByText('Details for support').closest('details')!;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
+    expect(within(details).getByText(/2 × 1 · raw · 1 KB/u)).toBeTruthy();
   });
 });
 
