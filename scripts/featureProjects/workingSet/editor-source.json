@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b237899dec6bdd59d3fcb7baef885e0992e62cef",
-  "editorRevision": "b237899dec6bdd59d3fcb7baef885e0992e62cef",
+  "qualifiedBase": "65fece3b08b8a8b539da49350425e0ca7168989d",
+  "editorRevision": "65fece3b08b8a8b539da49350425e0ca7168989d",
   "files": [
     {
       "path": "index.html",
@@ -18466,13 +18466,13 @@
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectImportUpgradeDialog.tsx",
-      "sha256": "0d8834c0d5ec9c81a3fd19d3ac1b7da06c98796fbe59ba90bb00f962795cba86",
-      "bytes": 15920
+      "sha256": "1c8b25aa0e922f1b2856578ec08f9c9a5fce4a0254094c83dee28cb644e83959",
+      "bytes": 16064
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectProductListDialog.tsx",
-      "sha256": "fc74e222f8a2d92c646d3ad86d0f3a443d0788a51d000e450dc2839614d87406",
-      "bytes": 31827
+      "sha256": "8564e965697dcd2e0c0fddb57f743a3037baa0050745c24c554a4ec776a0ff2e",
+      "bytes": 32075
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectSubsetDialog.tsx",
