@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a1959272537bc5e776641822a9cf57b859514320",
-  "editorRevision": "a1959272537bc5e776641822a9cf57b859514320",
+  "qualifiedBase": "f278efe947dcace7d66d1c5296fa60d25eb4b06d",
+  "editorRevision": "f278efe947dcace7d66d1c5296fa60d25eb4b06d",
   "files": [
     {
       "path": "index.html",
@@ -16786,13 +16786,13 @@
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/GradientRampReview.tsx",
-      "sha256": "a87386d57274c132f4161f998f789a545bb29dbb213c8711d76691212c3ab7e5",
-      "bytes": 15312
+      "sha256": "3b4e221773f5383b7ece9673e5ca7e7812ce367142e10ad849d0ad401ba59877",
+      "bytes": 17626
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/gradientRampReviewCopy.ts",
-      "sha256": "085e34d21f9ce59429915c8544426ba01d7b29411ac1aee5bfdd96be7f40b75c",
-      "bytes": 1151
+      "sha256": "3f890727650e40fdd533fbf5c8fca422ec2c0494fa33215f307367a26c1e39e8",
+      "bytes": 1162
     },
     {
       "path": "src/ui/panels/gradient-ramp-lazy/gradientRampReviewModel.ts",
