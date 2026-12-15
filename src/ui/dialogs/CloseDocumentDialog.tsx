@@ -139,6 +139,8 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
       subtitle={title}
       title={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveTitle : CLOSE_DOCUMENT_DIALOG_COPY.title}
       tone="danger"
-    />
+    >
+      {null}
+    </Dialog>
   );
 });
