@@ -62,7 +62,7 @@ import { documentStatusCopyText } from '@/lib/document/documentStats';
 import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { croppedLayerRefusal, layerAlignTargetBounds } from '@/lib/layer/layerAlign';
+import { croppedLayerRefusal, layerAlignTargetBounds, type LayerCommandBlock } from '@/lib/layer/layerAlign';
 import { layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
@@ -1161,13 +1161,13 @@ export function MenuBar() {
   const hasSelection = Boolean(document?.selection?.bounds);
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
-  const cropRefusal = (target: LayerAlignTarget): string | null => document && activeLayer && canFitPixelLayer
-    ? croppedLayerRefusal(activeLayer, layerAlignTargetBounds(document, target), target)
-    : null;
-  const cropCanvasReason = cropRefusal('canvas');
-  const cropSelectionReason = cropRefusal('selection');
-  const moveUpReason = document && activeLayer ? layerMoveEndRefusal(document.layers, activeLayer, 1) : null;
-  const moveDownReason = document && activeLayer ? layerMoveEndRefusal(document.layers, activeLayer, -1) : null;
+  const layerBlocks = useMemo(() => {
+    const crop = (target: LayerAlignTarget) => document && activeLayer && canFitPixelLayer
+      ? croppedLayerRefusal(activeLayer, layerAlignTargetBounds(document, target), target)
+      : null;
+    const move = (direction: -1 | 1) => document && activeLayer ? layerMoveEndRefusal(document.layers, activeLayer, direction) : null;
+    return { cropCanvas: crop('canvas'), cropSelection: crop('selection'), moveDown: move(-1), moveUp: move(1) };
+  }, [activeLayer, canFitPixelLayer, document]);
   const canFitViewToSelection = hasDocument && hasSelection;
   const canFitViewToActiveLayer = activeLayer !== null && activeLayer.type !== 'group';
   const canCombineTextWithSelection = canTextToSelection && hasSelection;
@@ -2369,6 +2369,10 @@ export function MenuBar() {
   // `editorCommandCatalogPin` gates the command surface's shape, not its freshness.
   const menusWithDisabledReasons = useMemo(() => {
     const { runEdit } = inlineTextDraftAdmission(actions);
+    // Spread last: a block replaces whatever the row's coarser gate said.
+    const blockedRow = (block: LayerCommandBlock | null): Partial<DropdownItem> => block
+      ? { disabled: true, disabledReason: block.reason, alreadySatisfied: block.alreadySatisfied }
+      : {};
     const editActiveLayer = (edit: (layerId: string) => void) => {
       if (activeLayer) runEdit(() => edit(activeLayer.id));
     };
@@ -2671,8 +2675,6 @@ export function MenuBar() {
     // of those values is consulted.
     const paletteDisabledReasonContext: PaletteDisabledReasonContext = {
       activeLayer,
-      cropCanvasReason,
-      cropSelectionReason,
       hasActiveGroup: activeGroup !== null,
       hasDocument,
       hasRasterBelow,
@@ -3140,10 +3142,10 @@ export function MenuBar() {
           {
             label: 'Arrange',
             children: [
-              { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer || moveUpReason !== null, disabledReason: moveUpReason ?? undefined, onSelect: () => moveActiveLayer(1) },
-              { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer || moveDownReason !== null, disabledReason: moveDownReason ?? undefined, onSelect: () => moveActiveLayer(-1) },
-              { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer || moveUpReason !== null, disabledReason: moveUpReason ?? undefined, onSelect: () => moveActiveLayerToBoundary(1) },
-              { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer || moveDownReason !== null, disabledReason: moveDownReason ?? undefined, onSelect: () => moveActiveLayerToBoundary(-1) },
+              { label: 'Move Layer Up', shortcut: SHORTCUTS.moveLayerUp, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveUp), onSelect: () => moveActiveLayer(1) },
+              { label: 'Move Layer Down', shortcut: SHORTCUTS.moveLayerDown, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveDown), onSelect: () => moveActiveLayer(-1) },
+              { label: 'Move Layer to Top', shortcut: SHORTCUTS.moveLayerToTop, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveUp), onSelect: () => moveActiveLayerToBoundary(1) },
+              { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveDown), onSelect: () => moveActiveLayerToBoundary(-1) },
             ],
           },
           {
@@ -3243,15 +3245,17 @@ export function MenuBar() {
               {
                 label: 'Crop Layer to Canvas',
                 sideEffect: 'destructive',
-                disabled: !canFitPixelLayer || cropCanvasReason !== null,
+                disabled: !canFitPixelLayer,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
+                ...blockedRow(layerBlocks.cropCanvas),
                 onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId)),
               },
               {
                 label: 'Crop Layer to Selection',
                 sideEffect: 'destructive',
-                disabled: !canFitPixelLayerToSelection || cropSelectionReason !== null,
+                disabled: !canFitPixelLayerToSelection,
                 disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Selection'),
+                ...blockedRow(layerBlocks.cropSelection),
                 onSelect: () => editActiveLayer((layerId) => cropLayerToBounds(layerId, 'selection')),
               },
               { label: '-' },
@@ -4013,13 +4017,13 @@ export function MenuBar() {
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
     copyLastPickedColor, copyLayerStackSummary, copyLlmAutomationPrompt, copyNavigatorViewSummary,
     copyRecentColorCssTokens, copyRecentColors, copySavedPalette, copySavedPaletteCssTokens,
-    copySelectionStatus, copySingleColorCssToken, copyWorkspaceSummary, cropCanvasReason, cropLayerToBounds, cropSelectionReason,
+    copySelectionStatus, copySingleColorCssToken, copyWorkspaceSummary, cropLayerToBounds,
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasGuides, hasRasterBelow, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
-    layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary, moveDownReason, moveUpReason,
+    layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
@@ -4094,6 +4098,7 @@ export function MenuBar() {
           ),
           enabled: !item.disabled,
           ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
+          ...(item.alreadySatisfied ? { alreadySatisfied: true } : {}),
           run: onSelect,
         });
       });
@@ -4181,7 +4186,8 @@ export function MenuBar() {
         return availability.enabled === command.enabled
           && availability.disabledReason === command.disabledReason
           ? command
-          : { ...command, ...availability };
+          // Blocked by the Hub, whatever the layer's own state: that is a refusal, not a satisfied request.
+          : { ...command, ...availability, alreadySatisfied: false };
       })
     : paletteCommands), [hasDocument, hubOpen, paletteCommands]);
   const searchPaletteCommands = useMemo(() => uniquePaletteActions(hubScopedPaletteCommands), [hubScopedPaletteCommands]);

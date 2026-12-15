@@ -29,7 +29,7 @@ describe('crop layer refuses rotated and perspective layers', () => {
   it('refuses a rotated layer instead of keeping the wrong half', () => {
     const rotated = createRasterLayer({ name: 'Turned', width: 100, height: 100, offset: { x: -50, y: 0 }, rotation: Math.PI / 2 });
     expect(croppedLayerRect(rotated, CANVAS)).toBeNull();
-    expect(croppedLayerRefusal(rotated, CANVAS, 'canvas')).toBe("Rotated layers can't be cropped; reset the rotation first");
+    expect(croppedLayerRefusal(rotated, CANVAS, 'canvas')).toEqual({ reason: "Rotated layers can't be cropped; reset the rotation first", alreadySatisfied: false });
   });
 
   it('refuses a layer with a perspective quad', () => {
@@ -38,7 +38,7 @@ describe('crop layer refuses rotated and perspective layers', () => {
     const bent = { ...base, quad };
     expect(croppedLayerRect(bent, CANVAS)).toBeNull();
     // A perspective layer can have no rotation at all, so its reason must not send the person to reset one.
-    expect(croppedLayerRefusal(bent, CANVAS, 'canvas')).toBe("Layers with perspective can't be cropped; reset the layer transform first");
+    expect(croppedLayerRefusal(bent, CANVAS, 'canvas')).toEqual({ reason: "Layers with perspective can't be cropped; reset the layer transform first", alreadySatisfied: false });
   });
 
   it('crops a layer turned all the way round, and still refuses a half turn', () => {

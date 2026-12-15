@@ -156,6 +156,13 @@ export function filledLayerRect(layer: Layer, bounds: LayerAlignBounds): { offse
   return scaledCenteredRect(layer, bounds, Math.max);
 }
 
+/** Why a layer command would leave the layer unchanged. */
+export interface LayerCommandBlock {
+  reason: string;
+  /** The layer is already as the command would leave it, so asking again is not a failure. */
+  alreadySatisfied: boolean;
+}
+
 /**
  * The crop intersects the stored unrotated box with the bounds, so a rotated or
  * perspective layer would lose the wrong pixels and jump.
@@ -171,12 +178,13 @@ function cropShapeRefusal(layer: Layer): string | null {
  * every surface that offers the command read this one answer, so a row cannot be offered that then does nothing.
  * Missing bounds (no selection) are not named here: each surface already has its own words for that.
  */
-export function croppedLayerRefusal(layer: Layer, bounds: LayerAlignBounds | null, target: LayerFitTarget): string | null {
+export function croppedLayerRefusal(layer: Layer, bounds: LayerAlignBounds | null, target: LayerFitTarget): LayerCommandBlock | null {
   const shapeRefusal = cropShapeRefusal(layer);
-  if (shapeRefusal || !bounds) return shapeRefusal;
+  if (shapeRefusal) return { reason: shapeRefusal, alreadySatisfied: false };
+  if (!bounds) return null;
 
   const cropped = croppedLayerRect(layer, bounds);
-  if (!cropped) return 'The layer is outside the ' + target;
+  if (!cropped) return { reason: 'The layer is outside the ' + target, alreadySatisfied: false };
 
   const { offset, size, sourceSize, sourceRect } = cropped;
   const unchanged = layer.offset.x === offset.x && layer.offset.y === offset.y
@@ -184,7 +192,10 @@ export function croppedLayerRefusal(layer: Layer, bounds: LayerAlignBounds | nul
     && layer.sourceSize.w === sourceSize.w && layer.sourceSize.h === sourceSize.h
     && Math.abs(sourceRect.x) < 1e-6 && Math.abs(sourceRect.y) < 1e-6
     && Math.abs(sourceRect.w - layer.sourceSize.w) < 1e-6 && Math.abs(sourceRect.h - layer.sourceSize.h) < 1e-6;
-  return unchanged ? 'The layer is already inside the ' + target : null;
+  // A selection is judged by its bounding box, so a layer can be inside that and still cross a round selection's edge.
+  return unchanged
+    ? { reason: 'The layer is already inside the ' + (target === 'selection' ? "selection's bounds" : 'canvas'), alreadySatisfied: true }
+    : null;
 }
 
 export function croppedLayerRect(

@@ -11,9 +11,6 @@ import type { Layer } from '@/model/Layer';
 export interface PaletteDisabledReasonContext {
   /** Reasons branch on the active layer's type, lock, text content, and mask. */
   activeLayer: Layer | null;
-  /** `croppedLayerRefusal` for each Crop Layer target; null when the crop would change the layer. */
-  cropCanvasReason: string | null;
-  cropSelectionReason: string | null;
   /** Only the active group's presence is consulted, never its identity. */
   hasActiveGroup: boolean;
   hasDocument: boolean;
@@ -36,7 +33,7 @@ const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather'
  * menu-wide fallbacks — so branches must not be reordered or sorted.
  */
 export function paletteDisabledReason(menuLabel: string, title: string, ctx: PaletteDisabledReasonContext): string {
-  const { activeLayer, cropCanvasReason, cropSelectionReason, hasActiveGroup, hasDocument, hasRasterBelow, hasSelection, mergeDownReason } = ctx;
+  const { activeLayer, hasActiveGroup, hasDocument, hasRasterBelow, hasSelection, mergeDownReason } = ctx;
 
   const documentReason = 'Open or create a document first';
   const layerReason = 'Select a layer first';
@@ -215,13 +212,6 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
 
     if (activeLayer.locked) {
       return 'Unlock the active pixel layer first';
-    }
-
-    // Before the selection: making one would not help a rotated layer.
-    const cropReason = title === 'Crop Layer to Canvas' ? cropCanvasReason
-      : title === 'Crop Layer to Selection' ? cropSelectionReason : null;
-    if (cropReason) {
-      return cropReason;
     }
 
     if (

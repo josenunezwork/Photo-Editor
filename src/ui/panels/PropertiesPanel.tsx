@@ -1693,7 +1693,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
 
 function cropDisabledReason(document: Document | null, layer: Layer, target: LayerAlignTarget, hasSelection: boolean): string | null {
   return pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'crop')
-    ?? (document ? croppedLayerRefusal(layer, layerAlignTargetBounds(document, target), target) : null)
+    ?? (document ? croppedLayerRefusal(layer, layerAlignTargetBounds(document, target), target)?.reason : null)
     ?? pixelLayerFitDisabledReason(layer, target, hasSelection, 'crop');
 }
 

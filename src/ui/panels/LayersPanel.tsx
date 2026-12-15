@@ -347,7 +347,7 @@ function pixelEditKindReason(layer: Layer, verb: 'fit' | 'fill' | 'crop', textRe
 
 function cropDisabledReason(document: Document, layer: Layer, target: LayerAlignTarget): string | null {
   return pixelEditKindReason(layer, 'crop')
-    ?? (layer.locked ? 'Unlock the layer first' : croppedLayerRefusal(layer, layerAlignTargetBounds(document, target), target));
+    ?? (layer.locked ? 'Unlock the layer first' : croppedLayerRefusal(layer, layerAlignTargetBounds(document, target), target)?.reason ?? null);
 }
 
 /** Why a move, rotate, flip or reset is unavailable, naming an adjustment layer as one. */

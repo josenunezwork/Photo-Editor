@@ -1,3 +1,4 @@
+import type { LayerCommandBlock } from '@/lib/layer/layerAlign';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 import type { Layer } from '@/model/Layer';
 
@@ -33,10 +34,12 @@ export const LAYER_MOVE_COPY = {
 } as const;
 
 /** Why a step up (1) or down (-1), or a move to that end, would leave the layer where it is; null when it can move. */
-export function layerMoveEndRefusal(layers: readonly Layer[], layer: Layer, direction: -1 | 1): string | null {
+export function layerMoveEndRefusal(layers: readonly Layer[], layer: Layer, direction: -1 | 1): LayerCommandBlock | null {
   const siblings = layers.filter((candidate) => candidate.parentId === layer.parentId);
   const end = direction > 0 ? siblings[siblings.length - 1] : siblings[0];
-  return end?.id === layer.id ? (direction > 0 ? LAYER_MOVE_COPY.atTop : LAYER_MOVE_COPY.atBottom) : null;
+  return end?.id === layer.id
+    ? { reason: direction > 0 ? LAYER_MOVE_COPY.atTop : LAYER_MOVE_COPY.atBottom, alreadySatisfied: true }
+    : null;
 }
 
 export function layerMoveTitle(count: number): string {
