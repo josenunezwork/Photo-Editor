@@ -363,6 +363,7 @@ function hostedArtifactPostBuild() {
         projectAutomation: emittedFiles(resolve(dist, 'project-automation-lazy')),
         projectMethod: emittedFiles(resolve(dist, 'project-method-lazy')),
         agentProvider: emittedFiles(resolve(dist, 'agent-provider-lazy')),
+        heicDecoder: emittedFiles(resolve(dist, HEIC_DECODER_ROOT)),
         // Everything Vite's SEPARATE worker build emits (see the `worker`
         // block at the bottom of this file). Enumerated for the reason the AX
         // comment above gives, and with the most at stake of any root here: a
@@ -1991,25 +1992,64 @@ export const STABLE_SHARED_CHUNK_NAMES = [
   { name: 'engine', anchor: 'src/engine/ops/executor.ts' },
 ] as const;
 
-const LIBHEIF_BUNDLE_SPECIFIER = 'libheif-js/libheif-wasm/libheif-bundle.mjs';
-const LIBHEIF_BUNDLE_SOURCE = resolve(import.meta.dirname, 'node_modules', LIBHEIF_BUNDLE_SPECIFIER);
+const LIBHEIF_GLUE_SPECIFIER = 'libheif-js/libheif-wasm/libheif.js';
+const LIBHEIF_GLUE_SOURCE = resolve(import.meta.dirname, 'node_modules', LIBHEIF_GLUE_SPECIFIER);
+const LIBHEIF_BINARY_SOURCE = resolve(import.meta.dirname, 'node_modules/libheif-js/libheif-wasm/libheif.wasm');
+const LIBHEIF_LOADER_SOURCE = resolve(import.meta.dirname, 'src/lib/image/libheifWasm.ts');
+/** First-use root of the HEIC decoder: its loader file and `libheif.wasm`, neither of them install-precached (ADR 0011). */
+const HEIC_DECODER_ROOT = 'heic-lazy';
 
 /**
- * The HEIC decoder's page-build file, named from the package bytes rather than Rollup's output hash
- * because the separate worker build runs before page chunks are named and must know this URL. A worker
- * imports this one precached file at run time instead of inlining its own ~650 kB copy (worker builds
- * are IIFE, which inlines every `import()`).
+ * The HEIC decoder loader's page-build file, named from the bytes that go into it rather than Rollup's output hash
+ * because the separate worker build runs before page chunks are named and must know this URL. A worker imports this
+ * one file at run time, so there is one copy of the decoder, not one in each worker.
  */
 let libheifPageChunkFile: string | null = null;
 /** Read on first use, not at config load: tools that only load this config (vite-node eval scripts, vitest) must not need the decoder package installed. */
 export function libheifPageChunkFileName(): string {
-  libheifPageChunkFile ??= `assets/libheif-bundle-${createHash('sha256').update(readFileSync(LIBHEIF_BUNDLE_SOURCE)).digest('hex').slice(0, 8)}.js`;
+  if (libheifPageChunkFile === null) {
+    const hash = createHash('sha256');
+    for (const source of [LIBHEIF_LOADER_SOURCE, LIBHEIF_GLUE_SOURCE, LIBHEIF_BINARY_SOURCE]) hash.update(readFileSync(source));
+    libheifPageChunkFile = `${HEIC_DECODER_ROOT}/libheif-${hash.digest('hex').slice(0, 8)}.js`;
+  }
   return libheifPageChunkFile;
+}
+
+/** `libheif.wasm` sits beside its loader; every other page asset keeps Vite's default. */
+export function pageAssetFileName(asset: { readonly names: readonly string[] }): string {
+  return `${asset.names.includes('libheif.wasm') ? HEIC_DECODER_ROOT : 'assets'}/[name]-[hash][extname]`;
+}
+
+/**
+ * Exposes libheif's CommonJS glue as ESM, so its chunk needs no shared interop helper, and keeps that chunk free of
+ * imports: its name is not Rollup's hash, so a stale copy could otherwise ask for a chunk that no longer exists.
+ */
+export function libheifGluePlugin(): Plugin {
+  return {
+    name: 'libheif-glue',
+    enforce: 'pre',
+    resolveId(id) {
+      return id === LIBHEIF_GLUE_SPECIFIER ? LIBHEIF_GLUE_SOURCE : null;
+    },
+    load(id) {
+      if (id !== LIBHEIF_GLUE_SOURCE) return null;
+      this.addWatchFile(id);
+      // `process` is undefined so the glue never takes its Node branch, which needs `require`.
+      return `const module = { exports: {} };\nconst exports = module.exports;\nconst process = undefined;\n${readFileSync(id, 'utf8')}\nexport default module.exports;\n`;
+    },
+    generateBundle(_options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk' || chunk.facadeModuleId !== LIBHEIF_LOADER_SOURCE) continue;
+        const imports = [...chunk.imports, ...chunk.dynamicImports];
+        if (imports.length > 0) this.error(`The HEIC decoder file must import no other chunk; it imports ${imports.join(', ')}.`);
+      }
+    },
+  };
 }
 
 /** Worker-build rewrite of `foreignImageDecode.ts`'s decoder import to the page file; any other libheif import in a worker fails the build. */
 export function libheifFromPageChunk(): Plugin {
-  const literal = `import('${LIBHEIF_BUNDLE_SPECIFIER}')`;
+  const literal = "import('./libheifWasm')";
   return {
     name: 'libheif-from-page-chunk:worker-pass',
     apply: 'build',
@@ -2022,7 +2062,7 @@ export function libheifFromPageChunk(): Plugin {
       return { code: source.replace(literal, pageFile), map: null };
     },
     resolveId(source, importer) {
-      if (source.includes('libheif-js')) this.error(`${importer ?? 'A worker module'} imports ${source}; a worker must load the HEIC decoder through foreignImageDecode.ts.`);
+      if (source.includes('libheif-js') || source.endsWith('/libheifWasm')) this.error(`${importer ?? 'A worker module'} imports ${source}; a worker must load the HEIC decoder through foreignImageDecode.ts.`);
       return null;
     },
   };
@@ -2033,8 +2073,9 @@ export function sharedChunkFileName(chunk: {
   readonly facadeModuleId: string | null;
   readonly moduleIds: readonly string[];
 }): string {
-  if (chunk.facadeModuleId?.endsWith(`/node_modules/${LIBHEIF_BUNDLE_SPECIFIER}`)) {
-    if (chunk.moduleIds.length !== 1) throw new Error(`The HEIC decoder chunk must hold only ${LIBHEIF_BUNDLE_SPECIFIER}; it holds ${chunk.moduleIds.join(', ')}.`);
+  if (chunk.facadeModuleId === LIBHEIF_LOADER_SOURCE) {
+    const extra = chunk.moduleIds.filter((id) => id !== LIBHEIF_LOADER_SOURCE && id !== LIBHEIF_GLUE_SOURCE);
+    if (extra.length > 0) throw new Error(`The HEIC decoder file must hold only its loader and libheif; it also holds ${extra.join(', ')}.`);
     return libheifPageChunkFileName();
   }
   const original = emittedChunkFileName(chunk.name);
@@ -2082,7 +2123,7 @@ export default defineConfig(({ command }) => {
   return {
   base: './',
   // Export and size-pack workers share this decoder; first use must not trigger a dev-page reload.
-  optimizeDeps: { include: ['jpeg-js/lib/decoder.js'], exclude: [exportJpegEncoderSpecifier] },
+  optimizeDeps: { include: ['jpeg-js/lib/decoder.js'], exclude: [exportJpegEncoderSpecifier, LIBHEIF_GLUE_SPECIFIER] },
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUILD_SHA__: JSON.stringify(buildSha),
@@ -2137,6 +2178,7 @@ export default defineConfig(({ command }) => {
         // critically, never become a false on-demand boot dependency.
         entryFileNames: (chunk) => isSharedCodecWorkerEntry(chunk.facadeModuleId) ? `${sharedPhotoWorkerOutputRoot(chunk.facadeModuleId)}/[name]-[hash].js` : 'assets/[name]-[hash].js',
         chunkFileNames: (chunk) => sharedChunkFileName(chunk),
+        assetFileNames: pageAssetFileName,
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
         // bust them. React and the rest stay in `vendor` — splitting React out
@@ -2160,9 +2202,8 @@ export default defineConfig(({ command }) => {
           // Compression belongs to image and project I/O, each reached through an explicit first use.
           if (id.includes('node_modules/fflate/')) return 'image-compression';
           if (id.includes('node_modules/jpeg-js/')) return 'codec-worker-pack';
-          // The HEIC decoder (~700 kB gzip, WebAssembly inlined) is reached only through the
-          // dynamic import in foreignImageDecode.ts; the generic `vendor` arm would make it boot JS.
-          // Workers import the same file (`libheifFromPageChunk`).
+          // libheif's glue is reached only through `libheifWasm.ts`, the HEIC decoder's first-use file;
+          // the generic `vendor` arm would make it boot JS.
           if (id.includes('node_modules/libheif-js/')) return undefined;
           if (!id.includes('node_modules')) return undefined;
           if (
@@ -2241,7 +2282,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [exportJpegEncoderPlugin(), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [exportJpegEncoderPlugin(), libheifGluePlugin(), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,

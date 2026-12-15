@@ -1044,7 +1044,7 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     const output = resolved.build?.rollupOptions?.output;
     if (!output || Array.isArray(output) || typeof output.manualChunks !== 'function') throw new Error('Missing manual chunk callback');
     const context = { getModuleInfo: () => null, getModuleIds: () => [][Symbol.iterator]() };
-    expect(output.manualChunks('/project/node_modules/libheif-js/libheif-wasm/libheif-bundle.mjs', context)).toBeUndefined();
+    expect(output.manualChunks('/project/node_modules/libheif-js/libheif-wasm/libheif.js', context)).toBeUndefined();
   });
 
   // A resolver-only test cannot prove the inline Vite closure uses it. Keep

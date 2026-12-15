@@ -1,16 +1,19 @@
 /**
- * The HEIC decoder (libheif, ~650 kB gzip) stays out of every worker file. Worker builds are IIFE, which inlines each
- * `import()`, so a lazy import in source is not enough: the worker build rewrites the decoder import in
- * `foreignImageDecode.ts` to the page's precached decoder file, and refuses any other libheif import.
+ * The HEIC decoder (libheif) is one first-use file plus its `.wasm`, shared by the page and workers (ADR 0011). Worker
+ * builds are IIFE, which inlines each `import()`, so a lazy import in source is not enough: the worker build rewrites
+ * the loader import in `foreignImageDecode.ts` to the page's decoder file, and refuses any other libheif import.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
-import { libheifFromPageChunk, libheifPageChunkFileName, sharedChunkFileName } from '../vite.config';
+import { buildPrecacheManifest } from './sw-build';
+import { libheifFromPageChunk, libheifGluePlugin, libheifPageChunkFileName, pageAssetFileName, sharedChunkFileName } from '../vite.config';
 
 const root = resolve(import.meta.dirname, '..');
 const decodeModule = resolve(root, 'src/lib/image/foreignImageDecode.ts');
+const loaderModule = resolve(root, 'src/lib/image/libheifWasm.ts');
+const glueModule = resolve(root, 'node_modules/libheif-js/libheif-wasm/libheif.js');
 const keepWorker = resolve(root, 'src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts');
 
 /** Value (non-type) static import and re-export specifiers, plus literal `import()` targets when `dynamic` is set. */
@@ -57,7 +60,7 @@ function errorContext() {
   return { error: (message: string): never => { throw new Error(message); } };
 }
 
-function callHook(plugin: Plugin, hook: 'transform' | 'resolveId', ...args: unknown[]): unknown {
+function callHook(plugin: Plugin, hook: 'transform' | 'resolveId' | 'generateBundle', ...args: unknown[]): unknown {
   const handler = plugin[hook] as unknown as (this: unknown, ...rest: unknown[]) => unknown;
   return handler.call(errorContext(), ...args);
 }
@@ -75,28 +78,42 @@ describe('HEIC decoder worker boundary', () => {
     // The keep worker does decode HEIC sources (open path -> toBrowserDecodableImageFile -> import('./foreignImageDecode')).
     expect(graph.files.has(decodeModule)).toBe(true);
     expect([...graph.packages].filter(name => name.includes('libheif')))
-      .toEqual(['libheif-js/libheif-wasm/libheif-bundle.mjs <- src/lib/image/foreignImageDecode.ts']);
+      .toEqual(['libheif-js/libheif-wasm/libheif.js <- src/lib/image/libheifWasm.ts']);
   });
 
-  it('names the page decoder file from the package bytes and keeps it to libheif alone', () => {
-    expect(libheifPageChunkFileName()).toMatch(/^assets\/libheif-bundle-[0-9a-f]{8}\.js$/);
-    const facade = '/project/node_modules/libheif-js/libheif-wasm/libheif-bundle.mjs';
-    expect(sharedChunkFileName({ name: 'libheif-bundle', facadeModuleId: facade, moduleIds: [facade] })).toBe(libheifPageChunkFileName());
-    expect(() => sharedChunkFileName({ name: 'libheif-bundle', facadeModuleId: facade, moduleIds: [facade, '/project/src/x.ts'] }))
-      .toThrow(/only libheif-js/);
+  it('puts the decoder file and its binary in the first-use root, out of the install precache', () => {
+    expect(libheifPageChunkFileName()).toMatch(/^heic-lazy\/libheif-[0-9a-f]{8}\.js$/);
+    const binary = pageAssetFileName({ names: ['libheif.wasm'] });
+    expect(binary).toBe('heic-lazy/[name]-[hash][extname]');
+    expect(pageAssetFileName({ names: ['filters.wasm'] })).toBe('assets/[name]-[hash][extname]');
+    const emitted = [libheifPageChunkFileName(), binary.replace('[name]-[hash][extname]', 'libheif-12345678.wasm')];
+    expect(JSON.parse(buildPrecacheManifest(emitted))).toEqual(['./', './index.html']);
+  });
+
+  it('keeps the decoder file to its loader and libheif, with no import of another chunk', () => {
+    const chunk = { name: 'libheifWasm', facadeModuleId: loaderModule };
+    expect(sharedChunkFileName({ ...chunk, moduleIds: [loaderModule, glueModule] })).toBe(libheifPageChunkFileName());
+    expect(() => sharedChunkFileName({ ...chunk, moduleIds: [loaderModule, glueModule, '/project/src/x.ts'] })).toThrow(/only its loader and libheif/);
+    const check = (imports: string[]) => callHook(libheifGluePlugin(), 'generateBundle', {}, {
+      'heic-lazy/x.js': { type: 'chunk', facadeModuleId: loaderModule, imports, dynamicImports: [] },
+    });
+    expect(() => check([])).not.toThrow();
+    expect(() => check(['assets/vendor-12345678.js'])).toThrow(/must import no other chunk; it imports assets\/vendor-12345678\.js/);
   });
 
   it('rewrites the worker build\'s decoder import to the page file and refuses any other libheif import', () => {
     const plugin = libheifFromPageChunk();
     const source = readFileSync(decodeModule, 'utf8');
     const result = callHook(plugin, 'transform', source, decodeModule) as { code: string };
-    expect(result.code).not.toContain("import('libheif-js");
+    expect(result.code).not.toContain("import('./libheifWasm')");
     expect(result.code).toContain(`new URL('../${libheifPageChunkFileName()}', self.location.href).href`);
     expect(callHook(plugin, 'transform', source, resolve(root, 'src/lib/image/open.ts'))).toBeNull();
-    expect(() => callHook(plugin, 'transform', source.replace("import('libheif-js/", "import('libheif-js-other/"), decodeModule))
+    expect(() => callHook(plugin, 'transform', source.replace("import('./libheifWasm')", "import('./otherLoader')"), decodeModule))
       .toThrow(/no longer contains/);
-    expect(() => callHook(plugin, 'resolveId', 'libheif-js/libheif-wasm/libheif-bundle.mjs', '/project/src/x.worker.ts'))
-      .toThrow(/must load the HEIC decoder through foreignImageDecode/);
+    for (const specifier of ['libheif-js/libheif-wasm/libheif-bundle.mjs', '@/lib/image/libheifWasm']) {
+      expect(() => callHook(plugin, 'resolveId', specifier, '/project/src/x.worker.ts'), specifier)
+        .toThrow(/must load the HEIC decoder through foreignImageDecode/);
+    }
     expect(callHook(plugin, 'resolveId', 'fflate', '/project/src/x.ts')).toBeNull();
   });
 
