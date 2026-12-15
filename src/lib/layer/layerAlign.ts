@@ -156,22 +156,53 @@ export function filledLayerRect(layer: Layer, bounds: LayerAlignBounds): { offse
   return scaledCenteredRect(layer, bounds, Math.max);
 }
 
-export const CROP_LAYER_ROTATED_REFUSAL = 'Crop Layer works on unrotated layers. Reset the rotation first.';
+/** Why a layer command would leave the layer unchanged. */
+export interface LayerCommandBlock {
+  reason: string;
+  /** The layer is already as the command would leave it, so asking again is not a failure. */
+  alreadySatisfied: boolean;
+}
 
 /**
- * Why Crop Layer cannot run on this layer, or null when it can. The crop
- * intersects the stored unrotated box with the bounds, so a rotated or
+ * The crop intersects the stored unrotated box with the bounds, so a rotated or
  * perspective layer would lose the wrong pixels and jump.
  */
-export function croppedLayerRefusal(layer: Layer): string | null {
-  return Math.abs(layer.rotation) > 1e-9 || quadCorners(layer) ? CROP_LAYER_ROTATED_REFUSAL : null;
+function cropShapeRefusal(layer: Layer): string | null {
+  if (quadCorners(layer)) return "Layers with perspective can't be cropped; reset the layer transform first";
+  // Quarter turns add up without wrapping, so four of them leave an upright layer stored at a full turn.
+  return Math.abs(Math.sin(layer.rotation / 2)) > 1e-9 ? "Rotated layers can't be cropped; reset the rotation first" : null;
+}
+
+/**
+ * Why Crop Layer would leave this unlocked pixel layer unchanged, or null when it would crop. The store action and
+ * every surface that offers the command read this one answer, so a row cannot be offered that then does nothing.
+ * Missing bounds (no selection) are not named here: each surface already has its own words for that.
+ */
+export function croppedLayerRefusal(layer: Layer, bounds: LayerAlignBounds | null, target: LayerFitTarget): LayerCommandBlock | null {
+  const shapeRefusal = cropShapeRefusal(layer);
+  if (shapeRefusal) return { reason: shapeRefusal, alreadySatisfied: false };
+  if (!bounds) return null;
+
+  const cropped = croppedLayerRect(layer, bounds);
+  if (!cropped) return { reason: 'The layer is outside the ' + target, alreadySatisfied: false };
+
+  const { offset, size, sourceSize, sourceRect } = cropped;
+  const unchanged = layer.offset.x === offset.x && layer.offset.y === offset.y
+    && layer.size.w === size.w && layer.size.h === size.h
+    && layer.sourceSize.w === sourceSize.w && layer.sourceSize.h === sourceSize.h
+    && Math.abs(sourceRect.x) < 1e-6 && Math.abs(sourceRect.y) < 1e-6
+    && Math.abs(sourceRect.w - layer.sourceSize.w) < 1e-6 && Math.abs(sourceRect.h - layer.sourceSize.h) < 1e-6;
+  // A selection is judged by its bounding box, so a layer can be inside that and still cross a round selection's edge.
+  return unchanged
+    ? { reason: 'The layer is already inside the ' + (target === 'selection' ? "selection's bounds" : 'canvas'), alreadySatisfied: true }
+    : null;
 }
 
 export function croppedLayerRect(
   layer: Layer,
   bounds: LayerAlignBounds,
 ): { offset: Point; size: { w: number; h: number }; sourceSize: Size; sourceRect: LayerAlignBounds } | null {
-  if (croppedLayerRefusal(layer)) {
+  if (cropShapeRefusal(layer)) {
     return null;
   }
 

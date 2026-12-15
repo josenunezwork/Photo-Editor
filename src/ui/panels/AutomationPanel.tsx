@@ -47,6 +47,7 @@ import { automationSourceImageFileFromDataUrl, AutomationImageOpenRefusal, requi
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE, automationEditorStatus } from '@/lib/automation/recipe/status';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import {
+  EditorCommandRefusalError,
   findAutomationEditorCommand,
   listAutomationEditorCommands,
 } from '@/lib/automation/recipe/editorCommands';
@@ -1248,8 +1249,9 @@ export function AutomationPanel() {
         setAgentCommandResult(agentCommandResultText(result));
         const feedback = editorCommandFeedback(result.outcome, result.command.title);
         actions?.showToast(feedback.message, feedback.tone);
-      } catch {
-        const message = FAILURE_COPY.editorCommand;
+      } catch (error) {
+        // A refusal is written for the person; anything else may carry internal detail.
+        const message = error instanceof EditorCommandRefusalError ? error.reason : FAILURE_COPY.editorCommand;
 
         setAgentCommandErrors([message]);
         actions?.showToast(message, 'error');

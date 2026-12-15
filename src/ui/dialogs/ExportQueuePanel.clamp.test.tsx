@@ -3,25 +3,30 @@
 import { Provider as TooltipProvider } from '@radix-ui/react-tooltip';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
-
 import { ExportQueuePanel } from './ExportQueuePanel';
-import { projectExportQueue } from './exportWorkspaceModel';
+import { editExportQueue, projectExportQueue, seedExportQueue } from './exportWorkspaceModel';
 
 afterEach(cleanup);
 
-function renderPanel(onEdit = vi.fn()) {
-  const queue = { activeId: 1, items: [{ id: 1, included: true, scale: 1, suffix: '' }], nextId: 2 };
-  const rows = projectExportQueue(queue.items, 'photo', 'png', 100, 100);
-  render(<TooltipProvider><ExportQueuePanel deepColor={false} documentId="d" error={null} onEdit={onEdit} open queue={queue}
-    rows={rows} scaleInputRef={createRef()} source={{ width: 100, height: 100, unavailableReason: '' }} /></TooltipProvider>);
+function Panel({ onEdit, edge }: { onEdit: () => void; edge: number }) {
+  const [queue, setQueue] = useState(() => seedExportQueue([{ scale: 1, suffix: '' }]));
+  return <TooltipProvider>
+    <button onClick={() => setQueue(seedExportQueue([{ scale: 0.5, suffix: '' }]))} type="button">Preset</button>
+    <ExportQueuePanel deepColor={false} documentId="d" error={null} open queue={queue} rows={projectExportQueue(queue.items, 'photo', 'png', edge, edge)}
+      onEdit={(action) => { onEdit(); setQueue((current) => editExportQueue(current, action)); }}
+      scaleInputRef={createRef()} source={{ width: edge, height: edge, unavailableReason: '' }} />
+  </TooltipProvider>;
+}
+function renderPanel(edge = 100) {
+  const onEdit = vi.fn();
+  render(<Panel edge={edge} onEdit={onEdit} />);
   return onEdit;
 }
 const status = () => screen.queryAllByRole('status').filter((node) => node.tagName !== 'OUTPUT').map((node) => node.textContent ?? '').join('|');
-const MAX = MAX_IMAGE_DATA_DIMENSION.toLocaleString('en-US');
+const MAX = '800'; // A 100 px photo at the largest scale, 8x.
 
 async function typeAndBlur(name: string, text: string) {
   const user = userEvent.setup();
@@ -36,6 +41,22 @@ describe('ExportQueuePanel clamp notices', () => {
     renderPanel();
     await typeAndBlur('Long edge', '99999');
     expect(status()).toBe(`Long edge set to the ${MAX} px maximum.`);
+  });
+
+  it('names the number the field then shows, whichever limit a photo reaches first', async () => {
+    renderPanel(16_000);
+    await typeAndBlur('Long edge', '99999');
+    const shown = Number(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Long edge' }).value);
+    expect(shown).toBeGreaterThan(32_700);
+    expect(status()).toBe(`Long edge set to the ${shown.toLocaleString('en-US')} px maximum.`);
+  });
+
+  it('drops the reason when a preset changes the size', async () => {
+    renderPanel();
+    await typeAndBlur('Long edge', '99999');
+    expect(status()).not.toBe('');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Preset' }));
+    expect(status()).toBe('');
   });
 
   it('width over the maximum', async () => {

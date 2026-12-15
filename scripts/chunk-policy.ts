@@ -377,9 +377,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
  */
 export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
+  'agent-leaf',
   'agent-reviewed-areas',
   'agent-ask-context',
-  'agent-ask-draft',
   'agent-ask-replay',
   'agent-ask-export',
   'agent-preparation-shared',
@@ -394,6 +394,90 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   // The Compositor reaches the GPU identity proof only through `await import()` from Ask's draft and Keep
   // paths; it statically imports Ask's proof helpers, so it lives behind the same first-use boundary (ADR 0124).
   'creativePartnerGpuProof',
+] as const);
+
+/**
+ * Small Ask and Agent modules that other first-use surfaces (Projects, methods, the history recorder) also read:
+ * money, copy, key storage, request parsers. In `agent-run` each of those surfaces downloaded all of Ask for them.
+ * Nothing here may statically import `agent-run`, `agent-provider` or `agent-project`.
+ * `providerKeyStore.ts` joins in standalone and agentic only (Hosted Privacy owns it there), so `vite.config.ts` pins it.
+ */
+export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
+  'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
+  'src/automationRuntime/generalImage/imageRouteAvailability.ts',
+  'src/lib/automation/agent/agentExportRequest.ts',
+  'src/lib/automation/agent/agentPolicyFeedback.ts',
+  'src/lib/automation/agent/agentRunProtocol.ts',
+  'src/lib/automation/agent/agentToolSurface.ts',
+  'src/lib/automation/agent/creativePartner/assignmentValidation.ts',
+  'src/lib/automation/agent/creativePartner/colorTreatments.ts',
+  'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts',
+  'src/lib/automation/agent/creativePartner/markRemovalRequest.ts',
+  'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
+  'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
+  'src/lib/automation/agent/creativePartner/providerTypes.ts',
+  'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectPhrase.ts',
+  'src/lib/automation/agent/creativePartner/spellingRepair.ts',
+  'src/lib/automation/agent/creativePartner/treatmentMapping.ts',
+  'src/lib/automation/agent/layer/agentLayerTransform.ts',
+  'src/lib/automation/agent/recipe/agentRecipeActionLimits.ts',
+  'src/lib/automation/agent/recipe/agentRecipeActions.ts',
+  'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
+  'src/lib/automation/agent/trust/agentExportAuthority.ts',
+  'src/lib/automation/core/agentTurnWireBudget.ts',
+  'src/lib/automation/generalImage/discovery.ts',
+  'src/lib/automation/generalImage/localFrameRequest.ts',
+  'src/lib/automation/generalImage/markedSpotHeal.ts',
+  'src/lib/automation/generalImage/money.ts',
+  'src/lib/command/askEditorCommands.ts',
+  'src/lib/command/askProjectExport.ts',
+  'src/lib/command/imageEngineFallbackKind.ts',
+  'src/lib/command/paletteCommandData.ts',
+  'src/lib/command/spotHealRequest.ts',
+  'src/lib/library/projectAskFixNote.ts',
+  'src/lib/library/providerKeyMigration.ts',
+  'src/lib/referenceImages/encodedImage.ts',
+  'src/lib/referenceImages/types.ts',
+  'src/lib/selection/subjectBackgroundColours.ts',
+  'src/ui/automation/agentRun/creative/partner/askCopy.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageConnection.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageCopy.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageMoney.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts',
+  'src/ui/canvas/agent/layerFromAreaRefusal.ts',
+  'src/ui/canvas/agent/partner/askPreparationWorkerClient.ts',
+  'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts',
+  'src/ui/canvas/overlay/ResultSplitCompare.tsx',
+  'src/ui/canvas/overlay/resultSplitCompareCopy.ts',
+  'src/ui/canvas/overlay/resultSplitGeometry.ts',
+  'src/ui/primitives/RadioGroup.tsx',
+] as const);
+
+/**
+ * The series and rehearsal contracts `agent-project` reads, with everything they import. In `agent-run`, which
+ * statically imports `agent-project`, they closed a static import cycle between the two chunks.
+ */
+export const AGENT_PROJECT_CONTRACT_SOURCE_PATHS = Object.freeze([
+  'src/lib/automation/agent/creative/candidateDerivationDirectionsV1.ts',
+  'src/lib/automation/agent/creative/candidateDerivationSeriesV1.ts',
+  'src/lib/automation/agent/creative/candidateInitialDocumentV1.ts',
+  'src/lib/automation/agent/creative/creativeCandidateProposal.ts',
+  'src/lib/automation/agent/creative/creativeCandidateTemplate.ts',
+  'src/lib/automation/agent/creative/creativeSeriesManifest.ts',
+  'src/lib/automation/agent/creative/creativeSessionTypes.ts',
+  'src/lib/automation/agent/creative/creativeSessionValidation.ts',
+  'src/lib/automation/agent/creative/instrumentCatalogV1.ts',
+  'src/lib/automation/agent/creative/instrumentCorrectionMappingV1.ts',
+  'src/lib/automation/agent/creativePartner/assignmentCanonical.ts',
+  'src/lib/automation/agent/creativePartner/assignmentProgram.ts',
+  'src/lib/automation/agent/creativePartner/assignmentTypes.ts',
+  'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts',
+  'src/lib/automation/agent/layer/agentAdjustmentDocumentMutation.ts',
+  'src/lib/automation/agent/layer/agentEffectDocumentMutation.ts',
+  'src/lib/automation/agent/layer/agentLayerPropertiesDocumentMutation.ts',
+  'src/lib/automation/agent/review/agentProposalPreviewDocument.ts',
 ] as const);
 
 /**

@@ -23,7 +23,7 @@ export function recentAccessFallbackMessage(name: string): string {
 }
 
 /** A decode failure the decoder explains plainly, where the generic "check it opens elsewhere" advice is wrong. */
-export type OpenDecodeReason = 'tiff-layout' | 'raw';
+export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'heic-download';
 
 function hasUndecodedRawExtension(name: string): boolean {
   const lower = name.toLowerCase();
@@ -39,6 +39,7 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
   for (let at = error, depth = 0; at instanceof Error && depth < 4; at = at.cause, depth++) {
     if (at.name === 'TiffDecodeError' && (at as { code?: unknown }).code === 'unsupported') return 'tiff-layout';
     if (at.message.startsWith('Camera RAW (')) return 'raw';
+    if (at.name === 'HeicDecoderUnavailableError') return 'heic-download';
   }
   return fileName !== undefined && hasUndecodedRawExtension(fileName) ? 'raw' : null;
 }
@@ -46,12 +47,13 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
 /** One sentence on what happened, then one action. */
 export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: string): string {
   const subject = fileName ? `“${fileName}”` : 'This file';
+  if (reason === 'heic-download') return `${subject} was not opened because HEIC photos need a one-time download. Check your internet connection, then open it again.`;
   return reason === 'tiff-layout'
     ? `${subject} uses a TIFF layout the editor can’t read. The file is unchanged. Save it as a standard TIFF, PNG or JPEG, then open that copy.`
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to DNG, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -64,6 +66,7 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   'too-large': 'too large for this device',
   stalled: 'stopped responding, try again',
   raw: 'camera RAW: convert to DNG',
+  'heic-download': 'HEIC needs an internet connection the first time',
 };
 
 /** A camera RAW refused by type or failed in decode is still a photo: say what to do with it. */

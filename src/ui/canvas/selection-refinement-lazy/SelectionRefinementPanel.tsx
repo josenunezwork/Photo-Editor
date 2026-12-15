@@ -1,6 +1,9 @@
 import { useId, useRef } from 'react';
 
 import { Select } from '@/ui/primitives/Select';
+import { Slider } from '@/ui/primitives/Slider';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { SelectionRefinementPreview } from './SelectionRefinementPreview';
 import { EdgeRefinementArea } from './EdgeRefinementArea';
@@ -12,59 +15,98 @@ export interface SelectionRefinementPanelProps {
   workflow: SelectionRefinementWorkflow;
   view: SelectionRefinementView;
 }
-const button = 'focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+
+const SEGMENT_BUTTON =
+  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:border-accent aria-pressed:bg-accent-surface aria-pressed:font-semibold aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
+const PRIMARY_ARIA_DISABLED =
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+const QUIET_ARIA_DISABLED =
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100';
 
 export function SelectionRefinementPanel({ workflow, view }: SelectionRefinementPanelProps) {
   const radiusInputRef = useRef<HTMLInputElement>(null);
   const reasonId = useId();
   const previewStatusId = useId();
   const saveReasonId = useId();
-  const blocked = view.applied ? null : refinementApplyBlockedReason(view.kind, view.radii[view.kind]);
+  const currentRadius = view.radii[view.kind];
+  const blocked = view.applied ? null : refinementApplyBlockedReason(view.kind, currentRadius);
   // aria-disabled, not disabled: a pressed Preview Again turns itself off (busy) and must keep focus.
   const applyReasonId = view.applied ? null
     : blocked !== null ? reasonId
       : view.previewBusy || !view.preview ? previewStatusId : null;
   const saveReason = !view.bounds ? COPY.saveEmpty : !view.ready ? COPY.saveReview : null;
+  const previewStatus = view.previewBusy ? COPY.previewBusy : view.preview ? (view.applied ? COPY.appliedPreview : COPY.preview) : COPY.previewFailed;
   return (
-    <div>
+    <div className="flex min-h-0 flex-1 flex-col">
       <SelectionRefinementPreview workflow={workflow} view={view} />
-      <p className="mt-1 break-words text-secondary">{view.name}</p>
-      <p className="mt-2 text-muted">{COPY.current}</p>
-      <p className="numeric mt-1 break-words text-secondary">{refinementSelectionText(view.bounds, view.feather, view.hasSelection)}</p>
-      <div className="my-3 flex flex-wrap gap-1" role="group" aria-label={COPY.operation}>
-        {(Object.keys(COPY.operations) as RefinementKind[]).map((kind) => (
-          <button key={kind} type="button" aria-pressed={kind === view.kind}
-            className={`${button} aria-pressed:border-accent aria-pressed:bg-accent-surface aria-pressed:font-semibold`}
-            onClick={() => workflow.change(view.token, kind)}>{COPY.operations[kind]}</button>
-        ))}
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3 pt-1">
+        <div className="space-y-1.5">
+          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.operation}</div>
+          <div className="grid grid-cols-3 gap-0.5 rounded-floating bg-control-fill p-0.5" role="group" aria-label={COPY.operation}>
+            {(Object.keys(COPY.operations) as RefinementKind[]).map((kind) => (
+              <button key={kind} type="button" aria-pressed={kind === view.kind}
+                className={SEGMENT_BUTTON}
+                onClick={() => workflow.change(view.token, kind)}>{COPY.operations[kind]}</button>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef}
+            value={currentRadius} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
+          <Slider label={COPY.radius} min={0} max={1024} trackSpan={[0, 100]} step={1} fineDrag
+            value={Number.isFinite(currentRadius) ? Math.min(1024, Math.max(0, currentRadius)) : 0}
+            valueText={`${currentRadius} px`}
+            onChange={(radius) => workflow.change(view.token, view.kind, radius)} />
+        </div>
+        {view.kind === 'edge' && <EdgeRefinementArea workflow={workflow} view={view} />}
+        <div className="flex items-center justify-between gap-2">
+          <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.view}</span>
+          <Select className="w-40" label={COPY.view} value={view.mode} onChange={(mode) => workflow.mode(view.token, mode as RefinementViewMode)}
+            options={(Object.keys(COPY.views) as RefinementViewMode[]).map((mode) => ({ value: mode, label: COPY.views[mode] }))} />
+        </div>
+        <p id={previewStatusId} className="text-[11px] text-secondary">{previewStatus}</p>
+        {view.ready && blocked ? <p id={reasonId} className="text-[11px] text-secondary">{blocked}</p> : null}
+        {saveReason ? <p id={saveReasonId} className="text-[11px] text-secondary">{saveReason}</p> : null}
+        {view.message ? <p role="status" aria-live="polite" aria-atomic="true" className="text-[11px] text-secondary">{view.message}</p> : null}
+        <DialogDetails summary={COPY.current}>
+          <div className="space-y-1.5 rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary">
+            <p className="numeric break-words text-primary">{refinementSelectionText(view.bounds, view.feather, view.hasSelection)}</p>
+            <p className="text-muted">{COPY.retained}</p>
+          </div>
+        </DialogDetails>
       </div>
-      <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef}
-        value={view.radii[view.kind]} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
-      {view.kind === 'edge' && <EdgeRefinementArea workflow={workflow} view={view} />}
-      <div className="my-3 flex items-center gap-2"><span>{COPY.view}</span>
-        <Select label={COPY.view} value={view.mode} onChange={(mode) => workflow.mode(view.token, mode as RefinementViewMode)}
-          options={(Object.keys(COPY.views) as RefinementViewMode[]).map((mode) => ({ value: mode, label: COPY.views[mode] }))} />
-      </div>
-      <p id={previewStatusId} className="mt-2 text-secondary">{view.previewBusy ? COPY.previewBusy : view.preview ? (view.applied ? COPY.appliedPreview : COPY.preview) : COPY.previewFailed}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {view.ready ? <button type="button" className={button} aria-disabled={applyReasonId ? 'true' : undefined}
-          aria-describedby={applyReasonId ?? undefined} onClick={() => {
-          if (applyReasonId) return;
-          radiusInputRef.current?.blur();
-          if (view.applied) workflow.change(view.token, view.kind);
-          else workflow.apply(view.token, view.decision);
-        }}>{view.applied ? COPY.previewAgain : COPY.apply}</button>
-          : <button type="button" className={button} onClick={() => workflow.review(view.token)}>{COPY.review}</button>}
-        <button type="button" className={button} aria-disabled={saveReason ? 'true' : undefined}
-          aria-describedby={saveReason ? saveReasonId : undefined} onClick={() => {
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline bg-dialog-footer px-3.5 py-2.5">
+        <button
+          type="button"
+          className={`${DIALOG_CANCEL_BUTTON_CLASS} ${QUIET_ARIA_DISABLED} whitespace-nowrap px-2`}
+          aria-disabled={saveReason ? 'true' : undefined}
+          aria-describedby={saveReason ? saveReasonId : undefined}
+          title={saveReason ?? undefined}
+          onClick={() => {
             if (!saveReason) workflow.save(view.token, view.decision);
-          }}>{COPY.save}</button>
+          }}
+        >{COPY.save}</button>
+        {view.ready ? (
+          <button
+            type="button"
+            className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${PRIMARY_ARIA_DISABLED} whitespace-nowrap`}
+            aria-disabled={applyReasonId ? 'true' : undefined}
+            aria-describedby={applyReasonId ?? undefined}
+            onClick={() => {
+              if (applyReasonId) return;
+              radiusInputRef.current?.blur();
+              if (view.applied) workflow.change(view.token, view.kind);
+              else workflow.apply(view.token, view.decision);
+            }}
+          >{view.applied ? COPY.previewAgain : COPY.apply}</button>
+        ) : (
+          <button
+            type="button"
+            className={`${DIALOG_SUBMIT_BUTTON_CLASS} whitespace-nowrap`}
+            onClick={() => workflow.review(view.token)}
+          >{COPY.review}</button>
+        )}
       </div>
-      {view.ready && blocked && <p id={reasonId} className="mt-2 text-secondary">{blocked}</p>}
-      {saveReason && <p id={saveReasonId} className="mt-2 text-secondary">{saveReason}</p>}
-      <p role="status" aria-live="polite" aria-atomic="true" className="mt-3 text-secondary">{view.message}</p>
-      <p className="mt-2 text-[11px] text-secondary">{COPY.viewHint}</p>
-      <p className="mt-3 text-[11px] leading-5 text-secondary">{COPY.retained}</p>
     </div>
   );
 }

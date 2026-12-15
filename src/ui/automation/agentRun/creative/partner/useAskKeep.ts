@@ -3,7 +3,7 @@ import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/age
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { holdCanvasPresentation } from '@/lib/shell/canvasPresentationHold';
-import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_COPY, ASK_REFUSAL_COPY, askRefusalLine } from './askCopy';
 import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
 
 /** Presentation guard only; every Keep is revalidated at the host's private boundary. */
@@ -88,7 +88,7 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
     && (unchanged || !view.actions.keep.enabled && view.actions.keep.reason === 'invalid-input');
   const reason = canKeep ? null : comparing ? ASK_COPY.beforeHeld : progressing ? ASK_REFUSAL_COPY['proof-unavailable']
     : samePhoto ? ASK_COPY.samePhoto
-    : !view.actions.keep.enabled ? ASK_REFUSAL_COPY[view.actions.keep.reason] : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable'];
+    : !view.actions.keep.enabled ? askRefusalLine(view, view.actions.keep.reason) : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable'];
   const keep = () => {
     const review = view.publicationReview;
     if (!canKeep || !review || pendingRef.current === review.reviewId) return;

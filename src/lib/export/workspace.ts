@@ -1,4 +1,4 @@
-import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { checkedRgba8BufferByteLength, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
@@ -47,6 +47,8 @@ export { clampExportScale, MAX_EXPORT_SCALE, MIN_EXPORT_SCALE };
 
 export const EXPORT_WORKSPACE_PRESETS_STORAGE_KEY = 'gimpshop:export-workspace-presets';
 export const EXPORT_ESTIMATE_MAX_PIXELS = 64_000_000;
+/** The largest square whose pixels fit in memory; a larger one can only fail when it is saved. */
+export const MAX_EXPORT_SQUARE_EDGE = Math.floor(Math.sqrt(MAX_RGBA8_BUFFER_BYTES / 4));
 export const MAX_EXPORT_QUEUE_ITEMS = 8;
 export const MAX_EXPORT_PRESETS = 12;
 
@@ -164,6 +166,7 @@ export function exportTargetValidationError(
   sourceWidth: number | null,
   sourceHeight: number | null,
   scale: number,
+  squareSize?: number,
 ): string | null {
   const dimensions = exportTargetDimensions(sourceWidth, sourceHeight, scale);
 
@@ -173,6 +176,7 @@ export function exportTargetValidationError(
 
   try {
     checkedRgba8BufferByteLength(dimensions.width, dimensions.height, 'Export target');
+    if (squareSize !== undefined) checkedRgba8BufferByteLength(squareSize, squareSize, 'Export target');
     return null;
   } catch (error) {
     return errorMessage(error, 'The export target is too large.');
@@ -183,8 +187,9 @@ export function exportEstimateEligibility(
   sourceWidth: number | null,
   sourceHeight: number | null,
   scale: number,
+  squareSize = 0,
 ): ExportEstimateEligibility {
-  const validationError = exportTargetValidationError(sourceWidth, sourceHeight, scale);
+  const validationError = exportTargetValidationError(sourceWidth, sourceHeight, scale, squareSize || undefined);
 
   if (validationError) {
     return { eligible: false, reason: validationError };
@@ -192,7 +197,7 @@ export function exportEstimateEligibility(
 
   const target = exportTargetDimensions(sourceWidth, sourceHeight, scale);
   if ((sourceWidth ?? 0) * (sourceHeight ?? 0) > EXPORT_ESTIMATE_MAX_PIXELS
-    || (target.width ?? 0) * (target.height ?? 0) > EXPORT_ESTIMATE_MAX_PIXELS) {
+    || Math.max((target.width ?? 0) * (target.height ?? 0), squareSize * squareSize) > EXPORT_ESTIMATE_MAX_PIXELS) {
     return { eligible: false, reason: 'Full-file preview is unavailable above 64 megapixels. Export is still available.' };
   }
   return {

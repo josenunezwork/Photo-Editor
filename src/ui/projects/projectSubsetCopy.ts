@@ -3,11 +3,27 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const PROJECT_SUBSET_COPY = {
   launch: 'Create Project from Selected…',
   title: 'Create Project from Selected',
+  dialogTitle: (count: number) => `New Project from ${countNoun(count, 'Photo')}`,
+  subtitle: (sourceName: string | null) =>
+    sourceName ? `From ${sourceName} · shared on this device` : 'Shared on this device',
   description: 'Create a project on this device from the selected photos, sharing their saved versions and original files. Notes, briefs and Cloud backup settings are not copied. This is not a separate backup.',
-  scope: (total: number, hidden: number) => `${countNoun(total, 'selected photo')} · ${countNoun(hidden, 'hidden photo')} when opened`,
+  scope: (total: number, hidden: number) =>
+    hidden > 0
+      ? `${countNoun(total, 'selected photo')} · ${countNoun(hidden, 'hidden photo')} included`
+      : countNoun(total, 'selected photo'),
+  selectedPhotos: 'Selected photos',
   name: 'Project name',
+  namePlaceholder: (sourceName: string | null) =>
+    sourceName ? `${sourceName} — Selection` : 'Untitled selection',
+  detailsSummary: 'What is copied',
+  factShared: 'Photos share saved versions and originals on this device',
+  factNotCopied: 'Notes, briefs and Cloud backup settings are not copied',
+  factNotBackup: 'This is not a separate backup',
   create: 'Create Project',
+  createWithCount: (count: number) =>
+    count > 0 ? `Create Project (${count.toString()})` : 'Create Project',
   open: 'Open Project',
+  cancel: 'Cancel',
   close: 'Close',
   return: 'Return to Selection',
   loading: 'Loading…',

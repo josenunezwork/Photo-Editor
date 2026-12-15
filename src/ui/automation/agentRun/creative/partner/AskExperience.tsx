@@ -51,7 +51,7 @@ import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts } from './askRequestParts';
 import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits } from './askExperienceHelpers';
-import { isOpenEndedStarter, ASK_ENGINE_GLYPH, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askPointRequest, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
+import { isOpenEndedStarter, ASK_ENGINE_GLYPH, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
 import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -201,13 +201,16 @@ export function AskExperience(props: AskExperienceProps) {
     const eventId = ++failureSequence.current;
     setFailure({ revision: view.viewRevision, message, eventId });
   };
-  const emit = (input: CreativeAssignmentInputV1) => {
+  /** False when the input was refused or lost, so nothing will answer it. */
+  const emit = (input: CreativeAssignmentInputV1): boolean => {
     setFailure(null);
     if (input.type === 'submit') coverAskPhotoForRequest();
     try {
       const result = onInput(input);
-      if (result?.code === 'refused') publishFailure(ASK_REFUSAL_COPY[result.reason]);
+      if (result?.code !== 'refused') return true;
+      publishFailure(ASK_REFUSAL_COPY[result.reason]);
     } catch { publishFailure(ASK_COPY.failedAction); }
+    return false;
   };
   const action = !setReviewOpen && view.actions.steer.enabled && draft.context !== null ? 'steer' : 'submit';
   const availability = view.actions[action];
@@ -222,7 +225,7 @@ export function AskExperience(props: AskExperienceProps) {
   const canSubmit = projectReview || projectRequestReady || (setReviewOpen || ((Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission) && !unsafe)) && draft.text.trim().length > 0;
   const disabledReason = projectReview || setReviewOpen ? null : view.publication === 'uncertain' ? ASK_COPY.recovery : unboundAdmission ? null : !view.source ? (checkingPhoto ? ASK_COPY.checkingPhoto : ASK_COPY.noSource)
     : view.sourceStatus === 'changed' ? ASK_COPY.sourceChanged : view.sourceStatus === 'unavailable' ? ASK_COPY.sourceUnavailable
-    : !availability.enabled ? ASK_REFUSAL_COPY[availability.reason] : sourceMismatch ? ASK_COPY.staleDraft : null;
+    : !availability.enabled ? askRefusalLine(view, availability.reason) : sourceMismatch ? ASK_COPY.staleDraft : null;
   const currentDraft = view.currentDraft;
   const markRemovalDraft = currentDraft?.graph.operations.some(op => op.kind === 'mark-removal') ?? false;
   const displayedFrame = view.displayedFrame;
@@ -362,7 +365,7 @@ export function AskExperience(props: AskExperienceProps) {
     ? layerFromAreaRefusalForV1(openDocument) : null;
   const currentFailure = offTopic || questionSetAside || nativeSpotRequest ? null
     : subjectBackgroundFailure ?? followUpHint ?? (layerFromAreaRefusal ? ASK_LAYER_FROM_AREA_REFUSAL_COPY[layerFromAreaRefusal]
-      : view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null);
+      : view.refusal ? askRefusalLine(view, view.refusal) : currentLocalFailure?.message ?? null);
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported || view.refusal === 'mark-removal-not-isolated';
@@ -997,11 +1000,12 @@ export function AskExperience(props: AskExperienceProps) {
   // ── 6. Replies and Status ──────────────────────────────────────────────────────────────────────
 
   const sendWords = (text: string) => {
-    if (!wordsSendable || !view.inputContext) return;
+    if (!wordsSendable || !view.inputContext) return false;
     setSentOnce(true); setSendCount(count => count + 1);
     closeOptions();
-    emit({ type: wordsAction, text, context: view.inputContext });
+    const sent = emit({ type: wordsAction, text, context: view.inputContext });
     inputRef.current?.focus({ preventScroll: true });
+    return sent;
   };
   const focusAnswer = () => inputRef.current?.focus({ preventScroll: true });
   // Words in the box dim the answers; say so, but only when that alone is the cause.
@@ -1165,21 +1169,24 @@ export function AskExperience(props: AskExperienceProps) {
     : failureOutcome === ASK_REFUSAL_COPY.unsupported && hasOpenPhoto
     ? askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })
       .leadingTiles.filter(starter => normalizeStarterWords(starter.text) !== normalizeStarterWords(latestWords)).slice(0, ASK_REFUSAL_STARTER_COUNT) : [];
-  // A request that failed or was stopped says what to do next; these chips are that step. Try Again sends the same words
-  // through the box's own path (sendWords), once per request; Edit Words puts them back in an empty box to reword.
+  // A request that failed says what to do next; these chips are that step. Try Again sends the same words
+  // through the box's own path (sendWords), once per failure; Edit Words puts them back in an empty box to reword.
+  // The view revision is part of the key: the same request can fail again, and that failure gets its own retry.
   const retriedFor = useRef<string | null>(null);
-  const retryRefused = (failureOutcome === ASK_REFUSAL_COPY['internal-failure'] || failureOutcome === ASK_REFUSAL_COPY['provider-unavailable']
-    || failureOutcome === ASK_REFUSAL_COPY.cancelled || stoppedOutcome !== null) && latestWords.trim().length > 0
+  const retryKey = `${replyRequestKey}:${view.viewRevision.toString()}`;
+  // While stopped only Continue is accepted, so there is nothing to send again.
+  const retryRefused = !askIsStopped(view) && (failureOutcome === ASK_REFUSAL_COPY['internal-failure'] || failureOutcome === ASK_REFUSAL_COPY['provider-unavailable']
+    || failureOutcome === ASK_REFUSAL_COPY.cancelled) && latestWords.trim().length > 0
     // Words the box would route elsewhere (Keep, a project request or review) are not resent from here.
     && !isAskKeepConfirmation(latestWords) && props.projectRequest?.matches(latestWords) !== true
     && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
-  const retryWaiting = !wordsSendable || retriedFor.current === replyRequestKey;
+  const retryWaiting = !wordsSendable || retriedFor.current === retryKey;
   const outcomeRetry = retryRefused ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
     data-ask-outcome-retry="true" aria-disabled={retryWaiting || undefined} aria-describedby={wordsUnsafeReasonId} onClick={() => {
-      if (!wordsSendable || retriedFor.current === replyRequestKey) return;
-      retriedFor.current = replyRequestKey;
+      if (retryWaiting || retriedFor.current === retryKey) return;
+      retriedFor.current = retryKey;
       cancelAskAreaPendingRequest();
-      sendWords(latestWords);
+      if (!sendWords(latestWords)) retriedFor.current = null;
     }}>{ASK_COPY.tryAgain}</button></div>
     : failureOutcome === ASK_REFUSAL_COPY['invalid-plan'] && latestWords.trim().length > 0 ? <div className="flex flex-wrap gap-2"><button type="button" className={`${ASK_CHIP_CLASS} w-fit`}
       data-ask-outcome-edit="true" onClick={() => {

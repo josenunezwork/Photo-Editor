@@ -19,7 +19,8 @@
  * route below unchanged: the same lossless PNG, pixel and surface replies, size limits and provenance.
  *
  * Everything libheif allocates (the image handle, the decoded image and the context, which holds a
- * copy of the whole file) is released before returning. A failure is always a `ForeignImageDecodeError`.
+ * copy of the whole file) is released before returning. A failure is a `ForeignImageDecodeError`, except that a
+ * decoder that could not be downloaded is a `HeicDecoderUnavailableError`: the photo is fine, so a retry can work.
  */
 import { embedPngIccProfile } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -29,6 +30,11 @@ import { sniffForeignImageFile, type ForeignImageFormat } from './foreignImageFo
 import { iccProfileForNclx } from './nclxColorProfile';
 
 export class ForeignImageDecodeError extends Error {}
+
+/** The HEIC decoder did not load. The open path matches this by `name` (`openDecodeReason`), never by import. */
+export class HeicDecoderUnavailableError extends Error {
+  override name = 'HeicDecoderUnavailableError';
+}
 
 export interface DecodedHeic {
   width: number;
@@ -199,12 +205,11 @@ interface LibHeif {
 let libheif: Promise<LibHeif> | null = null;
 
 function loadLibheif(): Promise<LibHeif> {
-  // Keep this exact import: the worker build rewrites it to the page's precached decoder file (`libheifFromPageChunk` in vite.config.ts).
-  libheif ??= import('libheif-js/libheif-wasm/libheif-bundle.mjs').then(module => {
-    // The factory returns the ready module synchronously when the WebAssembly binary is inlined.
-    const factory = (module as { default: () => LibHeif }).default;
-    return factory();
-  }).catch((error: unknown) => {
+  // Keep this exact import: the worker build rewrites it to the page's decoder file (`libheifFromPageChunk` in vite.config.ts).
+  // Only the download is the person's connection; a decoder that arrives and will not start keeps its own error.
+  libheif ??= import('./libheifWasm').then(module => module.default()).catch((cause: unknown): never => {
+    throw new HeicDecoderUnavailableError('HEIC photos need a one-time download before they open.', { cause });
+  }).then(start => start() as LibHeif).catch((error: unknown) => {
     libheif = null;
     throw error;
   });

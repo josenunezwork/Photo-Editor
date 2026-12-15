@@ -57,6 +57,18 @@ describe('a single file the decoder refuses with a plain reason', () => {
     expect(toastText(showToast)).not.toContain('TIFF layout');
   });
 
+  it('asks for a connection when the HEIC decoder could not be downloaded, alone and in a batch', async () => {
+    const offline = async () => { throw Object.assign(new Error('x'), { name: 'HeicDecoderUnavailableError' }); };
+    const photo = (name: string) => new File(['ftypheic'], name, { type: 'image/heic' });
+    const single = documentIO(offline);
+    await single.io.current.openPickedFiles([photo('a.heic')], 'open');
+    expect(toastText(single.showToast)).toBe('“a.heic” was not opened because HEIC photos need a one-time download. Check your internet connection, then open it again.');
+    const batch = documentIO(offline);
+    await batch.io.current.openPickedFiles([photo('a.heic'), photo('b.heic')], 'open');
+    expect(toastText(batch.showToast)).toContain('a.heic (HEIC needs an internet connection the first time)');
+    expect(toastText(batch.showToast)).not.toContain('damaged');
+  });
+
   it('names the reasons in a batch', async () => {
     const { io, showToast } = documentIO(async (file) => {
       if (file.name === 'scan.tif') throw bigTiff();
