@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bb55f948c2023266af8351ca6e424606d82f9d89",
-  "editorRevision": "bb55f948c2023266af8351ca6e424606d82f9d89",
+  "qualifiedBase": "e6e9f69e1ab6fb52a347a1f1f441cc48c221579f",
+  "editorRevision": "e6e9f69e1ab6fb52a347a1f1f441cc48c221579f",
   "files": [
     {
       "path": "index.html",
@@ -17586,8 +17586,8 @@
     },
     {
       "path": "src/ui/primitives/Checkbox.tsx",
-      "sha256": "ce08486c189b9a3ed76cd1e731506f71f55e300d95871202b3676742c4f97bd4",
-      "bytes": 4457
+      "sha256": "b4fadebb0b0b3a477f48d4a17e687d595aae387775e963644514db45c4c743e5",
+      "bytes": 4673
     },
     {
       "path": "src/ui/primitives/ColorPickerPopover.tsx",
