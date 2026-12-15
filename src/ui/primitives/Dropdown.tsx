@@ -41,6 +41,8 @@ export interface DropdownItem {
   humanOnly?: boolean;
   disabled?: boolean;
   disabledReason?: string;
+  /** Disabled only because the document is already as the command would leave it; see `EditorCommandSource`. */
+  alreadySatisfied?: boolean;
   /** Marks a command that opens a dialog/input surface. Drives the palette's
    * requiresInput flag; the trailing '…' on the label is purely cosmetic. */
   opensDialog?: boolean;

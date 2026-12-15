@@ -117,4 +117,15 @@ describe('Layers row context menu words', () => {
       expect(pixelItems.find((item) => item.action === action)?.disabled, action).toBe(false);
     }
   });
+
+  it('says why a layer cannot be cropped instead of offering a crop that does nothing', () => {
+    const crop = (overrides: Partial<Layer>, hasSelection = false) => flatten(menuFor({ ...pixels, ...overrides }, hasSelection))
+      .filter((item) => item.action === 'crop-layer-canvas' || item.action === 'crop-layer-selection')
+      .map((item) => [item.disabled, item.disabledReason]);
+    const rotated = "Rotated layers can't be cropped; reset the rotation first";
+    expect(crop({ rotation: 0.5 })).toEqual([[true, rotated], [true, rotated]]);
+    expect(crop({ offset: { x: 500, y: 0 } })[0]).toEqual([true, 'The layer is outside the canvas']);
+    expect(crop({})[0]).toEqual([true, 'The layer is already inside the canvas']);
+    expect(crop({ offset: { x: -10, y: 0 } }, true)).toEqual([[false, undefined], [false, undefined]]);
+  });
 });
