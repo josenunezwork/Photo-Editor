@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9d46e21849ed3a9781111f7b419dabf673dc74b8",
-  "editorRevision": "9d46e21849ed3a9781111f7b419dabf673dc74b8",
+  "qualifiedBase": "a69f0e49c3b7b6898514bb4f29330cd2b4d36a92",
+  "editorRevision": "a69f0e49c3b7b6898514bb4f29330cd2b4d36a92",
   "files": [
     {
       "path": "index.html",
@@ -10971,8 +10971,8 @@
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
-      "sha256": "08abb84eaea6e9547a934f4dbeadeec44ee749fab9ce71ae03ef921abd68c673",
-      "bytes": 8891
+      "sha256": "7dc02f382b787ffd4bc13ead2608e8e8560db07739462a2e7a6241e552fb1ab5",
+      "bytes": 8898
     },
     {
       "path": "src/lib/shell/statusBar.ts",
