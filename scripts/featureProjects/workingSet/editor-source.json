@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "21a870b2d77ac22a44775e5441bcfb8dc7bea7fe",
-  "editorRevision": "21a870b2d77ac22a44775e5441bcfb8dc7bea7fe",
+  "qualifiedBase": "3c8975855ab1a48c20f13ef3e8b53caebfa6e222",
+  "editorRevision": "3c8975855ab1a48c20f13ef3e8b53caebfa6e222",
   "files": [
     {
       "path": "index.html",
@@ -17826,8 +17826,8 @@
     },
     {
       "path": "src/ui/projects/HotFolderPanel.tsx",
-      "sha256": "23eec2e9ec22eb892ada07c9e94970ad64e51ced111046e097a6d4ba4623ab6a",
-      "bytes": 15138
+      "sha256": "175771d3053a826acabfa84273e07154487e34cab9cfe605578ac472a417ab2b",
+      "bytes": 32095
     },
     {
       "path": "src/ui/projects/ImageSizePackOwner.tsx",
