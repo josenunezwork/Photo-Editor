@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3d069b2092692b9cf8bf438053400164ab994791",
-  "editorRevision": "3d069b2092692b9cf8bf438053400164ab994791",
+  "qualifiedBase": "53f73b59e94a00448936f9778e2ec4c6db1513f5",
+  "editorRevision": "53f73b59e94a00448936f9778e2ec4c6db1513f5",
   "files": [
     {
       "path": "index.html",
@@ -16581,8 +16581,8 @@
     },
     {
       "path": "src/ui/panels/NavigatorViewMemory.tsx",
-      "sha256": "e1a3cbb8442d87979f33dcd33f79e5345ca6bd0df6bc898877a6b0ce3fc423d5",
-      "bytes": 4214
+      "sha256": "2a9dc06f9e857235d8ea5485166962c54184731aee5e92f121a369e9a9b4162a",
+      "bytes": 4296
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
@@ -17066,8 +17066,8 @@
     },
     {
       "path": "src/ui/panels/navigatorViewMemoryCopy.ts",
-      "sha256": "75c813c08c4d3708c497c09fdb5ac434ff977016f92b4134da1c04d09bf3ed77",
-      "bytes": 2184
+      "sha256": "c0fcb4ece0307da45e5e7660d1e5ee3a77658ec30a53bf9810990eaae8747cfc",
+      "bytes": 2244
     },
     {
       "path": "src/ui/panels/navigatorViewMemoryModel.ts",
