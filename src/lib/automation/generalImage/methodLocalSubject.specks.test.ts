@@ -54,6 +54,13 @@ describe.each([['white', grey(255), -1], ['grey', grey(200), -1], ['dark', grey(
     expect(box.x + box.width).toBeGreaterThanOrEqual(290 + w);
   });
 
+  it('leaves a torn outline of hundreds of pieces for the later checks', () => {
+    const p = scene();
+    const columns = [...Array.from({ length: 8 }, (_, i) => 6 + i * 10), ...Array.from({ length: 9 }, (_, i) => 228 + i * 10)];
+    for (const x of columns) for (let y = 20; y < 300; y += 10) rect(p, x, y, 2, 2, off(16));
+    expect(opaque(p, 308, 40)).toBe(true);
+  });
+
   it('keeps a chain of faint links that one by one would pass for noise', () => {
     const p = scene();
     for (let i = 0; i < 14; i++) rect(p, 226 + i * 5, 150, 2, 2, off(40));
@@ -62,12 +69,12 @@ describe.each([['white', grey(255), -1], ['grey', grey(200), -1], ['dark', grey(
 });
 
 /** A product and a corner logo saved as JPEG, then the logo's ink and 2 px round it filled, as the runner erases it. */
-function erasedLogo(size: number, quality: number, part?: { w: number; h: number; levels: number }) {
+function erasedLogo(size: number, quality: number, part?: { w: number; h: number; levels: number; gap?: number }) {
   const k = size / 320, at = (v: number) => Math.round(v * k), p = photo(size, size, grey(255));
   rect(p, at(90), at(30), at(220) - at(90), at(280) - at(30), [40, 70, 120]);
   const strokes = Array.from({ length: 12 }, (_, i) => ({ x: at(236 + i * 6), y: at(292 + i % 3), x1: at(239 + i * 6), y1: at(310 + i % 3) }));
   for (const s of strokes) rect(p, s.x, s.y, s.x1 - s.x, s.y1 - s.y, [20, 40, 110]);
-  if (part) rect(p, at(270), at(292) - 10 - part.h, part.w, part.h, grey(255 - part.levels));
+  if (part) rect(p, at(270), at(292) - (part.gap ?? 10) - part.h, part.w, part.h, grey(255 - part.levels));
   const shot = saved(p, quality);
   const box = { x: at(230), y: at(286), width: at(312) - at(230), height: Math.min(size, at(316)) - at(286) }, ink = new Uint8Array(box.width * box.height);
   for (const s of strokes) {
@@ -76,7 +83,7 @@ function erasedLogo(size: number, quality: number, part?: { w: number; h: number
   }
   const mark: ValidatedLocalMethodMark = { template: 'logo', corner: 'bottom-right', box, ink, onPlainBackground: true,
     hasUnexplainedInk: false, fillRgb: [255, 255, 255], cleanedRgba: shot.rgba };
-  return { alpha: deriveClassicalSubject(shot, false, mark).evidence.alpha!, productRight: at(220), partTop: at(292) - 10 - (part?.h ?? 0), partX: at(270) };
+  return { alpha: deriveClassicalSubject(shot, false, mark).evidence.alpha!, productRight: at(220), partTop: at(292) - (part?.gap ?? 10) - (part?.h ?? 0), partX: at(270) };
 }
 
 describe.each([320, 640, 1000])('the ringing an erased logo leaves in a %i px JPEG', size => {
@@ -92,6 +99,11 @@ describe.each([320, 640, 1000])('the ringing an erased logo leaves in a %i px JP
   });
 });
 
+it('keeps a 2x2 screw too dark for ringing in a JPEG block the erased logo touched', () => {
+  const { alpha, partTop, partX } = erasedLogo(320, 85, { w: 2, h: 2, levels: 120, gap: 2 });
+  expect(alpha[(partTop + 1) * 320 + partX + 1]).toBeGreaterThanOrEqual(128);
+});
+
 describe.each([['white', 255, 190], ['grey', 200, 120], ['dark', 40, 130]] as const)('perforated metal on a %s backdrop', (_name, backdrop, body) => {
   const cabinet = () => { const p = photo(320, 320, grey(backdrop)); rect(p, 70, 40, 180, 240, grey(body)); return p; };
 
@@ -103,6 +115,15 @@ describe.each([['white', 255, 190], ['grey', 200, 120], ['dark', 40, 130]] as co
     const { workingAlpha } = deriveClassicalSubject(p);
     for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) expect(workingAlpha![(90 + r * 22) * 320 + 110 + c * 22]).toBeLessThan(31);
   });
+});
+
+it('gives a tiny name plate back to the outline a Look uses', () => {
+  const p = photo(320, 320, grey(255));
+  rect(p, 70, 40, 180, 240, grey(190));
+  for (let c = 0; c < 3; c++) rect(p, 100 + c * 50, 90, 8, 4, grey(255));
+  const { evidence } = deriveClassicalSubject(saved(p, 85));
+  expect(evidence.reason).toBeNull();
+  for (let c = 0; c < 3; c++) expect(evidence.alpha![92 * 320 + 104 + c * 50]).toBe(255);
 });
 
 it('finishes a Look with the product where it would be without the specks', async () => {

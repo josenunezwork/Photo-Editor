@@ -3,7 +3,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { squaredDistanceTransform } from '@/lib/marketplace/morphology';
 import { estimateStudioSweepField, sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import {
-  decontaminateSubjectForeground, ENCLOSED_GAP_MIN_SHARE, findEnclosedBackdrop, frameRenderHelpersForTest, setFrameFastPathsForTest,
+  decontaminateSubjectForeground, findEnclosedBackdrop, frameRenderHelpersForTest, setFrameFastPathsForTest,
 } from './subjectBackgroundFill';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
@@ -14,7 +14,7 @@ import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMatt
 // overflow the stamp budget) are compared with a private copy of the function as it was before (below the tests).
 // Synthetic pixels only.
 
-const { coverageBounds, decontamFastPathCalls, findBackdropFlecks, islandsWithin, nearOutsideWithin, openGaps } = frameRenderHelpersForTest;
+const { coverageBounds, decontamFastPathCalls, findBackdropFlecks, judgeBackdropPatches, nearOutsideWithin, openGaps } = frameRenderHelpersForTest;
 const WHITE = [255, 255, 255] as const;
 const squaredDistanceLean = (sites: Uint8Array, width: number, height: number) => squaredDistanceTransform(sites, width, height);
 
@@ -364,21 +364,14 @@ function referenceEnclosedBackdrop(input: {
     if (i + width < n && dist[i + width] === 255) { dist[i + width] = next; label[i + width] = l; queue[tail++] = i + width; }
   }
   // `diff` is not read again, so the result mask reuses it instead of a fifth plane.
-  const gap = new Uint8Array(labels + 1);
-  for (let l = 1; l <= labels; l += 1) {
-    if (!ring[l] || size[l]! < productArea * ENCLOSED_GAP_MIN_SHARE || open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN
-      || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
-    const islands = islandsWithin(width, height, i => label[i] === l && dist[i] === 0);
-    if (islands.length > size[l]! * 0.01) continue;
-    gap[l] = 1;
-    for (const i of islands) { label[i] = l; dist[i] = 0; }
-  }
+  const verdict = judgeBackdropPatches({ w: width, h: height, threshold: sweep.sweepThreshold, productArea, reach, diff, label, dist, queue, tail, ring, open, product, size });
   const enclosed = diff.fill(0);
   let any = false;
   for (let i = 0; i < n; i += 1) {
     const l = label[i]!;
-    if (!l || dist[i] === 255 || !gap[l]) continue;
-    enclosed[i] = dist[i] === 0 ? 2 : 1;
+    // 3 is a blank plate that may be a gap: kept, so not reported here. 4 is the soft edge of a gap to open.
+    if (!l || dist[i] === 255 || !verdict[l] || verdict[l] === 3) continue;
+    enclosed[i] = dist[i] && verdict[l] === 2 ? 4 : verdict[l]!;
     any = true;
   }
   return any ? enclosed : null;

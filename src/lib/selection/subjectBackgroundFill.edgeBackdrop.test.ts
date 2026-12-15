@@ -45,6 +45,63 @@ describe.each([['white', WHITE], ['light grey', LIGHT_GREY], ['dark', DARK], ['b
   });
 });
 
+describe('what separates a plate from a gap, on dark', () => {
+  const shows = (out: ReturnType<typeof render>, x: number, y: number) => pixel(out.foreground, x, y).map((v, c) => Math.round(v * out.alpha[at(x, y)]! + (1 - out.alpha[at(x, y)]!) * DARK[c]!));
+  const white = (inside: (x: number, y: number) => boolean) => (x: number, y: number) => inside(x, y) ? WHITE : null;
+
+  it('keeps a lone blank plate and counts it, since it may be a gap', () => {
+    const out = render(DARK, white(box(120, 120, 24, 10)));
+    expect(shows(out, 131, 125)).toEqual([...WHITE]);
+    expect(out.backdropAtEdge!).toBeGreaterThan(100);
+  });
+
+  it.each([
+    ['the openings of a rack', (x: number, y: number) => box(90, 90, 140, 140)(x, y) && x % 20 >= 6 && y % 20 >= 6, 98, 98],
+    ['a round hole', (x: number, y: number) => (x - 150) ** 2 + (y - 150) ** 2 < 81, 150, 150],
+    ['a slot thinner than a plate', box(120, 150, 24, 4), 131, 151],
+  ] as const)('shows the new background through %s and holds nothing', (_name, gap, x, y) => {
+    const out = render(DARK, white(gap));
+    expect(shows(out, x, y)).toEqual([...DARK]);
+    expect(out.backdropAtEdge).toBeUndefined();
+  });
+
+  it('shows the new background through a large gap with dust in it, the dust included', () => {
+    const gap = box(120, 120, 60, 50), dust = (x: number, y: number) => x % 11 === 0 && y % 9 === 0;
+    const out = render(DARK, (x, y) => gap(x, y) ? dust(x, y) ? [150, 150, 150] : WHITE : null);
+    expect([shows(out, 150, 145), shows(out, 132, 126)]).toEqual([[...DARK], [...DARK]]);
+    expect(out.backdropAtEdge).toBeUndefined();
+  });
+
+  it.each([
+    ['fine grit, however much', (x: number, y: number) => x % 5 === 0 && y % 4 === 0],
+    ['short fibres', (x: number, y: number) => x % 12 < 6 && y % 6 === 0],
+    ['one long hair', (x: number, y: number) => y === 140 && x >= 130 && x < 160],
+  ] as const)('still reads a large gap with %s in it as a gap', (_name, dirt) => {
+    const gap = box(120, 120, 60, 50), within = box(124, 124, 52, 42);
+    const out = render(DARK, (x, y) => gap(x, y) ? within(x, y) && dirt(x, y) ? [150, 150, 150] : WHITE : null);
+    expect(shows(out, 151, 147)).toEqual([...DARK]);
+  });
+
+  it('does not take specks on a blank plate for lettering', () => {
+    const specks = (x: number, y: number) => y === 125 && x > 121 && x < 142 && x % 5 < 3;
+    const out = render(DARK, (x, y) => box(120, 120, 24, 10)(x, y) ? specks(x, y) ? [150, 150, 150] : WHITE : null);
+    expect(out.backdropAtEdge!).toBeGreaterThan(100);
+  });
+
+  it('leaves the outline of a gap as it was where the new background is the old one', () => {
+    expect(render(WHITE, white(box(120, 120, 60, 50))).alpha[at(150, 145)]).toBe(1);
+  });
+
+  it('keeps a printed card, whole or broken into fragments by noise, and holds nothing', () => {
+    const card = box(120, 120, 30, 16), ink = (x: number, y: number) => box(124, 123, 22, 10)(x, y) && x % 8 < 3;
+    for (const noisy of [false, true]) {
+      const out = render(DARK, (x, y) => ink(x, y) ? [0, 0, 0] : card(x, y) ? noisy && (x + y) % 6 === 0 ? [222, 222, 222] : WHITE : null, noisy ? [205, 180, 140] : BLUE);
+      expect(shows(out, 121, 121)).toEqual([...WHITE]);
+      expect(out.backdropAtEdge).toBeUndefined();
+    }
+  });
+});
+
 describe('backdrop left along the edge', () => {
   // JPEG noise beside a hard edge: the backdrop, off its own colour and inside the outline.
   const fleck = box(60, 200, 2, 3), deep = box(60, 240, 4, 3);
@@ -63,6 +120,11 @@ describe('backdrop left along the edge', () => {
     const { alpha } = render(DARK, (x, y) => gap(x, y) ? WHITE : around(x, y) ? [205, 222, 230] : null);
     expect(alpha[at(119, 145)]!).toBeLessThan(0.5);
     expect(alpha[at(116, 145)]).toBe(1);
+  });
+
+  it('is left alone when it reaches deeper than JPEG noise does, for that is a pale part of the product', () => {
+    const tab = box(60, 200, 12, 12);
+    expect(render(DARK, (x, y) => tab(x, y) ? [243, 250, 250] : null).alpha[at(66, 206)]).toBe(1);
   });
 
   it('changes nothing on white or light grey, where nobody can see it', () => {
@@ -93,6 +155,25 @@ describe('how much old backdrop would show at the edge', () => {
     expect(render(DARK, blobs(4)).backdropAtEdge!).toBeGreaterThan(100);
     expect(render(WHITE, blobs(4)).backdropAtEdge).toBeUndefined();
     expect(render(LIGHT_GREY, blobs(4)).backdropAtEdge).toBeUndefined();
+  });
+
+  it('is reported from one plain blob on, and not for a single tiny one', () => {
+    const one = (size: number) => (x: number, y: number) => blobs(size)(x, y) && y < 150 ? blobs(size)(x, y) : null;
+    expect(render(DARK, one(4)).backdropAtEdge!).toBeGreaterThan(100);
+    expect(render(DARK, (x, y) => box(62, 120, 2, 1)(x, y) ? [205, 232, 245] : null).backdropAtEdge).toBeUndefined();
+  });
+
+  it('is not added up from scattered single pixels nobody sees', () => {
+    expect(render([150, 150, 150], (x, y) => x === 62 && y % 12 === 0 ? [205, 232, 245] : null).backdropAtEdge).toBeUndefined();
+  });
+
+  it('leaves out a tone nearer the product than the backdrop', () => {
+    expect(render(DARK, (x, y) => blobs(4)(x, y) ? [165, 196, 212] : null).backdropAtEdge).toBeUndefined();
+  });
+
+  it('is found on a part that is nothing but backdrop', () => {
+    const strip = (x: number, y: number) => x >= 60 && x < 260 && y >= 60 && y < 260 || x >= 150 && x < 158 && y >= 260 && y < 340;
+    expect(render(DARK, (_x, y) => y >= 270 ? [226, 238, 244] : null, BLUE, strip).backdropAtEdge!).toBeGreaterThan(100);
   });
 
   it('follows the difference between the two colours', () => {

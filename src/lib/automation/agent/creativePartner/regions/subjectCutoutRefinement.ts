@@ -1,4 +1,3 @@
-import { ENCLOSED_GAP_MIN_SHARE } from '@/lib/selection/subjectBackgroundFill';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -720,6 +719,8 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
 const LABEL_PATCH_REACH = 5;
 /** Least rectangularity of one patch, and of all of them by area. Round openings 4 px across measure up to 0.90. */
 const LABEL_MIN_RECTANGULARITY = 0.85, LABEL_MEAN_RECTANGULARITY = 0.9;
+/** Largest plate, as a share of the outline. */
+const LABEL_MAX_SHARE = 0.01;
 
 /**
  * Area of the backdrop-coloured patch over (its longest row x its longest column), each pixel counted by how far its
@@ -770,8 +771,8 @@ function labelPatchRectangularity(width: number, height: number, rgba: Uint8Arra
 /**
  * Gives back backdrop-coloured plates (name plates, number cards) that the cut-out punched out of a product, on every
  * background: a plate is part of the product. `removeEnclosedBackground` leaves rectangles opaque, but a plate a few
- * pixels high no longer fills its pixel box. Only enclosed rectangles too small to be a gap (`ENCLOSED_GAP_MIN_SHARE`,
- * the render's own limit) are given back; larger openings, round ones and ones near the exterior stay open.
+ * pixels high no longer fills its pixel box. Only small lone rectangles are given back; larger openings, round ones,
+ * ones near the exterior and the cells of a rack stay open. The render still judges what is given back.
  * Null when there is no such plate, or when the candidates taken together are not clearly rectangles.
  */
 export function restorePunchedLabels(width: number, height: number, alpha: Uint8Array, rgba: Uint8Array): Uint8Array | null {
@@ -783,13 +784,28 @@ export function restorePunchedLabels(width: number, height: number, alpha: Uint8
   if (!background) return null;
   const holes: Uint32Array[] = [];
   let shape = 0, missing = 0;
-  for (const { pixels, weight } of found) {
-    if (weight >= outlineArea * ENCLOSED_GAP_MIN_SHARE || holeTouchesExterior(width, height, pixels, pixels.length, outside)) continue;
+  const boxes = found.map(({ pixels }) => {
     const box = { x0: width, y0: height, x1: 0, y1: 0 };
     for (const i of pixels) {
       const x = i % width, y = (i - x) / width;
       box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y);
     }
+    return box;
+  });
+  // Two or more openings of its own size within its own thickness make a hole one of a rack's or a mesh's.
+  const inRack = (n: number) => {
+    const box = boxes[n]!, near = Math.min(box.x1 - box.x0, box.y1 - box.y0) + 1, { weight } = found[n]!;
+    let count = 0;
+    for (let m = 0; m < boxes.length && count < 2; m += 1) {
+      const other = boxes[m]!, size = found[m]!.weight;
+      if (m !== n && size <= weight * 2 && size >= weight / 2
+        && Math.max(other.x0 - box.x1, box.x0 - other.x1) - 1 <= near && Math.max(other.y0 - box.y1, box.y0 - other.y1) - 1 <= near) count += 1;
+    }
+    return count >= 2;
+  };
+  for (const [n, { pixels, weight }] of found.entries()) {
+    const box = boxes[n]!;
+    if (weight >= outlineArea * LABEL_MAX_SHARE || holeTouchesExterior(width, height, pixels, pixels.length, outside) || inRack(n)) continue;
     const rectangularity = labelPatchRectangularity(width, height, rgba, box, background);
     if (rectangularity < LABEL_MIN_RECTANGULARITY) continue;
     shape += rectangularity * weight; missing += weight;

@@ -87,7 +87,7 @@ import {
   type LocalMethodFramingOptions,
   type LocalMethodLogoClearance,
 } from './methodLocalFraming';
-import { renderLocalBackground } from './methodLocalPixels';
+import { LOCAL_METHOD_PIXEL_OPTIONS, renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -726,7 +726,7 @@ async function renderLocalMethodProgram(input: {
             margin: input.margin, shadow: candidate.shadow === 'add' ? 'none' : candidate.shadow },
           hasFace: false, sourceBorderContact: input.borderContact, matteConfidence: 'high', sweep: input.sweep, toneLuts: input.toneLuts,
           targetSize: { width: candidate.width, height: candidate.height }, transform: candidate.transform,
-          filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true, includeResampledSource: false });
+          filterStudioShadowStrokes: true, ...LOCAL_METHOD_PIXEL_OPTIONS, includeResampledSource: false });
       inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate, currentSource);
       compositeLocalContactShadow(raster, candidate.background);
       return { raster: { width: raster.width, height: raster.height, data: raster.rgba }, frame: null };
@@ -978,7 +978,7 @@ function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSour
   const { mask, width, height, transform, background, shadow } = candidate;
   const rendered = frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background,
     shadow: shadow === 'add' ? 'none' : shadow, sweep,
-    toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true }, false);
+    toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true, ...LOCAL_METHOD_PIXEL_OPTIONS }, false);
   return shadow === 'add' ? { ...rendered, addedShadowAlpha: synthesizeLocalContactShadow(rendered, candidate, cleanSource) } : rendered;
 }
 
@@ -1860,7 +1860,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
       hasFace: false, sourceBorderContact: edgeContact, matteConfidence: 'high', sweep, toneLuts,
-      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true, includeResampledSource: false });
+      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, ...LOCAL_METHOD_PIXEL_OPTIONS, includeResampledSource: false });
     if (rasterPlan.removedMarkCorner) {
       const cornerResidual = measureLocalMethodCornerResidual(raster, background, rasterPlan.removedMarkCorner);
       receipt = { ...receipt, logoRemoval: { cornerResidual } };
@@ -1870,6 +1870,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (inspection?.failure) return refuse(inspection.failure);
 
     const values = inspection?.values ?? new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
+    // Backdrop left at the edge shows in a review draft too. The render Keep will use confirms it, so review holds what Keep would and nothing else.
+    const leftover = deferred && raster.backdropAtEdge
+      ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap).backdropAtEdge : undefined;
+    if (leftover) values.set('background-residual', leftover);
     let newlyClipped = 0, subjectChannels = 0;
     if (artifact.checks.some(check => check.metric === 'tone-clipping')) {
       for (let i = 0; i < n; i++) if (mask[i]! >= 200) for (let c = 0; c < 3; c++) {

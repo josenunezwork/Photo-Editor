@@ -5,8 +5,10 @@
     "src/lib/automation/generalImage/methodLocalFraming.ts",
     "src/lib/automation/generalImage/methodLocalSubject.ts",
     "src/lib/automation/generalImage/methodLocalRunner.ts",
-    "src/lib/selection/subjectBackgroundFill.ts"
+    "src/lib/selection/subjectBackgroundFill.ts",
+    "src/lib/automation/generalImage/methodLocalPixels.ts",
+    "src/lib/automation/project/jobs/projectMethodNativePixels.ts"
   ],
   "kind": "identity-change",
-  "reason": "On plain backdrops a Look now leaves compression specks and hairlines out of the outline, gives back tiny name plates the cut-out punched out, and its position and fill checks measure the visible product. Some photos that landed off centre are centred, some held photos finish, and a photo whose product is off centre because of specks is held instead of passed. Name plates and white printed areas keep their own pixels on every background, gaps the outline missed show the new background up to their edge, and old backdrop left in edge pixels is cleared where the new background would show it. A photo is held as \"Old background left over\" when backdrop left at the edge would show on the new background."
+  "reason": "On plain backdrops a Look now leaves compression specks and hairlines out of the outline, gives back tiny name plates the cut-out punched out, and its position and fill checks measure the visible product. Some photos that landed off centre are centred, some held photos finish, and a photo whose product is off centre because of specks is held instead of passed. Plates and cards with lettering on them keep their own pixels on every background. Large gaps the outline missed show the new background up to their edge, dust included; small ones are painted as before. A small blank rectangle that could be a plate or a gap is kept as it is in the photo, and the photo is held as \"Old background left over\" where it would show. Old backdrop left in edge pixels is cleared where the new background would show it, and the photo is held when enough of it stays; a review draft says so before Keep. The editable pixels made at Keep now match the preview: plates, labels and pale surfaces keep their own colour there too."
 }

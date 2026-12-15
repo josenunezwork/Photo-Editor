@@ -33,6 +33,7 @@ describe.each([['white', 255, 190], ['grey', 200, 110], ['dark', 40, 140]] as co
 
   it.each([
     ['a round opening', [disc(80.3, 60.2, 2.6)]],
+    ['a drilled hole', [disc(80, 60, 2.2)]],
     ['a lattice opening', [diamond(80.3, 60.2, 3.2)]],
     ['a rectangular gap too large to be a plate', [plate(120, 120, 30, 20)]],
   ])('changes nothing for %s', (_name2, patches) => {
@@ -46,6 +47,11 @@ describe.each([['white', 255, 190], ['grey', 200, 110], ['dark', 40, 140]] as co
     expect(subjectMatteInteriorHoleFraction(W, H, restorePunchedLabels(W, H, alpha, rgba)!, rgba)).toBe(0);
   });
 
+  it('changes nothing for the openings of a rack, rectangular but close together', () => {
+    const { rgba, alpha } = scene(Array.from({ length: 12 }, (_, i) => plate(60.5 + i % 4 * 10, 60.5 + Math.floor(i / 4) * 10, 7, 7)), backdrop, body);
+    expect(restorePunchedLabels(W, H, alpha, rgba)).toBeNull();
+  });
+
   it('gives back a plate and leaves the round opening beside it open', () => {
     const { rgba, alpha } = scene([plate(60.2, 60.4, 5, 3), disc(100.3, 60.2, 2.6)], backdrop, body);
     const restored = restorePunchedLabels(W, H, alpha, rgba)!;
@@ -56,4 +62,10 @@ describe.each([['white', 255, 190], ['grey', 200, 110], ['dark', 40, 140]] as co
     const { rgba, alpha } = scene([plate(80.2, 216.5, 5, 3)], backdrop, body);
     expect(restorePunchedLabels(W, H, alpha, rgba)).toBeNull();
   });
+});
+
+it('reads a hole with its soft edge: one 4 px across and off the pixel grid is still round', () => {
+  const { rgba, alpha } = scene([disc(80.5, 60.25, 1.9)], 255, 190);
+  expect(subjectMatteInteriorHoleFraction(W, H, alpha, rgba)).toBeGreaterThan(0);
+  expect(restorePunchedLabels(W, H, alpha, rgba)).toBeNull();
 });
