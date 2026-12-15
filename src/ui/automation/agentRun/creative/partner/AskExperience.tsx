@@ -60,6 +60,20 @@ import { findWholePhotoCropV1, orderedCreativeAssignmentFrameV1 } from '@/lib/au
 import type { AskBodyView, AskExperienceHostProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Constants and Lazy Parts — Shared classes, running phases, and the parts loaded on first use.
+//   2. Ask State and Sending    — The component, its refs and options, and how a request is sent.
+//   3. Refusals and Hand-offs   — What Ask answers when the quick edits cannot serve, and the engine routes.
+//   4. Starters                 — Starting points: sending, hover previews, and their buttons.
+//   5. Draft and Keep           — The draft bar, strength, Keep, Undo, and export of kept work.
+//   6. Replies and Status       — Follow-up chips, the one status sentence, and retries.
+//   7. Keys and Layout          — Discard, Ask keys, and the rendered panel.
+// Search for "── N." to jump. Readers that parse this file as text: askButtonSizes.test.tsx.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Constants and Lazy Parts ──────────────────────────────────────────────────────────────────
+
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
 const ASK_OPTION_GROUP_CLASS = 'grid gap-0.5 border-t border-border pt-2';
 const ASK_OPTION_GROUP_LABEL_CLASS = 'px-2 pb-0.5 text-[11px] font-medium leading-4 text-secondary';
@@ -84,6 +98,8 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
 function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: CreativeAssignmentInputContextV1 | null): boolean {
   return (a === null && b === null) || assignmentInputContextsMatchV1(a, b);
 }
+
+// ── 2. Ask State and Sending ─────────────────────────────────────────────────────────────────────
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
@@ -323,6 +339,9 @@ export function AskExperience(props: AskExperienceProps) {
   const explicitQuestion = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint';
   const questionClauses = view.brief?.clauses.filter(clause => view.decision?.clauseIds.includes(clause.clauseId)) ?? [];
   const followUpHint = askUnavailableFollowUpHint(view);
+
+  // ── 3. Refusals and Hand-offs ──────────────────────────────────────────────────────────────────
+
   const clarificationRefused = (view.refusal === 'needs-clarification' && followUpHint === null)
     || currentLocalFailure?.message === ASK_REFUSAL_COPY['needs-clarification']
     || view.decision?.kind === 'partial' && questionClauses.some(clause => clause.support === 'needs-clarification');
@@ -487,6 +506,9 @@ export function AskExperience(props: AskExperienceProps) {
   // Mark Area is the answer when the runtime asks for an area; otherwise it is an option. Unavailable, it is not shown.
   const markAnswers = view.refusal === 'needs-target' && !canDraftInRegion;
   const markOffered = showMarkArea && markedEligible;
+
+  // ── 4. Starters ────────────────────────────────────────────────────────────────────────────────
+
   const writeStarter = (text: string) => {
     onDraftChange({ text, context: view.inputContext });
     const input = inputRef.current;
@@ -614,6 +636,9 @@ export function AskExperience(props: AskExperienceProps) {
       if (named && command?.label === named.label && named.full !== named.label) setHistoryCommandTitle(command, named.full);
     } finally { release?.(); }
   }, progressing: showProgressive || strengthPending, comparing: holding || pickingCorrectedSubject || (photo?.auditioning ?? false) });
+
+  // ── 5. Draft and Keep ──────────────────────────────────────────────────────────────────────────
+
   const submitComposer = () => {
     if (canSubmit && !setReviewOpen && !taskWorkspaceActive && markRemovalDraft
       && /^(?:keep(?: (?:it|that|this|the draft))?|apply (?:it|that|this|the draft))$/u.test(stripConversationalEdgesV1(draft.text))) {
@@ -968,6 +993,9 @@ export function AskExperience(props: AskExperienceProps) {
   const wordsSendable = view.actions[wordsAction].enabled && view.inputContext !== null && !composing && !wordsUnsafe;
   // A chip dimmed by that gate points at the stage line, which already says why (askStageCopy).
   const wordsUnsafeReasonId = wordsUnsafe ? `${id}-stage` : undefined;
+
+  // ── 6. Replies and Status ──────────────────────────────────────────────────────────────────────
+
   const sendWords = (text: string) => {
     if (!wordsSendable || !view.inputContext) return;
     setSentOnce(true); setSendCount(count => count + 1);
@@ -1183,6 +1211,9 @@ export function AskExperience(props: AskExperienceProps) {
     }
   }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, lightingAreaPrompt, liveDraftActive, namedSubjectCorrection, needsLightingPoint, needsSubjectPointConfirm, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
   const discardDisabled = !view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending;
+
+  // ── 7. Keys and Layout ─────────────────────────────────────────────────────────────────────────
+
   const discardDraft = () => { setHolding(false); playAskDiscardWipe(() => emit({ type: 'dismiss-preview' })); inputRef.current?.focus({ preventScroll: true }); };
   const returnFocusToCanvas = (event: KeyboardEvent<HTMLElement>) => {
     const canvas = document.getElementById('canvas-workspace');

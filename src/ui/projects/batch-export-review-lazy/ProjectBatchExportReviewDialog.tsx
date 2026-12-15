@@ -90,6 +90,18 @@ import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exp
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Classes and Preview Strip       — Shared classes, icons, and the small photo strip.
+//   2. Templates and Starting Settings — Name tokens, folder template problems, and resumed settings.
+//   3. Saved Presets                   — The preset row: apply, save, update, and delete.
+//   4. Scopes and Request Types        — Which photos an export covers, and the dialog’s inputs.
+//   5. Dialog State                    — Scope, presets, names, sizes, and warnings worked out from the draft.
+//   6. Submit and Layout               — Destinations, the select options, and the rendered dialog.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Classes and Preview Strip ─────────────────────────────────────────────────────────────────
+
 // dialog-language.md: filled fields (no border, no black well), 11 px section labels, tinted notes.
 const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
@@ -159,6 +171,8 @@ const BACKGROUND_OPTIONS = (Object.keys(COPY.backgrounds) as BatchExportBackgrou
   value, label: COPY.backgrounds[value],
 }));
 
+// ── 2. Templates and Starting Settings ───────────────────────────────────────────────────────────
+
 /** Where the export goes; each maps to today's `submit({ kind })` or `pickFolder()`. */
 type WhereKind = 'downloads' | 'zip' | 'folder';
 
@@ -221,6 +235,8 @@ function startingSettings(resume: BatchExportResume | undefined, initial: BatchE
   const { conflictPolicy: _replace, ...rest } = settings;
   return rest;
 }
+
+// ── 3. Saved Presets ─────────────────────────────────────────────────────────────────────────────
 
 /** Named export set-ups, kept on this device. Choosing one fills the settings; where and how to handle clashes stay as they are. */
 function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
@@ -372,6 +388,8 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, saveRequest = 0 }: {
   );
 }
 
+// ── 4. Scopes and Request Types ──────────────────────────────────────────────────────────────────
+
 export type BatchExportScopeId = keyof typeof PROJECT_BATCH_EXPORT_COPY.photoScopes;
 
 export interface BatchExportScopeOption {
@@ -466,6 +484,8 @@ export interface ProjectBatchExportReviewDialogProps extends BatchExportReviewRe
   readonly onConfirm: (review: ConfirmedBatchExportReview) => void;
   readonly onCancel: () => void;
 }
+
+// ── 5. Dialog State ──────────────────────────────────────────────────────────────────────────────
 
 export function ProjectBatchExportReviewDialog({
   open,
@@ -831,6 +851,8 @@ export function ProjectBatchExportReviewDialog({
       field?.setSelectionRange(start + text.length, start + text.length);
     });
   };
+
+  // ── 6. Submit and Layout ───────────────────────────────────────────────────────────────────────
 
   const captureAuditContext = (): BatchExportAuditContext | undefined => {
     if (draft.includeExportAuditCsv !== true) return undefined;
