@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ed0fe8145682e005586f58f3de83149e1b43773f",
-  "editorRevision": "ed0fe8145682e005586f58f3de83149e1b43773f",
+  "qualifiedBase": "42c2b877a2e0be320f7dce891409b2739c11a372",
+  "editorRevision": "42c2b877a2e0be320f7dce891409b2739c11a372",
   "files": [
     {
       "path": "index.html",
@@ -17146,8 +17146,8 @@
     },
     {
       "path": "src/ui/panels/properties/LayerStylePresetWorkspace.tsx",
-      "sha256": "fb78906e438115ad2c620a81db99dc38e9884c6906d0a47a7f2399dabe2ecf08",
-      "bytes": 6528
+      "sha256": "2d6b94e404b1d4c0f9df2b886c4738c219df5aee24db77e3261bbe6d6b667f43",
+      "bytes": 7482
     },
     {
       "path": "src/ui/panels/properties/LevelsReviewLauncher.tsx",
@@ -17171,8 +17171,8 @@
     },
     {
       "path": "src/ui/panels/properties/SaveLookWorkspace.tsx",
-      "sha256": "59654891fc1cdabd64eda56ac5a480680e7422aaea0759f929ecb89d3641614f",
-      "bytes": 6303
+      "sha256": "f985e32dd3595bb75f189c758f2042eab169a056af94db49edc210bdf62d83d3",
+      "bytes": 6758
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectStateControls.tsx",
@@ -17191,8 +17191,8 @@
     },
     {
       "path": "src/ui/panels/properties/TextStylePresetWorkspace.tsx",
-      "sha256": "8014df5cf286ccc5093031237174a5e8612ad43e08320cac4d50eb6975a25cde",
-      "bytes": 1315
+      "sha256": "d7314a1a6bcdb559554423249da3b91d2c26b76b5e2e218898d5ffc8633d6b80",
+      "bytes": 1360
     },
     {
       "path": "src/ui/panels/properties/ToneWidgets.tsx",
