@@ -284,19 +284,15 @@ Everything in the pack is a summary of editor state. It contains no pixels and n
 Browsers can refuse a clipboard write — most often because the page is not focused. When that
 happens you get an error notification (*Could not copy editor handoff pack.*, or, if the browser
 reported the focus case, the same sentence plus *Click inside the editor and try again.*) and a
-dialog titled **Editor Handoff Pack** opens with the full text so nothing is lost:
+fallback dialog titled **Full Editor Report** opens with the full text so nothing is lost. Its
+header shows the size (for example *Clipboard blocked · 214 lines · 8932 characters*), and the
+read-only **Report text** field selects all when clicked or focused so you can copy manually.
 
-> Clipboard access was blocked. The generated handoff pack is shown below so it can still be
-> selected and copied manually.
-
-The text sits in a read-only field that selects itself when focused, with its size printed
-underneath as e.g. *214 lines · 8932 characters*. Three buttons: **Close**, **Save Text**, and
-**Copy Again**.
-
-**Save Text** downloads the pack as a `.txt` file named after the document — `Campaign
-Poster.gimpshop` becomes `campaign-poster-handoff.txt` — falling back to
-`gimpshop-editor-handoff.txt` when no document is open. It reports **Saved editor handoff text
-file**.
+The dialog has three buttons: **Save Text** downloads the report as a `.txt` file named after the
+document (`Campaign Poster.gimpshop` becomes `campaign-poster-handoff.txt`, falling back to
+`gimpshop-editor-handoff.txt` when no document is open) and reports **Saved editor handoff text
+file**; **Close** dismisses the dialog without copying or saving; and **Copy Again** retries
+copying the same report to the clipboard and closes the dialog if it succeeds.
 
 ### Smaller status copies
 
@@ -426,10 +422,10 @@ producing a shorter report — the pack always has the same seven sections. The 
 still real and still useful.
 
 **"Copying the handoff pack failed."** The browser refused the clipboard write. The
-**Editor Handoff Pack** dialog opens with the full text so you can select it manually, or use
-**Save Text** to download it, or **Copy Again** after clicking inside the page. If the browser
-reported the focus case, the error reads *Could not copy editor handoff pack. Click inside the
-editor and try again.*
+**Full Editor Report** dialog opens with the full text so you can select it manually, or use
+**Save Text** to download it, **Copy Again** after clicking inside the page, or **Close** to
+dismiss it. If the browser reported the focus case, the error reads *Could not copy editor handoff
+pack. Click inside the editor and try again.*
 
 **"There is no bell in the corner."** Nothing has been notified yet this session, or you pressed
 **Clear notification history**. The bell only exists while the history is non-empty.
