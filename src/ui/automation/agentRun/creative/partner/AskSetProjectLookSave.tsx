@@ -7,6 +7,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Select } from '@/ui/primitives/Select';
 import { ProjectMethodComparison, prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
 import { learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
@@ -20,6 +21,13 @@ import {
   ASK_SET_LOOK_MIN_SAMPLES, askSetToProjectLook, pickAskSetLookSamples, replaceAskSetLookSample, toggleAskSetLookSample,
   type AskSetProjectLookOffer,
 } from './askSetToProjectLook';
+
+/** A placeholder value no candidate photo id can equal, so a real photo id is never swallowed. */
+const swapPlaceholderValue = (ids: readonly string[]) => {
+  let value = '__swap__';
+  while (ids.includes(value)) value += '_';
+  return value;
+};
 
 interface PreparedLook {
   readonly fence: GeneralImageMethodFence;
@@ -176,7 +184,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {candidates.map(({ photo }) => {
             const on = picked.includes(photo.id);
-            return <Checkbox key={photo.id} label={photo.title} checked={on} disabled={!on && picked.length >= 5}
+            return <Checkbox key={photo.id} label={photo.title} checked={on} disabled={saving || (!on && picked.length >= 5)}
               onChange={() => setPicked(current => toggleAskSetLookSample(current, photo.id))} />;
           })}
         </div>
@@ -193,13 +201,19 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
           {prepared.trials.map(sample => {
             const title = samples.find(({ photo }) => photo.id === sample.refId)?.photo.title ?? sample.refId;
             const others = candidates.filter(({ photo }) => !picked.includes(photo.id));
+            const placeholderValue = swapPlaceholderValue(others.map(({ photo }) => photo.id));
             return <LookSample key={sample.refId} sample={sample} title={title}
-              swap={others.length > 0 ? <select aria-label={COPY.swapWith(title)} value="" disabled={saving}
-                className="focus-ring rounded border border-border bg-input px-1.5 py-1 text-[12px]"
-                onChange={event => { const next = event.currentTarget.value; if (next) setPicked(current => replaceAskSetLookSample(current, sample.refId, next)); }}>
-                <option value="">{COPY.swapPlaceholder}</option>
-                {others.map(({ photo }) => <option key={photo.id} value={photo.id}>{photo.title}</option>)}
-              </select> : null} />;
+              swap={others.length > 0 ? <Select
+                className="w-full [@media(pointer:coarse)]:min-h-11"
+                disabled={saving}
+                label={COPY.swapWith(title)}
+                onChange={next => { if (next !== placeholderValue) setPicked(current => replaceAskSetLookSample(current, sample.refId, next)); }}
+                options={[
+                  { value: placeholderValue, label: COPY.swapPlaceholder },
+                  ...others.map(({ photo }) => ({ value: photo.id, label: photo.title })),
+                ]}
+                value={placeholderValue}
+              /> : null} />;
           })}
         </ul>
       </> : !message && samples.length >= ASK_SET_LOOK_MIN_SAMPLES ? <p role="status" className="text-[12px]">{COPY.preparing}</p> : null}

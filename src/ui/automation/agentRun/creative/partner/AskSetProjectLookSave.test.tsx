@@ -36,6 +36,7 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodHandBuilt', () => ({
   handBuiltMethodVersion: async () => ({ methodId: 'm' }),
 }));
 
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import AskSetProjectLookSave from './AskSetProjectLookSave';
 import { ASK_SET_PROJECT_LOOK_COPY as COPY } from './askSetProjectLookCopy';
@@ -57,7 +58,7 @@ it('tries the default three, then reruns on the photos the person swapped in', a
   await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
   expect(tried).toEqual([['a', 'b', 'c']]);
 
-  fireEvent.change(screen.getByRole('combobox', { name: COPY.swapWith('b') }), { target: { value: 'e' } });
+  chooseSelectOption(screen.getByRole('combobox', { name: COPY.swapWith('b') }), 'e');
   await waitFor(() => expect(tried).toHaveLength(2));
   expect(tried[1]).toEqual(['a', 'c', 'e']);
 
@@ -93,4 +94,20 @@ it('drops an old read error when a swapped sample reruns, and shows preparing un
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave }).getAttribute('aria-disabled')).toBe('false'));
   expect(screen.queryByText(COPY.readFailed)).toBeNull();
   expect(screen.queryByText(COPY.preparing)).toBeNull();
+});
+
+it('can swap in a candidate photo whose id matches the sentinel prefix', async () => {
+  const photos = ['a', 'b', 'c', '__swap__'].map(doc);
+  const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: photos } as unknown as LibraryProject;
+  const sample = (photo: (typeof photos)[number]) => ({ photo });
+  render(<TooltipProvider><AskSetProjectLookSave onClose={() => {}} onSaved={() => {}} offer={{
+    project, samples: photos.slice(0, 3).map(sample), candidates: photos.map(sample), isCurrent: () => true,
+    settings: { name: 'Look', request: 'r', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } },
+  }} /></TooltipProvider>);
+  const accept = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave });
+  await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
+
+  chooseSelectOption(screen.getByRole('combobox', { name: COPY.swapWith('b') }), '__swap__');
+  await waitFor(() => expect(tried).toHaveLength(2));
+  expect(tried[1]).toEqual(['a', 'c', '__swap__']);
 });

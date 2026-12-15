@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Select } from '@/ui/primitives/Select';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AgentProjectBriefEditor } from '@/ui/automation/agentRun/AgentProjectBriefEditor';
@@ -17,7 +18,7 @@ import { ProjectContextHandoffReview } from './ProjectContextHandoffReview';
 import { contextConsumptionIsCurrent, contextDependenciesContain, type ContextRecordCardProps, type ContextRecordPresentation } from './contextPresentationTypes';
 import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextController, ProjectContextControllerOptions, ProjectContextSubmittedDraftReceiptV1, ProjectContextSubmittedRenameReceiptV1 } from './projectContextController';
 import { useProjectContextController } from './useProjectContextController';
-import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS, CONTEXT_SELECT_CLASS } from './contextCopy';
+import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
 import { CONTEXT_SELECTION_COPY } from './contextSelectionCopy';
 import { useProjectContextSelectionReview } from './useProjectContextSelectionReview';
 import { SavedContextDraftAction } from './SavedContextDraftAction';
@@ -225,6 +226,13 @@ export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdap
     readonly handoff?: ProjectContextHandoffV1 | null;
   };
 
+/** A placeholder value no stored project id can equal, so a real project id is never masked. */
+const chooseProjectValue = (ids: readonly string[]) => {
+  let value = '__choose__';
+  while (ids.includes(value)) value += '_';
+  return value;
+};
+
 /** Unsaved editor documents have no implicit project; choosing one is an explicit context action. */
 export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMountProps) {
   const projects = useLibraryStore(state => state.projects);
@@ -244,8 +252,9 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
   useEffect(() => { if (handoffProjectId) setProjectId(handoffProjectId); }, [handoffProjectId, handoffId]);
   const selected = projects.find(project => project.id === projectId);
   const retainedDraft = selected ? localDrafts[selected.id] ?? EMPTY_RETAINED_DRAFT : EMPTY_RETAINED_DRAFT;
-  const projectChooserRef = useRef<HTMLSelectElement | null>(null);
+  const projectChooserRef = useRef<HTMLButtonElement | null>(null);
   useOpenQuestionsProjectChooser(props.onOpenQuestions, selected === undefined, projectChooserRef);
+  const chooseValue = chooseProjectValue(projects.map(project => project.id));
   return <div className="space-y-3">
     {upperOwnsFresh && <section className="space-y-2 rounded border border-border p-3">
       {renderedRetirement && <p className="text-[12px] text-secondary">{COPY.contextRetired}</p>}
@@ -253,12 +262,20 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
         status={<p role="status" className="text-[12px] text-secondary">{recoveryStatus}</p>}
         onStartFresh={() => { if (renderedRetirement) void recoveryChannel.startFresh(renderedRetirement); }} />
     </section>}
-    <label className="block space-y-1 text-[12px] text-primary">{COPY.projectSelection}
-      <select ref={projectChooserRef} className={CONTEXT_SELECT_CLASS} value={selected?.id ?? ''} onChange={event => setProjectId(event.target.value)}>
-        <option value="">{COPY.chooseProject}</option>
-        {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-      </select>
-    </label>
+    <div className="space-y-1 text-[12px] text-primary">
+      <span>{COPY.projectSelection}</span>
+      <Select
+        className="w-full [@media(pointer:coarse)]:min-h-11"
+        label={COPY.projectSelection}
+        onChange={value => setProjectId(value === chooseValue ? '' : value)}
+        options={[
+          { value: chooseValue, label: COPY.chooseProject },
+          ...projects.map(project => ({ value: project.id, label: project.name })),
+        ]}
+        triggerRef={projectChooserRef}
+        value={selected?.id ?? chooseValue}
+      />
+    </div>
     {selected ? <SelectedProjectContextWorkspace key={selected.id} {...props} showStartFresh={!upperOwnsFresh} projectId={selected.id}
       savedWordsOperationPending={recovery.busy}
       localDraft={localDraftFromRetained(retainedDraft)}
