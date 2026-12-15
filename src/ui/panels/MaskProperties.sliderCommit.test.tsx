@@ -114,7 +114,7 @@ function dragAndCancel(slider: HTMLElement, clientX: number) {
   track.setPointerCapture = () => { captured = true; };
   track.hasPointerCapture = () => captured;
   track.releasePointerCapture = () => { captured = false; };
-  const send = (target: HTMLElement, type: string, init: EventInit & { clientX?: number }) => {
+  const send = (target: HTMLElement, type: string, init: MouseEventInit) => {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
     Object.defineProperty(event, 'pointerId', { value: 1 });
     fireEvent(target, event);
