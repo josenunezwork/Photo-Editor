@@ -741,7 +741,14 @@ export function CullMode() {
         event.preventDefault();
         event.stopPropagation();
         if (!event.repeat) {
-          setShortcutsOpen((open) => !open);
+          if (shortcutsOpen) {
+            // Controlled close bypasses Popover.Root's onOpenChange; quiet the tooltip
+            // before Radix FocusScope returns focus to shortcutsTriggerRef.
+            setShortcutsTipQuiet(true);
+            setShortcutsOpen(false);
+          } else {
+            setShortcutsOpen(true);
+          }
         }
         return;
       }
@@ -1157,10 +1164,13 @@ export function CullMode() {
         >
           <Tooltip content={CULL_SHORTCUTS_TIP} open={shortcutsOpen || shortcutsTipQuiet ? false : undefined} side="bottom">
             <Popover.Trigger asChild>
+              {/* Outer Tooltip forces data-state="closed" through Popover.Trigger while open;
+                  pass data-state from shortcutsOpen so data-[state=open]:* reflects the popover. */}
               <IconButton
                 aria-keyshortcuts="?"
-                className="hover:bg-control-fill-hover data-[state=open]:bg-control-fill-hover data-[state=open]:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                className="hover:bg-control-fill-hover aria-expanded:bg-control-fill-hover aria-expanded:text-primary data-[state=open]:bg-control-fill-hover data-[state=open]:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 data-cull-shortcuts-trigger="true"
+                data-state={shortcutsOpen ? 'open' : 'closed'}
                 label={CULL_SHORTCUTS_LABEL}
                 onBlur={() => setShortcutsTipQuiet(false)}
                 onPointerEnter={() => setShortcutsTipQuiet(false)}
@@ -1207,8 +1217,10 @@ export function CullMode() {
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
 
         <Tooltip content={persistenceFailure !== null ? CULL_CLOSE_BLOCKED : CULL_CLOSE_TIP} side="bottom">
+          {/* Omit aria-describedby when no save failed: an explicit undefined prop
+              overwrites Tooltip's aria-describedby during Radix Slot prop merging. */}
           <IconButton
-            aria-describedby={persistenceFailure !== null ? 'cull-close-blocked' : undefined}
+            {...(persistenceFailure !== null ? { 'aria-describedby': 'cull-close-blocked' } : {})}
             aria-disabled={persistenceFailure !== null}
             className="hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-[479px]:order-2 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
             data-cull-close="true"

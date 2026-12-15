@@ -678,4 +678,51 @@ describe('CullMode persistence', () => {
     fireEvent.click(lockZoom);
     expect(lockZoom.getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('links Close cull mode to its tooltip via aria-describedby when no save has failed', async () => {
+    const failSave = deferred<ProjectMutationResult>();
+    open(vi.fn(() => failSave.promise));
+    const user = userEvent.setup();
+    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    await user.hover(close);
+    await waitFor(() => {
+      expect(document.querySelector('[data-gimpshop-tooltip="true"]')).not.toBeNull();
+    });
+    const tooltipId = document.querySelector('[role="tooltip"]')?.id;
+    expect(tooltipId).toBeTruthy();
+    expect(close.getAttribute('aria-describedby')).toBe(tooltipId);
+
+    // When a save fails, Close switches back to the blocked description.
+    await user.unhover(close);
+    fireEvent.keyDown(window, { key: '4' });
+    await act(async () => failSave.reject(new Error('disk full')));
+    expect(close.getAttribute('aria-describedby')).toBe('cull-close-blocked');
+  });
+
+  it('exposes data-state="open" on the Keyboard shortcuts trigger while the popover is open', async () => {
+    open(vi.fn(async () => changed()));
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    await user.click(trigger);
+    expect(document.querySelector('[data-cull-key-legend="true"]')).not.toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.getAttribute('data-state')).toBe('open');
+
+    await user.keyboard('{Escape}');
+    expect(document.querySelector('[data-cull-key-legend="true"]')).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('data-state')).not.toBe('open');
+  });
+
+  it('keeps the Keyboard shortcuts tooltip quiet after dismissing the popover with ?', async () => {
+    open(vi.fn(async () => changed()));
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    await user.click(trigger);
+    expect(document.querySelector('[data-cull-key-legend="true"]')).not.toBeNull();
+    await user.keyboard('?');
+    expect(document.querySelector('[data-cull-key-legend="true"]')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
+  });
 });
