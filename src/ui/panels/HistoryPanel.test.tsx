@@ -36,10 +36,14 @@ import {
   HISTORY_SNAPSHOT_EXPLAINER,
   HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE,
   HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
+  HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE,
   HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE,
   HISTORY_SNAPSHOT_REFRESH_LABEL,
   HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
   HISTORY_SNAPSHOT_STATE_LABEL,
+  historyBookmarkDeleteLabel,
+  historyBookmarkRenameLabel,
+  historySnapshotRevealLabel,
 } from './historyPanelCopy';
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
@@ -1156,9 +1160,8 @@ describe('HistoryPanel bookmark and action continuity', () => {
     await user.type(screen.getByLabelText('History bookmark name'), 'Second bookmark');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
 
-    const deleteSecond = screen.getByRole('button', { name: 'Delete bookmark Second bookmark' });
-    deleteSecond.focus();
-    await user.click(deleteSecond);
+    await user.click(screen.getByRole('button', { name: 'More actions for bookmark Second bookmark' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete bookmark Second bookmark' }));
 
     await waitFor(() => {
       expect(globalThis.document.activeElement).toBe(screen.getByRole('button', {
@@ -1180,7 +1183,8 @@ describe('HistoryPanel bookmark and action continuity', () => {
     await user.clear(screen.getByLabelText('History bookmark name'));
     await user.type(screen.getByLabelText('History bookmark name'), 'Original bookmark');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
-    await user.click(screen.getByRole('button', { name: 'Rename bookmark Original bookmark' }));
+    await user.click(screen.getByRole('button', { name: 'More actions for bookmark Original bookmark' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename bookmark Original bookmark' }));
     const nameField = screen.getByLabelText('History bookmark name') as HTMLInputElement;
     await user.clear(nameField);
     await user.type(nameField, 'Draft rename');
@@ -1208,7 +1212,8 @@ describe('HistoryPanel bookmark and action continuity', () => {
 
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
-    await user.click(screen.getByRole('button', { name: /Rename bookmark/ }));
+    await user.click(screen.getByRole('button', { name: /More actions for bookmark/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /Rename bookmark/ }));
     act(() => {
       useEditorStore.getState().undo();
       useEditorStore.getState().commitCompletedResourceCommand('Different edit', () => undefined, () => undefined);
@@ -1432,10 +1437,12 @@ describe('the current history row can show its own step number', () => {
     const view = renderRow(0, 0);
     const row = screen.getByRole('option');
 
-    // The row really is the `bg-active` case the admission table is consulted for.
-    expect(row.className).toContain('bg-active');
+    // The current row uses the tinted `bg-accent-surface` fill with primary index text so it stays
+    // high-contrast in both themes and never carries inadmissible prose tokens.
+    expect(row.className).toContain('bg-accent-surface');
 
     const className = indexSpan(view.container).className;
+    expect(className).toContain('text-primary');
     for (const token of inadmissibleProseTokens('bg-active')) {
       expect(className, token).not.toContain(token);
     }
@@ -1520,8 +1527,112 @@ describe('History reads short at dock width (P2-14)', () => {
     await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(HISTORY_SNAPSHOT_BOUNDARY)).toBeTruthy();
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
     // The panel's explainer is not repeated inside the dialog, and the chosen step is not restated.
     expect(dialog.textContent).not.toContain(HISTORY_SNAPSHOT_EXPLAINER);
     expect(dialog.textContent).not.toContain('Reviewed state');
+  });
+
+  it('hides the redundant Current step card at rest while keeping its return-focus host', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Quiet header'));
+    useEditorStore.getState().commitCompletedResourceCommand('First edit', () => undefined, () => undefined);
+    const { container } = render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    const currentHost = container.querySelector<HTMLElement>('[data-history-current-state]');
+    expect(currentHost).toBeTruthy();
+    // At rest, no visible Current step box is painted above the timeline; the readout stays sr-only.
+    expect(currentHost?.className).not.toContain('bg-control-fill');
+    expect(currentHost?.querySelector('p')?.className).toContain('sr-only');
+    // Undo and Redo are quiet borderless icon buttons (no visible Undo/Redo text chrome).
+    const undo = screen.getByRole('button', { name: 'Undo First edit' });
+    const redo = screen.getByRole('button', { name: /redo/i });
+    expect(undo.textContent).toBe('');
+    expect(redo.textContent).toBe('');
+    expect(undo.className).not.toContain('border-border');
+    expect(redo.className).not.toContain('border-border');
+  });
+
+  it('does not delete or rename a stored bookmark on IME-composing Enter or Space', async () => {
+    localStorage.clear();
+    const user = userEvent.setup();
+    const doc = createBlankDocument(8, 8, 'IME bookmark guard');
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    const field = screen.getByLabelText('History bookmark name');
+    await user.clear(field);
+    await user.type(field, 'Sky tone');
+    await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
+    expect(localStorage.getItem('gimpshop.historyBookmarks.v1')).toContain('Sky tone');
+
+    await user.click(screen.getByRole('button', { name: 'More actions for bookmark Sky tone' }));
+    const deleteItem = await screen.findByRole('menuitem', { name: historyBookmarkDeleteLabel('Sky tone') });
+    deleteItem.focus();
+    await act(async () => {
+      fireEvent.keyDown(deleteItem, { key: 'Enter', keyCode: 229 });
+      fireEvent.keyDown(deleteItem, { key: ' ', keyCode: 229 });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(localStorage.getItem('gimpshop.historyBookmarks.v1')).toContain('Sky tone');
+
+    const renameItem = screen.getByRole('menuitem', { name: historyBookmarkRenameLabel('Sky tone') });
+    renameItem.focus();
+    await act(async () => {
+      fireEvent.keyDown(renameItem, { key: 'Enter', keyCode: 229 });
+      fireEvent.keyDown(renameItem, { key: ' ', keyCode: 229 });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByRole('dialog', { name: HISTORY_BOOKMARK_RENAME_TITLE })).toBeNull();
+
+    // Sweep: composing Enter/Space on the panel's top More menu items must not trigger Clear History either.
+    await user.keyboard('{Escape}');
+    const moreHistory = screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL });
+    await user.click(moreHistory);
+    const clearItem = await screen.findByRole('menuitem', { name: /^Clear 1 history state/ });
+    clearItem.focus();
+    await act(async () => {
+      fireEvent.keyDown(clearItem, { key: 'Enter', keyCode: 229 });
+      fireEvent.keyDown(clearItem, { key: ' ', keyCode: 229 });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(moreHistory.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    localStorage.clear();
+  });
+
+  it('keeps focus on the bookmark More trigger when reveal refuses', async () => {
+    localStorage.clear();
+    const user = userEvent.setup();
+    const hasFocusSpy = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+    const doc = createBlankDocument(8, 8, 'Reveal focus guard');
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
+
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    const field = screen.getByLabelText('History bookmark name');
+    await user.clear(field);
+    await user.type(field, 'Sky tone');
+    await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
+
+    const more = screen.getByRole('button', { name: 'More actions for bookmark Sky tone' });
+    await user.click(more);
+    const revealItem = await screen.findByRole('menuitem', { name: historySnapshotRevealLabel('Sky tone') });
+    hasFocusSpy.mockReturnValue(false);
+    await user.click(revealItem);
+
+    expect(screen.getByText(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE)).toBeTruthy();
+    expect(document.activeElement).toBe(more);
+
+    // When reveal succeeds, focus still moves to the timeline step row.
+    hasFocusSpy.mockReturnValue(true);
+    await user.click(more);
+    await user.click(await screen.findByRole('menuitem', { name: historySnapshotRevealLabel('Sky tone') }));
+    expect(document.activeElement?.getAttribute('role')).toBe('option');
+    expect(document.activeElement?.getAttribute('data-history-index')).toBe('0');
+    localStorage.clear();
   });
 });
