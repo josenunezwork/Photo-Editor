@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dc0108425d5dea66d80f87a8166b315c91e452ea",
-  "editorRevision": "dc0108425d5dea66d80f87a8166b315c91e452ea",
+  "qualifiedBase": "2edbf07c5cd5fc55e94fbf649f9f50142fde176e",
+  "editorRevision": "2edbf07c5cd5fc55e94fbf649f9f50142fde176e",
   "files": [
     {
       "path": "index.html",
@@ -14586,8 +14586,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/BackgroundReplacementDialog.tsx",
-      "sha256": "d1321b34f46716160b23243a24037cb9ec78f428e27d666a484e1a7079144a69",
-      "bytes": 7640
+      "sha256": "37e1640d8ac8c3a77dcdb05098c6acf1891304a056f03534ea8e4391986618b0",
+      "bytes": 10039
     },
     {
       "path": "src/ui/canvas/overlay/CanvasGuideWorkflowLauncher.tsx",
