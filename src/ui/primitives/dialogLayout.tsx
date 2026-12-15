@@ -3,8 +3,10 @@ import { useId } from 'react';
 // Everything except the width so wide dialogs (e.g. Export for Web) can supply
 // their own `widthClass` via `dialogSurfaceClass` while sharing canon chrome.
 // One lifted surface (docs/design/dialog-language.md): no border, the shadow ring is its edge.
+// `outline-none` suppresses the browser outline when the `tabIndex={-1}` panel takes fallback
+// focus without affecting `.focus-ring` outlines on controls inside.
 const DIALOG_SURFACE_BASE =
-  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog';
+  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none';
 
 export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
 
