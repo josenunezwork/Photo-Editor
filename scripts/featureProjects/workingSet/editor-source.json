@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9edf7bcd306f33c4dad3a5a4dda5999c044dddcd",
-  "editorRevision": "9edf7bcd306f33c4dad3a5a4dda5999c044dddcd",
+  "qualifiedBase": "9dce705d121763e9f2f9017c3184e500aca69161",
+  "editorRevision": "9dce705d121763e9f2f9017c3184e500aca69161",
   "files": [
     {
       "path": "index.html",
@@ -8916,8 +8916,8 @@
     },
     {
       "path": "src/lib/hosted/projectSync.ts",
-      "sha256": "806d55cd9e68661d8ba339b46aed8dd449e32cebb1b36841be6bb0231c76ee73",
-      "bytes": 46462
+      "sha256": "c01772daa7ce356534e78f9ba067cc1ffe4b7fef2751750c2be521dbb524b0f8",
+      "bytes": 49495
     },
     {
       "path": "src/lib/hosted/sessionState.ts",
