@@ -236,6 +236,7 @@ describe('ProjectVersionReviewDialog at 24 MP camera dimensions', () => {
     fireEvent.keyDown(slider, { key: 'Home' });
     for (let step = 0; step < 30; step += 1) fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(slider.getAttribute('aria-valuenow')).toBe('30');
+    expect(screen.getByText('30%')).toBeTruthy();
 
     const fitScale = computeFitScale(width, height, 520, 420);
     const justAboveFit = 100 * Math.log((2 / 1.2) / (fitScale + 0.004));
