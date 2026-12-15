@@ -12,6 +12,7 @@ import {
   type SteerableProgramControl,
 } from '@/lib/automation/generalImage/layerProgramSteering';
 import type { Doubt, LayerProgram, NormRect, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { GENERAL_IMAGE_CHECK_BUDGET_COPY as CHECK_COPY, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 
 export interface GeneralImageLayerProgramPanelProps {
@@ -88,14 +89,19 @@ function intentRowStatus(
     }
     return { label: COPY.intentNeedsLook, tone: 'text-warn', Icon: AlertTriangle, key: 'look' };
   }
+  // A review that ended without a verdict on any step (failed, held, timed out) never reads as done.
   if (verdict) {
-    return { label: COPY.intentDone, tone: 'text-success', Icon: CheckCircle2, key: 'done' };
+    return verdict.reviewIncomplete === true || verdict.state === 'partial'
+      ? { label: FAILURE_COPY.notChecked, tone: 'text-muted', Icon: Clock3, key: 'unchecked' }
+      : { label: COPY.intentDone, tone: 'text-success', Icon: CheckCircle2, key: 'done' };
   }
-  if (checking) {
-    return hasDraft
-      ? { label: COPY.intentChecking, tone: 'text-secondary', Icon: Clock3, key: 'checking' }
-      : { label: COPY.intentDrafting, tone: 'text-secondary', Icon: Clock3, key: 'drafting' };
+  if (hasDraft) {
+    // The draft is made; only its review is still out. While it runs the step is done with a quiet line.
+    return checking
+      ? { label: `${COPY.intentDone} · ${FAILURE_COPY.checkingResult}`, tone: 'text-success', Icon: CheckCircle2, key: 'done-checking' }
+      : { label: FAILURE_COPY.notChecked, tone: 'text-muted', Icon: Clock3, key: 'unchecked' };
   }
+  if (checking) return { label: COPY.intentDrafting, tone: 'text-secondary', Icon: Clock3, key: 'drafting' };
   return { label: COPY.intentPending, tone: 'text-muted', Icon: Clock3, key: 'pending' };
 }
 

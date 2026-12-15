@@ -2245,7 +2245,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     view={view} help={failureHelp}
     sentence={view.phase === 'failed' && view.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : failureHelp?.sentence
       ?? (view.phase === 'partial' && selected?.hardChecks === 'passed' && view.notice === null
-        ? generalImageFailureCause(view) ?? partialDraftNote ?? retainedDraftNote ?? FAILURE_COPY.partial
+        ? generalImageFailureCause(view) ?? reviewUnfinishedSentence(view) ?? partialDraftNote ?? retainedDraftNote ?? partialFallbackSentence(view)
         : generalImageAttentionSentence(view, selected))}
     disabled={loadingAsset || pairing || starting || launching || !!view.transitionPending || !!view.imageVariantsPending}
     retryDisabled={startDisabledReason !== null} retryBlockedReason={startDisabledReason}
@@ -2814,6 +2814,19 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
  * Each try's true state while a run is active: its check running, flagged with the critic's short reason in plain
  * words, or passed. The layer program's verdict speaks for the newest try once it arrives.
  */
+/** A review that ended without covering the draft says so, ahead of any generic draft note. */
+function reviewUnfinishedSentence(view: GeneralImageTaskView): string | null {
+  return view.layerProgram && view.layerProgramVerdict?.reviewIncomplete === true ? FAILURE_COPY.checkUnfinished : null;
+}
+
+/** The partial sentence is for a step that failed or was skipped. This card shows only for a finished task, so a draft with no verdict was not checked; it is never "being checked". */
+function partialFallbackSentence(view: GeneralImageTaskView): string {
+  if (!view.layerProgram) return FAILURE_COPY.partial;
+  const verdict = view.layerProgramVerdict;
+  if (!verdict) return view.unmet.length > 0 ? FAILURE_COPY.partial : FAILURE_COPY.notCheckedSentence;
+  return verdict.state === 'partial' && verdict.doubts.length === 0 && view.unmet.length === 0 ? FAILURE_COPY.checkUnfinished : FAILURE_COPY.partial;
+}
+
 function generalImageTryStates(view: GeneralImageTaskView | null, verdict: GeneralImageTaskView['layerProgramVerdict'] | null): ReadonlyMap<string, GeneralImageTryState> {
   const states = new Map<string, GeneralImageTryState>();
   if (!view) return states;

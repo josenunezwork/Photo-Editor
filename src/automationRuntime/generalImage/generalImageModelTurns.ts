@@ -37,6 +37,17 @@ interface ModelTurnPorts<RequestToken> {
   readonly propose: GeneralImageWorkerPort['propose'];
 }
 
+/** A critic turn that has not answered by now is given up, so a stalled provider never leaves a draft on "Checking" until the task limit. */
+export const GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS = 90_000;
+
+/** A critic turn gave no answer in time. Its own outcome: a review that could not finish, not an unavailable provider. */
+export class GeneralImageCriticStallError extends Error {
+  constructor() {
+    super('The critic did not answer in time.');
+    this.name = 'GeneralImageCriticStallError';
+  }
+}
+
 export class ModelAdmissionError extends Error {
   constructor(
     message: string,
@@ -177,11 +188,20 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       reservedMicros: reservation.ceiling,
       ...(critic && request.role === 'critic' && reviewedCandidateId !== undefined ? { candidateId: reviewedCandidateId } : {}),
     });
+    const taskSignal = ports.signal();
+    const stall = critic && request.role === 'critic' ? new AbortController() : null;
+    const stallTimer = stall ? setTimeout(() => stall.abort(), GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS) : null;
+    let reconciling = false;
     try {
-      const result = await ports.propose(request, ports.signal());
+      const result = await ports.propose(request, stall ? AbortSignal.any([taskSignal, stall.signal]) : taskSignal);
+      if (stallTimer !== null) clearTimeout(stallTimer);
+      reconciling = true;
       reconcileModelReceipt(result.receipt, request, reservation, run);
       return result.proposal;
     } catch (error) {
+      // A stall is only a failure of the call itself, never of reconciling an answer that did arrive.
+      const stalled = !reconciling && stall?.signal.aborted === true && !taskSignal.aborted;
+      if (stallTimer !== null) clearTimeout(stallTimer);
       if (
         error instanceof GeneralImageUnsentModelRequestError
         && ports.live(run)
@@ -229,8 +249,10 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
           error.refusalCause,
         );
       }
+      if (stalled) throw new GeneralImageCriticStallError();
       throw error;
     } finally {
+      if (stallTimer !== null) clearTimeout(stallTimer);
       ports.endRequest(active);
     }
   };
