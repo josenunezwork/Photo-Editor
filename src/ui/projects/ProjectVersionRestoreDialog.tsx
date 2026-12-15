@@ -28,6 +28,19 @@ interface RestorePresentation {
   view?: Exclude<ProjectVersionViewOutcome, 'shown'>;
 }
 
+/** Short cards from the version description ("Version 2 of 5 · “title” · 3 Dec"); a description without that shape adds no card. */
+function restoreStats(target: ProjectVersionRestoreTarget): { label: string; value: string }[] {
+  const stats = [{ label: 'Photo', value: target.ref.title }];
+  const position = /^Version (\d+ of \d+)/.exec(target.description)?.[1];
+  if (position) stats.push({ label: 'Version', value: position });
+  const parts = target.description.split(' · ');
+  const saved = parts.length > 1 ? parts[parts.length - 1] : undefined;
+  // The date alone is the card; the time stays in the sentence above.
+  const day = saved ? /^.*?\b\d{4}\b/.exec(saved)?.[0] ?? saved : undefined;
+  if (day) stats.push({ label: 'Version saved', value: day });
+  return stats;
+}
+
 /** A captured-target visit owns feedback; retiring it does not cancel native restore. */
 export function ProjectVersionRestoreDialog({ target, restore, close, viewVersions }: {
   target: ProjectVersionRestoreTarget;
@@ -73,7 +86,7 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
     onOpenChange={open => { if (!open && !pending) close(target, document.activeElement); }} open role="alertdialog" showCloseButton={false} title={COPY.restoreVersionTitle}>
     <div aria-busy={pending} className="mt-3 space-y-2 text-[12px] leading-5 text-secondary">
       {target.thumbnailSrc ? <DialogPreviewStrip images={[{ alt: '', src: target.thumbnailSrc }]} label="Version to restore" /> : (
-        <DialogStatRow label="Version to restore" stats={[{ label: 'Photo', value: target.ref.title }, { label: 'Restores', value: target.description }]} />
+        <DialogStatRow label="Version to restore" stats={restoreStats(target)} />
       )}
       <p aria-live="polite" aria-atomic="true">{pending ? COPY.restoreVersionWorking : null}</p>
       {!review && !pending ? <div className="rounded border border-danger bg-danger-surface p-2 text-primary" role="alert">

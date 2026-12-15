@@ -1,3 +1,4 @@
+import { Check, CloudOff, FolderOpen, TriangleAlert } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ProjectCollectionAppendWorkflow } from '@/ui/projects/useProjectCollectionAppendWorkflow';
@@ -65,9 +66,9 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
         <legend className="mb-2 text-[12px] text-secondary">{COPY.destinations}</legend>
         <div className="max-h-64 space-y-2 overflow-y-auto overscroll-contain">
           {visible.map(choice => <label key={choice.id}
-            className="flex items-start gap-2 rounded-floating bg-control-fill p-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover has-[:checked]:bg-accent-surface has-[:checked]:ring-1 has-[:checked]:ring-accent">
+            className={`relative flex items-start gap-3 rounded-floating p-3 text-[12px] text-primary transition-colors duration-150 ease-pro has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${choice.eligible ? 'cursor-pointer hover:bg-control-fill-hover' : 'cursor-not-allowed'} ${shown.destination?.id === choice.id ? 'bg-accent-surface ring-1 ring-accent' : 'bg-control-fill'}`}>
             <input type="radio" name={searchId} value={choice.id} checked={shown.destination?.id === choice.id}
-              disabled={!choice.eligible} className="focus-ring mt-1 accent-[var(--accent)]"
+              disabled={!choice.eligible} className="peer sr-only"
               onChange={event => {
                 if (composing.current || !drafting) return;
                 if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) {
@@ -75,10 +76,15 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
                 }
                 void workflow.choose(shown, choice);
               }} />
-            <span className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
-              <span className="block">{choice.name}</span>
-              <span className="block text-secondary">{COPY.documents(choice.count)} · {choice.eligible ? COPY.local : COPY.cloud}</span>
+            <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded ${choice.eligible ? 'bg-control-fill-hover text-secondary' : 'bg-control-fill-hover text-muted opacity-60'}`}>
+              {choice.eligible ? <FolderOpen className="h-4 w-4" /> : <CloudOff className="h-4 w-4" />}
             </span>
+            <span className="min-w-0 flex-1 space-y-0.5 [overflow-wrap:anywhere]">
+              <span className={`block text-[13px] font-medium ${choice.eligible ? '' : 'opacity-60'}`}>{choice.name}</span>
+              <span className={`block text-secondary ${choice.eligible ? '' : 'opacity-60'}`}>{COPY.documents(choice.count)}{choice.eligible ? ` · ${COPY.local}` : ''}</span>
+              {choice.eligible ? null : <span className="flex items-start gap-1.5 text-primary"><TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />{COPY.cloud}</span>}
+            </span>
+            {shown.destination?.id === choice.id ? <span aria-hidden="true" className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-action text-white"><Check className="h-2.5 w-2.5" strokeWidth={3} /></span> : null}
           </label>)}
         </div>
       </fieldset>
