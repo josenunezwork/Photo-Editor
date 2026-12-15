@@ -23,6 +23,7 @@ export function NavigatorViewMemory() {
     ? navigatorRememberedDestination(workflow.memory)
     : navigatorViewMemoryCopy.empty;
   const rememberLabel = workflow.memory ? navigatorViewMemoryCopy.replace : navigatorViewMemoryCopy.remember;
+  const rememberName = workflow.memory ? navigatorViewMemoryCopy.replaceName : navigatorViewMemoryCopy.remember;
   const rememberTooltip = !workflow.canRemember ? navigatorViewMemoryCopy.unavailableTooltip
     : workflow.memory ? navigatorViewMemoryCopy.replaceTooltip : navigatorViewMemoryCopy.rememberTooltip;
   const returnTooltip = !workflow.memory ? navigatorViewMemoryCopy.noMemoryTooltip
@@ -44,8 +45,8 @@ export function NavigatorViewMemory() {
       <div className="grid grid-cols-2 gap-1">
         <Tooltip content={rememberTooltip} side="top">
           <button aria-describedby={destinationId} aria-disabled={!workflow.canRemember}
-            aria-label={rememberLabel} className={primaryClassName} onClick={workflow.remember}
-            type="button">{workflow.memory ? 'Replace' : rememberLabel}</button>
+            aria-label={rememberName} className={primaryClassName} onClick={workflow.remember}
+            type="button">{rememberLabel}</button>
         </Tooltip>
         <Tooltip content={returnTooltip} side="top">
           <button aria-describedby={destinationId + ' ' + noticeId} aria-disabled={!workflow.canReturn}
