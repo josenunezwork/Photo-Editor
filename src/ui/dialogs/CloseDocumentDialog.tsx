@@ -3,14 +3,13 @@ import { memo, useRef } from 'react';
 import { FileImage, TriangleAlert } from 'lucide-react';
 
 import { Dialog } from '@/ui/primitives';
-import { CONFIRM_DIALOG_ACCESSIBILITY } from '@/ui/primitives/ConfirmDialog';
 import {
-  DIALOG_ACTION_HEIGHT_CLASS,
-  DIALOG_CANCEL_BUTTON_CLASS,
-  DIALOG_FOOTER_CLASS,
-  DIALOG_PRIMARY_LIFT_CLASS,
-  DIALOG_SUBMIT_BUTTON_CLASS,
-} from '@/ui/primitives/dialogLayout';
+  CONFIRM_ACTION_BUTTON_CLASS,
+  CONFIRM_CANCEL_BUTTON_CLASS,
+  CONFIRM_DANGER_BUTTON_CLASS,
+  CONFIRM_DIALOG_ACCESSIBILITY,
+} from '@/ui/primitives/ConfirmDialog';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { DOCUMENT_PAGING_COPY } from '@/ui/canvas/hooks/documentPagingCopy';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -71,7 +70,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
   const lastSavePrimaryRef = useRef(false);
   if (request) lastSavePrimaryRef.current = Boolean(request.saveToProject) || request.canSave || request.canSwitchToSave === true || request.canSaveCopy !== false;
   const savePrimary = lastSavePrimaryRef.current;
-  const primaryClass = `${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`;
+  const primaryClass = `${CONFIRM_ACTION_BUTTON_CLASS} shrink-0 whitespace-nowrap`;
   const discardButton = (
     <button
       aria-label={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveWithoutSaving
@@ -79,7 +78,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
       className={savePrimary
         // With a save path, discarding is a quiet danger link on the far left, away from the primary.
         ? `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto shrink-0 whitespace-nowrap rounded px-2 text-[12px] font-medium text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface hover:underline`
-        : `focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 whitespace-nowrap rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} transition-colors duration-150 ease-pro hover:bg-danger-action-hover`}
+        : `${CONFIRM_DANGER_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
       onClick={() => request?.resolve('discard')}
       type="button"
     >
@@ -88,28 +87,11 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
     </button>
   );
 
-  return (
-    <Dialog
-      description={lastDescriptionRef.current}
-      descriptionClassName="flex items-start gap-3 text-[13px] leading-5 text-secondary"
-      dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
-      icon={TriangleAlert}
-      initialFocusRef={cancelButtonRef}
-      onOpenChange={(open) => {
-        if (!open) request?.resolve('cancel');
-      }}
-      open={request !== null}
-      role={CONFIRM_DIALOG_ACCESSIBILITY.role}
-      // The header × cancels, like Escape: it never discards.
-      showCloseButton
-      subtitle={title}
-      title={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveTitle : CLOSE_DOCUMENT_DIALOG_COPY.title}
-      tone="warn"
-    >
-      <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap items-center'}>
+  const footer = (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
         {savePrimary && (!request?.storagePressure || request.feedback === CLOSE_DOCUMENT_DIALOG_COPY.copyRequested) ? discardButton : null}
         <button
-          className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
+          className={`${CONFIRM_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
           onClick={() => request?.resolve('cancel')}
           ref={cancelButtonRef}
           type="button"
@@ -136,7 +118,27 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
           </button>
         ) : null}
         {savePrimary ? null : discardButton}
-      </div>
-    </Dialog>
+    </div>
+  );
+
+  return (
+    <Dialog
+      footer={footer}
+      description={lastDescriptionRef.current}
+      descriptionClassName="flex items-start gap-3 text-[13px] leading-5 text-secondary"
+      dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
+      icon={TriangleAlert}
+      initialFocusRef={cancelButtonRef}
+      onOpenChange={(open) => {
+        if (!open) request?.resolve('cancel');
+      }}
+      open={request !== null}
+      role={CONFIRM_DIALOG_ACCESSIBILITY.role}
+      // The header × cancels, like Escape: it never discards.
+      showCloseButton
+      subtitle={title}
+      title={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveTitle : CLOSE_DOCUMENT_DIALOG_COPY.title}
+      tone="danger"
+    />
   );
 });
