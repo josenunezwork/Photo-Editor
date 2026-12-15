@@ -477,6 +477,43 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(again.session.client.getView().currentDraft!.graph.operations).toEqual(half);
   });
 
+  const conversing = async (pixels?: Uint8Array) => {
+    const h = createRealSessionHarness({ width: 400, height: 300, ...(pixels ? { pixels } : {}) });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    const view = () => h.session.client.getView();
+    const settled = () => vi.waitFor(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
+    const operation = (kind: string) => view().currentDraft!.graph.operations.find(item => item.kind === kind);
+    return { h, view, operation,
+      say: async (text: string) => {
+        expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext }).code).toBe('accepted');
+        await settled();
+      },
+      strength: async (percent: number) => {
+        expect(h.session.client.dispatch({ type: 'set-strength', percent, context: view().inputContext! }).code).toBe('accepted');
+        await settled();
+      } };
+  };
+  const exposure = (operation: unknown) => (operation as { exposureMilliEv: number }).exposureMilliEv;
+
+  it('reads "a bit less" and "a bit more" as the look of a mixed draft, and as the crop of a crop alone', async () => {
+    const ask = await conversing();
+    await ask.say('Crop to square and brighten it');
+    const square = ask.operation('crop'), asked = exposure(ask.operation('exposure'));
+    expect(square).toMatchObject({ leftPixels: 50, rightPixels: 50, topPixels: 0, bottomPixels: 0 });
+    await ask.say('a bit less');
+    const less = exposure(ask.operation('exposure'));
+    expect(less).toBeLessThan(asked); expect(less).toBeGreaterThan(0);
+    expect(ask.operation('crop')).toEqual(square);
+    await ask.say('a bit more');
+    expect(exposure(ask.operation('exposure'))).toBeGreaterThan(less);
+    expect(ask.operation('crop')).toEqual(square);
+
+    const cropOnly = await conversing();
+    await cropOnly.say('Crop to square');
+    await cropOnly.say('a bit more');
+    expect(cropOnly.operation('crop')).not.toMatchObject({ leftPixels: 50, rightPixels: 50, topPixels: 0, bottomPixels: 0 });
+  });
+
   it('offers no strength for a straighten alone, which has no look to scale', async () => {
     const width = 400, height = 300;
     const h = createRealSessionHarness({ width, height, pixels: createTiltedHorizonPixels(width, height, 2) });

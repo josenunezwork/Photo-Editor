@@ -45,7 +45,8 @@ frame in one native History command, and Undo restores the original document and
 pixels. More/Less and Strength change only owned draft values; a toggle has no
 amount to scale. Strength scales the look of the pixels and never their geometry:
 a crop, a straighten or a reframe stays exactly as it was asked for, and has no
-strength of its own. Words such as "a bit less" still adjust a straighten. Removing a vignette affects only Ask's owned slot. Existing
+strength of its own. Words follow the same rule: "a bit less"
+on a request with a look changes the look alone, and on a crop or straighten alone still adjusts that. Removing a vignette affects only Ask's owned slot. Existing
 command IDs, record versions, consent, spending and worker protocols remain
 unchanged. Older builds cannot parse newly admitted operation kinds.
 
