@@ -386,6 +386,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.square);
     const side = screen.getByLabelText(COPY.squareEdgeLabel);
     fireEvent.change(side, { target: { value: '640' } });
+    fireEvent.blur(side);
     const help = sizeHelp();
     expect(help?.textContent).toBe(batchExportOutputHelp(dimensions.summarizeBatchExportOutput(docs, {
       ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'square', customLongEdgePx: 640,

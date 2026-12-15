@@ -385,11 +385,11 @@ describe('Export delivery safety across changing settings and recovery', () => {
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }));
     let release!: (blob: Blob) => void;
     const pending = new Promise<Blob>((resolve) => { release = resolve; });
-    encodeMocks.encodePixelsToBlob.mockReturnValueOnce(pending);
     const view = renderExportDialog();
     await waitFor(() => expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:first'));
+    encodeMocks.encodePixelsToBlob.mockReturnValueOnce(pending);
     await selectValue(user, 'Export format', 'jpeg');
-    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenCalledTimes(2));
     expect(revokeUrl).toHaveBeenCalledWith('blob:first');
     await selectValue(user, 'Export format', 'png');
     await waitFor(() => expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:latest'));

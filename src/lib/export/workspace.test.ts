@@ -13,6 +13,7 @@ import {
   nextFreeExportScale,
   suggestedExportSuffix,
   withExportSizeScale,
+  MAX_EXPORT_SQUARE_EDGE,
 } from './workspace';
 
 describe('export workspace dimensions', () => {
@@ -135,5 +136,12 @@ describe('named export workspace presets', () => {
       quality: 1,
       sizes: [{ scale: 1, suffix: '' }],
     });
+  });
+
+  it('judges a square export by its square, not by the photo inside it', () => {
+    expect(exportTargetValidationError(600, 200, 1, MAX_EXPORT_SQUARE_EDGE)).toBeNull();
+    expect(exportTargetValidationError(600, 200, 1, MAX_EXPORT_SQUARE_EDGE + 1)).toContain('Maximum supported');
+    expect(exportEstimateEligibility(600, 200, 1, 2000).eligible).toBe(true);
+    expect(exportEstimateEligibility(600, 200, 1, 10_000).eligible).toBe(false);
   });
 });

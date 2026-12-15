@@ -13,6 +13,8 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
    * Declared here because `data-*` is not part of `InputHTMLAttributes`.
    */
   'data-draft-active'?: 'true';
+  /** Set beside it: the typed number is not in the app yet (`useDraftSubmitGuard`). */
+  'data-unsettled-number'?: 'true';
   disabledTooltip?: ReactNode;
   /**
    * Lands on the `<input>` itself.

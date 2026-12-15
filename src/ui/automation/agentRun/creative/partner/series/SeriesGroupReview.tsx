@@ -1,5 +1,7 @@
 import type { SeriesTargetColorIntentV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { Select } from '@/ui/primitives/Select';
 import { useId, useRef, useState } from 'react';
 import type { CreativeSeriesGroupV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
@@ -28,6 +30,7 @@ export interface SeriesNeutralAreaProps {
 export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
   const id = useId();
   const [zoom, setZoom] = useState(1);
+  const [areaNotice, setAreaNotice] = useState<string | null>(null);
   const drag = useRef<Readonly<{ pointerId: number; source: string; x: number; y: number }> | null>(null);
   const { patch, width, height } = props;
   const geometry = Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0;
@@ -39,6 +42,7 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
     if (!editable) return;
     const x = Math.min(width - 1, Math.max(0, Math.round(rect.x)));
     const y = Math.min(height - 1, Math.max(0, Math.round(rect.y)));
+    setAreaNotice(null);
     props.onConfirm(false);
     props.onChange({ ...patch, rect: { x, y, width: Math.max(1, Math.min(width - x, Math.round(rect.width))), height: Math.max(1, Math.min(height - y, Math.round(rect.height))) } });
   };
@@ -102,11 +106,12 @@ export function SeriesNeutralAreaPicker(props: SeriesNeutralAreaProps) {
       <button type="button" className={CONTROL} disabled={!geometry || zoom >= 4} onClick={() => setZoom(value => Math.min(4, value + 1))}>{COPY.zoomIn}</button>
     </div>
     <details><summary className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer text-[12px] text-secondary">{COPY.neutralDetails}</summary>
-      <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map(key => <label key={key} className="grid gap-1 text-[12px] text-secondary">
-        {COPY[key]}<input type="number" value={patch.rect[key]} disabled={!editable} step="1" min={key === 'x' || key === 'y' ? 0 : 1}
-          max={key === 'x' || key === 'width' ? width : height} className={CONTROL}
-          onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value)) change({ ...patch.rect, [key]: value }); }} />
-      </label>)}</div>
+      <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map(key => <DraftNumberInput key={key} label={COPY[key]}
+        value={patch.rect[key]} disabled={!editable} step={1} min={key === 'x' || key === 'y' ? 0 : 1}
+        max={{ x: width - 1, y: height - 1, width: width - patch.rect.x, height: height - patch.rect.y }[key]}
+        onClamp={(typed, committed) => setAreaNotice(clampNoticeText(COPY[key], typed, committed, 'px'))}
+        onCommit={value => change({ ...patch.rect, [key]: value })} />)}</div>
+      <ClampNotice text={areaNotice} />
     </details>
     {!enough ? <p className="text-[12px] text-secondary">{COPY.neutralInsufficient}</p> : null}
     <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" label={COPY.neutralConfirm} checked={props.confirmed} disabled={!editable} onChange={event => props.onConfirm(event.target.checked)} />

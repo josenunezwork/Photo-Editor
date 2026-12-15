@@ -13,6 +13,18 @@ export function clampNoticeText(field: string, typed: number, committed: number,
   return field + ' set to the ' + bound + (typed > committed ? ' maximum.' : ' minimum.');
 }
 
+/** A clamp's reason with the number it left in the field, so it can be dropped once the field moves on. */
+export interface HeldClampNotice { committed: number; field: string; text: string }
+
+export function heldClampNotice(field: string, typed: number, committed: number, unit = ''): HeldClampNotice {
+  return { committed, field, text: clampNoticeText(field, typed, committed, unit) };
+}
+
+/** The reason, only while its field still shows that number: a preset can change the size without a commit. */
+export function heldClampText(notice: HeldClampNotice | null, shown: Readonly<Record<string, number | null>>): string | null {
+  return notice && shown[notice.field] === notice.committed ? notice.text : null;
+}
+
 /** The one-line reason under a field that clamped a typed value. */
 export function ClampNotice({ text }: { text: string | null }) {
   return text ? (

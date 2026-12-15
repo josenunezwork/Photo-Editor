@@ -140,6 +140,7 @@ describe('Series controlled review', () => {
     // The exact coordinates stay editable in Details, and zoom is presentation only.
     fireEvent.click(screen.getByText(COPY.neutralDetails));
     fireEvent.change(screen.getByRole('spinbutton', { name: COPY.width }), { target: { value: '25' } });
+    fireEvent.blur(screen.getByRole('spinbutton', { name: COPY.width }));
     expect(input.onChange).toHaveBeenLastCalledWith({ ...input.patch, rect: { ...input.patch.rect, width: 25 } });
     expect(area.getAttribute('width')).toBe('100%');
     fireEvent.click(screen.getByRole('button', { name: COPY.zoomIn }));

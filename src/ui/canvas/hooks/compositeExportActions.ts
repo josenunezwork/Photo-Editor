@@ -17,6 +17,7 @@ import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
+import { exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { createId, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -193,11 +194,10 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           return !signal?.aborted && current.document === currentDocument && currentDocument.revision === capturedRevision;
         });
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
-        const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
-        const flattenAlpha = background === 'white' || background === 'black';
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
-        const blob = await encodePixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, squareSize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha }, true, signal);
+        const options = exportEncodeOptions({ background, format, metadata, metadataPolicy, preset, quality, resize, scale, squareSize }, currentDocument.dpi);
+        const blob = await encodePixelsToBlob(pixels, options, true, signal);
         encodedBytes = blob.size;
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         assertExportByteLimit(blob.size, maxBytes);

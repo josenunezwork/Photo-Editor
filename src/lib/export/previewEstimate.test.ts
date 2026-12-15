@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { encodePixelsToBlob } from './encoding';
 import { encodeExportSample, exportSampleAtlas, exportSampleRects } from './previewEstimate';
 
 describe('export tile estimate', () => {
@@ -48,5 +49,27 @@ describe('export tile estimate', () => {
     const result = await encodeExportSample({ tiles, visible: tiles[0]!, width: 40, height: 40 }, { format: 'png' },
       async pixels => new Blob([new Uint8Array(100 + pixels.width * pixels.height)]));
     expect(result.estimate).toBe(Math.round(116 * 1600 / 16));
+  });
+  it('estimates a square export by its photo and its fill bars, never by padding the samples', async () => {
+    const width = 1536, height = 512;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      data.set([128 + 60 * Math.sin(x / 9), 128 + 60 * Math.sin(y / 7), 128 + 60 * Math.sin((x + y) / 11), 255], (y * width + x) * 4);
+    }
+    const tiles = exportSampleRects(width, height).map(({ x, y, w, h }) => {
+      const tile = new Uint8Array(w * h * 4);
+      for (let row = 0; row < h; row += 1) tile.set(data.subarray(((y + row) * width + x) * 4, ((y + row) * width + x + w) * 4), row * w * 4);
+      return { width: w, height: h, data: tile };
+    });
+    const options = { format: 'jpeg' as const, quality: 0.92, scale: 1024 / width, squareSize: 1024, flattenAlpha: true, matte: [255, 255, 255] as const };
+    const sizes: number[] = [];
+    const result = await encodeExportSample({ tiles, visible: tiles[0]!, width, height }, options, (pixels, used) => {
+      expect(used.squareSize).toBeUndefined();
+      sizes.push(pixels.width);
+      return encodePixelsToBlob(pixels, used);
+    });
+    const file = await encodePixelsToBlob({ width, height, data }, options);
+    expect(sizes).toContain(1536);
+    expect(Math.abs(result.estimate - file.size) / file.size).toBeLessThan(0.15);
   });
 });
