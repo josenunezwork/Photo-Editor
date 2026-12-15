@@ -324,7 +324,7 @@ export function OpenDocumentCloseReview({
           <>
             <div className="flex items-center gap-2">
               <SearchInput
-                className="min-w-0 flex-1 !border-transparent !bg-control-fill hover:!bg-control-fill-hover [&:not(:focus-within)]:!shadow-none"
+                className="min-w-0 flex-1"
                 clearLabel={COPY.clear}
                 inputRef={input}
                 label={COPY.search}

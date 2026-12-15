@@ -112,7 +112,6 @@ export function DocumentSizeDialog({
       onOpenChange={onOpenChange}
       open={open}
       subtitle={subtitle}
-      surfaceClassName="outline-none"
       surfaceWidthClass={LAYER_FILL_DIALOG_WIDTH_CLASS}
       title={title}
       tone="tool"

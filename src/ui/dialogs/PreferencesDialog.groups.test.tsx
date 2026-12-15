@@ -235,7 +235,12 @@ describe('PreferencesDialog dialogParts language', () => {
     expect(grid?.firstElementChild?.getAttribute('type')).toBe('checkbox');
     expect(grid?.firstElementChild?.getAttribute('role')).toBe('switch');
     expect(grid?.className).not.toMatch(/\bbg-input\b/);
-    expect(grid?.parentElement?.className).toContain('[&>span]:pl-[38px]');
-    expect(gridInput.getAttribute('aria-describedby')).toBeTruthy();
+    expect(grid?.parentElement?.className).not.toContain('pl-[38px]');
+    const descriptionId = gridInput.getAttribute('aria-describedby');
+    expect(descriptionId).toBeTruthy();
+    const description = document.getElementById(descriptionId!);
+    expect(description?.textContent).toBeTruthy();
+    expect(description?.className).toContain('pl-[calc(30px+0.5rem)]');
+    expect(description?.className).not.toContain('pl-6');
   });
 });
