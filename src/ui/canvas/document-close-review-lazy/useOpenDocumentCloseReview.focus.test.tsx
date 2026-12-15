@@ -76,7 +76,7 @@ async function pendingNativeCancel() {
     nativeCloseDialogOpen={() => nativeOpen} adopt={() => true} dismiss={() => undefined} />);
   fireEvent.click(screen.getByRole('checkbox', { name: COPY.choose(1, 'First') }));
   fireEvent.click(screen.getByRole('checkbox', { name: COPY.choose(2, 'Second') }));
-  const review = screen.getByRole('button', { name: COPY.review });
+  const review = screen.getByRole('button', { name: COPY.reviewCount(2) });
   review.focus();
   fireEvent.click(review);
   flushFrames();
