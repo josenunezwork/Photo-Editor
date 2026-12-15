@@ -18,9 +18,9 @@ describe('Ask exposure and temperature copy formatting via numberText(..., 3)', 
     expect(FOLLOW_THIS_EDIT_COPY.value({ kind: 'exposure', exposureMilliEv: 500 })).toBe('Exposure 0.5 EV');
     expect(FOLLOW_THIS_EDIT_COPY.value({ kind: 'exposure', exposureMilliEv: -250 })).toBe('Exposure -0.25 EV');
     expect(FOLLOW_THIS_EDIT_COPY.value({ kind: 'exposure', exposureMilliEv: 0 })).toBe('Exposure 0 EV');
-    expect(FOLLOW_THIS_EDIT_COPY.value({ kind: 'temperature', temperaturePermille: 0 })).toBe('Temperature 0');
-    expect(FOLLOW_THIS_EDIT_COPY.value({ kind: 'temperature', temperaturePermille: 125 })).toBe('Temperature 0.125');
-    expect(FOLLOW_THIS_EDIT_COPY.value({ kind: 'temperature', temperaturePermille: -120 })).toBe('Temperature -0.12');
+    expect(FOLLOW_THIS_EDIT_COPY.value({ kind: 'temperature', temperaturePermille: 0, tintPermille: 0 })).toBe('Temperature 0');
+    expect(FOLLOW_THIS_EDIT_COPY.value({ kind: 'temperature', temperaturePermille: 125, tintPermille: 0 })).toBe('Temperature 0.125');
+    expect(FOLLOW_THIS_EDIT_COPY.value({ kind: 'temperature', temperaturePermille: -120, tintPermille: 0 })).toBe('Temperature -0.12');
   });
 
   it('formats Taste exposure adjustment to up to three decimals without truncation or trailing zeros', () => {
