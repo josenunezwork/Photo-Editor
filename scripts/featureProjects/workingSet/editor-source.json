@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6ab88172c4bc4be8659f1161f5b82959b7393f23",
-  "editorRevision": "6ab88172c4bc4be8659f1161f5b82959b7393f23",
+  "qualifiedBase": "a4ffffb008c853488848e9d84ec6cc66a59336e2",
+  "editorRevision": "a4ffffb008c853488848e9d84ec6cc66a59336e2",
   "files": [
     {
       "path": "index.html",
@@ -10546,8 +10546,8 @@
     },
     {
       "path": "src/lib/selection/selectionHud.ts",
-      "sha256": "63ff5f24aba756f6a1c35f1dc36cc76ff08a896592c93322ce4647e8207e6d44",
-      "bytes": 3475
+      "sha256": "e9d1446bbe11c8869bbe5afb8775ecd9eeac69c4fe2496c1b40acc06f38e7ad3",
+      "bytes": 3628
     },
     {
       "path": "src/lib/selection/selectionInteraction.ts",
@@ -15241,8 +15241,8 @@
     },
     {
       "path": "src/ui/creativeStudio/CreativeStudioRoot.tsx",
-      "sha256": "e3ea181d77d6372a64be815fe09e900e27878b8c599c931ee8917056227c98e3",
-      "bytes": 56659
+      "sha256": "3db3dbd640175dad0fc070bf862d9047812712cc938e2e193e5025a76de0bae1",
+      "bytes": 57220
     },
     {
       "path": "src/ui/creativeStudio/creativeStudioCopy.ts",
@@ -15936,8 +15936,8 @@
     },
     {
       "path": "src/ui/hub/ContinueStrip.tsx",
-      "sha256": "492093ba74d316e42ecfec223974dad439ac2688aef869aecdc132c207841926",
-      "bytes": 5303
+      "sha256": "329b42adedadeb9d51efb7c8ba1f48a37eb11475107805721f6e90af5be3bb58",
+      "bytes": 6268
     },
     {
       "path": "src/ui/hub/HubDropOverlay.tsx",
@@ -16001,8 +16001,8 @@
     },
     {
       "path": "src/ui/hub/continueStripCopy.ts",
-      "sha256": "9df73c3d5ce54f079200774ee2ecbc77b5a88295d41c7f2ef120833ab269a57f",
-      "bytes": 523
+      "sha256": "5425f6d0df3873e1a62bca54a85c4da7bef9e3c60191f8d5a1f4c73dc70e51e2",
+      "bytes": 563
     },
     {
       "path": "src/ui/hub/firstRunCopy.ts",
@@ -17126,13 +17126,13 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "2210ed2d8f99ec180bb5b04f9997722aa0e189a4562697d9a4301261448fe224",
-      "bytes": 11500
+      "sha256": "3135450ddd698f9cb2474d8094add12187b577847e96372f96121adbbf8bb0bd",
+      "bytes": 11530
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "942ca338de532714c291285fd57deb2a6ec01203644193a417443e11ecf37a59",
-      "bytes": 13443
+      "sha256": "9fbfc84477a7f1dde51912544a7821202ad815e7537ceb496e88ac818315506d",
+      "bytes": 13625
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
