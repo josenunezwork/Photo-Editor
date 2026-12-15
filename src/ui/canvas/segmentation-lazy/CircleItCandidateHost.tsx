@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import { AlertCircle, Check, CircleDashed, LassoSelect, Loader2, ScanSearch } from 'lucide-react';
 
 import {
   consumeLocalSegmentationSelectionAcceptanceToken,
@@ -9,7 +11,13 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
-import { RadioGroup } from '@/ui/primitives/RadioGroup';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_RICH_TITLE_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { PointShape, Selection } from '@/model/Selection';
 
@@ -114,16 +122,116 @@ export interface CircleItCandidateHostProps {
   readonly consumeAcceptanceToken?: typeof consumeLocalSegmentationSelectionAcceptanceToken;
 }
 
+interface CandidateMaskThumb {
+  readonly width: number;
+  readonly height: number;
+  readonly ringPath: string;
+  readonly candidatePath: string;
+  readonly intersectionPath: string;
+}
+
 interface DerivedCandidate {
   readonly kind: LocalSegmentationSelectionCandidateKind;
   readonly candidate: LocalSegmentationSelectionCandidate;
   readonly score: CircleItCandidateScoreV1;
+  readonly maskThumb: CandidateMaskThumb | null;
 }
 
 const BASE_KINDS: readonly LocalSegmentationSelectionCandidateKind[] = ['subject', 'background', 'skin'];
 
+const CIRCLE_IT_HEADER_TITLE = 'Which part did you mean?';
+const MASK_THUMB_MAX_SIDE = 32;
+
 /** The one place this panel's bottom offset is written (see the note below). */
 const CIRCLE_IT_HOST_INSET_STYLE = { bottom: 'calc(1rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;
+
+const SECONDARY_BUTTON_CLASS =
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary ` +
+  'transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro ' +
+  'hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100';
+
+/**
+ * Downsamples a candidate mask + ring pair once into run-length-encoded SVG
+ * paths (<=32x32 grid) so choice-card thumbnails stay O(1) on 12+ MP photos,
+ * track theme tokens directly, and never retain full-resolution alpha buffers.
+ */
+function buildCandidateMaskThumb(
+  alpha8: Uint8Array,
+  ringAlpha8: Uint8Array,
+  sourceWidth: number,
+  sourceHeight: number,
+): CandidateMaskThumb | null {
+  if (sourceWidth <= 0 || sourceHeight <= 0 || alpha8.length !== sourceWidth * sourceHeight) return null;
+  const scale = Math.min(MASK_THUMB_MAX_SIDE / sourceWidth, MASK_THUMB_MAX_SIDE / sourceHeight);
+  const thumbWidth = Math.max(1, Math.min(MASK_THUMB_MAX_SIDE, Math.round(sourceWidth * scale)));
+  const thumbHeight = Math.max(1, Math.min(MASK_THUMB_MAX_SIDE, Math.round(sourceHeight * scale)));
+  const ringParts: string[] = [];
+  const candidateParts: string[] = [];
+  const intersectionParts: string[] = [];
+  const sample = (tx: number, rowOffset: number): 0 | 1 | 2 | 3 => {
+    const sx = Math.min(sourceWidth - 1, Math.floor(((tx + 0.5) * sourceWidth) / thumbWidth));
+    const idx = rowOffset + sx;
+    const inCandidate = alpha8[idx] === 255;
+    const inRing = ringAlpha8[idx] === 255;
+    return inCandidate ? (inRing ? 3 : 2) : (inRing ? 1 : 0);
+  };
+  for (let ty = 0; ty < thumbHeight; ty += 1) {
+    const sy = Math.min(sourceHeight - 1, Math.floor(((ty + 0.5) * sourceHeight) / thumbHeight));
+    const rowOffset = sy * sourceWidth;
+    let tx = 0;
+    while (tx < thumbWidth) {
+      const state = sample(tx, rowOffset);
+      let end = tx + 1;
+      while (end < thumbWidth && sample(end, rowOffset) === state) end += 1;
+      if (state !== 0) {
+        const segment = `M${tx.toString()} ${ty.toString()}h${(end - tx).toString()}v1h-${(end - tx).toString()}Z`;
+        if (state === 3) intersectionParts.push(segment);
+        else if (state === 2) candidateParts.push(segment);
+        else ringParts.push(segment);
+      }
+      tx = end;
+    }
+  }
+  return {
+    width: thumbWidth,
+    height: thumbHeight,
+    ringPath: ringParts.join(''),
+    candidatePath: candidateParts.join(''),
+    intersectionPath: intersectionParts.join(''),
+  };
+}
+
+function CandidateMaskPreview({
+  selected,
+  thumb,
+}: {
+  readonly selected: boolean;
+  readonly thumb: CandidateMaskThumb;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={
+        'checkerboard flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-inset p-0.5 ' +
+        (selected
+          ? 'shadow-[inset_0_0_0_1px_var(--accent)]'
+          : 'shadow-[inset_0_0_0_1px_var(--hairline)]')
+      }
+      data-circle-it-mask-thumb=""
+    >
+      <svg
+        className="h-full w-full"
+        preserveAspectRatio="xMidYMid meet"
+        shapeRendering="crispEdges"
+        viewBox={`0 0 ${thumb.width.toString()} ${thumb.height.toString()}`}
+      >
+        {thumb.ringPath ? <path d={thumb.ringPath} fill="var(--text-muted)" fillOpacity={0.28} /> : null}
+        {thumb.candidatePath ? <path d={thumb.candidatePath} fill="var(--accent)" fillOpacity={0.34} /> : null}
+        {thumb.intersectionPath ? <path d={thumb.intersectionPath} fill="var(--accent)" fillOpacity={0.92} /> : null}
+      </svg>
+    </span>
+  );
+}
 
 export function CircleItCandidateHost({
   ringPoints,
@@ -227,7 +335,12 @@ export function CircleItCandidateHost({
       for (const result of results) {
         const alpha8 = readLocalSegmentationSelectionCandidateAlpha8(result.candidate);
         if (!alpha8 || alpha8.length !== ringAlpha8.length) continue;
-        scored.push({ kind: result.kind, candidate: result.candidate, score: scoreCircleItCandidateV1(result.kind, ringAlpha8, alpha8) });
+        scored.push({
+          kind: result.kind,
+          candidate: result.candidate,
+          score: scoreCircleItCandidateV1(result.kind, ringAlpha8, alpha8),
+          maskThumb: buildCandidateMaskThumb(alpha8, ringAlpha8, bound.width, bound.height),
+        });
       }
       const ranking = rankCircleItCandidatesV1(scored.map((entry) => entry.score));
       finish();
@@ -330,9 +443,19 @@ export function CircleItCandidateHost({
     setChosen(kind);
   }, []);
 
-  const rows: readonly { readonly kind: CircleItCandidateKindV1; readonly score: CircleItCandidateScoreV1 | null }[] = useMemo(() => {
-    const semantic = derived.map((entry) => ({ kind: entry.kind as CircleItCandidateKindV1, score: entry.score }));
-    return [...semantic, { kind: 'ring' as const, score: null }];
+  const groupLabelId = useId();
+
+  const rows: readonly {
+    readonly kind: CircleItCandidateKindV1;
+    readonly score: CircleItCandidateScoreV1 | null;
+    readonly maskThumb: CandidateMaskThumb | null;
+  }[] = useMemo(() => {
+    const semantic = derived.map((entry) => ({
+      kind: entry.kind as CircleItCandidateKindV1,
+      score: entry.score,
+      maskThumb: entry.maskThumb,
+    }));
+    return [...semantic, { kind: 'ring' as const, score: null, maskThumb: null }];
   }, [derived]);
 
   const message = status === 'no-match' ? CIRCLE_IT_NO_MATCH_MESSAGE
@@ -344,7 +467,7 @@ export function CircleItCandidateHost({
     <section
       aria-busy={status === 'matching'}
       aria-label={CIRCLE_IT_CANDIDATE_GROUP_LABEL}
-      className="pointer-events-auto absolute left-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-border bg-panel p-3 shadow-lg"
+      className="pointer-events-auto absolute left-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)]"
       data-testid="circle-it-candidate-host"
       /*
        * The ONE pointer handler on this surface, and it resolves nothing.
@@ -378,50 +501,169 @@ export function CircleItCandidateHost({
        */
       style={CIRCLE_IT_HOST_INSET_STYLE}
     >
-      {status === 'matching' ? (
-        <p className="text-[12px] leading-5 text-secondary">{CIRCLE_IT_MATCHING_STATUS}</p>
-      ) : null}
-      {message ? <p className="text-[12px] leading-5 text-secondary">{message}</p> : null}
-      {status === 'idle' ? (
+      <div className="flex items-center gap-2.5 px-4 pb-2 pt-3">
+        <DialogIconTile icon={LassoSelect} tone="tool" />
+        <h2 className={DIALOG_RICH_TITLE_CLASS}>{CIRCLE_IT_HEADER_TITLE}</h2>
+      </div>
+      <div className="space-y-2.5 px-4 pb-3.5 pt-1">
+        {status === 'matching' ? (
+          <div className="flex items-center gap-2 rounded-floating bg-control-fill px-3 py-2 text-[12px] text-secondary">
+            <Loader2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+            <p className="leading-5">{CIRCLE_IT_MATCHING_STATUS}</p>
+          </div>
+        ) : null}
+        {message ? (
+          <div
+            className={
+              'flex items-start gap-2 rounded-floating px-3 py-2 text-[12px] leading-5 ' +
+              (status === 'stale' ? 'bg-warn-surface text-primary' : 'bg-control-fill text-secondary')
+            }
+          >
+            <AlertCircle
+              aria-hidden="true"
+              className={'mt-0.5 h-3.5 w-3.5 shrink-0 ' + (status === 'stale' ? 'text-warn' : 'text-muted')}
+            />
+            <p>{message}</p>
+          </div>
+        ) : null}
+        {status === 'idle' ? (
+          <button
+            className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded-floating bg-control-fill px-3 py-2 text-[13px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] md:min-h-9 [@media(pointer:coarse)]:min-h-11"
+            onClick={findMatch}
+            type="button"
+          >
+            <ScanSearch aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" strokeWidth={2} />
+            {fromRing ? CIRCLE_IT_FIND_MATCH_LABEL : CIRCLE_IT_MATCH_SELECTION_LABEL}
+          </button>
+        ) : null}
+        {rows.length > 1 ? (
+          <div aria-labelledby={groupLabelId} className="flex flex-col gap-1.5" role="radiogroup">
+            <span className="sr-only" id={groupLabelId}>{CIRCLE_IT_CANDIDATE_GROUP_LABEL}</span>
+            {rows.map((row) => {
+              const selected = chosen === row.kind;
+              const isRing = row.kind === 'ring';
+              // Choosing is not accepting. This changes what the preview shows
+              // and nothing else — the cr6 lesson that a press must never
+              // resolve its own audition.
+              if (isRing) {
+                return (
+                  <label
+                    className={
+                      'mt-0.5 flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-1.5 transition-[background-color,box-shadow,color] duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent md:min-h-9 [@media(pointer:coarse)]:min-h-11 ' +
+                      (selected
+                        ? 'bg-accent-surface text-primary shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                        : 'text-secondary hover:bg-control-fill hover:text-primary')
+                    }
+                    data-circle-it-option="ring"
+                    key={row.kind}
+                  >
+                    <input
+                      checked={selected}
+                      className="sr-only"
+                      name="circle-it-candidate"
+                      onChange={() => chooseCandidate(row.kind)}
+                      type="radio"
+                      value={row.kind}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={'flex h-6 w-6 shrink-0 items-center justify-center rounded ' + (selected ? 'bg-action text-white' : 'text-muted')}
+                    >
+                      <CircleDashed className="h-3.5 w-3.5" strokeWidth={2} />
+                    </span>
+                    <span className={'min-w-0 flex-1 truncate text-[12px] leading-4 ' + (selected ? 'font-medium text-primary' : 'text-secondary')}>
+                      {CIRCLE_IT_CANDIDATE_LABELS[row.kind]}
+                    </span>
+                    {selected ? (
+                      <span
+                        aria-hidden="true"
+                        className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-white"
+                      >
+                        <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                      </span>
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="h-4 w-4 shrink-0 rounded-full shadow-[inset_0_0_0_1.5px_var(--control-track)]"
+                      />
+                    )}
+                  </label>
+                );
+              }
+              const coveragePct = row.score
+                ? Math.max(0, Math.min(100, Math.round(row.score.ringCoverageBps / 100)))
+                : 0;
+              return (
+                <label
+                  className={
+                    'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-2 transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.99] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
+                    (selected
+                      ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                      : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')
+                  }
+                  data-circle-it-option={row.kind}
+                  key={row.kind}
+                >
+                  <input
+                    checked={selected}
+                    className="sr-only"
+                    name="circle-it-candidate"
+                    onChange={() => chooseCandidate(row.kind)}
+                    type="radio"
+                    value={row.kind}
+                  />
+                  {row.maskThumb ? <CandidateMaskPreview selected={selected} thumb={row.maskThumb} /> : null}
+                  <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="min-w-0 truncate text-[13px] font-medium leading-4 text-primary">
+                        {CIRCLE_IT_CANDIDATE_LABELS[row.kind]}
+                      </span>
+                      {row.score ? (
+                        <span className="shrink-0 text-[11px] leading-4 tabular-nums text-secondary">
+                          {circleItOverlapSummary(row.score.ringCoverageBps)}
+                        </span>
+                      ) : null}
+                    </span>
+                    {row.score ? (
+                      <span
+                        aria-hidden="true"
+                        className="block h-1.5 w-full overflow-hidden rounded-full bg-control-track"
+                        data-circle-it-coverage-bar=""
+                      >
+                        <span
+                          className={'block h-full rounded-full transition-[width,background-color] duration-150 ease-pro ' + (selected ? 'bg-accent' : 'bg-secondary')}
+                          style={{ width: `${coveragePct.toString()}%` }}
+                        />
+                      </span>
+                    ) : null}
+                  </span>
+                  {selected ? (
+                    <span
+                      aria-hidden="true"
+                      className="flex h-4 w-4 shrink-0 animate-pop-in items-center justify-center rounded-full bg-action text-white"
+                    >
+                      <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                    </span>
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 rounded-full shadow-[inset_0_0_0_1.5px_var(--control-track)]"
+                    />
+                  )}
+                </label>
+              );
+            })}
+          </div>
+        ) : null}
+        {rows.some((row) => row.kind === 'sky-estimate') ? (
+          <p className="rounded bg-warn-surface px-2.5 py-1.5 text-[11px] leading-4 text-primary">
+            {CIRCLE_IT_SKY_EXPLANATION}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-hairline bg-dialog-footer px-4 py-2.5">
         <button
-          className="focus-ring min-h-11 w-full rounded border border-border px-3 hover:bg-hover"
-          onClick={findMatch}
-          type="button"
-        >
-          {fromRing ? CIRCLE_IT_FIND_MATCH_LABEL : CIRCLE_IT_MATCH_SELECTION_LABEL}
-        </button>
-      ) : null}
-      {rows.length > 1 ? (
-        <RadioGroup
-          className="mt-2 gap-1"
-          hideLabel
-          label={CIRCLE_IT_CANDIDATE_GROUP_LABEL}
-          name="circle-it-candidate"
-          // Choosing is not accepting. This changes what the preview shows
-          // and nothing else — the cr6 lesson that a press must never
-          // resolve its own audition.
-          onValueChange={(value) => chooseCandidate(value as CircleItCandidateKindV1)}
-          options={rows.map((row) => ({
-            value: row.kind,
-            label: (
-              <span className="inline-flex flex-wrap items-center gap-2">
-                <span className="text-[12px] leading-5">{CIRCLE_IT_CANDIDATE_LABELS[row.kind]}</span>
-                {row.score ? (
-                  <span className="text-[12px] leading-5 text-secondary">{circleItOverlapSummary(row.score.ringCoverageBps)}</span>
-                ) : null}
-              </span>
-            ),
-          }))}
-          rowClassName="min-h-11 w-full rounded px-2 hover:bg-hover"
-          value={chosen}
-        />
-      ) : null}
-      {rows.some((row) => row.kind === 'sky-estimate') ? (
-        <p className="mt-2 text-[12px] leading-5 text-secondary">{CIRCLE_IT_SKY_EXPLANATION}</p>
-      ) : null}
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover"
+          className={DIALOG_SUBMIT_BUTTON_CLASS}
           data-testid="circle-it-accept"
           onClick={accept}
           type="button"
@@ -429,11 +671,11 @@ export function CircleItCandidateHost({
           {CIRCLE_IT_ACCEPT_LABEL}
         </button>
         {onDrawAgain ? (
-          <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={drawAgain} type="button">
+          <button className={SECONDARY_BUTTON_CLASS} onClick={drawAgain} type="button">
             {CIRCLE_IT_DRAW_AGAIN_LABEL}
           </button>
         ) : null}
-        <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={cancel} type="button">
+        <button className={`${DIALOG_CANCEL_BUTTON_CLASS} ml-auto`} onClick={cancel} type="button">
           {CIRCLE_IT_CANCEL_LABEL}
         </button>
       </div>
