@@ -350,7 +350,7 @@ describe('one undo order in the project grid', () => {
     await reaches(id, [[null, null], [null, 'reject']]);
   });
 
-  it('waits on Cmd+Z while Ask is saving flags, then takes those flags back', async () => {
+  it('undoes nothing on Cmd+Z while Ask is checking or saving flags, says so, and takes them back afterwards', async () => {
     const id = await open();
     await press('a', '3');
     await reaches(id, [[3, null], [null, null]]);
@@ -360,9 +360,14 @@ describe('one undo order in the project grid', () => {
     fireEvent.click(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.flag }));
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
     await reaches(id, [[3, null], [null, 'reject']]);
+    expect(await screen.findByText(SELECTION.undoWhileFlagging)).toBeTruthy();
     await settle();
     expect(await marks(id)).toEqual([[3, null], [null, 'reject']]);
     await answer();
+    await screen.findByRole('button', { name: PHOTO_TRIAGE_COPY.undo });
+    expect(screen.queryByText(SELECTION.undoWhileFlagging)).toBeNull();
+    expect(await marks(id)).toEqual([[3, null], [null, 'reject']]);
+    await undoKey();
     await reaches(id, [[3, null], [null, null]]);
   });
 
@@ -788,5 +793,74 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     expect(await marks(id)).toEqual([[5, null], [null, null]]);
     await undoKey();
     await reaches(id, [[null, null], [null, null]]);
+  });
+
+  it.each([false, true])('saves every rating pressed while another is still saving, in order, and still takes back the last one first (product groups %s)', async groupByProduct => {
+    const id = await open({ groupByProduct });
+    await waitFor(() => expect(tile('b')).toBeTruthy());
+    act(() => tile('a').focus());
+    const answer = holdNextWrite();
+    fireEvent.keyDown(tile('a'), { key: '2' });
+    await reaches(id, [[2, null], [null, null]]);
+    fireEvent.keyDown(tile('a'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tile('b'));
+    for (const key of ['4', 'p', '5']) { fireEvent.keyDown(tile('b'), { key }); await settle(); }
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    await answer();
+    await reaches(id, [[2, null], [4, 'pick']]);
+    await settle();
+    expect(await marks(id)).toEqual([[2, null], [4, 'pick']]);
+    await undoKey();
+    await reaches(id, [[2, null], [4, null]]);
+  });
+
+  it('keeps the pressed order when a rating follows Cmd+Z before the first one is saved', async () => {
+    const id = await open();
+    const answer = holdNextWrite();
+    fireEvent.keyDown(tile('a'), { key: '2' });
+    await reaches(id, [[2, null], [null, null]]);
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    fireEvent.keyDown(tile('b'), { key: '4' });
+    await settle();
+    await answer();
+    await reaches(id, [[null, null], [4, null]]);
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+  });
+
+  it('saves a rating pressed while an Undo is still being saved', async () => {
+    const id = await open();
+    fireEvent.keyDown(tile('a'), { key: '2' });
+    await reaches(id, [[2, null], [null, null]]);
+    await settle();
+    const answer = holdNextWrite();
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    await reaches(id, [[null, null], [null, null]]);
+    fireEvent.keyDown(tile('b'), { key: '4' });
+    await settle();
+    await answer();
+    await reaches(id, [[null, null], [4, null]]);
+  });
+
+  it('moves focus from the product groups’ Undo to a photo, whether it was used or another write removed it', async () => {
+    const user = userEvent.setup();
+    const id = await open({ groupByProduct: true, selected: ['b'] });
+    await act(async () => { await useLibraryStore.getState().setDocumentsProductFamily(id, ['a', 'b'].map(refId => ({
+      refId, productFamily: { kind: 'family', id: 'door', label: 'Door' } }))); });
+    await user.click(await screen.findByRole('button', { name: PROJECT_GRID_COPY.details('Alpha') }));
+    await user.click(await screen.findByRole('menuitem', { name: PRODUCT_FAMILY_COPY.notThisProduct }));
+    const undo = () => document.querySelector<HTMLButtonElement>('[data-product-family-undo]');
+    await waitFor(() => expect(undo()).not.toBeNull());
+    await idle();
+    undo()!.focus();
+    await act(async () => { await useLibraryStore.getState().setDocumentRating(id, 'a', 2); });
+    await waitFor(() => expect(undo()).toBeNull());
+    expect(document.activeElement).toBe(tile('b'));
+    await undoKey();
+    await waitFor(() => expect(undo()).not.toBeNull());
+    await idle();
+    await user.click(undo()!);
+    await waitFor(() => expect(undo()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(tile('a')));
   });
 });

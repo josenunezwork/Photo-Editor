@@ -812,12 +812,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
   const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks, selection.focusPhotos);
-  const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
+  const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
     projectId: project.id, documents: project.documents, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
+    savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
     open: (ref, opener) => openGridPhoto(ref, opener),
     rename: photoRename.begin,
@@ -3138,6 +3139,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               else selection.toggle(ref.id);
             }}
             onUndo={change => void selection.undoMarks(change)}
+            onUndoFocusLost={selection.focusPhotos}
+            savingMarks={selection.savingMarks}
             undoPort={familyUndoPort}
             photos={visibleDocuments}
             projectId={project.id}

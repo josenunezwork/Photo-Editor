@@ -235,6 +235,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   undoNothing: (skipped: string) => `Nothing to undo: ${skipped}.`,
   undoPhotosGone: 'Nothing to undo: these photos are no longer in this project.',
   undoNewerFirst: 'Nothing undone: something newer was saved first. Undo takes back the newest change.',
+  undoWhileFlagging: 'Nothing undone: Ask is still saving its flags. Try again in a moment.',
   undoLimit: 'Older changes can no longer be undone.',
   undoProjectGone: 'Nothing to undo: this project is no longer on this device.',
   undoProjectDeleted: 'This project is in Recently deleted. Restore it to undo changes.',

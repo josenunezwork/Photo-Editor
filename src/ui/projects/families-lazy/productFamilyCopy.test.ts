@@ -30,7 +30,7 @@ function makePhoto(id: string, title: string): LibraryDocumentRef {
 
 function renderGrid(photos: readonly LibraryDocumentRef[]) {
   return render(createElement(ProjectProductFamiliesGrid, {
-    methodsRefusal: null, onUndo: () => undefined,
+    methodsRefusal: null, onUndo: () => undefined, onUndoFocusLost: () => undefined,
     onActivatePhoto: vi.fn(),
     onMakeFamilyConsistent: vi.fn(),
     onOpenPhoto: vi.fn(),
@@ -89,7 +89,7 @@ describe('PRODUCT_FAMILY_COPY', () => {
       makePhoto('s1', 'honey-jar.jpg'),
     ];
     view.rerender(createElement(ProjectProductFamiliesGrid, {
-      methodsRefusal: null, onUndo: () => undefined,
+      methodsRefusal: null, onUndo: () => undefined, onUndoFocusLost: () => undefined,
       onActivatePhoto: vi.fn(),
       onMakeFamilyConsistent: vi.fn(),
       onOpenPhoto: vi.fn(),

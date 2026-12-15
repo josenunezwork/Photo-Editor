@@ -20,10 +20,13 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   return (await import('./projectTriageReview')).reviewProjectPhotos(projectId, request);
 }
 
-/**
- * Flags the reviewed photos. The project's turn starts with the click, before the write's own code has loaded, so an
- * Undo pressed meanwhile takes these flags back and not the change before them.
- */
+/** Whether Ask is checking or writing flags for this project. Until they are in the order, an Undo would take back the change before them. */
+export function projectTriageFlagging(projectId: string): boolean {
+  const view = useProjectTriageStore.getState().view;
+  return view?.projectId === projectId && view.busy;
+}
+
+/** Flags the reviewed photos. Only the write takes the project's turn: the checks before it can read every photo's file. */
 export async function flagProjectTriage(): Promise<void> {
   const view = useProjectTriageStore.getState().view;
   if (!view || view.busy || !view.result || (view.undo && !projectChangeUndone(view.undo)) || view.result.photos.length === 0) return;
@@ -32,7 +35,9 @@ export async function flagProjectTriage(): Promise<void> {
   // Flags undone earlier are no longer what this review saved: kept here, they would hide the outcome below.
   patch({ busy: true, undo: null, message: null });
   try {
-    const { result, change } = await recordedWrite(view.projectId, async () => (await import('./projectTriageReview')).writeTriageFlags(view), (written): ProjectChange | null => {
+    const { checkTriageFlags, writeTriageFlags } = await import('./projectTriageReview');
+    await checkTriageFlags(view);
+    const { result, change } = await recordedWrite(view.projectId, () => writeTriageFlags(view), (written): ProjectChange | null => {
       // The write refuses unless every flag still is `previous`, so these are the replaced values.
       const changes = written?.status === 'changed' && view.offer ? view.offer.targets.filter(target => target.previous !== view.offer!.flag)
         .map(target => ({ id: target.id, before: target.previous ?? null, after: view.offer!.flag })) : [];

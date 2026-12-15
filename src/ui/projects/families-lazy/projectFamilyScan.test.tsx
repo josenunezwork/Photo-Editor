@@ -115,7 +115,7 @@ it('caches thumbnail decode failures by revision, places failed photos in Not gr
 
   const { rerender } = render(
     <ProjectProductFamiliesGrid
-      methodsRefusal={null} onUndo={vi.fn()}
+      methodsRefusal={null} onUndo={vi.fn()} onUndoFocusLost={vi.fn()}
       onActivatePhoto={vi.fn()}
       onMakeFamilyConsistent={vi.fn()}
       onOpenPhoto={vi.fn()}
@@ -151,7 +151,7 @@ it('caches thumbnail decode failures by revision, places failed photos in Not gr
   ];
   rerender(
     <ProjectProductFamiliesGrid
-      methodsRefusal={null} onUndo={vi.fn()}
+      methodsRefusal={null} onUndo={vi.fn()} onUndoFocusLost={vi.fn()}
       onActivatePhoto={vi.fn()}
       onMakeFamilyConsistent={vi.fn()}
       onOpenPhoto={vi.fn()}
@@ -181,7 +181,7 @@ it('caches thumbnail decode failures by revision, places failed photos in Not gr
   expect(createImageBitmapMock).toHaveBeenCalledTimes(1);
   rerender(
     <ProjectProductFamiliesGrid
-      methodsRefusal={null} onUndo={vi.fn()}
+      methodsRefusal={null} onUndo={vi.fn()} onUndoFocusLost={vi.fn()}
       onActivatePhoto={vi.fn()}
       onMakeFamilyConsistent={vi.fn()}
       onOpenPhoto={vi.fn()}

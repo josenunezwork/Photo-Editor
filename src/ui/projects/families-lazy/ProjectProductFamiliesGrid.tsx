@@ -30,6 +30,8 @@ import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useProjectChanges } from '@/state/projectChangeOrder';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import { ProjectUndoButton } from '@/ui/projects/ProjectUndoButton';
+import { isGridReviewKey } from '@/ui/projects/useProjectGridInteraction';
 import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
@@ -73,11 +75,14 @@ export interface ProjectProductFamiliesGridProps {
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
   readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number) => void;
+  /** See `useProjectGridInteraction`: true while the page is busy only with presses being saved. */
+  readonly savingMarks?: () => boolean;
   readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject') => void;
   /** Lets the page's one Cmd+Z take back a grouping through this view while it is shown. */
   readonly undoPort?: Ref<ProductFamilyUndoPort>;
   /** The page's Undo: it waits for the project's turn, then calls back through `undoPort`. */
   readonly onUndo: (change: ProjectChange) => void;
+  readonly onUndoFocusLost: () => void;
   readonly onOrderChange?: (photos: readonly LibraryDocumentRef[] | null) => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
 }
@@ -118,8 +123,10 @@ export function ProjectProductFamiliesGrid({
   onRenamePhoto,
   onRatePhoto,
   onFlagPhoto,
+  savingMarks,
   undoPort,
   onUndo,
+  onUndoFocusLost,
   onOrderChange,
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
@@ -192,6 +199,8 @@ export function ProjectProductFamiliesGrid({
   const contextOwner = useRef<{ node: HTMLElement; x: number; y: number } | null>(null);
   const focusedNode = useRef<HTMLElement | null>(null);
   const savingRef = useRef(false);
+  /** The photo the last Undo put back; its button goes a commit later and hands focus there. */
+  const undonePhotoIdRef = useRef<string | null>(null);
   const pendingFocusPhotoIdRef = useRef<string | null>(null);
   const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' } | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -471,6 +480,7 @@ export function ProjectProductFamiliesGrid({
     if (working || savingRef.current || updates.length === 0) return;
     const hadFocusInside = restoreFocus || Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
+    undonePhotoIdRef.current = null;
     setSaving(true);
     try {
       const result = await writeProductFamilyUpdates(updates);
@@ -492,6 +502,7 @@ export function ProjectProductFamiliesGrid({
   const undoOverride = async (change: ProjectChange) => {
     const hadFocusInside = Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
+    undonePhotoIdRef.current = change.changes[0]?.id ?? null;
     setSaving(true);
     try {
       const message = await undoProjectGridChange(change);
@@ -526,10 +537,10 @@ export function ProjectProductFamiliesGrid({
   };
 
   const onTileKeyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
-    if (working || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+    const key = event.key;
+    if ((working && !(isGridReviewKey(key) && savingMarks?.())) || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
-    const key = event.key;
     if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'ArrowRight' || key === 'ArrowDown' || key === 'Home' || key === 'End') {
       const index = orderedPhotos.findIndex(candidate => candidate.id === photo.id);
       if (index < 0) return;
@@ -906,16 +917,16 @@ export function ProjectProductFamiliesGrid({
           <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
           {!statusNotice.error && undoable ? (
             <Tooltip content={busyRefusal ?? COPY.undo} side="top">
-              <button
-                aria-disabled={busyRefusal !== null || undefined}
+              <ProjectUndoButton
                 aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
+                busy={busyRefusal !== null}
                 className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                 data-product-family-undo="true"
-                onClick={() => { if (busyRefusal === null) onUndo(undoable); }}
-                type="button"
+                onFocusLost={() => { if (undonePhotoIdRef.current) revealPhoto(undonePhotoIdRef.current); else onUndoFocusLost(); }}
+                onUndo={() => onUndo(undoable)}
               >
                 {COPY.undo}
-              </button>
+              </ProjectUndoButton>
             </Tooltip>
           ) : null}
         </div>

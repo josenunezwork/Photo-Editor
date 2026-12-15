@@ -12,6 +12,7 @@ import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { inProjectTurn, newestProjectChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectChangeOrder';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { undoProjectGridChange } from './projectGridUndo';
+import { projectTriageFlagging } from './projectTriageActions';
 import type { ProductFamilyUndoPort } from './useProjectGridUndo';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
@@ -72,6 +73,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const inspectionId = useId();
   const inspectionTriggerRef = useRef<HTMLButtonElement>(null);
   const visitRef = useRef(0);
+  const turnWork = useRef<{ request: { current: () => boolean; finish: () => void }; users: number } | null>(null);
   const [inspection, setInspection] = useState({ projectId, open: false, visit: 0 });
   const mounted = useRef(false);
   const owner = useRef<BatchOwner | null>(null);
@@ -219,6 +221,29 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       },
     };
   };
+  /**
+   * The page's one reservation for writes that take the project's turn: ratings, flags and Undo. They share it, because
+   * the turns already order them; one reservation each would refuse a press made while another is being saved.
+   */
+  const reserveTurn = () => {
+    let shared = turnWork.current;
+    if (!shared?.request.current()) {
+      const request = reserveWork();
+      if (!request) return null;
+      shared = turnWork.current = { request, users: 0 };
+    }
+    const own = shared;
+    own.users += 1;
+    return {
+      current: own.request.current,
+      finish: () => {
+        own.users -= 1;
+        if (own.users > 0) return;
+        if (turnWork.current === own) turnWork.current = null;
+        own.request.finish();
+      },
+    };
+  };
   const execute = async (operation: ProjectDocumentBatchOperation, targets: readonly ProjectDocumentTarget[], exportRefs?: readonly LibraryDocumentRef[], exportRun?: ProjectSelectionExport): Promise<boolean> => {
     if (targets.length === 0) return false;
     const request = reserveWork();
@@ -297,17 +322,22 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
    * writes already on their way, and a button whose change is no longer the newest by then undoes nothing.
    */
   const undoMarks = (asked?: ProjectChange): Promise<boolean> => {
+    const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
+    if (createdAt === undefined) return Promise.resolve(false);
+    const say = (message: string) => setMarkNotice({ projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
+    if (projectTriageFlagging(projectId)) {
+      say(PROJECT_DOCUMENT_SELECTION_COPY.undoWhileFlagging);
+      return Promise.resolve(false);
+    }
     const pressed = visitRef.current;
-    const held = reserveWork();
+    const held = reserveTurn();
     return inProjectTurn(projectId, async () => {
-      // A write of this page held the reservation; it lets go just after its turn ends.
+      // Other work of this page held the reservation; it lets go just after its turn ends.
       if (!held) await new Promise(resolve => setTimeout(resolve));
-      const request = held ?? (pressed === visitRef.current ? reserveWork() : null);
+      const request = held ?? (pressed === visitRef.current ? reserveTurn() : null);
       if (!request) return false;
       try {
-        const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
-        if (!request.current() || createdAt === undefined || (asked && projectChangeUndone(asked))) return false;
-        const say = (message: string) => setMarkNotice({ projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
+        if (!request.current() || (asked && projectChangeUndone(asked))) return false;
         const change = newestProjectChange(projectId, createdAt);
         if (asked && change !== asked) { say(PROJECT_DOCUMENT_SELECTION_COPY.undoNewerFirst); return false; }
         if (!change) {
@@ -448,6 +478,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     clear,
     capture, run, retry, requestRemoval,
     reserveWork,
+    reserveTurn,
+    /** Whether the page is busy only with ratings, flags or an Undo, which more presses may join. */
+    savingMarks: () => turnWork.current !== null,
     isCurrentView, focusPhotos,
     confirmRemoval: () => removal?.projectId === projectId ? execute({ kind: 'remove' }, removal.targets) : Promise.resolve(false),
     closeRemoval: () => { if (!owner.current) setRemoval(null); },

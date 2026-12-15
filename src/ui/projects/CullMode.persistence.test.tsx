@@ -9,6 +9,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
   CULL_PERSISTENCE_CLOSE_NOW_LABEL,
+  cullPersistenceCloseNowDrops,
   cullPersistenceCloseNowLabel,
   cullPersistenceClosingAfterSave,
   cullPersistenceContinueLabel,
@@ -315,6 +316,59 @@ describe('CullMode persistence', () => {
     expect(setDocumentRating).toHaveBeenNthCalledWith(2, 'project', 'first', 5);
     await act(async () => retry.resolve(changed()));
     expect(currentId()).toBe('second');
+  });
+
+  it('saves every press still waiting before Escape closes', async () => {
+    const writes = Array.from({ length: 3 }, () => deferred<ProjectMutationResult>());
+    const setDocumentRating = vi.fn();
+    for (const write of writes) setDocumentRating.mockReturnValueOnce(write.promise);
+    open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
+    for (const key of ['5', '4', '3', 'Escape', '2']) fireEvent.keyDown(window, { key });
+    expect(screen.getByText(cullPersistenceCloseNowDrops(2))).toBeTruthy();
+    for (const write of writes) {
+      expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+      await act(async () => write.resolve(changed()));
+    }
+    expect(setDocumentRating.mock.calls).toEqual([['project', 'first', 5], ['project', 'second', 4], ['project', 'third', 3]]);
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it.each(['Retry', 'Continue'])('names the photo that could not be saved while closing, stays open, and saves the rest after %s', async choice => {
+    const setDocumentRating = vi.fn(async (_project: string, id: string) => {
+      if (id === 'second' && setDocumentRating.mock.calls.filter(call => call[1] === 'second').length === 1) throw new Error('offline');
+      return changed();
+    });
+    open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
+    await act(async () => { for (const key of ['5', '4', '3', 'Escape']) fireEvent.keyDown(window, { key }); });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Second photo'));
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    const label = choice === 'Retry' ? cullPersistenceRetryLabel : cullPersistenceContinueLabel;
+    fireEvent.click(screen.getByRole('button', { name: label('rating', 'Second photo') }));
+    await waitFor(() => expect(currentId()).toBe('fourth'));
+    expect(setDocumentRating.mock.calls.map(call => call[1])).toEqual(choice === 'Retry' ? ['first', 'second', 'second', 'third'] : ['first', 'second', 'third']);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it('closes after a waiting move that follows the last mark', async () => {
+    const first = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn(() => first.promise);
+    open(setDocumentRating, undefined, ['first', 'second', 'third'].map(documentRef));
+    for (const key of ['5', 'ArrowRight', 'Escape']) fireEvent.keyDown(window, { key });
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    await act(async () => first.resolve(changed()));
+    await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
+    expect(setDocumentRating).toHaveBeenCalledOnce();
+  });
+
+  it('closes without stopping at the summary when the last waiting press marks the last photo', async () => {
+    const first = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(changed());
+    open(setDocumentRating);
+    for (const key of ['5', '4', 'Escape']) fireEvent.keyDown(window, { key });
+    await act(async () => first.resolve(changed()));
+    await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
+    expect(setDocumentRating).toHaveBeenCalledTimes(2);
   });
 
   it('reports a rejected write through the global notification after explicit Close Now', async () => {

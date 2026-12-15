@@ -51,10 +51,19 @@ export async function reviewProjectPhotos(projectId: string, request: PhotoTriag
   finally { finishTriageReview(abort); }
 }
 
-/** Checks every photo, then flags them in one write. Null when the review was closed or replaced before the write. */
-export async function writeTriageFlags(view: ProjectTriageView) {
+/** A storage or file read that has not answered after this long never will, and Undo waits for the flags to be decided. */
+const LONGEST_READ_MS = 10_000;
+
+function answered<T>(read: Promise<T>): Promise<T> {
+  let limit!: ReturnType<typeof setTimeout>;
+  const stalled = new Promise<never>((_, reject) => { limit = setTimeout(() => reject(new Error('A photo could not be read.')), LONGEST_READ_MS); });
+  return Promise.race([read, stalled]).finally(() => clearTimeout(limit));
+}
+
+/** Throws unless every photo still is the one that was reviewed. */
+export async function checkTriageFlags(view: ProjectTriageView): Promise<void> {
   const change = view.offer;
-  const project = await loadProjectStrict(view.projectId);
+  const project = await answered(loadProjectStrict(view.projectId));
   if (!change || !project || project.createdAt !== view.createdAt) throw new Error('Flag targets unavailable.');
   const refsById = new Map<string, (typeof project.documents)[number] | null>();
   for (const photo of project.documents) refsById.set(photo.id, refsById.has(photo.id) ? null : photo);
@@ -63,10 +72,15 @@ export async function writeTriageFlags(view: ProjectTriageView) {
     if (!ref) throw new Error('Photo changed.');
     if (!isLinkedSource(ref.source)) continue;
     // No read check here: the photo's file is compared, never shown, and a failed read refuses the change.
-    const read = await readLinkedFile(ref.source, { prompt: false, permission: null });
+    const read = await answered(readLinkedFile(ref.source, { prompt: false, permission: null }));
     if (!read.ok) throw read.reason === 'missing' || read.reason === 'no-access' ? read.error : new Error('Photo changed.');
     if (photoMeasurementFileKey(read.file) !== target.fileKey) throw new Error('Photo changed.');
   }
-  if (useProjectTriageStore.getState().view?.token !== view.token) return null;
-  return mutateProject(view.projectId, current => applyTriageFlagChange(current, change));
+}
+
+/** Null when the review was closed or replaced before the write. */
+export async function writeTriageFlags(view: ProjectTriageView) {
+  const { offer } = view;
+  if (!offer || useProjectTriageStore.getState().view?.token !== view.token) return null;
+  return mutateProject(view.projectId, current => applyTriageFlagChange(current, offer));
 }

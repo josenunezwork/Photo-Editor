@@ -32,9 +32,9 @@ vi.mock('./projectFamilyScan', () => ({
 }));
 
 /** The grid on a page whose Undo goes straight back to it. */
-function ProjectProductFamiliesGrid(props: Omit<ComponentProps<typeof FamiliesGrid>, 'onUndo'>) {
+function ProjectProductFamiliesGrid(props: Omit<ComponentProps<typeof FamiliesGrid>, 'onUndo' | 'onUndoFocusLost'>) {
   const port = useRef<ProductFamilyUndoPort>(null);
-  return <FamiliesGrid onUndo={change => void port.current!.undo(change)} undoPort={port} {...props} />;
+  return <FamiliesGrid onUndo={change => void port.current!.undo(change)} onUndoFocusLost={() => undefined} undoPort={port} {...props} />;
 }
 
 const setDocumentProductFamilyMock = vi.fn();

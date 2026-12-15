@@ -21,7 +21,8 @@ const shortened = new Map<string, number>();
 
 /**
  * Runs one project's recorded writes and undos one at a time, in the order they were asked for. An undo therefore
- * starts only once every earlier write is in the order. Never ask for a turn inside a turn: it would wait for itself.
+ * starts only once every earlier write is in the order. A turn holds the write alone: reading or checking files in it
+ * makes every other save in the project wait. Never ask for a turn inside a turn: it would wait for itself.
  */
 export function inProjectTurn<T>(projectId: string, task: () => Promise<T>): Promise<T> {
   const before = turns.get(projectId);
