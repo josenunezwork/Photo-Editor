@@ -13,7 +13,7 @@ const exportProjectName = 'Holiday / Catalogue';
 const props = {
   projectName: 'Renamed Catalogue',
   exportProjectName,
-  removal: null, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null,
+  removal: null, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null, onUndoFocusLost: () => undefined,
   isCurrentView: () => true, onRetry: vi.fn(), onDismiss: vi.fn(), onConfirm: async () => true, onClose: vi.fn(),
 };
 const result: ProjectDocumentBatchResult = {

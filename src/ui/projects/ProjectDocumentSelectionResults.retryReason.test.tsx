@@ -15,6 +15,7 @@ const resultOf = (...statuses: ProjectDocumentOutcome['status'][]): ProjectDocum
 const base = {
   removal: null, projectName: 'Catalogue', progress: null, busy: false, returnFocusFallback: () => null,
   isCurrentView: () => true, onRetry: vi.fn(), onDismiss: vi.fn(), onConfirm: async () => true, onClose: vi.fn(),
+  onUndoFocusLost: vi.fn(),
 };
 afterEach(() => { cleanup(); base.onRetry.mockClear(); });
 

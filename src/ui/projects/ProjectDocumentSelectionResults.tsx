@@ -4,6 +4,7 @@ import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+import { ProjectUndoButton } from './ProjectUndoButton';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
 import { isRetryableProjectDocumentOutcome, type ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
 
@@ -28,7 +29,7 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
 }
 
 export function ProjectDocumentSelectionResults({ result, removal, projectName, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose,
-  notice = null, onUndo, exportProjectName = projectName, exportProgressShown = false }: {
+  notice = null, onUndo, onUndoFocusLost, exportProjectName = projectName, exportProgressShown = false }: {
   result: ProjectDocumentBatchResult | null;
   removal: { targets: readonly ProjectDocumentTarget[] } | null;
   projectName: string;
@@ -38,10 +39,11 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   busy: boolean; retryAvailable: boolean;
   returnFocusFallback: () => HTMLElement | null; isCurrentView: () => boolean;
   onRetry: () => void; onDismiss: () => void; onConfirm: () => Promise<boolean>; onClose: () => void;
-  /** Shown once a batched rating or flag has been undone and its results closed. */
+  /** What the last Undo did. It is newer than any result still shown, so it takes the result's summary line. */
   notice?: string | null;
   /** Present while the shown rating or flag result can still be undone as one step. */
   onUndo?: () => void;
+  onUndoFocusLost: () => void;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const removalTitle = removal?.targets.length === 1 ? COPY.removeOneTitle : COPY.removeTitle;
@@ -94,7 +96,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
     ? <p className="min-w-0 break-words font-medium text-primary">{COPY.zipSaved(projection.written, `${batchExportBaseName(exportProjectName)}.zip`)}</p>
     : null;
   const statusLine = progress && !exportProgressShown ? COPY.progress(progress.done, progress.total)
-    : result ? projection.summary : notice;
+    : notice ?? (result ? projection.summary : null);
   const renderOutcome = (target: ProjectDocumentTarget) => {
     const outcome = projection.outcomes.get(target.id);
     const label = outcome
@@ -104,7 +106,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
   };
   return <>
-    {!compactExport && (progress || result || notice) ? <p aria-live="polite" aria-atomic="true"
+    {notice || (!compactExport && (progress || result)) ? <p aria-live="polite" aria-atomic="true"
       className={statusLine ? 'mt-1.5 text-[12px] text-secondary' : 'sr-only'}>{statusLine}</p> : null}
     {result && compactExport ? <section aria-label={COPY.results} className="mt-1.5 rounded border border-success-border bg-success-surface px-2.5 py-1 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -144,7 +146,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       {!isExport ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product')
-          ? <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onUndo} type="button">{COPY.undoMarks}</button> : null}
+          ? <ProjectUndoButton busy={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>{COPY.undoMarks}</ProjectUndoButton> : null}
         {isExport ? (retryAvailable ? (
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onRetry} type="button">{PROJECT_BATCH_EXPORT_COPY.resume}</button>
         ) : null) : anyRetryable ? (retryRefusal !== null ? (

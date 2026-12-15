@@ -109,7 +109,7 @@ describe('product list busy controls', () => {
     const user = userEvent.setup();
     const onDismiss = vi.fn();
     const onUndo = vi.fn();
-    const props = { count: 1, onDismiss, onUndo };
+    const props = { count: 1, onDismiss, onUndo, onUndoFocusLost: vi.fn() };
     const view = render(<ProjectProductListSavedNotice {...props} busy={false} />);
     const undo = screen.getByRole('button', { name: COPY.undo });
     await user.click(undo);
