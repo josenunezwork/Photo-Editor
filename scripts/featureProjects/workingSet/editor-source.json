@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f973065bbf390951266047d56fbdec8d33cef185",
-  "editorRevision": "f973065bbf390951266047d56fbdec8d33cef185",
+  "qualifiedBase": "29611426f70d297ce5ea4fbf847c2652199632a9",
+  "editorRevision": "29611426f70d297ce5ea4fbf847c2652199632a9",
   "files": [
     {
       "path": "index.html",
@@ -17661,8 +17661,8 @@
     },
     {
       "path": "src/ui/primitives/NumberInput.tsx",
-      "sha256": "dd1afbad3da1eafaf2fa591a9ca620fd22a3462b50fcfce4a2e49332348be4b7",
-      "bytes": 6790
+      "sha256": "fab44fa23dc328ae3fb1d82e5960919cb2f77ea0f148503e78c0ceefd72eb460",
+      "bytes": 6794
     },
     {
       "path": "src/ui/primitives/Panel.tsx",
