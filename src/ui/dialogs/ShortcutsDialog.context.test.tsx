@@ -4,7 +4,7 @@ import { renderHook } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { shortcutGlyphLabel, useGlobalKeymap } from '@/lib/shell/keymap';
+import { shortcutGlyphLabel, shortcutSectionsForContext, useGlobalKeymap } from '@/lib/shell/keymap';
 import { detectShortcutContext, type ShortcutContext } from '@/lib/shell/shortcutContexts';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -99,6 +99,48 @@ describe('key caps', () => {
     expect(formatShortcutChip('Cmd++', 'Win32')).toBe('Ctrl++');
     expect(formatShortcutChip('Cmd+click', 'MacIntel')).toBe('⌘-click');
     expect(formatShortcutChip('Cmd+click', 'Win32')).toBe('Ctrl+click');
+  });
+
+  it('renders a Shift+Arrows row with a Mac glyph chip and non-Mac words', () => {
+    const platformSpy = vi.spyOn(window.navigator, 'platform', 'get');
+    try {
+      platformSpy.mockReturnValue('MacIntel');
+      render(<TooltipProvider><ShortcutsDialog context="editor" onOpenChange={vi.fn()} open /></TooltipProvider>);
+      const macEditorRow = screen.getByText('Nudge by 10 px');
+      expect(macEditorRow.nextElementSibling?.tagName).toBe('KBD');
+      expect(macEditorRow.nextElementSibling?.textContent).toBe('⇧Arrows');
+      cleanup();
+
+      render(<TooltipProvider><ShortcutsDialog context="project" onOpenChange={vi.fn()} open /></TooltipProvider>);
+      const macProjectRow = screen.getByText('Add photos to the selection while moving');
+      expect(macProjectRow.nextElementSibling?.tagName).toBe('KBD');
+      expect(macProjectRow.nextElementSibling?.textContent).toBe('⇧Arrows');
+      cleanup();
+
+      platformSpy.mockReturnValue('Win32');
+      render(<TooltipProvider><ShortcutsDialog context="editor" onOpenChange={vi.fn()} open /></TooltipProvider>);
+      const winEditorRow = screen.getByText('Nudge by 10 px');
+      expect(winEditorRow.nextElementSibling?.tagName).toBe('KBD');
+      expect(winEditorRow.nextElementSibling?.textContent).toBe('Shift+Arrows');
+      cleanup();
+
+      render(<TooltipProvider><ShortcutsDialog context="project" onOpenChange={vi.fn()} open /></TooltipProvider>);
+      const winProjectRow = screen.getByText('Add photos to the selection while moving');
+      expect(winProjectRow.nextElementSibling?.tagName).toBe('KBD');
+      expect(winProjectRow.nextElementSibling?.textContent).toBe('Shift+Arrows');
+
+      const allContexts: readonly ShortcutContext[] = ['editor', 'project', 'quicklook', 'checking', 'review', 'ask'];
+      for (const context of allContexts) {
+        for (const section of shortcutSectionsForContext(context)) {
+          for (const row of section.rows) {
+            expect(formatShortcutChip(row.shortcut, 'MacIntel'), `${context}: ${row.shortcut}`)
+              .not.toMatch(/\b(?:Ctrl|Alt|Option|Shift|Cmd)\+/);
+          }
+        }
+      }
+    } finally {
+      platformSpy.mockRestore();
+    }
   });
 });
 
