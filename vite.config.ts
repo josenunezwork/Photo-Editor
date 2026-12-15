@@ -19,6 +19,8 @@ import {
   AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS,
   RECORDED_RUN_ON_DEMAND_SOURCE_PATHS,
   WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS,
+  AGENT_LEAF_SOURCE_PATHS,
+  AGENT_PROJECT_CONTRACT_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
@@ -361,6 +363,7 @@ function hostedArtifactPostBuild() {
         projectAutomation: emittedFiles(resolve(dist, 'project-automation-lazy')),
         projectMethod: emittedFiles(resolve(dist, 'project-method-lazy')),
         agentProvider: emittedFiles(resolve(dist, 'agent-provider-lazy')),
+        heicDecoder: emittedFiles(resolve(dist, HEIC_DECODER_ROOT)),
         // Everything Vite's SEPARATE worker build emits (see the `worker`
         // block at the bottom of this file). Enumerated for the reason the AX
         // comment above gives, and with the most at stake of any root here: a
@@ -417,6 +420,17 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  // Ahead of every `agent-run` pin: the first match wins, and the folder prefixes below would take these back.
+  ...AGENT_LEAF_SOURCE_PATHS.map((path) => ({ chunk: 'agent-leaf' as const, match: 'exact' as const, path })),
+  { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/lib/library/providerKeyStore.ts' },
+  ...AGENT_PROJECT_CONTRACT_SOURCE_PATHS.map((path) => ({ chunk: 'agent-project' as const, match: 'exact' as const, path })),
+  // The provider request and its transports sit with the provider stage that calls them; in `agent-run` they closed an
+  // import cycle. The Node transports exist only in the agentic artifact.
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/agentBrowserProviderTurn.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/boundedJsonResponse.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/hostedAgentTurnLimits.ts' },
+  { chunk: 'agent-provider', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/provider/geminiNodeTransport.ts' },
+  { chunk: 'agent-provider', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/provider/openaiNodeTransport.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   // Worker entries stay separate from UI barrels; a shared entry would install and execute the whole workspace.
   { chunk: 'askPreparation.worker', match: 'exact', path: 'src/ui/canvas/agent/partner/askPreparation.worker.ts' },
@@ -597,9 +611,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/logoPlacementCopy.ts' },
   // Engine-connection copy names the look planners; a leaf here keeps agent-run from statically pulling agent-image-task.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodAuthoringLimits.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/askMarkedSpotCanvas.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/generalImage/markedSpotHeal.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/askMarkedSpotCanvas.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
   // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
   // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it. The four
   // the image task reads statically sit in project-method-engine, not project-method: project-method would pull the
@@ -701,8 +714,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/automationCurrentRunCopy.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/recipe/agentRecipeActionLimits.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/recipe/agentTextContentUpdate.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSelectionContext.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderDeclarationBudget.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/shell/projectContextHandoff.ts' },
@@ -838,7 +849,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     match: 'exact' as const,
     path,
   })),
-  { chunk: 'agent-run', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/lib/library/providerKeyStore.ts' },
   ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS.map((path) => ({
     chunk: 'agent-run' as const,
     match: 'exact' as const,
@@ -902,18 +912,18 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativePartnerBrowserTurn.ts' },
   // The creative-partner provider stage (request, response, validation, coverage, ledger) is what
   // creativePartnerBrowserTurn above runs; every importer of this chunk already reaches agent-run, so moving it here
-  // shrinks the agent-run chunk without changing any first-use closure. Hosted keeps its frozen placement.
-  // providerPrompt.ts and providerStageComposition.ts stay in agent-run: each reads an assignmentValidation.ts
-  // constant (agent-run) while it loads, and agent-run statically imports agent-provider, so a cold agent-run load
-  // evaluated agent-provider first and hit that binding in TDZ (w-fixchunkeval, 2026-12-11).
+  // shrinks the agent-run chunk without changing any first-use closure. The shared rules it reads while it loads
+  // (assignmentValidation.ts) are in agent-leaf. providerStageComposition.ts stays in agent-run: Ask's host calls it,
+  // and this chunk must not import agent-run, which statically imports it.
   ...([
     'src/lib/automation/agent/creativePartner/providerAdapter.ts',
     'src/lib/automation/agent/creativePartner/providerCoverage.ts',
     'src/lib/automation/agent/creativePartner/providerLedger.ts',
+    'src/lib/automation/agent/creativePartner/providerPrompt.ts',
     'src/lib/automation/agent/creativePartner/providerRequest.ts',
     'src/lib/automation/agent/creativePartner/providerResponse.ts',
     'src/lib/automation/agent/creativePartner/providerValidation.ts',
-  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-provider', match: 'exact', modes: ['standalone', 'agentic'], path })),
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-provider', match: 'exact', path })),
   // CR9 (2026-09-04, north-star §11 item 7 — the orchestrator's per-wave pin commit): the
   // rollout plan and the library-version output are reached only through the grant-gated
   // coordinator's dynamic import; unpinned, Rollup dropped them into a precached `assets/`
@@ -1375,12 +1385,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSourceOpacity.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts' },
-  // Keep-only: the candidate adapter imports these on demand at Keep. Unpinned, Rollup puts them in a
-  // precached chunk that statically imports agent-run; in agent-run every Ask open pays for them.
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepCommits.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts' },
+  // Keep must work once Ask is open, offline or after a deploy has replaced the files, so its code loads with Ask.
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepCommits.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts' },
   // The project Context body (lazy in CreativePartnerWorkspaceHost) and the modules only it reaches. Exact, not a
   // `context/` prefix: contextCopy, the return card and open questions stay in agent-run for their eager callers.
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx' },
@@ -1402,8 +1411,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts' },
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextSelectionReview.ts' },
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useSavedContextWordsReview.ts' },
-  // Ask's colour words; the batch fill does not read them.
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
   // ResourceManager reaches the codec only through its fixed dynamic import;
@@ -1489,9 +1496,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesReviewPanel.tsx' },
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.tsx' },
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts' },
-  // Draft-only controls load when Ask has a draft, after the workspace opens.
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
-  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
+  // The draft's strength control loads with Ask, as Keep does.
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
   // The workspace imports project export only after a matching request.
   { chunk: 'agent-ask-export', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx' },
   { chunk: 'agent-ask-export', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts' },
@@ -1508,24 +1514,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // Ask reads the engine fail-fast pause and its line before any image task exists.
     'src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts',
     'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageConnection.ts',
     'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageMoney.ts',
     'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts',
-    'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts',
     'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
     'src/lib/automation/generalImage/candidateOptions.ts',
-    'src/lib/automation/generalImage/discovery.ts',
     'src/lib/automation/generalImage/glassContentsIntent.ts',
-    'src/lib/automation/generalImage/localFrameRequest.ts',
-    'src/lib/automation/generalImage/money.ts',
-    // The route offer's two pure rules: Ask reads them before any image task exists.
-    'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
-    'src/automationRuntime/generalImage/imageRouteAvailability.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
@@ -1995,25 +1990,64 @@ export const STABLE_SHARED_CHUNK_NAMES = [
   { name: 'engine', anchor: 'src/engine/ops/executor.ts' },
 ] as const;
 
-const LIBHEIF_BUNDLE_SPECIFIER = 'libheif-js/libheif-wasm/libheif-bundle.mjs';
-const LIBHEIF_BUNDLE_SOURCE = resolve(import.meta.dirname, 'node_modules', LIBHEIF_BUNDLE_SPECIFIER);
+const LIBHEIF_GLUE_SPECIFIER = 'libheif-js/libheif-wasm/libheif.js';
+const LIBHEIF_GLUE_SOURCE = resolve(import.meta.dirname, 'node_modules', LIBHEIF_GLUE_SPECIFIER);
+const LIBHEIF_BINARY_SOURCE = resolve(import.meta.dirname, 'node_modules/libheif-js/libheif-wasm/libheif.wasm');
+const LIBHEIF_LOADER_SOURCE = resolve(import.meta.dirname, 'src/lib/image/libheifWasm.ts');
+/** First-use root of the HEIC decoder: its loader file and `libheif.wasm`, neither of them install-precached (ADR 0011). */
+const HEIC_DECODER_ROOT = 'heic-lazy';
 
 /**
- * The HEIC decoder's page-build file, named from the package bytes rather than Rollup's output hash
- * because the separate worker build runs before page chunks are named and must know this URL. A worker
- * imports this one precached file at run time instead of inlining its own ~650 kB copy (worker builds
- * are IIFE, which inlines every `import()`).
+ * The HEIC decoder loader's page-build file, named from the bytes that go into it rather than Rollup's output hash
+ * because the separate worker build runs before page chunks are named and must know this URL. A worker imports this
+ * one file at run time, so there is one copy of the decoder, not one in each worker.
  */
 let libheifPageChunkFile: string | null = null;
 /** Read on first use, not at config load: tools that only load this config (vite-node eval scripts, vitest) must not need the decoder package installed. */
 export function libheifPageChunkFileName(): string {
-  libheifPageChunkFile ??= `assets/libheif-bundle-${createHash('sha256').update(readFileSync(LIBHEIF_BUNDLE_SOURCE)).digest('hex').slice(0, 8)}.js`;
+  if (libheifPageChunkFile === null) {
+    const hash = createHash('sha256');
+    for (const source of [LIBHEIF_LOADER_SOURCE, LIBHEIF_GLUE_SOURCE, LIBHEIF_BINARY_SOURCE]) hash.update(readFileSync(source));
+    libheifPageChunkFile = `${HEIC_DECODER_ROOT}/libheif-${hash.digest('hex').slice(0, 8)}.js`;
+  }
   return libheifPageChunkFile;
+}
+
+/** `libheif.wasm` sits beside its loader; every other page asset keeps Vite's default. */
+export function pageAssetFileName(asset: { readonly names: readonly string[] }): string {
+  return `${asset.names.includes('libheif.wasm') ? HEIC_DECODER_ROOT : 'assets'}/[name]-[hash][extname]`;
+}
+
+/**
+ * Exposes libheif's CommonJS glue as ESM, so its chunk needs no shared interop helper, and keeps that chunk free of
+ * imports: its name is not Rollup's hash, so a stale copy could otherwise ask for a chunk that no longer exists.
+ */
+export function libheifGluePlugin(): Plugin {
+  return {
+    name: 'libheif-glue',
+    enforce: 'pre',
+    resolveId(id) {
+      return id === LIBHEIF_GLUE_SPECIFIER ? LIBHEIF_GLUE_SOURCE : null;
+    },
+    load(id) {
+      if (id !== LIBHEIF_GLUE_SOURCE) return null;
+      this.addWatchFile(id);
+      // `process` is undefined so the glue never takes its Node branch, which needs `require`.
+      return `const module = { exports: {} };\nconst exports = module.exports;\nconst process = undefined;\n${readFileSync(id, 'utf8')}\nexport default module.exports;\n`;
+    },
+    generateBundle(_options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk' || chunk.facadeModuleId !== LIBHEIF_LOADER_SOURCE) continue;
+        const imports = [...chunk.imports, ...chunk.dynamicImports];
+        if (imports.length > 0) this.error(`The HEIC decoder file must import no other chunk; it imports ${imports.join(', ')}.`);
+      }
+    },
+  };
 }
 
 /** Worker-build rewrite of `foreignImageDecode.ts`'s decoder import to the page file; any other libheif import in a worker fails the build. */
 export function libheifFromPageChunk(): Plugin {
-  const literal = `import('${LIBHEIF_BUNDLE_SPECIFIER}')`;
+  const literal = "import('./libheifWasm')";
   return {
     name: 'libheif-from-page-chunk:worker-pass',
     apply: 'build',
@@ -2022,11 +2056,13 @@ export function libheifFromPageChunk(): Plugin {
       if (!id.endsWith('/src/lib/image/foreignImageDecode.ts')) return null;
       if (!source.includes(literal)) this.error(`foreignImageDecode.ts no longer contains ${literal}; update the worker-build rewrite with it.`);
       // Every worker-build output root is one directory below the app root (`workerOutputFileName`, `workerEntryFileName`).
-      const pageFile = `import(/* @vite-ignore */ new URL('../${libheifPageChunkFileName()}', self.location.href).href)`;
+      // A Chromium worker remembers a failed import by its full URL, so each attempt has its own fragment. Neither the
+      // server nor the service worker sees a fragment, and a decoder that loaded is not imported again.
+      const pageFile = `import(/* @vite-ignore */ new URL('../${libheifPageChunkFileName()}#' + performance.now(), self.location.href).href)`;
       return { code: source.replace(literal, pageFile), map: null };
     },
     resolveId(source, importer) {
-      if (source.includes('libheif-js')) this.error(`${importer ?? 'A worker module'} imports ${source}; a worker must load the HEIC decoder through foreignImageDecode.ts.`);
+      if (source.includes('libheif-js') || source.endsWith('/libheifWasm')) this.error(`${importer ?? 'A worker module'} imports ${source}; a worker must load the HEIC decoder through foreignImageDecode.ts.`);
       return null;
     },
   };
@@ -2037,8 +2073,9 @@ export function sharedChunkFileName(chunk: {
   readonly facadeModuleId: string | null;
   readonly moduleIds: readonly string[];
 }): string {
-  if (chunk.facadeModuleId?.endsWith(`/node_modules/${LIBHEIF_BUNDLE_SPECIFIER}`)) {
-    if (chunk.moduleIds.length !== 1) throw new Error(`The HEIC decoder chunk must hold only ${LIBHEIF_BUNDLE_SPECIFIER}; it holds ${chunk.moduleIds.join(', ')}.`);
+  if (chunk.facadeModuleId === LIBHEIF_LOADER_SOURCE) {
+    const extra = chunk.moduleIds.filter((id) => id !== LIBHEIF_LOADER_SOURCE && id !== LIBHEIF_GLUE_SOURCE);
+    if (extra.length > 0) throw new Error(`The HEIC decoder file must hold only its loader and libheif; it also holds ${extra.join(', ')}.`);
     return libheifPageChunkFileName();
   }
   const original = emittedChunkFileName(chunk.name);
@@ -2086,7 +2123,7 @@ export default defineConfig(({ command }) => {
   return {
   base: './',
   // Export and size-pack workers share this decoder; first use must not trigger a dev-page reload.
-  optimizeDeps: { include: ['jpeg-js/lib/decoder.js'], exclude: [exportJpegEncoderSpecifier] },
+  optimizeDeps: { include: ['jpeg-js/lib/decoder.js'], exclude: [exportJpegEncoderSpecifier, LIBHEIF_GLUE_SPECIFIER] },
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUILD_SHA__: JSON.stringify(buildSha),
@@ -2141,6 +2178,7 @@ export default defineConfig(({ command }) => {
         // critically, never become a false on-demand boot dependency.
         entryFileNames: (chunk) => isSharedCodecWorkerEntry(chunk.facadeModuleId) ? `${sharedPhotoWorkerOutputRoot(chunk.facadeModuleId)}/[name]-[hash].js` : 'assets/[name]-[hash].js',
         chunkFileNames: (chunk) => sharedChunkFileName(chunk),
+        assetFileNames: pageAssetFileName,
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
         // bust them. React and the rest stay in `vendor` — splitting React out
@@ -2164,9 +2202,8 @@ export default defineConfig(({ command }) => {
           // Compression belongs to image and project I/O, each reached through an explicit first use.
           if (id.includes('node_modules/fflate/')) return 'image-compression';
           if (id.includes('node_modules/jpeg-js/')) return 'codec-worker-pack';
-          // The HEIC decoder (~700 kB gzip, WebAssembly inlined) is reached only through the
-          // dynamic import in foreignImageDecode.ts; the generic `vendor` arm would make it boot JS.
-          // Workers import the same file (`libheifFromPageChunk`).
+          // libheif's glue is reached only through `libheifWasm.ts`, the HEIC decoder's first-use file;
+          // the generic `vendor` arm would make it boot JS.
           if (id.includes('node_modules/libheif-js/')) return undefined;
           if (!id.includes('node_modules')) return undefined;
           if (
@@ -2245,7 +2282,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [exportJpegEncoderPlugin(), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [exportJpegEncoderPlugin(), libheifGluePlugin(), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,

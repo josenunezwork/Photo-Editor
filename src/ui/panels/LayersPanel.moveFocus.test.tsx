@@ -10,7 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { LayersPanel } from './LayersPanel';
-import { LAYER_MOVE_COPY } from './layerMoveCopy';
+import { LAYER_STACK_END_REASON } from '@/lib/layer/layerAlign';
 
 function openStack(names: readonly string[], activeIndex: number) {
   const layers = names.map((name, index) => createRasterLayer({
@@ -53,7 +53,7 @@ it('Move layer down keeps focus on itself and says why once the layer reaches th
   expect(moveDown.isConnected).toBe(true);
   expect(document.activeElement).toBe(moveDown);
   expect(moveDown.getAttribute('aria-disabled')).toBe('true');
-  expect(moveDown.getAttribute('aria-label')).toBe(LAYER_MOVE_COPY.atBottom);
+  expect(moveDown.getAttribute('aria-label')).toBe(LAYER_STACK_END_REASON.bottom);
 
   // Refused: a second press changes nothing.
   const undoDepth = useEditorStore.getState().history.undoStack.length;
@@ -72,7 +72,7 @@ it('Move layer up keeps focus on itself and says why once the layer reaches the 
   expect(layerNames()).toEqual(['Hero', 'Base']);
   expect(document.activeElement).toBe(moveUp);
   expect(moveUp.getAttribute('aria-disabled')).toBe('true');
-  expect(moveUp.getAttribute('aria-label')).toBe(LAYER_MOVE_COPY.atTop);
+  expect(moveUp.getAttribute('aria-label')).toBe(LAYER_STACK_END_REASON.top);
   // The opposite direction is still offered.
   expect(screen.getByRole('button', { name: 'Move layer Base down' }).getAttribute('aria-disabled')).not.toBe('true');
 });

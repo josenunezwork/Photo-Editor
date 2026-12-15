@@ -39,4 +39,14 @@ describe('open failure copy', () => {
     );
     expect(openDecodeFailureMessage('raw')).toMatch(/^This file is a camera RAW/);
   });
+
+  it('asks for a connection when the HEIC decoder did not download', () => {
+    const error = Object.assign(new Error('x'), { name: 'HeicDecoderUnavailableError' });
+    expect(openDecodeReason(error, 'IMG_1.heic')).toBe('heic-download');
+    expect(openDecodeFailureMessage('heic-download', 'IMG_1.heic')).toBe(
+      '“IMG_1.heic” was not opened because HEIC photos need a one-time download. Check your internet connection, then open it again.',
+    );
+    expect(openBatchFailureMessage([{ name: 'IMG_1.heic', reason: 'heic-download' }]))
+      .toContain('IMG_1.heic (HEIC needs an internet connection the first time)');
+  });
 });

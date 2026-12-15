@@ -58,8 +58,8 @@ describe('single rating/flag writes return an undo receipt', () => {
     expect(outcome.receipt).toMatchObject({ projectId, field: 'rating', changes: [{ id: 'a', before: 2, after: 4 }] });
     expect(outcome.status === 'changed' && outcome.receipt?.createdAt).toBe(outcome.status === 'changed' ? outcome.project.createdAt : -1);
 
-    const undone = await store.undoDocumentsMark(outcome.receipt!);
-    expect(undone.status).toBe('changed');
+    const undone = await store.undoProjectChange(outcome.receipt!);
+    expect(undone).toEqual({ status: 'done', restored: 1, changedSince: 0, missing: 0 });
     expect(cached(projectId, 'a')?.rating).toBe(2);
     expect((await stored(projectId, 'a'))?.rating).toBe(2);
   });
@@ -71,9 +71,9 @@ describe('single rating/flag writes return an undo receipt', () => {
     expect(first.receipt).toMatchObject({ changes: [{ before: null, after: 4 }] });
     await store.setDocumentRating(projectId, 'a', 5);
 
-    const undone = await store.undoDocumentsMark(first.receipt!);
+    const undone = await store.undoProjectChange(first.receipt!);
 
-    expect(undone.status).toBe('no-op');
+    expect(undone).toEqual({ status: 'done', restored: 0, changedSince: 1, missing: 0 });
     expect(cached(projectId, 'a')?.rating).toBe(5);
     expect((await stored(projectId, 'a'))?.rating).toBe(5);
   });
@@ -86,19 +86,19 @@ describe('single rating/flag writes return an undo receipt', () => {
     const reject = await store.setDocumentFlag(projectId, 'a', 'reject');
     expect(reject.receipt).toMatchObject({ field: 'flag', changes: [{ id: 'a', before: 'pick', after: 'reject' }] });
 
-    await store.undoDocumentsMark(reject.receipt!);
+    await store.undoProjectChange(reject.receipt!);
     expect(cached(projectId, 'a')?.flag).toBe('pick');
     expect((await stored(projectId, 'a'))?.flag).toBe('pick');
 
     const cleared = await store.setDocumentFlag(projectId, 'a', null);
     expect(cleared.receipt).toMatchObject({ changes: [{ before: 'pick', after: null }] });
     expect('flag' in ((await stored(projectId, 'a')) ?? {})).toBe(false);
-    await store.undoDocumentsMark(cleared.receipt!);
+    await store.undoProjectChange(cleared.receipt!);
     expect((await stored(projectId, 'a'))?.flag).toBe('pick');
 
     // Undo of the first write (unset -> pick) restores the key's absence.
-    const undoPick = await store.undoDocumentsMark(pick.receipt!);
-    expect(undoPick.status).toBe('changed');
+    const undoPick = await store.undoProjectChange(pick.receipt!);
+    expect(undoPick.restored).toBe(1);
     const fresh = await stored(projectId, 'a');
     expect('flag' in (fresh ?? {})).toBe(false);
     expect('flag' in (cached(projectId, 'a') ?? {})).toBe(false);

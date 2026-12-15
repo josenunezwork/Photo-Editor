@@ -25,7 +25,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { transformWithEsbuild } from 'vite';
-import ts from 'typescript';
 
 import config, {
   MANUAL_CHUNK_SOURCE_PINS,
@@ -38,6 +37,8 @@ import config, {
 } from '../vite.config';
 import {
   AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+  AGENT_LEAF_SOURCE_PATHS,
+  AGENT_PROJECT_CONTRACT_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
@@ -176,7 +177,7 @@ it.each([false, true])('emits engine probe worker imports only for agentic build
 it('keeps the Ask connection UI with the workspace and the engine host behind its own import', () => {
   const directory = '/src/ui/automation/agentRun/generalImage/';
   expect(manualChunkForPinnedSource(directory + 'GeneralImageConnectionStatus.tsx', 'agentic')).toBe('agent-run');
-  expect(manualChunkForPinnedSource('/src/lib/automation/generalImage/money.ts', 'agentic')).toBe('agent-run');
+  expect(manualChunkForPinnedSource('/src/lib/automation/generalImage/money.ts', 'agentic')).toBe('agent-leaf');
   expect(manualChunkForPinnedSource(directory + 'GeneralImageTaskHost.tsx', 'agentic')).toBe('agent-image-task');
 });
 
@@ -218,7 +219,14 @@ const HUB_RECIPE_SOURCES = [
   'src/lib/automation/recipe/toolCalls.ts',
 ] as const;
 
-const WORKER_SHARED_SOURCE_OVERRIDES: Readonly<Record<string, string>> = {
+const SHARED_SOURCE_OVERRIDES: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(AGENT_LEAF_SOURCE_PATHS.map(path => [path, 'agent-leaf'])),
+  ...Object.fromEntries(AGENT_PROJECT_CONTRACT_SOURCE_PATHS.map(path => [path, 'agent-project'])),
+  'src/lib/automation/provider/agentBrowserProviderTurn.ts': 'agent-provider',
+  'src/lib/automation/provider/boundedJsonResponse.ts': 'agent-provider',
+  'src/lib/automation/provider/geminiNodeTransport.ts': 'agent-provider',
+  'src/lib/automation/provider/hostedAgentTurnLimits.ts': 'agent-provider',
+  'src/lib/automation/provider/openaiNodeTransport.ts': 'agent-provider',
   'src/engine/ops/layerEffectCacheBudget.ts': 'worker-codec-core',
   'src/lib/automation/agent/trust/agentAuthorityProfile.ts': 'worker-codec-core',
   'src/lib/automation/core/canonicalJson.ts': 'worker-codec-core',
@@ -259,7 +267,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(path.startsWith('src/')).toBe(true);
       expect(BOOT_FORBIDDEN_SOURCE_PREFIXES.some(prefix => path.startsWith(prefix))).toBe(false);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'editor-core');
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'editor-core');
       }
     }
     expect(manualChunkForPinnedSource('/project/src/engine/CompositorExtra.ts')).toBeUndefined();
@@ -292,7 +300,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(88);
     expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(88);
     for (const path of AUTOMATION_RUNTIME_SOURCE_PATHS) {
-      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'AutomationRoot');
+      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'AutomationRoot');
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
     }
     expect(AUTOMATION_RUNTIME_SOURCE_PATHS).not.toContain('src/lib/automation/project/memory/types.ts');
@@ -366,21 +374,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(manualChunkForPinnedSource('/project/' + path)).toBe(path === 'src/tools/select/fuzzy.ts' ? 'look-photo-analysis' : 'native-selection');
     }
     expect(emittedChunkFileName('native-selection')).toBe('native-selection-lazy/[name]-[hash].js');
-  });
-
-  it('keeps only the first-draft controls in the dedicated Agent chunk', () => {
-    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-      for (const name of ['AskStrength', 'AskBeforePreview']) {
-        expect(manualChunkForPinnedSource(`/project/src/ui/automation/agentRun/creative/partner/${name}.tsx`, mode))
-          .toBe('agent-ask-draft');
-        expect(manualChunkForPinnedSource(`/project/src/ui/automation/agentRun/creative/partner/${name}Extra.tsx`, mode))
-          .toBe('agent-run');
-      }
-      expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/AskExperience.tsx', mode))
-        .toBe('agent-run');
-    }
-    expect(emittedChunkFileName('agent-ask-draft')).toBe('agent-lazy/[name]-[hash].js');
-    expect(emittedChunkFileName('agent-ask-draft-extra')).toBe('assets/[name]-[hash].js');
   });
 
   it('fetches canvas extension separately from the Ask workspace', () => {
@@ -536,17 +529,17 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(84);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');
       }
     }
     expect(manualChunkForPinnedSource('/project/src/lib/library/providerKeyStore.ts', 'standalone'))
-      .toBe('agent-run');
+      .toBe('agent-leaf');
     expect(manualChunkForPinnedSource('/project/src/lib/library/providerKeyStore.ts', 'agentic'))
-      .toBe('agent-run');
+      .toBe('agent-leaf');
     expect(manualChunkForPinnedSource('/project/src/lib/library/providerKeyStore.ts', 'hosted'))
       .toBeUndefined();
     for (const path of AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS) {
-      expect(manualChunkForPinnedSource(`/project/${path}`, 'agentic')).toBe('agent-run');
+      expect(manualChunkForPinnedSource(`/project/${path}`, 'agentic')).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');
       expect(manualChunkForPinnedSource(`/project/${path}`, 'standalone')).toBeUndefined();
       expect(manualChunkForPinnedSource(`/project/${path}`, 'hosted')).toBeUndefined();
     }
@@ -577,7 +570,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/library/creativeContinuityDbExtra.ts')).toBeUndefined();
   });
 
-  it('keeps each mode-qualified Replay pin uniquely owned', () => {
+  it('gives each Replay source one Replay pin, and one earlier pin only when a shared chunk owns it', () => {
     const replayPaths = new Set<string>([
       ...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
       ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
@@ -586,7 +579,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       const active = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[]).filter(
         (pin) => replayPaths.has(pin.path) && (!pin.modes || pin.modes.includes(mode)),
       );
-      expect(new Set(active.map((pin) => pin.path)).size).toBe(active.length);
+      const chunks = new Map<string, string[]>();
+      for (const pin of active) chunks.set(pin.path, [...chunks.get(pin.path) ?? [], pin.chunk]);
+      for (const [path, owners] of chunks) {
+        const sharedOwner = ['agent-leaf', 'agent-project', 'agent-provider'].includes(owners[0]);
+        expect(owners, `${path} in ${mode}`).toEqual(sharedOwner && owners.length === 2 ? [owners[0], 'agent-run'] : [owners[0]]);
+      }
     }
   });
 
@@ -680,7 +678,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     ];
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const path of sources) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(WORKER_SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'agent-run');
         expect(manualChunkForPinnedSource(`/project/${path.replace(/\.ts$/, 'Extra.ts')}`, mode)).toBeUndefined();
       }
     }
@@ -1032,7 +1030,7 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     const output = resolved.build?.rollupOptions?.output;
     if (!output || Array.isArray(output) || typeof output.manualChunks !== 'function') throw new Error('Missing manual chunk callback');
     const context = { getModuleInfo: () => null, getModuleIds: () => [][Symbol.iterator]() };
-    expect(output.manualChunks('/project/node_modules/libheif-js/libheif-wasm/libheif-bundle.mjs', context)).toBeUndefined();
+    expect(output.manualChunks('/project/node_modules/libheif-js/libheif-wasm/libheif.js', context)).toBeUndefined();
   });
 
   // A resolver-only test cannot prove the inline Vite closure uses it. Keep
@@ -1060,28 +1058,54 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 });
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
-  'src/automationRuntime/generalImage/generalImageServiceAvailability.ts': ['agent-run', 'agent-image-task'],
-  'src/automationRuntime/generalImage/imageRouteAvailability.ts': ['agent-run', 'agent-image-task'],
+  'src/automationRuntime/generalImage/generalImageServiceAvailability.ts': ['agent-leaf', 'agent-image-task'],
+  'src/automationRuntime/generalImage/imageRouteAvailability.ts': ['agent-leaf', 'agent-image-task'],
   'src/engine/ops/layerEffectCacheBudget.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts': ['agent-ask-draft', 'agent-run'],
+  'src/lib/automation/agent/agentExportRequest.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/agentPolicyFeedback.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/agentRunProtocol.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/agentToolSurface.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/creative/candidateDerivationDirectionsV1.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creative/candidateDerivationSeriesV1.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creative/candidateInitialDocumentV1.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creative/creativeCandidateProposal.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creative/creativeCandidateTemplate.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creative/creativeSeriesManifest.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creative/creativeSessionTypes.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creative/creativeSessionValidation.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creative/instrumentCatalogV1.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creative/instrumentCorrectionMappingV1.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/assignmentCanonical.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/assignmentProgram.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/assignmentTypes.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/assignmentValidation.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/colorTreatments.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/markRemovalRequest.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/productFramingIntent.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/projectBriefRules.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerAdapter.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerCoverage.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerLedger.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerPrompt.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerRequest.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerResponse.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/providerTypes.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creativePartner/providerValidation.ts': ['agent-provider', 'agent-run'],
   'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['segmentation-worker-math', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts': ['segmentation-worker-math', 'agent-run'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts': ['segmentation-worker-math', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/regions/subjectPhrase.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/resources/proofBufferPool.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/resources/resourceAdmission.ts': ['agent-preparation-shared', 'agent-run'],
@@ -1097,7 +1121,18 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/setFollowUpResolver.ts': ['agent-ask-set', 'agent-run'],
   'src/lib/automation/agent/creativePartner/setFramingCopy.ts': ['agent-set-pixels', 'agent-run'],
   'src/lib/automation/agent/creativePartner/setPhotoOperations.ts': ['agent-ask-set', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/spellingRepair.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/treatmentMapping.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/layer/agentAdjustmentDocumentMutation.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/layer/agentEffectDocumentMutation.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/layer/agentLayerPropertiesDocumentMutation.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/layer/agentLayerTransform.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/recipe/agentRecipeActions.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/review/agentProposalPreviewDocument.ts': ['agent-project', 'agent-run'],
   'src/lib/automation/agent/trust/agentAuthorityProfile.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/automation/agent/trust/agentExportAuthority.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/core/agentTurnWireBudget.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/core/budgets.ts': ['worker-codec-core', 'AutomationRoot'],
   'src/lib/automation/core/canonicalJson.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/automation/core/digest.ts': ['worker-codec-core', 'editor-core'],
@@ -1160,7 +1195,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/diagnosticRasterDigest.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/diagnosticRasterProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/diagnosticRasterTypes.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/discovery.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/discovery.ts': ['agent-leaf', 'agent-image-task'],
   'src/lib/automation/generalImage/editScope.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/errors.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/featureCapabilities.ts': ['project-method-contracts', 'agent-image-task'],
@@ -1185,14 +1220,14 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/layerProgramCopy.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/localCriticProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/localCriticTypes.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/localFrameRequest.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/localFrameRequest.ts': ['agent-leaf', 'agent-image-task'],
   'src/lib/automation/generalImage/localFrameSubject.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/localRepairInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/localRepairInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/logoPlacement.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/logoPlacementCopy.ts': ['agent-run-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/markCollarRepair.ts': ['agent-pixel-math', 'agent-image-task'],
-  'src/lib/automation/generalImage/markedSpotHeal.ts': ['agent-ask-draft', 'agent-image-task'],
+  'src/lib/automation/generalImage/markedSpotHeal.ts': ['agent-leaf', 'agent-image-task'],
   'src/lib/automation/generalImage/markedSpotHealContract.ts': ['AutomationRoot', 'agent-image-task'],
   'src/lib/automation/generalImage/matteEdge.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/matteExpr.ts': ['agent-pixel-math', 'agent-image-task'],
@@ -1237,7 +1272,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodUnavailable.ts': ['project-method-engine', 'agent-image-task'],
   'src/lib/automation/generalImage/methodVersionModel.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/modelRouting.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/money.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/money.ts': ['agent-leaf', 'agent-image-task'],
   'src/lib/automation/generalImage/nativeAdjustmentStepProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/nativeAdjustmentStepTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/nativeMarkGrounding.ts': ['agent-image-kernels', 'agent-image-task'],
@@ -1307,6 +1342,11 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/workingInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/workingInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/guards.ts': ['worker-codec-core', 'AutomationRoot'],
+  'src/lib/automation/provider/agentBrowserProviderTurn.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/provider/boundedJsonResponse.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/provider/geminiNodeTransport.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/provider/hostedAgentTurnLimits.ts': ['agent-provider', 'agent-run'],
+  'src/lib/automation/provider/openaiNodeTransport.ts': ['agent-provider', 'agent-run'],
   'src/lib/document/documentTabs.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/export/pngSizePack/admission.ts': ['codec-worker-pack', 'image-size-pack'],
   'src/lib/export/pngSizePack/baselineJpeg.ts': ['codec-worker-pack', 'image-size-pack'],
@@ -1378,16 +1418,15 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/model/Layer.ts': ['worker-codec-core', 'editor-core'],
   'src/model/LutAsset.ts': ['worker-codec-core', 'editor-core'],
   'src/model/Selection.ts': ['worker-codec-core', 'editor-core'],
-  'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-draft', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx': ['ask-set-compare', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx': ['project-methods', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/activity/askStatusCopy.ts': ['agent-run-contracts', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts': ['segmentation-worker-math', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts': ['canvas-extension', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/askCopy.ts': ['agent-leaf', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetCompare.ts': ['ask-set-compare', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProgress.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts': ['agent-run-contracts', 'agent-run'],
@@ -1458,7 +1497,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx': ['agent-ask-draft', 'agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/LocalImageReview.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionAllowance.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionBlobImage.tsx': ['agent-image-task', 'agent-run'],
@@ -1516,17 +1555,17 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageAreaPreview.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageAsset.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCollectionHandoff.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCollectionIndividualCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCollectionLearningCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCollectionRevisionCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCompareCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageConnection.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/generalImageConnection.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageConnection.worker.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageConnectionProbe.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCopy.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/generalImageCopy.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageDiagnostic.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageDraftSettle.ts': ['agent-image-task', 'agent-run'],
@@ -1541,7 +1580,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageMethodLocalizationCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageMethodsCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageMethodsSelection.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageMoney.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/generalImageMoney.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePaidDisclosure.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePartialMask.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePartialProgress.ts': ['agent-image-task', 'agent-run'],
@@ -1554,7 +1593,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageResultPlacement.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageStatus.worker.ts': ['agent-image-task', 'agent-run'],
@@ -1579,11 +1618,13 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
   'src/ui/canvas/agent/partner/askPreparation.worker.ts': ['askPreparation.worker', 'agent-run'],
+  'src/ui/canvas/agent/partner/askPreparationWorkerClient.ts': ['agent-leaf', 'agent-run'],
   'src/ui/canvas/agent/partner/askPreparationWorkerProtocol.ts': ['agent-preparation-shared', 'agent-run'],
   'src/ui/canvas/agent/partner/askSetFraming.ts': ['agent-set-pixels', 'agent-run'],
   'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/canvas/agent/partner/askSetWorkerOps.ts': ['agent-set-pixels', 'agent-run'],
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
+  'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts': ['agent-leaf', 'agent-run'],
   'src/ui/dialogs/ColorRangeDialog.tsx': ['native-selection', 'color-range-dialog'],
   'src/ui/dialogs/ColorRangeDialogHost.tsx': ['native-selection', 'color-range-dialog'],
   'src/ui/dialogs/colorRangeSelection.ts': ['native-selection', 'color-range-dialog'],
@@ -1857,7 +1898,8 @@ describe('the ordered source-pin collision contract', () => {
     expect(collisions).toEqual(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS);
 
     for (const [path, [winner]] of Object.entries(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS)) {
-      expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe(winner);
+      const mode = AGENTIC_PROVIDER_SOURCES.includes(path) ? 'agentic' : 'standalone';
+      expect(manualChunkForPinnedSource(`/repo/${path}`, mode), path).toBe(winner);
     }
   });
 
@@ -1920,13 +1962,23 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/provider/creativeBrowserProviderAdmission.ts',
   'src/lib/automation/provider/creativeBrowserProviderTurn.ts',
   'src/lib/automation/provider/creativePartnerBrowserTurn.ts',
-  // The creative-partner provider stage that turn runs (standalone and agentic; w-bundlereds2 agent-run eviction).
+  'src/lib/automation/provider/agentBrowserProviderTurn.ts',
+  'src/lib/automation/provider/boundedJsonResponse.ts',
+  'src/lib/automation/provider/hostedAgentTurnLimits.ts',
+  // The creative-partner provider stage that turn runs.
   'src/lib/automation/agent/creativePartner/providerAdapter.ts',
   'src/lib/automation/agent/creativePartner/providerCoverage.ts',
   'src/lib/automation/agent/creativePartner/providerLedger.ts',
+  'src/lib/automation/agent/creativePartner/providerPrompt.ts',
   'src/lib/automation/agent/creativePartner/providerRequest.ts',
   'src/lib/automation/agent/creativePartner/providerResponse.ts',
   'src/lib/automation/agent/creativePartner/providerValidation.ts',
+];
+
+/** The Node transports the agentic artifact alone contains. */
+const AGENTIC_PROVIDER_SOURCES: readonly string[] = [
+  'src/lib/automation/provider/geminiNodeTransport.ts',
+  'src/lib/automation/provider/openaiNodeTransport.ts',
 ];
 
 /**
@@ -1956,10 +2008,13 @@ describe('the recipe runner and provider pins resolve to their roots, in order',
       expect(`${path} -> ${String(manualChunkForPinnedSource(`/${path}`))}`)
         .toBe(`${path} -> agent-provider`);
     }
+    for (const path of AGENTIC_PROVIDER_SOURCES) {
+      expect(manualChunkForPinnedSource(`/${path}`, 'agentic'), path).toBe('agent-provider');
+    }
   });
 
   it('keeps Creative Partner assignments optional and series in its project family', () => {
-    expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/assignmentValidation.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/assignmentValidation.ts')).toBe('agent-leaf');
     expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/automationRuntime/creativePartner/assignmentCoordinator.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts')).toBe('agent-run');
@@ -1991,7 +2046,7 @@ describe('the recipe runner and provider pins resolve to their roots, in order',
       .map((pin, index) => (pin.chunk === 'project-automation' || pin.chunk === 'agent-provider' ? index : -1))
       .filter((index) => index >= 0);
     expect(evictionIndexes).toHaveLength(
-      PROJECT_AUTOMATION_SOURCES.length + AGENT_PROVIDER_SOURCES.length,
+      PROJECT_AUTOMATION_SOURCES.length + AGENT_PROVIDER_SOURCES.length + AGENTIC_PROVIDER_SOURCES.length,
     );
     const firstPrefixIndex = MANUAL_CHUNK_SOURCE_PINS.findIndex((pin) => pin.match === 'prefix');
     expect(firstPrefixIndex).toBeGreaterThan(-1);
@@ -2238,10 +2293,20 @@ function runtimeImports(path: string): string[] {
     if (named !== undefined && named.split(',').map(part => part.trim()).filter(Boolean).every(part => part.startsWith('type '))) continue;
     specifiers.push(match[3]!);
   }
+  return resolveSourceImports(path, specifiers);
+}
+
+/** Modules `path` loads with `import('…')`; `import('…').Type` and `typeof import('…')` are types, not loads. */
+function dynamicImports(path: string): string[] {
+  const source = readFileSync(resolve(process.cwd(), path), 'utf8').replace(/^\s*(?:\/\/|\*).*$/gmu, '');
+  return resolveSourceImports(path, [...source.matchAll(/(?<!typeof )\bimport\('([^'?]+)'\)(?!\.[A-Z])/gu)].map(match => match[1]!));
+}
+
+function resolveSourceImports(path: string, specifiers: readonly string[]): string[] {
   return specifiers.flatMap(specifier => {
     const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
-    if (base === undefined) return [];
+    if (base === undefined || specifier.includes('?')) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
       try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
     }
@@ -2347,21 +2412,12 @@ describe('w-bundlereds2 budget placements', () => {
     expect(leaks).toEqual([]);
   });
 
-  it('keeps the provider-stage modules that read agent-run constants at load in agent-run', () => {
-    // w-fixchunkeval: both read an assignmentValidation.ts constant at module evaluation (a Set of refusals, a
-    // field-range table); in agent-provider that read ran in TDZ on every cold agent-run load.
-    for (const path of ['providerPrompt.ts', 'providerStageComposition.ts']) {
-      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-        expect(manualChunkForPinnedSource(`/repo/src/lib/automation/agent/creativePartner/${path}`, mode), `${path} in ${mode}`).toBe('agent-run');
+  it('keeps the creative-partner provider stage in the provider seat, and its composition with Ask', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const path of AGENT_PROVIDER_SOURCES.filter(entry => entry.includes('/agent/creativePartner/provider'))) {
+        expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe('agent-provider');
       }
-    }
-  });
-
-  it('moves the creative-partner provider stage out of agent-run outside hosted builds', () => {
-    for (const path of AGENT_PROVIDER_SOURCES.filter(entry => entry.includes('/agent/creativePartner/provider'))) {
-      expect(manualChunkForPinnedSource(`/repo/${path}`, 'standalone'), path).toBe('agent-provider');
-      expect(manualChunkForPinnedSource(`/repo/${path}`, 'agentic'), path).toBe('agent-provider');
-      expect(manualChunkForPinnedSource(`/repo/${path}`, 'hosted'), path).toBe('agent-run');
+      expect(manualChunkForPinnedSource('/repo/src/lib/automation/agent/creativePartner/providerStageComposition.ts', mode)).toBe('agent-run');
     }
   });
 
@@ -2439,71 +2495,78 @@ describe('the batch-export-review load closure', () => {
 });
 
 /**
- * w-fixchunkeval (2026-12-11): agent-run statically imports agent-provider, so on a cold agent-run load the browser
- * evaluates agent-provider FIRST. Any agent-run binding an agent-provider module reads while it loads (outside a
- * function body) is then in TDZ: w-bundlereds2 moved providerStageComposition.ts (`new Set(CREATIVE_ASSIGNMENT_
- * REFUSALS_V1)`) and providerPrompt.ts (`Object.entries(CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1)`) here and every
- * agent chunk failed the full check-chunk-evaluation.ts ("Cannot access 'C' before initialization"), which the
- * static --whole-manifest scan cannot see. Reads inside functions are fine: they run after both chunks evaluated.
+ * A person can open Ask, lose the connection (or have a deploy replace the files), and still expect Keep to work. On
+ * 2026-12-15 the Keep code sat in its own chunk that only Keep fetched: Keep was refused and never recovered.
  */
-function loadTimeReadsOf(path: string, isBackEdge: (dependency: string) => boolean): { imports: number; reads: string[] } {
-  const text = readFileSync(resolve(process.cwd(), path), 'utf8');
-  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-  const resolveSpecifier = (specifier: string): string | undefined => {
-    const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
-      : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
-    if (base === undefined) return undefined;
-    for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
-      try { readFileSync(candidate); return relative(process.cwd(), candidate); } catch { /* next */ }
-    }
-    return undefined;
-  };
-  const backEdgeNames = new Set<string>();
-  for (const statement of file.statements) {
-    if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
-    const dependency = resolveSpecifier((statement.moduleSpecifier as ts.StringLiteral).text);
-    if (dependency === undefined || !isBackEdge(dependency)) continue;
-    const clause = statement.importClause;
-    if (clause?.name) backEdgeNames.add(clause.name.text);
-    const bindings = clause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings)) backEdgeNames.add(bindings.name.text);
-    if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) if (!element.isTypeOnly) backEdgeNames.add(element.name.text);
-  }
-  const reads: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isFunctionLike(node) && !ts.isClassStaticBlockDeclaration(node)) return;
-    if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
-    if (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
-    if (ts.isIdentifier(node) && backEdgeNames.has(node.text)) {
-      const parent = node.parent;
-      const isName = (ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isPropertyAssignment(parent) && parent.name === node)
-        || ts.isExportSpecifier(parent) || ts.isImportSpecifier(parent);
-      if (!isName) reads.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.text}`);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return { imports: backEdgeNames.size, reads };
-}
+describe('opening Ask loads everything Keep needs', () => {
+  const KEEP_ENTRIES = {
+    'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts': ['src/ui/canvas/agent/creativePartnerKeepCommits.ts', 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts'],
+    'src/ui/automation/agentRun/creative/partner/AskExperience.tsx': ['src/ui/automation/agentRun/creative/partner/AskStrength.tsx'],
+  } as const;
 
-describe('the agent-provider load-time reads', () => {
-  it('reads no agent-run binding while agent-provider evaluates', () => {
-    for (const mode of ['standalone', 'agentic'] as const) {
-      const providerSources = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
-        .filter(pin => pin.chunk === 'agent-provider' && pin.match === 'exact' && (pin.modes === undefined || pin.modes.includes(mode)))
-        .map(pin => pin.path);
-      expect(providerSources.length).toBeGreaterThanOrEqual(AGENT_PROVIDER_SOURCES.length);
-      let backEdgeImports = 0;
-      const reads = providerSources.flatMap(path => {
-        const result = loadTimeReadsOf(path, dependency => manualChunkForPinnedSource(`/repo/${dependency}`, mode) === 'agent-run');
-        backEdgeImports += result.imports;
-        return result.reads.map(read => `${mode}: ${read}`);
-      });
-      // Rule 12: the scan reaches real agent-provider -> agent-run imports (the provider stage reads assignment
-      // validation inside its functions), so an empty list is evidence, not a scan that matched nothing.
-      expect(backEdgeImports, mode).toBeGreaterThan(0);
-      expect(reads).toEqual([]);
+  it.each(['standalone', 'hosted', 'agentic'] as const)('in the %s build', mode => {
+    const chunkOf = (path: string) => manualChunkForPinnedSource(`/repo/${path}`, mode);
+    // What an open Ask has: every chunk its own chunk reaches through static imports.
+    const loaded = new Set<string | undefined>(['agent-run']);
+    const files = sourceFiles(resolve(process.cwd(), 'src'));
+    const seen = new Set(files.filter(path => chunkOf(path) === 'agent-run'));
+    for (const path of seen) {
+      loaded.add(chunkOf(path));
+      for (const dependency of runtimeImports(path)) seen.add(dependency);
     }
+
+    const keep = new Map<string, string>();
+    for (const [entry, modules] of Object.entries(KEEP_ENTRIES)) {
+      for (const module of modules) {
+        expect(dynamicImports(entry), entry).toContain(module);
+        keep.set(module, entry);
+      }
+    }
+    // Keep's own modules count with what they import on demand; the modules those share with Ask, with their static imports.
+    const own = new Set(keep.keys());
+    for (const [path] of keep) {
+      const onDemand = own.has(path) ? dynamicImports(path) : [];
+      for (const dependency of onDemand) own.add(dependency);
+      for (const dependency of [...runtimeImports(path), ...onDemand]) if (!keep.has(dependency)) keep.set(dependency, path);
+    }
+    expect(keep.has('src/ui/canvas/agent/creativePartnerKeptProof.ts')).toBe(true);
+    expect(keep.has('src/lib/automation/agent/creative/creativePartnerNativeKeep.ts')).toBe(true);
+    const missing = [...keep].filter(([path]) => !loaded.has(chunkOf(path))
+      && !emittedChunkFileName(chunkOf(path)!).startsWith('assets/'))
+      .map(([path, from]) => `${from} -> ${path} (${chunkOf(path)!})`);
+    expect(missing).toEqual([]);
+  });
+});
+
+/**
+ * Ask's workspace (`agent-run`) statically imports these chunks. An import back into Ask closes a cycle: the browser
+ * then evaluates the shared chunk first, so a constant it reads while loading is still uninitialised (2026-12-11), and
+ * every surface that wants one small helper downloads all of Ask (the 2026-12-13 budget failure).
+ */
+describe('the chunks Ask imports do not import Ask back', () => {
+  // No shipped module imports these two, so no build contains them; if one returns, `--whole-manifest` reports its cycle.
+  const UNSHIPPED = ['src/lib/automation/provider/creativeBrowserProviderAdmission.ts', 'src/lib/automation/provider/creativeBrowserProviderTurn.ts'];
+
+  it.each(['standalone', 'hosted', 'agentic'] as const)('in the %s build', mode => {
+    const chunkOf = (path: string) => manualChunkForPinnedSource(`/repo/${path}`, mode);
+    const files = sourceFiles(resolve(process.cwd(), 'src'));
+    for (const [chunk, banned] of [
+      ['agent-leaf', ['agent-run', 'agent-provider', 'agent-project']],
+      ['agent-provider', ['agent-run', 'agent-project']],
+      ['agent-project', ['agent-run']],
+    ] as const) {
+      const sources = files.filter(path => chunkOf(path) === chunk && !UNSHIPPED.includes(path));
+      expect(sources.length, chunk).toBeGreaterThan(10);
+      const backEdges = sources.flatMap(path => runtimeImports(path)
+        .filter(dependency => (banned as readonly (string | undefined)[]).includes(chunkOf(dependency)))
+        .map(dependency => `${path} -> ${dependency}`));
+      expect(backEdges, chunk).toEqual([]);
+    }
+  });
+
+  it('routes the shared leaf chunk to the Agent first-use root', () => {
+    expect(emittedChunkFileName('agent-leaf')).toBe('agent-lazy/[name]-[hash].js');
+    expect(emittedChunkFileName('agent-leaf-extra')).toBe('assets/[name]-[hash].js');
   });
 });
 

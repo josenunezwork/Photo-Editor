@@ -60,8 +60,9 @@ import {
 } from '@/lib/library/libraryDb';
 import type { ProjectDocumentVersionNextV1 } from '@/lib/library/libraryVersionActions';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
+import { sameChangeValue, undoneProject, type ProjectChange, type ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
-import { markedProject, unmarkedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
+import { markedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
 import type {
   LibraryDocumentRef,
@@ -75,6 +76,7 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from '@/lib/library/types';
+import { recordProjectChange } from './projectChangeOrder';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -402,13 +404,13 @@ interface LibraryState {
    * Sets (or, with `null`, clears) a document ref's Lightroom star rating (an
    * integer 1–5), bumps `updatedAt`, and persists. Returns the native result
    * after cache publication; missing refs report no-op and missing projects report missing.
-   * `receipt` is set only when the stored rating really changed; `undoDocumentsMark` restores it.
+   * `receipt` is set only when the stored rating really changed; it is recorded for `undoProjectChange`.
    */
   setDocumentRating: (projectId: string, refId: string, rating: number | null) => Promise<SingleMarkResult>;
   /**
    * Sets (or, with `null`, clears) a document ref's cull flag (`pick`/`reject`),
    * bumps `updatedAt`, and persists. Returns the native result after cache publication,
-   * with a `receipt` only when the stored flag really changed; `undoDocumentsMark` restores it.
+   * with a `receipt` only when the stored flag really changed; it is recorded for `undoProjectChange`.
    */
   setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<SingleMarkResult>;
   /** Remembers (or, with `null`, clears) a photo's manual product-family assignment on this device. */
@@ -416,25 +418,26 @@ interface LibraryState {
     projectId: string,
     refId: string,
     productFamily: LibraryProductFamilyOverride | null,
-  ) => Promise<ProjectMutationResult>;
+  ) => Promise<ProductFamilyResult>;
   /**
    * Remembers (or, with `null`, clears) manual product-family assignments for one
    * or more photos in one all-or-nothing project write. If any listed photo is
-   * absent from the project, nothing is written and `no-op` is returned.
+   * absent from the project, nothing is written and `no-op` is returned. The
+   * receipt is recorded for `undoProjectChange`.
    */
   setDocumentsProductFamily: (
     projectId: string,
     updates: readonly DocumentProductFamilyUpdate[],
-  ) => Promise<ProjectMutationResult>;
+  ) => Promise<ProductFamilyResult>;
   /**
    * Rates or flags many photos in one transaction and one project write.
-   * The receipt lists each photo that changed with its earlier value, for Undo;
+   * The receipt lists each photo that changed with its earlier value, and is recorded for Undo;
    * it is `null` when nothing changed or the project is gone.
    */
   setDocumentsMark: (projectId: string, refIds: readonly string[], mark: ReviewMark) =>
     Promise<{ result: ProjectMutationResult; receipt: ReviewMarkReceipt | null }>;
-  /** Puts back a batched mark's earlier values in one write, leaving photos marked again since untouched. */
-  undoDocumentsMark: (receipt: ReviewMarkReceipt) => Promise<ProjectMutationResult>;
+  /** Puts back one recorded change in one write, leaving photos that hold a newer value alone. The caller retires the change. */
+  undoProjectChange: (change: ProjectChange) => Promise<ProjectChangeUndo>;
   /**
    * Records a new saved version of a snapshot-backed document. The CALLER first
    * persists the new head snapshot via `saveProjectDocumentSnapshotDetailed`
@@ -705,7 +708,10 @@ function mutateProjectDocument(
  */
 export type SingleMarkResult = ProjectMutationResult & { receipt?: ReviewMarkReceipt | null };
 
-/** The one-photo receipt `undoDocumentsMark` restores; `before` is read from the write's own preimage. */
+/** A grouping write, plus its Undo receipt when a stored grouping really changed. Optional for the same reason. */
+export type ProductFamilyResult = ProjectMutationResult & { receipt?: ProjectChange | null };
+
+/** The one-photo receipt `undoProjectChange` restores; `before` is read from the write's own preimage. */
 function singleMarkReceipt(
   projectId: string,
   refId: string,
@@ -1158,7 +1164,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return updated;
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    return { ...result, receipt: singleMarkReceipt(projectId, refId, result, 'rating', before, rating) };
+    const receipt = singleMarkReceipt(projectId, refId, result, 'rating', before, rating);
+    recordProjectChange(receipt);
+    return { ...result, receipt };
   },
 
   setDocumentFlag: async (projectId, refId, flag) => {
@@ -1171,7 +1179,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return updated;
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    return { ...result, receipt: singleMarkReceipt(projectId, refId, result, 'flag', before, flag) };
+    const receipt = singleMarkReceipt(projectId, refId, result, 'flag', before, flag);
+    recordProjectChange(receipt);
+    return { ...result, receipt };
   },
 
   setDocumentProductFamily: async (projectId, refId, productFamily) =>
@@ -1202,16 +1212,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       );
     }
     const now = Date.now();
+    let changes: ProjectChange['changes'] = [];
     const result = await mutateProject(projectId, (project) => {
-      if (snapshots.size === 0) {
-        return null;
-      }
-      const existingIds = new Set(project.documents.map((document) => document.id));
-      for (const targetId of snapshots.keys()) {
-        if (!existingIds.has(targetId)) {
-          return null;
-        }
-      }
+      const current = new Map(project.documents.map((document) => [document.id, document.productFamily ?? null]));
+      if (snapshots.size === 0 || [...snapshots.keys()].some((id) => !current.has(id))) return null;
+      changes = [...snapshots].map(([id, after]) => ({ id, before: current.get(id) ?? null, after }))
+        .filter(({ before, after }) => !sameChangeValue(before, after));
       return {
         ...project,
         updatedAt: bumpedUpdatedAt(project, now),
@@ -1231,7 +1237,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       };
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
-    return result;
+    const receipt: ProjectChange | null = result.status === 'changed' && changes.length > 0
+      ? { projectId, createdAt: result.project.createdAt, field: 'productFamily', changes } : null;
+    recordProjectChange(receipt);
+    return { ...result, receipt };
   },
 
   setDocumentsMark: async (projectId, refIds, mark) => {
@@ -1242,13 +1251,20 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return marked?.project ?? null;
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
-    return { result, receipt: result.status === 'changed' ? receipt : null };
+    if (result.status !== 'changed') return { result, receipt: null };
+    recordProjectChange(receipt);
+    return { result, receipt };
   },
 
-  undoDocumentsMark: async (receipt) => {
-    const result = await mutateProject(receipt.projectId, (project) => unmarkedProject(project, receipt, Date.now()));
-    set((state) => ({ projects: applyProjectMutation(state.projects, receipt.projectId, result, true) }));
-    return result;
+  undoProjectChange: async (change) => {
+    let outcome: ProjectChangeUndo = { status: 'gone', restored: 0, changedSince: 0, missing: 0 };
+    const result = await mutateProject(change.projectId, (project) => {
+      const undone = undoneProject(project, change, Date.now());
+      outcome = undone.outcome;
+      return undone.project;
+    });
+    set((state) => ({ projects: applyProjectMutation(state.projects, change.projectId, result, true) }));
+    return outcome;
   },
 
   pushDocumentVersion: async (projectId, refId, next, options) => {

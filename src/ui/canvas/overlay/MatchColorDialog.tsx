@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { ArrowRight, Palette } from 'lucide-react';
+
 import { buildLutEffect } from '@/lib/layer/lutEffect';
 import { createMatchColorCube, type ColorImage } from '@/lib/matchColor';
 import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
@@ -9,6 +11,7 @@ import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
 import { Dialog, Select, Slider } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 const KEEP_REASON_ID = 'match-color-keep-reason';
 /** Radix items cannot carry an empty value, so the unchosen state is a disabled sentinel option. */
@@ -22,16 +25,77 @@ interface Props {
   close: () => void;
 }
 
+interface LoadedMatch {
+  reference: MatchColorReference;
+  asset: LutAsset;
+  targetSwatches: readonly string[];
+  referenceSwatches: readonly string[];
+}
+
+function toHexByte(value: number): string {
+  return Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0');
+}
+
+/**
+ * Extracts three tonal RGB swatches (shadows, midtones, highlights) directly from
+ * the in-memory RGBA sample already returned by `sample(...)` — no extra reads or workers.
+ */
+function extractColorSwatches(image: ColorImage | null | undefined): readonly string[] {
+  if (!image || !image.data || !(image.width > 0) || !(image.height > 0) || image.data.length < 4) return [];
+  const totalPixels = Math.min(image.width * image.height, Math.floor(image.data.length / 4));
+  if (totalPixels < 1) return [];
+  const step = Math.max(1, Math.floor(totalPixels / 1024));
+  const visible: { r: number; g: number; b: number; luma: number }[] = [];
+  for (let i = 0; i < totalPixels; i += step) {
+    const offset = i * 4;
+    const alpha = image.data[offset + 3] ?? 0;
+    if (alpha < 16) continue;
+    const r = image.data[offset] ?? 0;
+    const g = image.data[offset + 1] ?? 0;
+    const b = image.data[offset + 2] ?? 0;
+    visible.push({ r, g, b, luma: 0.2126 * r + 0.7152 * g + 0.0722 * b });
+  }
+  if (visible.length === 0) return [];
+  visible.sort((a, b) => a.luma - b.luma);
+  const bucketCount = Math.min(3, visible.length);
+  const swatches: string[] = [];
+  for (let bucket = 0; bucket < bucketCount; bucket += 1) {
+    const start = Math.floor((bucket * visible.length) / bucketCount);
+    const end = Math.max(start + 1, Math.floor(((bucket + 1) * visible.length) / bucketCount));
+    let sr = 0;
+    let sg = 0;
+    let sb = 0;
+    const count = end - start;
+    for (let i = start; i < end; i += 1) {
+      sr += visible[i].r;
+      sg += visible[i].g;
+      sb += visible[i].b;
+    }
+    swatches.push(`#${toHexByte(sr / count)}${toHexByte(sg / count)}${toHexByte(sb / count)}`);
+  }
+  return swatches;
+}
+
+function buildSubtitle(review: MatchColorReview): string {
+  const sourceName = review.source?.name?.trim();
+  const targetName = review.target?.name?.trim();
+  if (sourceName && targetName && sourceName !== targetName) return `${sourceName} · ${targetName}`;
+  return sourceName || targetName || 'Match tone to another layer or open photo';
+}
+
 export function MatchColorDialog({ review, sample, preview, keep, close }: Props) {
-  const [sourceKey, setSourceKey] = useState('');
+  const [sourceKey, setSourceKey] = useState(() => (
+    review.references.length === 1 ? review.references[0]?.key ?? '' : ''
+  ));
   const [strength, setStrength] = useState(100);
-  const [loaded, setLoaded] = useState<{ reference: MatchColorReference; asset: LutAsset } | null>(null);
+  const [loaded, setLoaded] = useState<LoadedMatch | null>(null);
   const [shown, setShown] = useState<{ asset: LutAsset; strength: number } | null>(null);
   const [feedback, setFeedback] = useState('');
   const referenceInput = useRef<HTMLButtonElement>(null);
   const [ownerToken] = useState(() => createId('match-color-review'));
   const selected = review.references.find(reference => reference.key === sourceKey);
-  const asset = selected && selected === loaded?.reference ? loaded.asset : null;
+  const activeLoaded = selected && selected === loaded?.reference ? loaded : null;
+  const asset = activeLoaded?.asset ?? null;
 
   useEffect(() => {
     if (!selected) return;
@@ -47,10 +111,15 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
           return;
         }
         const cube = createMatchColorCube(samples.target, samples.reference, COPY.assetTitle(selected.name));
-        const asset = await createLutAsset(createId('match-lut'), cube);
+        const nextAsset = await createLutAsset(createId('match-lut'), cube);
         if (abort.signal.aborted) return;
         setFeedback('');
-        setLoaded({ reference: selected, asset });
+        setLoaded({
+          reference: selected,
+          asset: nextAsset,
+          targetSwatches: extractColorSwatches(samples.target),
+          referenceSwatches: extractColorSwatches(samples.reference),
+        });
       } catch {
         if (!abort.signal.aborted) setFeedback(COPY.unavailable);
       }
@@ -99,6 +168,10 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
   const canKeep = Boolean(selected && asset && asset === shown?.asset && strength === shown.strength && strength > 0);
   const keepReason = feedback || canKeep ? '' : !selected ? COPY.keepNeedsReference : strength === 0 ? COPY.keepZeroStrength : '';
   const statusText = feedback || keepReason;
+  const isErrorFeedback = feedback === COPY.unavailable || feedback === COPY.changed;
+  const hasSwatches = Boolean(activeLoaded && activeLoaded.targetSwatches.length > 0 && activeLoaded.referenceSwatches.length > 0);
+  const targetLabel = review.source?.name?.trim() || review.target?.name?.trim() || 'This photo';
+
   function keepMatch() {
     if (!selected || !asset || !canKeep) return;
     if (keep(review, selected, asset, strength / 100)) close();
@@ -108,11 +181,14 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
   return (
     <Dialog
       open
+      icon={Palette}
+      tone="tool"
       title={COPY.title}
+      subtitle={buildSubtitle(review)}
       initialFocusRef={referenceInput}
       overlayClassName="!bg-transparent"
-      surfaceWidthClass="w-[min(376px,calc(100vw-24px))]"
-      surfaceStyle={{ left: 'max(50%, calc(100% - 200px))' }}
+      surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
+      surfaceStyle={{ left: 'max(50%, calc(100% - 216px))' }}
       onOpenChange={open => { if (!open) close(); }}
       footer={
         <>
@@ -122,10 +198,55 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
       }
     >
       <div className="space-y-4 text-[12px] text-primary">
-        <div className="flex flex-col gap-1.5">
-          <span>{COPY.reference}</span>
+        {selected && (hasSwatches || feedback === COPY.reading) && (
+          <div
+            className="flex flex-col gap-2 rounded-floating bg-control-fill p-3 shadow-[inset_0_0_0_1px_var(--hairline)]"
+            data-match-color-swatch={hasSwatches ? 'ready' : 'loading'}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className={DIALOG_SECTION_LABEL_CLASS}>Color palette</span>
+              <span className="text-[11px] font-medium tabular-nums text-secondary">{strength}% match</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div
+                  aria-hidden="true"
+                  className={
+                    'flex h-7 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]' +
+                    (hasSwatches ? '' : ' animate-pulse bg-control-fill-hover')
+                  }
+                  data-match-swatch-group="target"
+                >
+                  {activeLoaded?.targetSwatches.map((hex, index) => (
+                    <span className="flex-1" data-swatch-color={hex} key={`${hex}-${index.toString()}`} style={{ backgroundColor: hex }} />
+                  ))}
+                </div>
+                <span className="truncate text-[11px] leading-4 text-secondary">{targetLabel}</span>
+              </div>
+              <ArrowRight aria-hidden="true" className="-mt-4 h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={2} />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div
+                  aria-hidden="true"
+                  className={
+                    'flex h-7 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]' +
+                    (hasSwatches ? '' : ' animate-pulse bg-control-fill-hover')
+                  }
+                  data-match-swatch-group="reference"
+                >
+                  {activeLoaded?.referenceSwatches.map((hex, index) => (
+                    <span className="flex-1" data-swatch-color={hex} key={`${hex}-${index.toString()}`} style={{ backgroundColor: hex }} />
+                  ))}
+                </div>
+                <span className="truncate text-[11px] font-medium leading-4 text-primary">{selected.name}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2">
+          <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.reference}</span>
           <Select
-            className="w-full"
+            className="h-8 w-full text-[13px]"
             groups={(['tab', 'layer'] as const)
               .map(kind => ({
                 label: kind === 'tab' ? COPY.tabs : COPY.layers,
@@ -143,8 +264,12 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
             value={sourceKey || CHOOSE_VALUE}
           />
         </div>
-        <div className="flex flex-col gap-1.5">
-          <span className="flex justify-between">{COPY.strength}<span aria-hidden="true">{strength}%</span></span>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.strength}</span>
+            <span aria-hidden="true" className="text-[12px] font-medium tabular-nums text-primary">{strength}%</span>
+          </div>
           <Slider
             disabled={!asset}
             label={COPY.strength}
@@ -155,11 +280,30 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
               setShown(null);
               setFeedback('');
             }}
+            onThumbDoubleClick={() => {
+              if (strength === 100) return;
+              setStrength(100);
+              setShown(null);
+              setFeedback('');
+            }}
             value={strength}
             valueText={`${strength}%`}
           />
         </div>
-        {statusText && <p id={feedback ? undefined : KEEP_REASON_ID} role="status" className="text-secondary">{statusText}</p>}
+
+        {statusText && (
+          <p
+            id={feedback ? undefined : KEEP_REASON_ID}
+            role="status"
+            className={
+              isErrorFeedback
+                ? 'rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary'
+                : 'text-[12px] leading-4 text-secondary'
+            }
+          >
+            {statusText}
+          </p>
+        )}
       </div>
     </Dialog>
   );

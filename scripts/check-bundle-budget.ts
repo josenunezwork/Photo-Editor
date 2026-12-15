@@ -203,6 +203,11 @@ export interface LazyWasmModule {
   readonly sha256: string;
   readonly rawBudgetBytes: number;
   readonly gzipBudgetBytes: number;
+  /**
+   * ADR 0011 amendment (2026-12-15): a third-party codec used as published, with no JavaScript reference path, named
+   * in the ADR. Its own budget replaces the per-module ceilings and the shared cap, and it ships exactly once.
+   */
+  readonly reviewedCodec?: true;
 }
 /** Ceiling for any single feature module; an entry's own budget may be tighter, never looser. */
 export const LAZY_WASM_MODULE_MAX_RAW_BYTES = 512 * KB;
@@ -233,6 +238,16 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     sha256: 'd78521c684a19c9f0279e43a4c5a79e3309af255eecdcfee5f66fa6d4819c6e5',
     rawBudgetBytes: 80 * KB,
     gzipBudgetBytes: 32 * KB,
+  },
+  {
+    // libheif 1.23.5 (LGPL-3.0), unmodified from the `libheif-js` package: 1,463,506 B raw / ~484 kB gzip. Fetched when
+    // the first HEIC opens. It was base64 inside a precached JavaScript file, where this gate could not see it.
+    feature: 'heic-decode',
+    sourcePath: 'node_modules/libheif-js/libheif-wasm/libheif.wasm',
+    sha256: '184d3d20f8323877f13e9f5254f9c6a0ce272c9a3a2f823b0b2bcd2ee9f73f80',
+    rawBudgetBytes: 1_500 * KB,
+    gzipBudgetBytes: 500 * KB,
+    reviewedCodec: true,
   },
 ];
 
@@ -582,6 +597,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'radix-lazy',
   'raw-wasm',
   'litert-wasm',
+  'heic-lazy',
   'agent-lazy',
   'lut-lazy',
   'provenance-lazy',
@@ -806,6 +822,8 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'project-method-lazy/',
   'canvas-extension-lazy/',
   'agent-provider-lazy/',
+  // The HEIC decoder's loader and `libheif.wasm` (ADR 0011, 2026-12-15).
+  'heic-lazy/',
   // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback, which no offline path needs.
   'menu-rare-lazy/',
   // Everything Vite's SEPARATE worker build emits, reserved 2026-09-11 ahead
@@ -946,6 +964,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'project-method-lazy',
   'canvas-extension-lazy',
   'agent-provider-lazy',
+  'heic-lazy',
   'menu-rare-lazy',
   // Vite's separate worker build (see PRECACHE_ON_DEMAND_PATH_SEGMENTS above).
   // Reserved empty: no worker ships yet. Charged here rather than to the Agent
@@ -1427,7 +1446,8 @@ export interface LazyWasmContext {
 
 /**
  * ADR 0011 (2026-12-11) feature-module rule. Every hashed `.wasm` asset must be a listed module (digest + stem), within
- * its own budget and the per-module ceiling, the modules together within the shared caps, never named by a boot
+ * its own budget and the per-module ceiling, the modules together within the shared caps (a `reviewedCodec` answers
+ * to its own budget alone), never named by a boot
  * chunk or index.html, and out of the install precache above {@link LAZY_WASM_PRECACHE_MAX_GZIP_BYTES}. Every listed
  * module must be emitted. The fixed-name LiteRT and raw-wasm roots are left to {@link evaluateWasmBudget}.
  */
@@ -1444,7 +1464,7 @@ export function evaluateLazyWasmModules(
     const sameStem = modules.find((module) => sourceStem(module.sourcePath) === stem);
     errors.push(
       sameStem
-        ? `Lazy WebAssembly module ${path} (${sameStem.feature}) has SHA-256 ${size.sha256}, expected ${sameStem.sha256}; rebuild with ${dirname(sameStem.sourcePath)}/build.sh and update LAZY_WASM_MODULES in the same commit.`
+        ? `Lazy WebAssembly module ${path} (${sameStem.feature}) has SHA-256 ${size.sha256}, expected ${sameStem.sha256}; ${sameStem.reviewedCodec ? 'review the new package version under ADR 0011' : `rebuild with ${dirname(sameStem.sourcePath)}/build.sh`} and update LAZY_WASM_MODULES in the same commit.`
         : `Unlisted lazy WebAssembly asset ${path} (${kb(size.rawBytes)} raw, SHA-256 ${size.sha256}); add it to LAZY_WASM_MODULES under ADR 0011's 2026-12-11 rule.`,
     );
   }
@@ -1453,11 +1473,16 @@ export function evaluateLazyWasmModules(
   const emitted = new Set<LazyWasmModule>();
   for (const [path, module] of Object.entries(matched)) {
     const size = report.files[path]!;
+    if (module.reviewedCodec && emitted.has(module)) {
+      errors.push(`Lazy WebAssembly module ${module.feature} is emitted more than once (${path}); a reviewed codec ships one copy that the page and workers share.`);
+    }
     emitted.add(module);
-    totalRaw += size.rawBytes;
-    totalGzip += size.gzipBytes;
-    const rawCap = Math.min(module.rawBudgetBytes, LAZY_WASM_MODULE_MAX_RAW_BYTES);
-    const gzipCap = Math.min(module.gzipBudgetBytes, LAZY_WASM_MODULE_MAX_GZIP_BYTES);
+    if (!module.reviewedCodec) {
+      totalRaw += size.rawBytes;
+      totalGzip += size.gzipBytes;
+    }
+    const rawCap = module.reviewedCodec ? module.rawBudgetBytes : Math.min(module.rawBudgetBytes, LAZY_WASM_MODULE_MAX_RAW_BYTES);
+    const gzipCap = module.reviewedCodec ? module.gzipBudgetBytes : Math.min(module.gzipBudgetBytes, LAZY_WASM_MODULE_MAX_GZIP_BYTES);
     if (size.rawBytes > rawCap) {
       errors.push(`Lazy WebAssembly module ${module.feature} (${path}) is ${kb(size.rawBytes)} raw, over its ${kb(rawCap)} budget.`);
     }

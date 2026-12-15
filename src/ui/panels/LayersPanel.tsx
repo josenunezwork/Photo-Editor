@@ -53,7 +53,7 @@ import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
-import { croppedLayerRefusal, layerAlignTargetBounds, type LayerAlignTarget } from '@/lib/layer/layerAlign';
+import { croppedLayerRefusal, LAYER_STACK_END_REASON, layerAlignTargetBounds, layerMoveEndRefusal, type LayerAlignTarget } from '@/lib/layer/layerAlign';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
@@ -116,7 +116,7 @@ import { requestLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewStore'
 import { closeLayerMaskReview, ownsLayerMaskReviewMenuClose, requestLayerMaskReview, retireLayerMaskReviewFromPanel } from '@/ui/dialogs/layerMaskReviewStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LayerMoveDialog } from './LayerMoveDialog';
-import { LAYER_MOVE_COPY, layerMoveEndRefusal, layerMoveTitle } from './layerMoveCopy';
+import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
 import { useLayerDragWorkflow } from './useLayerDragWorkflow';
 import { LayerSelectionWorkspace } from './LayerSelectionWorkspace';
@@ -2926,17 +2926,17 @@ export function LayersPanel() {
           </Tooltip>
           <MoveStepButton
             icon={ArrowDown}
-            label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : moveLayerDownMeta.ariaLabel}
+            label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerDown ? LAYER_STACK_END_REASON.bottom : moveLayerDownMeta.ariaLabel}
             onMove={() => moveActiveLayer(-1)}
             refused={!canMoveLayerDown || layerFilterActive}
-            tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : tooltipWithShortcut(moveLayerDownMeta.tooltip, SHORTCUTS.moveLayerDown, true)}
+            tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerDown ? LAYER_STACK_END_REASON.bottom : tooltipWithShortcut(moveLayerDownMeta.tooltip, SHORTCUTS.moveLayerDown, true)}
           />
           <MoveStepButton
             icon={ArrowUp}
-            label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : moveLayerUpMeta.ariaLabel}
+            label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerUp ? LAYER_STACK_END_REASON.top : moveLayerUpMeta.ariaLabel}
             onMove={() => moveActiveLayer(1)}
             refused={!canMoveLayerUp || layerFilterActive}
-            tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : tooltipWithShortcut(moveLayerUpMeta.tooltip, SHORTCUTS.moveLayerUp, true)}
+            tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : !canMoveLayerUp ? LAYER_STACK_END_REASON.top : tooltipWithShortcut(moveLayerUpMeta.tooltip, SHORTCUTS.moveLayerUp, true)}
           />
           </> : null}
         </div>

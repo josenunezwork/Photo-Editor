@@ -17,8 +17,11 @@ export function isCleanImportResult(result: ProjectImportResult): boolean {
 export const PROJECT_IMPORT_RESULT_COPY = {
   title: 'Import Results',
   description: 'Photos added to your project and any files that need attention.',
-  review: 'View Import Results…', close: 'Close', dismiss: 'Dismiss Result', cancel: 'Cancel Review',
+  review: 'View Import Results…', close: 'Close', done: 'Done', dismiss: 'Dismiss Result', cancel: 'Cancel Review',
   chooseResult: 'Import result',
+  attentionHeading: 'Files needing attention',
+  moreFiles: (count: number) => countNoun(count, 'more file'),
+  subtitleContext: (result: ProjectImportResult) => `“${result.projectName.text}” · ${PROJECT_IMPORT_RESULT_COPY.route(result.route)}`,
   resultOption: (result: ProjectImportResult) => `${result.id} · ${PROJECT_IMPORT_RESULT_COPY.notice(result)}`,
   loading: 'Loading import results…', loadingUpgrade: 'Loading matching photos…', unavailable: 'Import results could not be opened. The retained result is still available; review it again when the optional view can load.',
   details: 'Details', resolved: 'Files found', added: 'Photos added', skipped: 'Skipped', tail: 'Not added',

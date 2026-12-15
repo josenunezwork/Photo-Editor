@@ -11,7 +11,7 @@ import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
 
 type RenameResult = { status: 'changed' | 'missing'; project: LibraryProject };
-const hold = vi.hoisted(() => ({ release: null as ((result: { status: string; project: unknown }) => void) | null, fail: null as (() => void) | null }));
+const hold = vi.hoisted(() => ({ release: null as ((result: { status: string; project: unknown }) => void) | null, fail: null as (() => void) | null, undone: null as (() => void) | null }));
 vi.mock('@/lib/library/projectPhotoNames', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/library/projectPhotoNames')>()),
   renameProjectPhotos: vi.fn(() => new Promise((resolve, reject) => {
@@ -20,7 +20,7 @@ vi.mock('@/lib/library/projectPhotoNames', async (importOriginal) => ({
   })),
 }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); hold.release = null; hold.fail = null; });
+afterEach(() => { cleanup(); vi.clearAllMocks(); hold.release = null; hold.fail = null; hold.undone = null; });
 
 const ref: LibraryDocumentRef = {
   id: 'doc-1', title: 'Old name', width: 10, height: 10, layerCount: 1, thumbnail: null, addedAt: 1,
@@ -32,8 +32,10 @@ function makeProject(): LibraryProject {
   return { id: `rename-busy-${projectSeq}`, name: 'Project', createdAt: 1_000, updatedAt: 1_000, documents: [ref] };
 }
 
+const undoChange = vi.fn(() => new Promise<void>(resolve => { hold.undone = resolve; }));
+
 function Host({ project }: { project: LibraryProject }) {
-  const rename = useProjectPhotoRename(project, () => ({ finish: () => undefined, current: () => true }));
+  const rename = useProjectPhotoRename(project, () => ({ finish: () => undefined, current: () => true }), undoChange);
   return <TooltipProvider>
     <button type="button" onClick={() => rename.begin([ref])}>Begin</button>
     {rename.notice}
@@ -95,16 +97,16 @@ describe('photo rename busy controls', () => {
     await waitFor(() => expect(screen.queryByRole('textbox', { name: COPY.name })).toBeNull());
 
     await user.click(undo);
-    expect(renameProjectPhotos).toHaveBeenCalledTimes(2);
+    expect(undoChange).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(undo);
     expectRefusing(undo);
     await user.click(undo);
     await user.keyboard('{Enter}');
-    expect(renameProjectPhotos).toHaveBeenCalledTimes(2);
+    expect(undoChange).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(undo);
 
-    await act(async () => { hold.fail!(); });
-    await screen.findByText(COPY.failed);
+    await act(async () => { hold.undone!(); });
+    expect(renameProjectPhotos).toHaveBeenCalledTimes(1);
     expect(undo.getAttribute('aria-disabled')).toBeNull();
   });
 });

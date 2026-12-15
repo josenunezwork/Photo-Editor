@@ -167,11 +167,14 @@ describe('buildPrecacheManifest', () => {
         'whole-layer-filters-lazy/whole-layer-filters-abc123.js',
         'project-automation-lazy/project-automation-abc123.js',
         'agent-provider-lazy/agent-provider-abc123.js',
+        'heic-lazy/libheif-abc12345.js',
+        'heic-lazy/libheif-abc12345.wasm',
       ]),
     ) as string[];
     // The specialist RAW decoder (ADR 0011) and the ~35.6 MB shipped LiteRT
     // runtime + model are fetched on first use, not warmed per deploy.
     expect(list).not.toContain('./raw-wasm/libraw-hash.wasm');
+    expect(list.filter(url => url.includes('heic-lazy'))).toEqual([]);
     expect(list).not.toContain('./assets/selfie_multiclass_256x256-abc123.tflite');
     expect(list).not.toContain('./litert-wasm/litert_wasm_internal.wasm');
     expect(list).not.toContain('./litert-wasm/litert_wasm_internal.js');

@@ -74,7 +74,8 @@ describe('progressive import format parity', () => {
     vi.stubGlobal('ImageData', class {
       constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {}
     });
-    vi.stubGlobal('URL', { createObjectURL: () => 'blob:test', revokeObjectURL: vi.fn() });
+    // Still a working constructor: the HEIC decoder's loader builds its binary's URL with it.
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:test', revokeObjectURL: vi.fn() }));
     // A browser cannot decode HEIC through <img>.
     vi.stubGlobal('Image', class {
       onerror: (() => void) | null = null;

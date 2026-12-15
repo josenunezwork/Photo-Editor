@@ -41,10 +41,12 @@ lazily imports `src/lib/image/foreignImageDecode.ts`, which decodes to a lossles
 same name. `openImageFile` and the place probe then treat it like any PNG. Provenance keeps the
 original file's name, type and bytes.
 
-- HEIC/HEIF: `libheif-js` (libheif, LGPL-3.0, WebAssembly). Not AGPL. Lazy chunk, about 0.7 MB
-  gzip; loaded only when a HEIC file is opened. The file's primary image is decoded; an embedded ICC
-  profile (Display P3 on iPhone photos) is carried into the PNG as `iCCP` so the open path converts
-  it to sRGB; an `nclx`-only wide-gamut file is still read as sRGB. `.hif` (camera HEIF) is admitted.
+- HEIC/HEIF: `libheif-js` (libheif, LGPL-3.0, WebAssembly). Not AGPL. About 0.5 MB gzip in two files
+  under `heic-lazy/`, downloaded when the first HEIC is opened and then kept for offline use (ADR 0011,
+  2026-12-15). The file's primary image is decoded; an embedded ICC profile (Display P3 on iPhone
+  photos) is carried into the PNG as `iCCP` so the open path converts it to sRGB; a file with only a
+  Display P3 or BT.2020 `nclx` box gets the equal profile (`nclxColorProfile.ts`) and takes the same
+  route. HDR (PQ and HLG) `nclx` files are still read as sRGB. `.hif` (camera HEIF) is admitted.
   `tests/fixtures/formats/heic-display-p3.heic` (unit tests only, not in the scorer's list) is
   `sips -s format heic png-display-p3.png`.
 - TIFF: the editor's own on-demand decoder (`src/lib/image/tiffDecoder.ts`, no dependency),
@@ -65,17 +67,10 @@ in a Node probe.
 
 ## Next failures, ranked
 
-1. Project folder import and folder scans still skip `.heic` / `.heif`: the shared list in
-   `src/lib/image/openableImageFile.ts` deliberately leaves them out because
-   `bulkIngest.ts` decodes without `toBrowserDecodableImageFile`. TIFF, AVIF, GIF and BMP are
-   admitted there now.
-2. HEIC colour: iPhone HEICs are Display P3; libheif-js returns RGB without the profile, so they
-   open as if sRGB (slightly dull). Read the nclx/ICC and tag the PNG.
-3. CMYK TIFF uses a naive conversion without the embedded profile (error 29 on the corpus, CMYK
+1. HDR HEIC: PQ and HLG `nclx` files are read as sRGB, so they open with the wrong brightness.
+2. CMYK TIFF uses a naive conversion without the embedded profile (error 29 on the corpus, CMYK
    JPEG through Chromium is 16). Same for CMYK PSD, which is still refused (compat bench).
-4. PSB and CMYK PSD failed to open when this list was written (compat bench `decode-error`);
+3. PSB and CMYK PSD failed to open when this list was written (compat bench `decode-error`);
    re-check after the 2026-12 Photoshop compatibility work on main.
-5. Ask and other AI-surface pickers still accept only `image/*` or PNG/JPEG/WebP; they decode
+4. Ask and other AI-surface pickers still accept only `image/*` or PNG/JPEG/WebP; they decode
    with `createImageBitmap` directly and would need `toBrowserDecodableImageFile` first.
-6. Bundle: the HEIC chunk inlines the wasm as base64; loading `libheif.wasm` as a separate asset
-   would save about a third of its transfer.
