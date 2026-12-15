@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ddcc13a6efa721a55c1a6df03b832637297c287e",
-  "editorRevision": "ddcc13a6efa721a55c1a6df03b832637297c287e",
+  "qualifiedBase": "73b73db1899cc1aa9bef34d128788b341fa14a43",
+  "editorRevision": "73b73db1899cc1aa9bef34d128788b341fa14a43",
   "files": [
     {
       "path": "index.html",
@@ -17776,8 +17776,8 @@
     },
     {
       "path": "src/ui/projects/CullMode.tsx",
-      "sha256": "10720c2e6b52c36302291343f5ecf400fc1edecd8208aea0f45c6f439761eee4",
-      "bytes": 52771
+      "sha256": "f7f81e2d4a20749fc11b8416ba77f2424a92051710050af6cdacbda21986a73e",
+      "bytes": 60564
     },
     {
       "path": "src/ui/projects/CullPreviewCanvas.tsx",
