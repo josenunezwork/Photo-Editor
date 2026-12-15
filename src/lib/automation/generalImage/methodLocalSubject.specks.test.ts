@@ -1,0 +1,136 @@
+import jpeg from 'jpeg-js';
+import { describe, expect, it } from 'vitest';
+import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
+import { runLocalMethod } from './methodLocalRunner';
+import { deriveClassicalSubject, type ValidatedLocalMethodMark } from './methodLocalSubject';
+
+type Rgb = readonly [number, number, number];
+type Photo = { width: number; height: number; rgba: Uint8Array };
+const grey = (v: number): Rgb => [v, v, v];
+
+function photo(width: number, height: number, backdrop: Rgb): Photo {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) rgba.set([...backdrop, 255], i * 4);
+  return { width, height, rgba };
+}
+function rect(p: Photo, x: number, y: number, w: number, h: number, rgb: Rgb) {
+  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) p.rgba.set([...rgb, 255], ((y + dy) * p.width + x + dx) * 4);
+}
+function saved(p: Photo, quality: number): Photo {
+  const out = jpeg.decode(jpeg.encode({ width: p.width, height: p.height, data: Buffer.from(p.rgba) }, quality).data, { useTArray: true, formatAsRGBA: true });
+  return { width: p.width, height: p.height, rgba: new Uint8Array(out.data) };
+}
+const bounds = (p: Photo) => {
+  const { evidence } = deriveClassicalSubject(p);
+  expect(evidence.reason).toBeNull();
+  return wholeProductBounds(evidence.alpha!, p);
+};
+const opaque = (p: Photo, x: number, y: number) => deriveClassicalSubject(p).evidence.alpha![y * p.width + x]! >= 128;
+
+describe.each([['white', grey(255), -1], ['grey', grey(200), -1], ['dark', grey(40), 1]] as const)('detached specks on a %s backdrop', (_name, backdrop, sign) => {
+  const off = (levels: number): Rgb => grey(backdrop[0] + sign * levels);
+  const scene = () => { const p = photo(320, 320, backdrop); rect(p, 90, 30, 130, 250, off(150)); return p; };
+
+  it('leaves compression noise and a hairline out of the outline, wherever they lie', () => {
+    const clean = bounds(scene());
+    const p = scene();
+    rect(p, 300, 300, 2, 4, off(14)); // ringing beside an erased logo
+    rect(p, 318, 309, 2, 1, off(17)); // the same at the frame's edge
+    rect(p, 40, 20, 4, 2, off(16)); // far from any logo
+    rect(p, 20, 290, 4, 1, off(40)); // the last row of erased lettering
+    expect(bounds(p)).toEqual(clean);
+  });
+
+  it.each([
+    ['a dark 2x2 screw', 2, 2, 150],
+    ['a 6x6 cap 15 levels off the backdrop', 6, 6, 15],
+    ['a 1x12 pin', 1, 12, 120],
+  ])('keeps %s beside the logo corner', (_part, w, h, levels) => {
+    const p = scene();
+    rect(p, 290, 296, w, h, off(levels));
+    const box = bounds(p)!;
+    expect(box.x + box.width).toBeGreaterThanOrEqual(290 + w);
+  });
+
+  it('keeps a chain of faint links that one by one would pass for noise', () => {
+    const p = scene();
+    for (let i = 0; i < 14; i++) rect(p, 226 + i * 5, 150, 2, 2, off(40));
+    expect(opaque(p, 226 + 13 * 5, 150)).toBe(true);
+  });
+});
+
+/** A product and a corner logo saved as JPEG, then the logo's ink and 2 px round it filled, as the runner erases it. */
+function erasedLogo(size: number, quality: number, part?: { w: number; h: number; levels: number }) {
+  const k = size / 320, at = (v: number) => Math.round(v * k), p = photo(size, size, grey(255));
+  rect(p, at(90), at(30), at(220) - at(90), at(280) - at(30), [40, 70, 120]);
+  const strokes = Array.from({ length: 12 }, (_, i) => ({ x: at(236 + i * 6), y: at(292 + i % 3), x1: at(239 + i * 6), y1: at(310 + i % 3) }));
+  for (const s of strokes) rect(p, s.x, s.y, s.x1 - s.x, s.y1 - s.y, [20, 40, 110]);
+  if (part) rect(p, at(270), at(292) - 10 - part.h, part.w, part.h, grey(255 - part.levels));
+  const shot = saved(p, quality);
+  const box = { x: at(230), y: at(286), width: at(312) - at(230), height: Math.min(size, at(316)) - at(286) }, ink = new Uint8Array(box.width * box.height);
+  for (const s of strokes) {
+    rect(shot, s.x - 2, s.y - 2, s.x1 - s.x + 4, s.y1 - s.y + 4, grey(255));
+    for (let y = s.y - 2; y < s.y1 + 2; y++) for (let x = s.x - 2; x < s.x1 + 2; x++) ink[(y - box.y) * box.width + x - box.x] = 1;
+  }
+  const mark: ValidatedLocalMethodMark = { template: 'logo', corner: 'bottom-right', box, ink, onPlainBackground: true,
+    hasUnexplainedInk: false, fillRgb: [255, 255, 255], cleanedRgba: shot.rgba };
+  return { alpha: deriveClassicalSubject(shot, false, mark).evidence.alpha!, productRight: at(220), partTop: at(292) - 10 - (part?.h ?? 0), partX: at(270) };
+}
+
+describe.each([320, 640, 1000])('the ringing an erased logo leaves in a %i px JPEG', size => {
+  it.each([40, 60, 75, 85, 92])('does not widen the product at quality %i', quality => {
+    const { alpha, productRight } = erasedLogo(size, quality);
+    const box = wholeProductBounds(alpha, { width: size, height: size })!;
+    expect(box.x + box.width).toBeLessThanOrEqual(productRight + 4);
+  });
+
+  it.each([[4, 4, 120], [8, 8, 22]])('keeps a %ix%i part %i levels off white beside it', (w, h, levels) => {
+    const { alpha, partTop, partX } = erasedLogo(size, 85, { w, h, levels });
+    expect(alpha[(partTop + h / 2) * size + partX + w / 2]).toBeGreaterThanOrEqual(128);
+  });
+});
+
+describe.each([['white', 255, 190], ['grey', 200, 120], ['dark', 40, 130]] as const)('perforated metal on a %s backdrop', (_name, backdrop, body) => {
+  const cabinet = () => { const p = photo(320, 320, grey(backdrop)); rect(p, 70, 40, 180, 240, grey(body)); return p; };
+
+  it('keeps round perforations open', () => {
+    const p = cabinet();
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
+      if (x * x + y * y <= 18) rect(p, 110 + c * 22 + x, 90 + r * 22 + y, 1, 1, grey(backdrop));
+    }
+    const { workingAlpha } = deriveClassicalSubject(p);
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) expect(workingAlpha![(90 + r * 22) * 320 + 110 + c * 22]).toBeLessThan(31);
+  });
+});
+
+it('finishes a Look with the product where it would be without the specks', async () => {
+  const catalog = await localMethodCatalog();
+  const look = {
+    schema: 'general-image-method-v6', name: 'White studio', purpose: 'White background and centred product', appliesWhen: 'One complete product', excludes: 'Ambiguous scenes', guidance: '', parameters: [], referenceSlots: [],
+    artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null,
+      targetProfile: { width: 320, height: 320, background: '#ffffff', tone: { mode: 'preserve' }, shadow: 'keep' }, limits: catalog.limits, maxEnlargement: 1.25,
+      helpers: [
+        { ...await localMethodIdentity('subject-evidence'), policy: 'plain-or-admitted-matte' },
+        { ...await localMethodIdentity('frame-subject'), margin: 0.15 },
+        { ...await localMethodIdentity('background-fill'), mode: 'plain-or-admitted-matte' },
+        { ...await localMethodIdentity('shadow'), preserve: true },
+      ], recipe: { id: 'white', name: 'White', description: 'Local studio', loop: 'product-cleanup', tags: [], steps: [{ type: 'fit-to-window' }] },
+      checks: [
+        { ...await localMethodIdentity('subject-position'), scope: 'subject', unit: 'fraction', required: true, tolerance: 0.025 },
+        { ...await localMethodIdentity('output-size'), scope: 'output', unit: 'pixels', required: true },
+      ], onCheckFailure: 'needs-check' },
+  };
+  const run = async (specks: boolean) => {
+    const p = photo(320, 320, grey(255));
+    rect(p, 90, 30, 130, 250, [40, 70, 120]);
+    if (specks) { rect(p, 301, 316, 5, 2, grey(241)); rect(p, 310, 316, 4, 2, grey(239)); }
+    const pixelDigest = await sha256Bytes(p.rgba);
+    const result = await runLocalMethod(look, { ...p, identity: `specks-${specks}`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      markEvidence: { width: 320, height: 320, pixelDigest, setLearnedLogos: true } });
+    if (result.status !== 'checks-passed') throw new Error(result.receipt.failures.join());
+    return result.candidate.transform.placedBox;
+  };
+  expect(await run(true)).toEqual(await run(false));
+});

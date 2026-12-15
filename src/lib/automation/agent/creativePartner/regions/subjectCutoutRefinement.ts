@@ -649,10 +649,20 @@ function matteHoleLooksLikeBackground(width: number, height: number, alpha: Uint
   });
 }
 
-/** Frame-connected background is outside; optional photo colours exclude genuine enclosed backdrop gaps. */
-export function subjectMatteInteriorHoleFraction(width: number, height: number, alpha: Uint8Array, rgba?: Uint8Array): number {
+interface InteriorHole {
+  /** Pixel indices; only the first `size` belong to this hole, and the next hole overwrites them. */
+  readonly pixels: Uint32Array;
+  readonly size: number;
+  readonly missingAlpha: number;
+  readonly backdrop: boolean;
+}
+
+/**
+ * Visits every enclosed gap of the matte (a hole the frame-connected background cannot reach) of at least four missing
+ * pixels. Returns the outline's area, the visited map (1 = frame-connected background) and the backdrop colours.
+ */
+function visitInteriorHoles(width: number, height: number, alpha: Uint8Array, photo: Uint8Array | null, onHole: (hole: InteriorHole) => void) {
   const area = width * height;
-  if (width < 1 || height < 1 || alpha.length !== area) return 0;
   const outside = new Uint8Array(area);
   const queue = new Uint32Array(area);
   let read = 0, write = 0, component = 1;
@@ -681,8 +691,6 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
   const outlineArea = area - write;
   component = 2;
   let background: MatteColourDistribution | null | undefined;
-  const photo = rgba?.length === area * 4 ? rgba : null;
-  let holeWeight = 0;
   for (let i = 0; i < area; i += 1) {
     if (outside[i] || alpha[i]! >= 128) continue;
     read = 0; write = 0;
@@ -691,9 +699,114 @@ export function subjectMatteInteriorHoleFraction(width: number, height: number, 
     // A single sampling speck is not an interior defect; connected holes count by missing area.
     if (missingAlpha < 4) continue;
     if (photo && background === undefined) background = exteriorMatteColours(width, height, alpha, photo, outside);
-    if (!(photo && matteHoleLooksLikeBackground(width, height, alpha, photo, queue, write, background ?? null, outside))) holeWeight += missingAlpha;
+    const backdrop = !!photo && matteHoleLooksLikeBackground(width, height, alpha, photo, queue, write, background ?? null, outside);
+    onHole({ pixels: queue, size: write, missingAlpha, backdrop });
   }
+  return { outlineArea, outside, background: background ?? null };
+}
+
+/** Frame-connected background is outside; optional photo colours exclude genuine enclosed backdrop gaps. */
+export function subjectMatteInteriorHoleFraction(width: number, height: number, alpha: Uint8Array, rgba?: Uint8Array): number {
+  const area = width * height;
+  if (width < 1 || height < 1 || alpha.length !== area) return 0;
+  let holeWeight = 0;
+  const { outlineArea } = visitInteriorHoles(width, height, alpha, rgba?.length === area * 4 ? rgba : null,
+    hole => { if (!hole.backdrop) holeWeight += hole.missingAlpha; });
   return outlineArea > 0 ? holeWeight / outlineArea : 0;
+}
+
+/** Most missing area, as a share of the outline, that may be given back as labels; more is a broken matte. */
+const LABEL_HOLES_MAX_SHARE = 0.001;
+/** Working pixels around a hole in which its whole pale patch and the product round it are measured. */
+const LABEL_PATCH_REACH = 5;
+/** Least rectangularity of one patch, and of all of them by area. Round openings 4 px across measure up to 0.90. */
+const LABEL_MIN_RECTANGULARITY = 0.85, LABEL_MEAN_RECTANGULARITY = 0.9;
+
+/**
+ * Area of the backdrop-coloured patch over (its longest row x its longest column), each pixel counted by how far its
+ * colour lies from the product towards the backdrop. Soft edges and perspective skew keep a flat plate near 1; a disc
+ * measures 0.79. Pixel counts cannot tell the two apart at 4 px.
+ */
+function labelPatchRectangularity(width: number, height: number, rgba: Uint8Array, box: { x0: number; y0: number; x1: number; y1: number },
+  background: MatteColourDistribution): number {
+  const x0 = Math.max(0, box.x0 - LABEL_PATCH_REACH), x1 = Math.min(width - 1, box.x1 + LABEL_PATCH_REACH);
+  const y0 = Math.max(0, box.y0 - LABEL_PATCH_REACH), y1 = Math.min(height - 1, box.y1 + LABEL_PATCH_REACH);
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, rim: [number[], number[], number[]] = [[], [], []];
+  for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) {
+    if (x !== x0 && x !== x1 && y !== y0 && y !== y1) continue;
+    for (let c = 0; c < 3; c += 1) rim[c]!.push(rgba[(y * width + x) * 4 + c]!);
+  }
+  const product = rim.map(values => values.sort((a, b) => a - b)[values.length >> 1]!);
+  const step = product.map((value, c) => background.mean[c]! - value);
+  const length = step.reduce((sum, value) => sum + value * value, 0);
+  if (length <= 0) return 0;
+  const cover = new Float64Array(w * h);
+  for (let i = 0; i < cover.length; i += 1) {
+    const p = ((y0 + Math.floor(i / w)) * width + x0 + i % w) * 4;
+    cover[i] = Math.max(0, Math.min(1, step.reduce((sum, value, c) => sum + value * (rgba[p + c]! - product[c]!), 0) / length));
+  }
+  // Only the patch the hole lies in: a second plate beside it, or a keyhole glint, is not part of its shape.
+  const patch = new Uint8Array(cover.length), queue: number[] = [];
+  const visit = (i: number) => { if (!patch[i]) { patch[i] = 1; if (cover[i]! >= 0.5) queue.push(i); } };
+  for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) {
+    const i = (y - y0) * w + x - x0;
+    if (cover[i]! >= 0.5) visit(i);
+  }
+  for (let n = 0; n < queue.length; n += 1) {
+    const i = queue[n]!, x = i % w;
+    if (x > 0) visit(i - 1);
+    if (x < w - 1) visit(i + 1);
+    if (i >= w) visit(i - w);
+    if (i < w * (h - 1)) visit(i + w);
+  }
+  const rows = new Float64Array(h), columns = new Float64Array(w);
+  let area = 0;
+  for (let i = 0; i < cover.length; i += 1) if (patch[i]) {
+    const value = cover[i]!, x = i % w, y = (i - x) / w;
+    area += value; rows[y] = rows[y]! + value; columns[x] = columns[x]! + value;
+  }
+  return area > 0 ? area / (Math.max(...rows) * Math.max(...columns)) : 0;
+}
+
+/**
+ * Gives back tiny backdrop-coloured plates (name plates, number cards) that the cut-out punched out of a product.
+ * `removeEnclosedBackground` leaves rectangles opaque, but a plate a few pixels high no longer fills its pixel box.
+ * Null (change nothing) unless every hole is such a plate: one enclosed gap that shows the backdrop, one hole near the
+ * exterior or one round hole means the product may have real openings, and those must stay open.
+ */
+export function restorePunchedLabels(width: number, height: number, alpha: Uint8Array, rgba: Uint8Array): Uint8Array | null {
+  const area = width * height;
+  if (width < 1 || height < 1 || alpha.length !== area || rgba.length !== area * 4) return null;
+  const holes: { pixels: Uint32Array; weight: number }[] = [];
+  let opening = false, missing = 0;
+  const { outlineArea, outside, background } = visitInteriorHoles(width, height, alpha, rgba, hole => {
+    if (hole.backdrop) opening = true;
+    missing += hole.missingAlpha;
+    if (!opening) holes.push({ pixels: hole.pixels.slice(0, hole.size), weight: hole.missingAlpha });
+  });
+  if (opening || !holes.length || !background || missing > outlineArea * LABEL_HOLES_MAX_SHARE) return null;
+  let shape = 0;
+  for (const { pixels, weight } of holes) {
+    if (holeTouchesExterior(width, height, pixels, pixels.length, outside)) return null;
+    const box = { x0: width, y0: height, x1: 0, y1: 0 };
+    for (const i of pixels) {
+      const x = i % width, y = (i - x) / width;
+      box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y);
+    }
+    const rectangularity = labelPatchRectangularity(width, height, rgba, box, background);
+    if (rectangularity < LABEL_MIN_RECTANGULARITY) return null;
+    shape += rectangularity * weight;
+  }
+  if (shape / missing < LABEL_MEAN_RECTANGULARITY) return null;
+  const restored = alpha.slice();
+  // The feather round a hole reaches two pixels; none of the exterior is that near (checked above).
+  for (const { pixels } of holes) for (const i of pixels) {
+    const x = i % width, y = (i - x) / width;
+    for (let ny = Math.max(0, y - 2); ny <= Math.min(height - 1, y + 2); ny += 1) {
+      restored.fill(255, ny * width + Math.max(0, x - 2), ny * width + Math.min(width - 1, x + 2) + 1);
+    }
+  }
+  return restored;
 }
 
 export type SubjectMatteConfidenceV1 = 'high' | 'low';

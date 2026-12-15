@@ -69,7 +69,8 @@ describe('detached outline specks on a one-product Look', () => {
     console.info(`specks run: status=${run.status} failures=${JSON.stringify(run.receipt.failures)} specksDropped=${run.receipt.specksDropped} bounds=${JSON.stringify(run.receipt.measurements?.sourceBounds)}`);
     expect(run.receipt.failures).toEqual([]);
     expect(run.status).toBe('checks-passed');
-    expect(run.receipt.specksDropped).toBe(3);
+    // The cut-out itself already leaves the smallest fleck out; the receipt counts the two dropped at framing.
+    expect(run.receipt.specksDropped).toBe(2);
     expect(run.receipt.measurements?.sourceBounds).toEqual(plain.receipt.measurements?.sourceBounds);
     if (run.status !== 'checks-passed' || plain.status !== 'checks-passed') return;
     expect(run.candidate.transform).toEqual(plain.candidate.transform);

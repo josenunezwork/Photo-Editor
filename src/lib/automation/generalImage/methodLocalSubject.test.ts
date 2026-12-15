@@ -84,7 +84,8 @@ it('drops tiny backdrop specks near a cleared logo while retaining its nearby pr
   const speck = 293 * photo.width + 310;
   const darkDetail = 302 * photo.width + 310;
   const paleDetail = 312 * photo.width + 311;
-  expect(base[speck]).toBeGreaterThanOrEqual(31);
+  // Too faint to be a part of anything, with or without a known logo.
+  expect(base[speck]).toBe(0);
   expect(cleared[speck]).toBe(0);
   expect(base[darkDetail]).toBeGreaterThanOrEqual(31);
   expect(base[paleDetail]).toBeGreaterThanOrEqual(31);

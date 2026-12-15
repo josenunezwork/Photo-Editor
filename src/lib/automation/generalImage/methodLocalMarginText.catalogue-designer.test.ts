@@ -13,7 +13,7 @@ import { catalogueTimeoutMs, SMB_ROOT, replacementMark, upgradedLockers } from '
 const catalogueSuite = describe.skipIf(!SMB_ROOT).sequential;
 
 catalogueSuite('R3 real-catalogue parity when marginText is absent or check', { timeout: catalogueTimeoutMs }, () => {
-  it('D1 approves designer-locker captions to yield 45 Ready on upgraded lockers while keeping diagrams held', async () => {
+  it('D1 approves designer-locker captions to yield 46 Ready on upgraded lockers while keeping diagrams held', async () => {
     const upgraded = await upgradedLockers(readSmbLockerPhotoNames);
     const mark = await replacementMark();
     const fitLearner = createBrandMarkLearner();
@@ -56,6 +56,6 @@ catalogueSuite('R3 real-catalogue parity when marginText is absent or check', { 
       }
     }
     expect(designerReady).toBe(13);
-    expect(totalReady).toBe(45);
+    expect(totalReady).toBe(46);
   });
 });
