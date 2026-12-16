@@ -117,6 +117,281 @@ fn median9(mut p: [v128; 9]) -> v128 {
     p[4]
 }
 
+/// Optimal 9-comparator sorting network for 5 u8x16 vectors (sorted ascending per byte lane).
+#[inline]
+fn sort5(mut p: [v128; 5]) -> [v128; 5] {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 1); s!(3, 4);
+    s!(2, 4); s!(2, 3);
+    s!(0, 3); s!(0, 2);
+    s!(1, 4); s!(1, 3);
+    s!(1, 2);
+    p
+}
+
+/// Exact order statistics (rank 3, rank 4) — the two largest values — of 5 u8x16 vectors.
+#[inline]
+fn top2_of5(mut p: [v128; 5]) -> (v128, v128) {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 1); s!(2, 3);
+    s!(1, 3); s!(3, 4);
+    let r3 = u8x16_max(u8x16_max(p[0], p[1]), u8x16_max(p[2], p[3]));
+    (r3, p[4])
+}
+
+/// Exact order statistics (rank 0, rank 1) — the two smallest values — of 5 u8x16 vectors.
+#[inline]
+fn bot2_of5(mut p: [v128; 5]) -> (v128, v128) {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(3, 4); s!(1, 2);
+    s!(1, 3); s!(0, 1);
+    let r1 = u8x16_min(u8x16_min(p[1], p[2]), u8x16_min(p[3], p[4]));
+    (p[0], r1)
+}
+
+/// Exact order statistics (rank 2, rank 3, rank 4) of 5 u8x16 vectors.
+#[inline]
+fn top3_of5(mut p: [v128; 5]) -> (v128, v128, v128) {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 1); s!(3, 4);
+    s!(2, 4); s!(2, 3);
+    s!(0, 3); s!(1, 4);
+    s!(1, 3); s!(1, 2);
+    (p[2], p[3], p[4])
+}
+
+/// Exact order statistics (rank 0, rank 1, rank 2) of 5 u8x16 vectors.
+#[inline]
+fn bot3_of5(mut p: [v128; 5]) -> (v128, v128, v128) {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 1); s!(2, 4);
+    s!(2, 3); s!(0, 3);
+    s!(0, 2); s!(1, 4);
+    s!(1, 3); s!(1, 2);
+    (p[0], p[1], p[2])
+}
+
+/// Exact median (rank 3) of 7 u8x16 vectors per byte lane (Devillard's 13-exchange network).
+#[inline]
+fn median7(mut p: [v128; 7]) -> v128 {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 5); s!(0, 3); s!(1, 6);
+    s!(2, 4); s!(0, 1); s!(3, 5);
+    s!(2, 6); s!(2, 3); s!(3, 6);
+    s!(4, 5); s!(1, 4); s!(1, 3);
+    s!(3, 4);
+    p[3]
+}
+
+/// Exact median (rank 12) of five already-sorted 5-element columns per byte lane.
+///
+/// Sorting the 5 rows of a column-sorted 5×5 matrix preserves column sortedness; only the 13 cells on
+/// anti-diagonals `i+j in {3, 4, 5}` can hold rank 12, and taking `max(d3)` and `min(d5)` reduces the
+/// median to `median7([max(d3), d4[0..5], min(d5)])` (verified by the 0-1 principle over all 6^5 = 7,776
+/// column-sorted binary inputs).
+#[inline]
+fn median5_from_sorted_cols(c0: [v128; 5], c1: [v128; 5], c2: [v128; 5], c3: [v128; 5], c4: [v128; 5]) -> v128 {
+    let (a03, a04) = top2_of5([c0[0], c1[0], c2[0], c3[0], c4[0]]);
+    let (a12, a13, a14) = top3_of5([c0[1], c1[1], c2[1], c3[1], c4[1]]);
+    let r2 = sort5([c0[2], c1[2], c2[2], c3[2], c4[2]]);
+    let (a21, a22, a23) = (r2[1], r2[2], r2[3]);
+    let (a30, a31, a32) = bot3_of5([c0[3], c1[3], c2[3], c3[3], c4[3]]);
+    let (a40, a41) = bot2_of5([c0[4], c1[4], c2[4], c3[4], c4[4]]);
+
+    let max_d3 = u8x16_max(u8x16_max(a03, a12), u8x16_max(a21, a30));
+    let min_d5 = u8x16_min(u8x16_min(a14, a23), u8x16_min(a32, a41));
+    median7([max_d3, a04, a13, a22, a31, a40, min_d5])
+}
+
+#[inline]
+fn has_zero_alpha5(r: &[v128; 5], zero: v128, alpha_mask: v128) -> bool {
+    let lo = u8x16_min(u8x16_min(u8x16_min(r[0], r[1]), u8x16_min(r[2], r[3])), r[4]);
+    v128_any_true(v128_and(u8x16_eq(lo, zero), alpha_mask))
+}
+
+fn median5_scalar_px(data: &[u8], out: &mut [u8], w: usize, h: usize, x: usize, y: usize) {
+    let o = (y * w + x) * 4;
+    if data[o + 3] == 0 {
+        return;
+    }
+    let mut vals = [[0u8; 25]; 3];
+    let mut count = 0usize;
+    let wi = w as isize - 1;
+    let hi = h as isize - 1;
+    for dy in -2isize..=2 {
+        let sy = (y as isize + dy).clamp(0, hi) as usize;
+        let row = sy * w;
+        for dx in -2isize..=2 {
+            let sx = (x as isize + dx).clamp(0, wi) as usize;
+            let i = (row + sx) * 4;
+            if data[i + 3] == 0 {
+                continue;
+            }
+            vals[0][count] = data[i];
+            vals[1][count] = data[i + 1];
+            vals[2][count] = data[i + 2];
+            count += 1;
+        }
+    }
+    let mid = count >> 1;
+    for c in 0..3 {
+        let v = &mut vals[c][..count];
+        v.sort_unstable();
+        out[o + c] = v[mid];
+    }
+}
+
+/// Radius 2 (5×5): bit-identical to the histogram path (clamp-to-edge window, alpha-0 neighbours skipped,
+/// value at rank `count >> 1`). Interior opaque windows of 4 pixels reuse each 4-pixel sorted column group
+/// across adjacent steps via `u32x4_shuffle`, falling back to `median5_scalar_px` on borders and any window
+/// touching an alpha-0 pixel.
+fn median5(data: &[u8], out: &mut [u8], w: usize, h: usize) {
+    if w < 8 || h < 5 {
+        for y in 0..h {
+            for x in 0..w {
+                median5_scalar_px(data, out, w, h, x, y);
+            }
+        }
+        return;
+    }
+    let zero = u8x16_splat(0);
+    let alpha_mask = u32x4_splat(0xff00_0000);
+    let dp = data.as_ptr();
+    let op = out.as_mut_ptr();
+
+    for y in 0..h {
+        if y < 2 || y + 2 >= h {
+            for x in 0..w {
+                median5_scalar_px(data, out, w, h, x, y);
+            }
+            continue;
+        }
+
+        median5_scalar_px(data, out, w, h, 0, y);
+        median5_scalar_px(data, out, w, h, 1, y);
+
+        let r0_base = (y - 2) * w * 4;
+        let r1_base = (y - 1) * w * 4;
+        let r2_base = y * w * 4;
+        let r3_base = (y + 1) * w * 4;
+        let r4_base = (y + 2) * w * 4;
+
+        let load_col4 = |col: usize| -> [v128; 5] {
+            let off = col * 4;
+            unsafe {
+                [
+                    v128_load(dp.add(r0_base + off) as *const v128),
+                    v128_load(dp.add(r1_base + off) as *const v128),
+                    v128_load(dp.add(r2_base + off) as *const v128),
+                    v128_load(dp.add(r3_base + off) as *const v128),
+                    v128_load(dp.add(r4_base + off) as *const v128),
+                ]
+            }
+        };
+
+        let init_raw = load_col4(0);
+        let mut prev_has_zero = has_zero_alpha5(&init_raw, zero, alpha_mask);
+        let mut c_prev = if prev_has_zero { [zero; 5] } else { sort5(init_raw) };
+
+        let mut x = 2usize;
+        while x + 5 < w {
+            let curr_raw = load_col4(x + 2);
+            let curr_has_zero = has_zero_alpha5(&curr_raw, zero, alpha_mask);
+            if !curr_has_zero {
+                let c_curr = sort5(curr_raw);
+                if !prev_has_zero {
+                    let c_m1 = [
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[0], c_curr[0]),
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[1], c_curr[1]),
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[2], c_curr[2]),
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[3], c_curr[3]),
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[4], c_curr[4]),
+                    ];
+                    let c_0 = [
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[0], c_curr[0]),
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[1], c_curr[1]),
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[2], c_curr[2]),
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[3], c_curr[3]),
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[4], c_curr[4]),
+                    ];
+                    let c_p1 = [
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[0], c_curr[0]),
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[1], c_curr[1]),
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[2], c_curr[2]),
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[3], c_curr[3]),
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[4], c_curr[4]),
+                    ];
+                    let m = median5_from_sorted_cols(c_prev, c_m1, c_0, c_p1, c_curr);
+                    let o = r2_base + x * 4;
+                    unsafe {
+                        let orig = v128_load(dp.add(o) as *const v128);
+                        v128_store(op.add(o) as *mut v128, v128_bitselect(orig, m, alpha_mask));
+                    }
+                } else {
+                    for k in 0..4 {
+                        median5_scalar_px(data, out, w, h, x + k, y);
+                    }
+                }
+                c_prev = c_curr;
+                prev_has_zero = false;
+            } else {
+                for k in 0..4 {
+                    median5_scalar_px(data, out, w, h, x + k, y);
+                }
+                prev_has_zero = true;
+            }
+            x += 4;
+        }
+
+        while x < w {
+            median5_scalar_px(data, out, w, h, x, y);
+            x += 1;
+        }
+    }
+}
+
 /// Radius 1: the same multiset rank as the histogram path (clamp-to-edge window, alpha-0 neighbours skipped,
 /// value at rank count >> 1), computed with a SIMD sorting network on fully opaque interior windows of four
 /// pixels and by sorting the gathered window elsewhere.
@@ -196,6 +471,10 @@ pub extern "C" fn median_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, radi
     let out = unsafe { core::slice::from_raw_parts_mut(dst, w * h * 4) };
     if radius <= 1 {
         median3(data, out, w, h);
+        return 0;
+    }
+    if radius == 2 {
+        median5(data, out, w, h);
         return 0;
     }
     let r = radius as isize;

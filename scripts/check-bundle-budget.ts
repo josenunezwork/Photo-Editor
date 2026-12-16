@@ -219,15 +219,15 @@ export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 384 * KB;
 export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
   {
-    // Median radius 1, multi-scale retinex (rewritten by w-retinexfast), export resize (w-wasmfilters),
-    // Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm), TV denoise and
-    // Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
+    // Median radius 1 and 2 (r=2 SIMD by pf-median), multi-scale retinex (rewritten by w-retinexfast), export
+    // resize (w-wasmfilters), Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm),
+    // TV denoise and Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
     // (w-sketchblurwasm), SLIC superpixel mosaic and Match Color (w-slicmatchwasm), one-pass-per-row
-    // anisotropic smooth (w-anisof32), banded export resize (pf-wasmresize): 124,360 B raw / 47,653 B gzip,
+    // anisotropic smooth (w-anisof32), banded export resize (pf-wasmresize): 131,273 B raw / 50,308 B gzip,
     // under the precache ceiling.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
-    sha256: '9c7168376dcfc734cf9f65a6194fe12e2e00c3dd55285790e35f0c2c19f1005c',
+    sha256: '36cd767478bc2878b4f9c6f32c5d25273504720a01524c13cdc9e13eff332255',
     rawBudgetBytes: 160 * KB,
     gzipBudgetBytes: 64 * KB,
   },
