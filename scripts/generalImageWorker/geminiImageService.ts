@@ -28,7 +28,7 @@ import { attachAdapterSettlementEvidence, carryAdapterSettlementEvidence, type A
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
 import { newerListedModel } from './modelCatalog';
-import { createAnsweredModelGuard } from './answeredModel';
+import { createAnsweredModelGuard, isAnsweredAsModel } from './answeredModel';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -881,7 +881,7 @@ export function summarizeGeminiResponseEnvelope(
   const status = typeof payload.status === 'string'
     ? (KNOWN_INTERACTIONS_STATUSES.has(payload.status) ? payload.status : 'other')
     : payload.status === undefined ? 'missing' : 'other';
-  const modelState = payload.model === expectedModel ? 'match' : payload.model === undefined ? 'missing' : 'mismatch';
+  const modelState = isAnsweredAsModel(expectedModel, payload.model) ? 'match' : payload.model === undefined ? 'missing' : 'mismatch';
   const parts: string[] = [`status=${status}`, `model=${modelState}`];
   if (!Array.isArray(payload.steps)) {
     parts.push('steps=missing');
@@ -975,7 +975,7 @@ function imageBytes(
 ): { bytes: Uint8Array; width: number; height: number; alternateMapping: GeminiFrameMapping | null } {
   const invalid = (reason: GeneralImageResponseFailureReason) =>
     responseFailure(reason, receipt, reason === 'response-envelope' || reason === 'image-count' ? summarizeGeminiResponseEnvelope(payload, model) : undefined);
-  if (!isRecord(payload) || payload.status !== 'completed' || payload.model !== model || !Array.isArray(payload.steps)) throw invalid('response-envelope');
+  if (!isRecord(payload) || payload.status !== 'completed' || !isAnsweredAsModel(model, payload.model) || !Array.isArray(payload.steps)) throw invalid('response-envelope');
   const images: unknown[] = [];
   for (const step of payload.steps) {
     if (!isRecord(step) || typeof step.type !== 'string') throw invalid('response-envelope');
@@ -1472,7 +1472,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             ? (errorPayload.usage ?? (isRecord(errorPayload.error) ? errorPayload.error.usage : undefined))
             : undefined;
           if (isRecord(errorPayload)) answered.record(model, errorPayload.model);
-          const modelMatches = !isRecord(errorPayload) || errorPayload.model === undefined || errorPayload.model === model;
+          const modelMatches = !isRecord(errorPayload) || errorPayload.model === undefined || isAnsweredAsModel(model, errorPayload.model);
           const errorActual = modelMatches ? geminiImageActualCost(model, errorUsage, effectiveImageSize) : null;
           const invalidErrorUsage = errorUsage !== undefined && errorActual === null;
           const baseFailure = imageFailureForStatus(response.status);
@@ -1541,7 +1541,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       }
       const rawPayloadUsage = isRecord(payload) ? payload.usage : undefined;
       const payloadHasImage = geminiPayloadContainsImage(payload);
-      const modelMatches = isRecord(payload) && payload.model === model;
+      const modelMatches = isRecord(payload) && isAnsweredAsModel(model, payload.model);
       const redirected = isRecord(payload) && answered.record(model, payload.model);
       const imageActual = modelMatches ? geminiImageActualCost(model, rawPayloadUsage, effectiveImageSize) : null;
       // HTTP 200 replies without an image are still billed by Google for input + output/thought tokens; settle from

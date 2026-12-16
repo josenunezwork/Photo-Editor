@@ -8,22 +8,22 @@ import { requestProviderPreflight } from './providerPreflight';
 import { parseProviderUsage, upperModelCostMicros } from './providerRouting';
 import { collectionRepairUsageOverage } from './collectionRepairModelContract';
 import { hasNoOpenAIResponseToolUsage } from './openAIResponseToolUsage';
+import { createAnsweredModelGuard, isAnsweredAsModel, type AnsweredModelGuard } from './answeredModel';
 
 const endpoint = 'https://api.openai.com/v1/responses';
-async function boundedPayload(response: Response, signal: AbortSignal): Promise<unknown> {
+/** Reads the whole bounded reply; the request's own signal ends the transfer on Stop, and the caller checks Stop after. */
+async function boundedPayload(response: Response): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Missing selector response.');
   const chunks: Uint8Array[] = []; let size = 0;
   try {
     for (;;) {
-      signal.throwIfAborted();
       const part = await reader.read();
       if (part.done) break;
       size += part.value.byteLength;
       if (size > 262144) throw new Error('Selector response exceeds its bound.');
       chunks.push(part.value);
     }
-    signal.throwIfAborted();
     return JSON.parse(Buffer.concat(chunks, size).toString('utf8')) as unknown;
   } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
@@ -47,7 +47,9 @@ function selectionText(payload: Record<string, unknown>): string | null {
 }
 
 /** The only paid call selects a random alias; preflight retries never retry selection. */
-export function createImageVariantSelectorProvider(options: Readonly<{ key: string; fetcher: typeof fetch; routing: (signal: AbortSignal) => Promise<GeneralImageModelRoutingPolicy> }>): GeneralImageImageVariantSelectionBackend {
+export function createImageVariantSelectorProvider(options: Readonly<{ key: string; fetcher: typeof fetch; routing: (signal: AbortSignal) => Promise<GeneralImageModelRoutingPolicy>; answered?: AnsweredModelGuard }>): GeneralImageImageVariantSelectionBackend {
+  const answered = options.answered ?? createAnsweredModelGuard();
+  const replacedModel = (receipt: GeneralImageModelReceipt | null) => new GeneralImageModelTurnError('provider-refused', receipt, 'the reply named another model', 'model-replaced');
   return {
     async selectImageVariant(raw, callerSignal, deadlineAt) {
       const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]);
@@ -61,6 +63,7 @@ export function createImageVariantSelectorProvider(options: Readonly<{ key: stri
         const policy = await options.routing(signal), selected = policy['expert-critic'];
         signal.throwIfAborted();
         if (policy.plannerProvider !== 'openai' || request.routingPolicyId !== policy.policyId || request.maxModelCostMicros !== selected.maxCostMicrosPerCall) throw new Error('Selector policy differs.');
+        if (answered.replaced(selected.model)) throw replacedModel(null);
         const contract = prepareImageVariantSelectionContract(request);
         const content = [{ type: 'input_text', text: contract.metadata }, ...contract.previews.flatMap(preview => [{ type: 'input_text', text: preview.metadata }, { type: 'input_image', image_url: preview.dataUrl, detail: 'high' }])];
         const body = { model: selected.model, ...(selected.reasoningEffort ? { reasoning: { effort: selected.reasoningEffort } } : {}), instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_variant_choice', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false };
@@ -70,8 +73,11 @@ export function createImageVariantSelectorProvider(options: Readonly<{ key: stri
         receipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: 'expert-critic', model: selected.model, reservedMicros: selected.maxCostMicrosPerCall, usage: null };
         const response = await options.fetcher(endpoint, { method: 'POST', redirect: 'error', signal, headers: { Authorization: `Bearer ${options.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         if (!response.ok) { await response.body?.cancel(); throw new Error('Selector transport refused.'); }
-        const payload = await boundedPayload(response, signal);
-        if (!isRecord(payload) || payload.model !== selected.model || payload.service_tier !== 'default') throw new Error('Selector identity differs.');
+        const payload = await boundedPayload(response);
+        const redirected = isRecord(payload) && answered.record(selected.model, payload.model);
+        signal.throwIfAborted();
+        if (redirected) throw replacedModel(receipt);
+        if (!isRecord(payload) || !isAnsweredAsModel(selected.model, payload.model) || payload.service_tier !== 'default') throw new Error('Selector identity differs.');
         const usage = parseProviderUsage(payload.usage, selected.model, count.input_tokens, policy.maxOutputTokens) ?? collectionRepairUsageOverage(payload.usage,'openai',(input,output)=>upperModelCostMicros(selected.model,input,output));
         const completed=typeof payload.id==='string'&&payload.id.length>0&&payload.id.length<=200&&payload.status==='completed'&&payload.error===null&&payload.incomplete_details===null&&Array.isArray(payload.tools)&&payload.tools.length===0&&hasNoOpenAIResponseToolUsage(payload)&&!!usage&&isRecord(payload.usage)&&payload.usage.total_tokens===usage.inputTokens+usage.outputTokens;
         if (completed && usage) receipt = { ...receipt, usage };
