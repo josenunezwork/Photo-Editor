@@ -2085,16 +2085,18 @@ export class Compositor {
     releaseAllTransient = false,
   ): void {
     const owned = new Set(resourceIds ?? (this.resources.documentResourceIds?.(documentId) ?? []));
-    if (this.processedMasks && owned.size > 0) {
+    if (owned.size > 0) {
       for (const id of owned) {
-        const cached = this.processedMasks.get(id);
+        const cached = this.processedMasks?.get(id);
         if (cached) {
           this.pool.release(cached.result);
           this.processedMasks.delete(id);
         }
+        this.layerStyles?.invalidateLayer(id);
       }
     }
     if (releaseAllTransient) {
+      this.layerStyles?.invalidateAll();
       this.releaseStrokeStagingTextures();
       this.destroyCompositeTargets();
       this.cachedWidth = 0;
@@ -2152,6 +2154,7 @@ export class Compositor {
     // released buffer costs one texImage2D, not a frame of correctness.
     this.releaseStrokeStagingTextures();
     this.destroyPrefixComposite();
+    this.layerStyles?.invalidateAll();
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -2322,6 +2325,7 @@ export class Compositor {
       this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
       this.maskMoved(layerId);
       this.ops.invalidateLayer(layerId);
+      this.layerStyles?.invalidateLayer(layerId);
     }
     this.invalidate();
   }
@@ -2368,6 +2372,7 @@ export class Compositor {
     this.sourceRevisions.clear();
     this.residentCheckpoint?.clear();
     this.ops.invalidateAll();
+    this.layerStyles?.invalidateAll();
 
     for (const resource of snapshot.resources) {
       this.sourceRevisions.set(resource.id, 1);
@@ -2479,6 +2484,7 @@ export class Compositor {
 
   invalidateLayerCache(layerId: string): void {
     this.ops.invalidateLayer(layerId);
+    this.layerStyles?.invalidateLayer(layerId);
     this.invalidate();
   }
 
@@ -2492,6 +2498,7 @@ export class Compositor {
     this.sourceRevisions.delete(layerId);
     this.residentCheckpoint?.forget(layerId);
     this.ops.invalidateLayer(layerId);
+    this.layerStyles?.invalidateLayer(layerId);
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
     }
@@ -2543,6 +2550,7 @@ export class Compositor {
     this.materializeLazyBackupsForSource(layerId, 'mask');
     const cached = this.processedMasks?.get(layerId);
     if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layerId); }
+    this.layerStyles?.invalidateLayer(layerId);
     this.resources.setMask(layerId, undefined);
     this.invalidate();
   }
@@ -3026,12 +3034,13 @@ export class Compositor {
     let accumulatorBytes = 0;
     for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB, this.prefixComposite])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
     const effectCacheBytes = this.ops.layerCacheRetainedBytes() + this.ops.prefixCacheRetainedBytes();
+    const styleCacheBytes = this.layerStyles?.retainedBytes() ?? 0;
     // Per-gesture staging is a main pixel allocation like any other: the
     // coverage buffer is drawable-sized, so omitting it under-reported the
     // renderer by tens of MiB for the whole life of a stroke.
     const stagingBytes = this.strokeStagingBytes();
-    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, stagingBytes,
-      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + stagingBytes });
+    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, styleCacheBytes, stagingBytes,
+      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + styleCacheBytes + stagingBytes });
   }
 
   /** Captures identity only; the opaque proof cannot read or mutate the texture. */
@@ -5994,22 +6003,43 @@ export class Compositor {
       return false;
     }
 
+    const sourceRevision = this.sourceRevisions.get(layer.id) ?? 0;
+    const effectSelection = variant === 'full' && layer.effects.some(effect => effect.enabled && effect.selection !== 'ignore')
+      ? this.selectionClip(document, layer, false)
+      : null;
     const effectedTexture = variant === 'full'
       ? this.withScissorDisabled(() => this.ops.applyLayerEffects(
           layer.id,
           layerTexture,
           layer.effects,
-          this.sourceRevisions.get(layer.id) ?? 0,
+          sourceRevision,
           // Effects kept for the whole layer (AdjustmentNode.selection) ignore the selection, so a marquee drag
           // need not sync the selection or change the effect cache key when no enabled effect reads it.
-          layer.effects.some(effect => effect.enabled && effect.selection !== 'ignore')
-            ? this.selectionClip(document, layer, false)
-            : null,
+          effectSelection,
         ))
       : layerTexture;
 
-    if (variant === 'full' && this.hasActiveStyles(layer)) {
-      return this.layerStyles.render(base, target, layer, effectedTexture, document, clipBase);
+    if (variant === 'full') {
+      if (this.hasActiveStyles(layer)) {
+        const rawMask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
+        const enabledEffects = layer.effects.filter((effect) => effect.enabled);
+        const effectsKey = enabledEffects.length === 0
+          ? ''
+          : JSON.stringify([
+              enabledEffects,
+              effectSelection?.cacheKey ?? '',
+              document.lutAssets
+                ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
+                : '',
+            ]);
+        return this.layerStyles.render(base, target, layer, effectedTexture, document, clipBase, {
+          sourceRevision,
+          maskTexture: rawMask,
+          effectsKey,
+          exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
+        });
+      }
+      this.layerStyles?.invalidateLayer(layer.id);
     }
 
     return this.drawTextureLayer(base, target, effectedTexture, layer, document, false, clipBase);
@@ -6574,6 +6604,7 @@ export class Compositor {
   private bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.ops.markLayerStale(layerId);
+    this.layerStyles?.invalidateLayer(layerId);
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
     }
@@ -6593,6 +6624,7 @@ export class Compositor {
     this.residentCheckpoint?.noteRegion(layerId, kind, rect, revisionBefore);
     this.sourceRevisions.set(layerId, revisionBefore + 1);
     this.ops.markLayerStale(layerId);
+    this.layerStyles?.invalidateLayer(layerId);
     this.contentGeneration += 1;
 
     if (this.pendingDirty !== 'full') {
