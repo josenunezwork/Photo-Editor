@@ -410,6 +410,6 @@ function referenceFrame(input: FramedSubjectInput, includeResampledSource = true
     }
     sourceForResample = toned;
   }
-  const resampledSource = resampleSourceOpaque({ width: sw, height: sh, data: sourceForResample }, transform);
+  const resampledSource = resampleSourceOpaque({ width: sw, height: sh, data: sourceForResample }, transform, 'tent');
   return { ...result, resampledSource };
 }

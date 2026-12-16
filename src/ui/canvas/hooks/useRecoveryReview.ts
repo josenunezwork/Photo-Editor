@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
 import {
   isTiledRecoverySession,
   readRecoveryInventory,
-  MAX_RECOVERY_SESSION_RECORDS,
   recoveryCheckpointWitnessFromOffer,
   recoveryAgeLabel,
   recoverySummary,
@@ -83,7 +83,7 @@ export interface RecoveryStartupNoticeView {
 export type RecoveryStartupAnnounce = (message: string, tone: ToastTone, action: ToastAction) => void;
 
 // Eviction bounds session metadata and can make an older undeleted checkpoint eligible again.
-const MAX_HANDLED_RECOVERY_CHECKPOINTS = MAX_RECOVERY_SESSION_RECORDS;
+const MAX_HANDLED_RECOVERY_CHECKPOINTS = MAX_DOCUMENT_TABS;
 
 function identity(session: StoredSession): RecoveryIdentity {
   return {

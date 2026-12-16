@@ -10,6 +10,7 @@ import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storage
 import { makeAdjustmentLayer, makeRasterLayer, makeSingleLayerDocument } from '@/test/factories';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { resetKeepProjectsAskForTests } from '@/lib/library/storagePersistence';
 import { useLibraryStore } from '@/state/libraryStore';
 import { readAskEarlierKeep } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -466,6 +467,16 @@ describe('save a project photo edit', () => {
     ref.title = 'Hero shot'; ref.source = { kind: 'snapshot', tileDocumentId: 'old-head', fidelity: 'editable' }; await saveProject(project);
     const saved = await saveProjectEdit(project.id, ref, document, actions);
     expect(saved.title).toBe('Hero shot');
+  });
+  it('asks the browser to keep projects after a photo is saved, not after a refused save', async () => {
+    resetKeepProjectsAskForTests();
+    const persist = vi.fn(async () => false);
+    vi.stubGlobal('navigator', { userAgent: 'AppleWebKit/537.36', storage: { persisted: async () => false, persist } });
+    await expect(saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: () => false })).rejects.toThrow(COPY.changed);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(persist).not.toHaveBeenCalled();
+    await saveProjectEdit(project.id, ref, document, actions);
+    await vi.waitFor(() => { expect(persist).toHaveBeenCalledTimes(1); });
   });
   it('refuses publication when the caller fence closes during capture', async () => {
     let open = true;

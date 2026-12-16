@@ -206,8 +206,8 @@ it('shows an unreadable store and refuses changes on buttons that say why', () =
 
 const twoKits = (storage: Storage) => {
   const lookText = JSON.stringify(savedLook.version.definition);
-  expect(saveBrandKit({ name: 'A', swatches: [], lookName: 'Pure White', lookText }, storage).status).toBe('saved');
-  expect(saveBrandKit({ name: 'B', swatches: [], lookName: 'Pure White', lookText }, storage).status).toBe('saved');
+  expect(saveBrandKit({ name: 'A', swatches: [], lookName: 'Pure White', lookText }, storage, 1).status).toBe('saved');
+  expect(saveBrandKit({ name: 'B', swatches: [], lookName: 'Pure White', lookText }, storage, 1).status).toBe('saved');
 };
 
 it('moves focus into the form and back to the button that opened it', async () => {

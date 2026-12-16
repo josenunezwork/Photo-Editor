@@ -288,3 +288,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0279 | [Draft ADR: a new request starts after Stop without Continue](0279-draft-adr-a-new-request-starts-after-stop-without-continue.md) |
 | 0280 | [Draft — What a background change takes back from the subject matte](0280-draft-what-a-background-change-takes-back-from-the-subject.md) |
 | 0281 | [A newer model or one model's price change no longer stops the engine](0281-a-newer-model-or-one-model-s-price-change-no-longer-stops.md) |
+| 0282 | [Content-Aware Fill and Smooth Fill finish at full size](0282-content-aware-fill-and-smooth-fill-finish-at-full-size.md) |
+| 0283 | [Draft ADR — Prepare Image Sizes and Marketplace export use clamped linear-light Lanczos-3](0283-draft-adr-prepare-image-sizes-and-marketplace-export-use.md) |
