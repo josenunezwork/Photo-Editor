@@ -169,12 +169,13 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
   const unavailableCore = { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, repair: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, critic: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, 'expert-critic': { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: options.maxRepairCallsPerTask ?? 24, maxConcurrentModelCalls: options.maxConcurrentModelCalls ?? 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
   const unavailablePolicy: GeneralImageModelRoutingPolicy = Object.freeze({ policyId: createHash('sha256').update(JSON.stringify(unavailableCore)).digest('hex'), ...unavailableCore, routine: Object.freeze(unavailableCore.routine), repair: Object.freeze(unavailableCore.repair), critic: Object.freeze(unavailableCore.critic), 'expert-critic': Object.freeze(unavailableCore['expert-critic']) });
   let resolution: { controller: AbortController; promise: Promise<GeneralImageModelRoutingPolicy>; waiters: number; settled: boolean } | null = null;
+  let newerModel = null as string | null;
   const routing = async (signal: AbortSignal): Promise<GeneralImageModelRoutingPolicy> => {
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
     if (!resolution) {
       const controller = new AbortController();
       const state = { controller, promise: Promise.resolve(unavailablePolicy), waiters: 0, settled: false };
-      state.promise = resolveRoutingPolicy(fetcher, key, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), configuration).then(
+      state.promise = resolveRoutingPolicy(fetcher, key, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), configuration, newer => { newerModel = newer; }).then(
         value => { state.settled = true; return value; },
         error => { state.settled = true; if (resolution === state) resolution = null; throw error; },
       );
@@ -211,6 +212,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         providerReady,
         collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: providerReady },
         imageService: providerReady && imageService ? await imageService.status(signal) : null,
+        ...(providerReady && newerModel ? { newerModels: [newerModel] } : {}),
       };
     },
     async propose(request, signal, deadlineAt) {

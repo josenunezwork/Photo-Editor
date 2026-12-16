@@ -105,3 +105,6 @@ quality produces more output tokens than 2.5; the engine sends no quality, so it
 OpenAI rows (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`) stay at or above today's list price. `gemini-4-carbon` is
 not yet trusted to omit `serviceTier` the way Argon does, so an omitted tier keeps the full hold until a live response
 shows it. The Gemini planner price window now ends 2027-01-01, when the Flash rows double.
+
+Amended 2026-12-16 by [the newer-model and price-date record](draft-mb-aiguard.md): each Gemini model has its own price dates,
+and a newer listed model is reported, not a reason to refuse.
