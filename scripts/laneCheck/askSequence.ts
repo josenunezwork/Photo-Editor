@@ -6,7 +6,7 @@ export interface Sequence { readonly photo: string; readonly steps: readonly str
 /** `rule` is what was broken; `about` is the request or edit it happened to, so two faults are not taken for one. */
 export interface Failure { readonly rule: string; readonly about: string; readonly detail: string; readonly step: number }
 
-const ACTION = /^(?:Keep(?: while opacity at \d+)?|Discard|Escape|Undo|Redo|Rotate|Flip|Crop|Mask off|Reload|Reopen|Strength \d+|Opacity \d+|Stop [a-z].*|Twice [a-z].*)$/u;
+const ACTION = /^(?:Keep(?: while opacity at \d+)?|Discard|Escape|Undo|Redo|Rotate|Flip|Crop|Mask (?:add|off|invert|feather \d+|density \d+|paint)|Reload|Reopen|Strength \d+|Opacity \d+|Stop [a-z].*|Twice [a-z].*)$/u;
 
 export function parseSequence(text: string): Sequence {
   const at = text.indexOf(':');

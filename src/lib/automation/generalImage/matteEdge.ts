@@ -2,6 +2,19 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
 import type { LayerEdgeReplay, PixelRect, Raster, ResolvedMatte, Rgb, RgbCrop, StandardLayerEdgeReplay } from './layerProgramTypes';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Types and Contour Helpers               — Search radii, the MatteEdge result and the tests that find and widen the matte contour.
+//   2. Edge Estimate and Composite             — estimateMatteEdge fits mixed pixels to a two-sided colour line; compositeMatteEdge swaps their foreground.
+//   3. Silhouette Refinement                   — Backdrop endpoint search and refineSilhouette, which corrects only pixels with two-sided photo evidence.
+//   4. Edge Replay                             — Copies of retained replay data and the native-size replay, whole or by tile.
+//   5. Decontamination Types and Colour Tables — Options, counters, result and the exact sRGB and linear lookups.
+//   6. Distance Transform                      — Scratch buffers and the exact nearest-seed Euclidean transform.
+//   7. Rim Decontamination                     — Border disk check, clean colour sampling and decontaminateMatteRim.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Types and Contour Helpers ────────────────────────────────────────────
+
 const EDGE_RADIUS = 2;
 const SAMPLE_RADIUS = 5;
 const MIN_SEPARATION_SQUARED = 0.0025;
@@ -55,6 +68,8 @@ function markContour(alpha: Uint8Array, width: number, height: number, radius = 
   }
   return result;
 }
+
+// ── 2. Edge Estimate and Composite ──────────────────────────────────────────
 
 /**
  * Fits the photo pixel to the line between nearby opaque samples on the two sides of
@@ -177,6 +192,8 @@ export function compositeMatteEdge(
     ) / alpha);
   }
 }
+
+// ── 3. Silhouette Refinement ────────────────────────────────────────────────
 
 const EDGE_DIRECTIONS = [[1, 0], [0, 1], [1, 1], [1, -1]] as const;
 
@@ -437,6 +454,8 @@ export function refineSilhouette(
   return coverageMap;
 }
 
+// ── 4. Edge Replay ──────────────────────────────────────────────────────────
+
 export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
   if (replay.kind === 'studio-shadow') return { ...replay, source: structuredClone(replay.source) };
   if (replay.kind === 'silhouette') {
@@ -607,6 +626,8 @@ export function replayNativeMatteEdge(
   }
 }
 
+// ── 5. Decontamination Types and Colour Tables ──────────────────────────────
+
 export interface MatteDecontaminationOptions {
   /** Max inward rim radius in pixels for 2-side colour-line unmixing (clamped to 2..5, default 5). */
   readonly rimRadiusPx?: number;
@@ -672,6 +693,8 @@ function getSrgb8ToLinearF32(): Float32Array {
   }
   return srgb8ToLinearF32;
 }
+
+// ── 6. Distance Transform ───────────────────────────────────────────────────
 
 interface EdtScratch {
   readonly useInt32: boolean;
@@ -1041,6 +1064,8 @@ function euclideanDistanceAndNearestInto(
     }
   }
 }
+
+// ── 7. Rim Decontamination ──────────────────────────────────────────────────
 
 /** Exact radius-2 Euclidean disk check (`dx^2 + dy^2 <= 4`, i.e. `dOut <= 2.0`) for frame-border pixels. */
 function hasInsideWithin2Border(

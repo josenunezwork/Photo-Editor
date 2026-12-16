@@ -76,6 +76,9 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
     }
     const draft = await page.shootDraft(), racing = /at (\d+)$/u.exec(step), unkept = states[before.depth];
     if (draft !== null && unkept) { const d = await page.compare(draft, unkept.id); if (!d.size && d.most <= 1) await fail('Keep offers no change', asked, 'the draft is the photo, yet Keep is on'); }
+    // A look on a photo with its own mask must leave what the mask hides hidden, in the draft and in the kept photo. A blur softens the edge, as on any cutout.
+    const hides = !racing && !before.draft.some((operation) => operation.kind === 'gaussian-blur') && before.layers[0]?.startsWith('raster+mask') && geometryOf(before.draft) === '[]' && unkept;
+    if (hides && draft !== null) { const most = await page.alpha(draft, unkept.id); if (most > 1) await fail('the mask no longer hides the same part', asked, `the draft is up to ${most}/255 more or less see-through`); }
     const opacity = racing ? await page.keepWhile(Number(racing[1])) : undefined;
     if (!racing && !(await page.press(/^Keep/u))) { await fail('draft cannot be kept', asked, 'Keep could not be pressed'); return; }
     const look = await settle(step), kept = !look.bar && look.depth > before.depth, was = states[before.depth];
@@ -89,6 +92,7 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
       if (!look.kept) await fail('Keep landed but Ask says otherwise', asked, `"${look.reply}"`);
       if (look.depth !== before.depth + 1) await fail('Keep is not one step', asked, `History ${before.depth} to ${look.depth}`);
       if (draft !== null) { const d = await page.compare(draft, now.id); if (!d.size && !keptAsDrafted(d)) await fail('kept photo is not the draft', asked, `${d.mean.toFixed(1)}/255 on average`); }
+      if (hides) { const most = await page.alpha(now.id, unkept.id); if (most > 1) await fail('the mask no longer hides the same part', asked, `the kept photo is up to ${most}/255 more or less see-through`); }
       if (lookTwice(look.layers) && !lookTwice(before.layers)) await fail('look applied twice', asked, look.layers.join(' '));
     } else {
       await fail('Keep refused a ready draft', asked, `"${look.status || look.reply}"`);
@@ -147,7 +151,9 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
       return undefined;
     }
     if (['Opacity', 'Rotate', 'Flip', 'Crop', 'Mask'].includes(verb)) {
-      await page.edit(verb, Number(value));
+      const [, what, amount] = /^(.*?)(?: (\d+))?$/u.exec(step);
+      const why = await (step === 'Mask paint' ? page.paintMask() : page.edit(what, Number(amount)));
+      if (why) await fail('the sequence is wrong', step, `"${step}" cannot be done: ${why}`);
       const look = await settle(step);
       await remember(look, verb);
       return undefined;

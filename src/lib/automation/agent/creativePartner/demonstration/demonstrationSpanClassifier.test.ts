@@ -66,6 +66,14 @@ describe('explicit trusted manual span classification', () => {
     expect(useEditorStore.getState().document!.layers[0].effects).toHaveLength(0);
   });
 
+  it('reads an edit on a photo whose optional fields were cleared by hand', () => {
+    const document = useEditorStore.getState().document!;
+    useEditorStore.getState().setDocument({ ...document, layers: document.layers.map(layer => ({ ...layer, hasMask: true, maskProperties: undefined })) });
+    tune(0.5);
+    const current = snapshot();
+    expect(classifyDemonstrationSpanV1(selection(current), current)).toMatchObject({ code: 'classified', after: { exposureMilliEv: 500 } });
+  });
+
   it('uses first before and final absolute after across repeated tuning, including exact decimal units', () => {
     tune(0.125); tune(-0.001); tune(0.251);
     expect(classifyDemonstrationSpanV1(selection(snapshot(), 3), snapshot())).toMatchObject({ code: 'classified', before: exposure,

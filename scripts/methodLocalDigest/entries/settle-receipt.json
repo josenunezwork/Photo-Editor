@@ -1,14 +1,14 @@
 {
-  "base": "2412ced20d49015ebb494cb070a84217ec59ff7844ecd3e21f6cca8df3cc994e",
-  "accepted": "e77cee7b8fc385038af4c241ce7867f7a34fcc92ce8031e264b58bf06bd2dbc9",
+  "base": "319b3b33b16799b739d0d83ad2aaf9fa326c8b5047679dfe103e00fd0cf1150e",
+  "accepted": "d026c6f31f6ce2aa218280187e0e62ddb8fd2601bc74d186df4f26f41d281744",
   "declarations": [
     {
-      "lane": "pf-recoverypool",
+      "lane": "mb-askhandmask2",
       "files": [
-        "src/lib/library/projectDocuments.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "Pipelining project snapshot encode/decode across the bounded recovery worker pool preserves deterministic resource ordering, knownHashes deduplication, and bit-identical CAS rows and decoded pixels (same pure codec, verified by projectDocuments.codecCompat.test.ts and projectDocuments.test.ts)."
+      "reason": "Only the refusal name mask-hides-photo was added to the accepted list. No parser, value range or pixel path changed, so no saved Look can change."
     }
   ],
   "legacyIdentity": []
