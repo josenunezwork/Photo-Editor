@@ -219,16 +219,26 @@ export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 384 * KB;
 export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
   {
-    // Median radius 1, multi-scale retinex (rewritten by w-retinexfast), export resize (w-wasmfilters),
-    // Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm), TV denoise and
-    // Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
-    // (w-sketchblurwasm), SLIC superpixel mosaic and Match Color (w-slicmatchwasm), one-pass-per-row
-    // anisotropic smooth (w-anisof32), banded export resize (pf-wasmresize): 124,360 B raw / 47,653 B gzip,
-    // under the precache ceiling.
+    // Median radius 1 and 2 (r=2 SIMD by pf-median), multi-scale retinex (rewritten by w-retinexfast), export
+    // resize (w-wasmfilters), Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm),
+    // TV denoise and Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
+    // (w-sketchblurwasm), SLIC superpixel mosaic and Match Color (w-slicmatchwasm; single-pass f32x4 streaming by
+    // pf-matchcolor), one-pass-per-row anisotropic smooth (w-anisof32), banded export resize (pf-wasmresize),
+    // Adaptive Equalize / CLAHE (pf-clahe), Catmull-Rom resample and detail-transfer compositing (pf-detailxfer):
+    // 161,958 B raw / 62,761 B gzip, under the precache ceiling.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
-    sha256: '9c7168376dcfc734cf9f65a6194fe12e2e00c3dd55285790e35f0c2c19f1005c',
+    sha256: '06b4b3e1c028a882aceff588edd192aec94d667350b046020b1d7a019583a3f0',
     rawBudgetBytes: 160 * KB,
+    gzipBudgetBytes: 64 * KB,
+  },
+  {
+    // Image pyramid, focus stack, exposure fusion (pf-pyramid) and Dark Channel Prior dehaze (pf-dehaze;
+    // pf-canny adds to this crate next): 65,174 B raw / 24,774 B gzip, under the precache ceiling.
+    feature: 'filters2',
+    sourcePath: 'native/filters2-wasm/filters2.wasm',
+    sha256: '2cd3bed69f84e16e825f108c878ff1b6f23d428b1c56fe4a9d62055f3e4077de',
+    rawBudgetBytes: 128 * KB,
     gzipBudgetBytes: 64 * KB,
   },
   {
@@ -249,6 +259,17 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     rawBudgetBytes: 1_500 * KB,
     gzipBudgetBytes: 500 * KB,
     reviewedCodec: true,
+  },
+  {
+    // In-place HEIC ICC colour conversion (pf-iccwasm): moxcms (BSD-3-Clause OR Apache-2.0) without WebP/CMYK/LUT
+    // codecs, built with +simd128 -C opt-level=z: 186,016 B raw / 84,401 B gzip. Emitted in heic-lazy/ and
+    // worker-lazy/ (never install-precached, over the 64 kB gzip precache ceiling); offline fallback uses the
+    // stand-in PNG + browser decode route.
+    feature: 'icc-transform',
+    sourcePath: 'native/colour-wasm/icc_transform.wasm',
+    sha256: 'a98b9c2ff23d49ac541a13c7b7669302c85d6fcdf05dec318a101e5448c98bc0',
+    rawBudgetBytes: 220 * KB,
+    gzipBudgetBytes: 100 * KB,
   },
 ];
 

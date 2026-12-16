@@ -12,7 +12,9 @@ import {
   createFullSelection,
   createSelectionFromMask,
   createSelectionFromNormalizedMask,
+  featherFastReach,
   featherSelection,
+  featherSelectionFast,
   growSelection,
   invertSelection,
   rasterizeEllipse,
@@ -571,6 +573,32 @@ describe('applyFeatherRadius', () => {
     expect(out.data[3]).toBeGreaterThan(0);
     expect(out.data[3]).toBeLessThanOrEqual(1);
   });
+
+  it('routes large radii with edgeLock through featherSelectionFast and keeps small or unlocked radii exact', () => {
+    const width = 120;
+    const height = 100;
+    const data = new Float32Array(width * height);
+    for (let y = 30; y < 70; y += 1) data.fill(1, y * width + 35, y * width + 85);
+    const sel = createSelectionFromMask(width, height, data);
+
+    // At r=50 with edgeLock=true, applyFeatherRadius uses featherSelectionFast (3-box path).
+    const appliedLarge = applyFeatherRadius(sel, 50, true);
+    const fastLarge = featherSelectionFast(sel, 50, true);
+    const exactLarge = featherSelection(sel, 50, true);
+    expect(appliedLarge.data).toEqual(fastLarge.data);
+    expect(appliedLarge.bounds).toEqual(fastLarge.bounds);
+    let maxDiffExact = 0;
+    for (let i = 0; i < appliedLarge.data.length; i += 1) {
+      maxDiffExact = Math.max(maxDiffExact, Math.abs(appliedLarge.data[i]! - exactLarge.data[i]!));
+    }
+    expect(maxDiffExact).toBeGreaterThan(1e-4);
+
+    // Unlocked edges and small radii stay exact.
+    expect(applyFeatherRadius(sel, 50, false).data).toEqual(featherSelection(sel, 50, false).data);
+    expect(applyFeatherRadius(sel, 10, true).data).toEqual(featherSelection(sel, 10, true).data);
+    expect(featherFastReach(10)).toBe(0);
+    expect(featherFastReach(25)).toBe(20);
+  });
 });
 
 describe('growSelection', () => {
@@ -692,6 +720,28 @@ describe('borderSelection', () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThanOrEqual(1);
     }
+  });
+
+  it('feathered border routes large radii through featherSelectionFast and attaches a block summary', () => {
+    const width = 140;
+    const height = 120;
+    const data = new Float32Array(width * height);
+    for (let y = 35; y < 85; y += 1) data.fill(1, y * width + 40, y * width + 100);
+    const sel = createSelectionFromMask(width, height, data);
+
+    const rawBorder = borderSelection(sel, 30, false);
+    const featheredBorder = borderSelection(sel, 30, true);
+    const expectedFast = featherSelectionFast(rawBorder, 30, true);
+    const exactBorder = featherSelection(rawBorder, 30, true);
+
+    expect(featheredBorder.data).toEqual(expectedFast.data);
+    expect(featheredBorder.bounds).toEqual(expectedFast.bounds);
+    expect(getSelectionBlockSummary(featheredBorder)).not.toBeNull();
+    let maxDiffExact = 0;
+    for (let i = 0; i < featheredBorder.data.length; i += 1) {
+      maxDiffExact = Math.max(maxDiffExact, Math.abs(featheredBorder.data[i]! - exactBorder.data[i]!));
+    }
+    expect(maxDiffExact).toBeGreaterThan(1e-4);
   });
 });
 

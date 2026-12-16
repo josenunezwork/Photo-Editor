@@ -276,4 +276,168 @@ describe('canvas-backed quick-mask tint', () => {
 
     expect(recording.putImageData).not.toHaveBeenCalled();
   });
+
+  it('reuses the offscreen canvas and ImageData across frames and clears newly exposed pasteboard pixels', () => {
+    const recording = installCanvasDouble();
+    const docSize = { width: 6, height: 6 };
+    const selection = selectionWith(6, 6, { 0: 1, 7: 0.5, 14: 0.25 });
+
+    // Frame 1: document fills the entire 6x6 canvas.
+    const first = rasterizeQuickMaskTint(selection, docSize, IDENTITY, { width: 6, height: 6 });
+    expect(first).not.toBeNull();
+    if (!first) return;
+    expect(recording.createElement).toHaveBeenCalledTimes(1);
+    expect(recording.createImageData).toHaveBeenCalledTimes(1);
+
+    // Frame 2: pan/zoom exposes pasteboard margins while keeping canvas size 6x6.
+    const pannedViewport = { zoom: 0.5, panX: 2, panY: 2 };
+    const second = rasterizeQuickMaskTint(selection, docSize, pannedViewport, { width: 6, height: 6 }, undefined, first);
+    expect(second).not.toBeNull();
+    if (!second) return;
+    expect(recording.createElement).toHaveBeenCalledTimes(1);
+    expect(recording.createImageData).toHaveBeenCalledTimes(1);
+    expect(second.canvas).toBe(first.canvas);
+    expect(second.context).toBe(first.context);
+    expect(second.image).toBe(first.image);
+    expect(second.data).toBe(first.data);
+
+    const expectedPanned = rasterizeQuickMaskTintPixels(selection, docSize, pannedViewport, { width: 6, height: 6 });
+    expect(expectedPanned).not.toBeNull();
+    if (!expectedPanned) return;
+    expect([...second.data]).toEqual([...expectedPanned.data]);
+    // Pasteboard pixels that were previously tinted must be cleared back to [0, 0, 0, 0].
+    expect(redAt(second, 0, 0)).toBe(0);
+    expect(alphaAt(second, 0, 0)).toBe(0);
+    expect(redAt(second, 5, 5)).toBe(0);
+    expect(alphaAt(second, 5, 5)).toBe(0);
+
+    // Frame 3: completely off-screen with null selection clears the whole reused buffer.
+    const offscreen = rasterizeQuickMaskTint(null, docSize, { zoom: 1, panX: 100, panY: 100 }, { width: 6, height: 6 }, undefined, second);
+    expect(offscreen).not.toBeNull();
+    if (!offscreen) return;
+    expect(recording.createElement).toHaveBeenCalledTimes(1);
+    expect(recording.createImageData).toHaveBeenCalledTimes(1);
+    expect(offscreen.data.every((byte) => byte === 0)).toBe(true);
+
+    // Frame 4: resizing the canvas reuses the canvas element and allocates one new ImageData.
+    const resized = rasterizeQuickMaskTint(selection, docSize, IDENTITY, { width: 4, height: 4 }, undefined, offscreen);
+    expect(resized).not.toBeNull();
+    if (!resized) return;
+    expect(recording.createElement).toHaveBeenCalledTimes(1);
+    expect(recording.createImageData).toHaveBeenCalledTimes(2);
+    expect(resized.canvas).toBe(first.canvas);
+    expect(resized.width).toBe(4);
+    expect(resized.height).toBe(4);
+  });
+});
+
+describe('fast CPU rasterizer bit-exact parity', () => {
+  function naiveReference(
+    selection: Selection | null,
+    docSize: { width: number; height: number },
+    viewport: { zoom: number; panX: number; panY: number },
+    canvasSize: { width: number; height: number },
+    maxPixels = QUICK_MASK_TINT_MAX_RASTER_PIXELS,
+  ): Uint8ClampedArray {
+    const drawWidth = Math.max(1, Math.ceil(canvasSize.width));
+    const drawHeight = Math.max(1, Math.ceil(canvasSize.height));
+    const rasterScale = Math.min(1, Math.sqrt(maxPixels / (drawWidth * drawHeight)));
+    const width = Math.max(1, Math.ceil(drawWidth * rasterScale));
+    const height = Math.max(1, Math.ceil(drawHeight * rasterScale));
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const screenY = (y + 0.5) / rasterScale;
+      const docY = Math.floor((screenY - viewport.panY) / viewport.zoom);
+      if (docY < 0 || docY >= docSize.height) continue;
+      const docRow = docY * docSize.width;
+      const rasterRow = y * width;
+      for (let x = 0; x < width; x += 1) {
+        const screenX = (x + 0.5) / rasterScale;
+        const docX = Math.floor((screenX - viewport.panX) / viewport.zoom);
+        if (docX < 0 || docX >= docSize.width) continue;
+        const raw = selection ? selection.data[docRow + docX] ?? 0 : 0;
+        const clamped = raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
+        const offset = (rasterRow + x) * 4;
+        data[offset] = 255;
+        data[offset + 3] = Math.round(255 * 0.5 * (1 - clamped));
+      }
+    }
+    return data;
+  }
+
+  it('matches the naive reference bit-for-bit across zooms, fractional pans, raster caps, null selection, and edge coverages', () => {
+    const docSize = { width: 29, height: 23 };
+    const raw = new Float32Array(docSize.width * docSize.height);
+    for (let i = 0; i < raw.length; i += 1) {
+      raw[i] = ((i * 37) % 101) / 100;
+    }
+    // Include boundary/out-of-range/NaN entries directly on the selection buffer.
+    const selection = createSelectionFromMask(docSize.width, docSize.height, raw);
+    selection.data[0] = -0.25;
+    selection.data[1] = 0;
+    selection.data[2] = 0.5;
+    selection.data[3] = 1;
+    selection.data[4] = 1.75;
+    selection.data[5] = Number.NaN;
+
+    const scenarios = [
+      { sel: selection, viewport: { zoom: 0.37, panX: -3.25, panY: 4.75 }, canvas: { width: 41, height: 31 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
+      { sel: selection, viewport: { zoom: 1, panX: 5.5, panY: -2.25 }, canvas: { width: 35, height: 27 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
+      { sel: selection, viewport: { zoom: 3.25, panX: -12.3, panY: -7.1 }, canvas: { width: 48, height: 36 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
+      { sel: selection, viewport: { zoom: 0.73, panX: 2.1, panY: 1.9 }, canvas: { width: 40, height: 30 }, maxPixels: 240 },
+      { sel: null, viewport: { zoom: 1.5, panX: 6.4, panY: -3.6 }, canvas: { width: 32, height: 24 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
+      { sel: selection, viewport: { zoom: 1, panX: 200, panY: -200 }, canvas: { width: 16, height: 16 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
+    ];
+
+    for (const s of scenarios) {
+      const actual = rasterizeQuickMaskTintPixels(s.sel, docSize, s.viewport, s.canvas, s.maxPixels);
+      expect(actual).not.toBeNull();
+      if (!actual) return;
+      const expected = naiveReference(s.sel, docSize, s.viewport, s.canvas, s.maxPixels);
+      expect(actual.data.length).toBe(expected.length);
+      let maxAbsDiff = 0;
+      for (let i = 0; i < expected.length; i += 1) {
+        const diff = Math.abs(actual.data[i]! - expected[i]!);
+        if (diff > maxAbsDiff) maxAbsDiff = diff;
+      }
+      expect(maxAbsDiff).toBe(0);
+    }
+  });
+
+  it('matches from-scratch rasterization during zoomed-in and capped-scale region refreshes', () => {
+    const docSize = { width: 12, height: 10 };
+    const base = selectionWith(12, 10, { 15: 0.3, 28: 0.8, 41: 1 });
+    const coverage = new Float32Array(12 * 10);
+    for (let y = 2; y <= 5; y += 1) {
+      for (let x = 3; x <= 7; x += 1) {
+        coverage[y * 12 + x] = ((x + y) % 5) / 4;
+      }
+    }
+    const dirtyRect = { x: 3, y: 2, w: 5, h: 4 };
+    const composed = composeQuickMaskSelection(base, 12, 10, coverage, 0.75, 'brush', 80, dirtyRect);
+
+    for (const { viewport, canvas, maxPixels } of [
+      { viewport: { zoom: 2.5, panX: -4.25, panY: 3.5 }, canvas: { width: 32, height: 28 }, maxPixels: QUICK_MASK_TINT_MAX_RASTER_PIXELS },
+      { viewport: { zoom: 0.6, panX: 2, panY: 1 }, canvas: { width: 24, height: 20 }, maxPixels: 120 },
+    ]) {
+      const live = rasterizeQuickMaskTintPixels(base, docSize, viewport, canvas, maxPixels);
+      const expected = rasterizeQuickMaskTintPixels(composed, docSize, viewport, canvas, maxPixels);
+      expect(live).not.toBeNull();
+      expect(expected).not.toBeNull();
+      if (!live || !expected) return;
+
+      refreshQuickMaskTintRegionPixels(
+        live,
+        base,
+        docSize,
+        viewport,
+        { width: docSize.width, height: docSize.height, coverageAt: (x, y) => coverage[y * 12 + x] ?? 0 },
+        dirtyRect,
+        0.75,
+        'brush',
+        80,
+      );
+      expect([...live.data]).toEqual([...expected.data]);
+    }
+  });
 });

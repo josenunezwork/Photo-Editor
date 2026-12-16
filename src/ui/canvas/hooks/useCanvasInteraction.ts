@@ -125,6 +125,7 @@ import {
   type BrushStroke,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
+import { convolveCenterWeight } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { gradientFillSpec } from '@/tools/paint/gradientRamp';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
@@ -141,6 +142,7 @@ import {
   extendSmudgeStroke,
   materializeSmudgePixels,
   smudgeStrokeDirtyRect,
+  smudgeStrokeTouchedTileRects,
   type SmudgeOptions,
 } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
@@ -194,7 +196,7 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
-import { bucketFillCoverage, bucketFillCoverageToFullBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
+import { applyBucketFillToLayer, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
 import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 import {
   eraseCoverageForTarget,
@@ -408,13 +410,12 @@ const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set
 );
 
 /** Tools whose dabs the GPU evaluates once `Compositor.loadGpuPaint` has fetched the evaluator. */
-const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge']);
+const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge', 'blurSharpen']);
 
 /** Tools whose first stroke is pre-warmed on hover: the GPU dab tools plus the stroke tools that stage a backup. */
 const STROKE_BACKUP_WARM_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
   ...GPU_DAB_TOOLS,
   'smudge',
-  'blurSharpen',
   'heal',
 ]);
 
@@ -509,6 +510,35 @@ function rasterFrameFlush(
     pendingAsyncCommitRef: port.pendingAsyncCommitRef,
     isActive,
   };
+}
+
+function scheduleRasterFrame(
+  flush: RasterFrameFlush | null | undefined,
+  layerId: string,
+  forceSync: boolean,
+  run: () => void,
+): boolean {
+  if (!flush || forceSync || !flush.flushedOnce || !flush.scheduleFrameFlush) return false;
+  if (!flush.pendingFrameFlush) {
+    flush.pendingFrameFlush = true;
+    const queuedIn = useEditorStore.getState().document;
+    flush.scheduleFrameFlush(() => {
+      flush.pendingFrameFlush = false;
+      if (!flush.isActive() || drawableBecameHidden(queuedIn, layerId)) return;
+      run();
+    });
+  }
+  return true;
+}
+
+function completeRasterFrameFlush(
+  flush: RasterFrameFlush | null | undefined,
+  wasFlushedOnce: boolean,
+  presentAfter: boolean,
+): void {
+  if (!flush) return;
+  flush.flushedOnce = true;
+  if (presentAfter && wasFlushedOnce) flush.presentNow?.();
 }
 
 const coalescedDocSamples = new WeakMap<PointerEvent<HTMLElement>, readonly CoalescedDocSample[]>();
@@ -639,6 +669,7 @@ function tryGpuCloneFrame(session: CloneSession, target: DrawableTarget, opacity
   if (!session.gpuClone) return false;
   if (flushGpuCloneSession(session, target, opacity, forceSync)) return true;
   session.gpuClone = null;
+  session.needsCumulativeFlush = true;
   return false;
 }
 
@@ -858,7 +889,7 @@ function tryScheduleSmudgeAsyncCommit(
 ): boolean {
   const pendingRef = session.frameFlush?.pendingAsyncCommitRef;
   if (!pendingRef) return false;
-  const rects = regionTileRects(dirtyRect, target.width, target.height);
+  const rects = smudgeStrokeTouchedTileRects(session.stroke) ?? regionTileRects(dirtyRect, target.width, target.height);
   return tryScheduleAsyncLayerTileCommit(
     pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
     target,
@@ -871,15 +902,70 @@ function tryScheduleSmudgeAsyncCommit(
   );
 }
 
+interface GpuConvolveState {
+  readonly strokeKey: string;
+  readonly effect: Extract<PaintCoverageEffect, { type: 'convolve' }>;
+  flushedOnce: boolean;
+  usedGpu: boolean;
+  retired: boolean;
+  needsCumulativeFallback: boolean;
+  readonly readWholeFallback?: () => ExportPixelBuffer | null;
+}
+
+const gpuConvolveSessions = new WeakMap<ConvolveSession, GpuConvolveState>();
+
+function canUseGpuConvolve(currentDocument: EditorDocument, target: DrawableTarget): boolean {
+  return !target.layer.quad
+    && (!currentDocument.selection || selectionClipTexelShift({ ...target.layer, offset: target.offset }, target.width, target.height) !== null)
+    && Boolean(useEditorStore.getState().resourceBridge?.applyGpuBrushDabs);
+}
+
+function isGpuConvolveActive(session: ConvolveSession): boolean {
+  const gpu = gpuConvolveSessions.get(session);
+  return Boolean(gpu && !gpu.retired);
+}
+
+function convolveBrushOptions(options: BrushOptions, deferCpuRaster: boolean): BrushOptions {
+  return deferCpuRaster ? { ...options, deferCpuRaster: true } : options;
+}
+
+function attachGpuConvolveSession(
+  session: ConvolveSession,
+  strokeKey: string,
+  mode: ConvolveSession['mode'],
+  rate: number,
+  readWholeFallback?: () => ExportPixelBuffer | null,
+): void {
+  gpuConvolveSessions.set(session, {
+    strokeKey,
+    effect: { type: 'convolve', mode, centerWeight: convolveCenterWeight(mode, rate) },
+    flushedOnce: false,
+    usedGpu: false,
+    retired: false,
+    needsCumulativeFallback: false,
+    readWholeFallback,
+  });
+}
+
+function convolveFallbackRect(session: ConvolveSession, padBleed: boolean): PixelRegionRect | null {
+  const dirty = strokeDirtyRect(session.stroke);
+  if (!dirty) return null;
+  if (!padBleed) return dirty;
+  const x0 = Math.max(0, dirty.x - GPU_COVERAGE_BLEED_PX);
+  const y0 = Math.max(0, dirty.y - GPU_COVERAGE_BLEED_PX);
+  const x1 = Math.min(session.width, dirty.x + dirty.w + GPU_COVERAGE_BLEED_PX);
+  const y1 = Math.min(session.height, dirty.y + dirty.h + GPU_COVERAGE_BLEED_PX);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
 /**
- * Uploads one Blur/Sharpen frame: the pixels whose coverage changed since the
- * previous frame, convolved from the stroke-start source and written over the
- * drawable in replace mode. A pixel's result depends only on that source and its
- * own coverage, and coverage changes only inside the stroke's pending rect, so
- * every pixel outside it still holds a correct earlier frame. Recomputing and
- * uploading the cumulative dirty rect instead made each sample cost more as the
- * stroke grew. Samples inside one display frame coalesce through `frameFlush`,
- * as Smudge's do; `forceSync` settles them now.
+ * Uploads one Blur/Sharpen frame: GPU dabs via `applyGpuBrushDabs` when eligible,
+ * otherwise the pixels whose coverage changed since the previous frame convolved
+ * on the CPU from the stroke-start source and written in replace mode. A pixel's
+ * result depends only on that source and its own coverage, and coverage changes
+ * only inside the stroke's pending rect, so every pixel outside it still holds a
+ * correct earlier frame. Samples inside one display frame coalesce through
+ * `frameFlush`, as Smudge's do; `forceSync` settles them now.
  */
 function flushConvolveSession(
   session: ConvolveSession,
@@ -902,10 +988,59 @@ function flushConvolveSession(
     return;
   }
   if (flush) flush.pendingFrameFlush = false;
-  const rect = strokePendingDirtyRect(session.stroke);
+  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  const gpu = gpuConvolveSessions.get(session);
+  if (gpu && !gpu.retired) {
+    const rect = combinedPendingStrokeDirtyRect([session.stroke]);
+    const dabs = consumePendingStrokeDabs([session.stroke]);
+    if (!rect) {
+      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
+      return;
+    }
+    const bridge = useEditorStore.getState().resourceBridge;
+    const applied = dabs.length > 0 && Boolean(bridge?.applyGpuBrushDabs?.(
+      target.layer.id,
+      'layer',
+      session.backupId,
+      gpu.strokeKey,
+      target.width,
+      target.height,
+      rect,
+      dabs,
+      !gpu.flushedOnce,
+      [0, 0, 0, 1],
+      1,
+      false,
+      'normal',
+      gpu.effect,
+      strokeSelectionClip([session.stroke]),
+    ));
+    if (applied) {
+      gpu.flushedOnce = true;
+      gpu.usedGpu = true;
+      clearPendingStrokeBounds([session.stroke]);
+      if (flush) flush.dirtyRef.current = true;
+      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
+      return;
+    }
+    // GPU refused (evaluator not loaded yet, context lost, or selection upload refused):
+    // retire GPU for the rest of this gesture and re-evaluate the cumulative stroke on CPU.
+    gpu.retired = true;
+    gpu.needsCumulativeFallback = true;
+    if (!session.sourceSnapshot && session.sourcePixels.data.length === 0 && gpu.readWholeFallback) {
+      const pixels = gpu.readWholeFallback();
+      if (pixels && pixels.width === target.width && pixels.height === target.height) {
+        session.sourcePixels = pixels;
+      }
+    }
+  }
+  const rect = gpu?.needsCumulativeFallback
+    ? convolveFallbackRect(session, gpu.usedGpu)
+    : strokePendingDirtyRect(session.stroke);
+  if (gpu) gpu.needsCumulativeFallback = false;
   clearPendingStrokeBounds([session.stroke]);
   if (!rect) return;
-  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  if (!session.sourceSnapshot && session.sourcePixels.data.length === 0) return;
   const full = { x: 0, y: 0, w: target.width, h: target.height };
   if (session.wholeDrawableRewrite) {
     const pixels = convolveWholeDrawablePixels(session);
@@ -918,10 +1053,7 @@ function flushConvolveSession(
     const pixels = convolveWholeDrawablePixels(session);
     if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
   }
-  if (flush) {
-    flush.flushedOnce = true;
-    if (presentAfter && wasFlushedOnce) flush.presentNow?.();
-  }
+  completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
 }
 
 function recordConvolveWrittenTiles(session: ConvolveSession, rect: PixelRegionRect): void {
@@ -936,6 +1068,20 @@ function recordConvolveWrittenTiles(session: ConvolveSession, rect: PixelRegionR
 
 /** The history tiles a Blur/Sharpen gesture wrote, in grid order, or null when it wrote none. */
 function convolveWrittenTileRects(session: ConvolveSession): TileCaptureRect[] | null {
+  const gpu = gpuConvolveSessions.get(session);
+  if (gpu?.usedGpu && !gpu.retired) {
+    const tight = combinedStrokeTightTileRects([session.stroke]);
+    if (tight) return tight.length > 0 ? tight : null;
+    const dirty = strokeDirtyRect(session.stroke);
+    if (!dirty) return null;
+    const near = tileRectsNearCoverage(
+      tileRectsForDirtyRect(dirty, session.width, session.height),
+      strokeCoverageSource(session.stroke),
+      session.width,
+      session.height,
+    );
+    return near.length > 0 ? near : null;
+  }
   if (session.writtenTiles.size === 0) return null;
   const size = RASTER_HISTORY_TILE_SIZE;
   const tilesX = Math.ceil(session.width / size);
@@ -1249,44 +1395,57 @@ type ApplyImageRegionPort = (
 ) => boolean;
 
 /**
- * One Clone frame, scoped to the stroke's dirty rect when the seam allows it.
- * The rect MUST be `strokeDirtyRect` (cumulative), never the pending one:
- * coverage grows monotonically, so a dab overlapping an earlier one raises that
- * pixel's coverage and every covered pixel has to be re-composited against the
- * backup each frame — a pending-only rect would leave the overlap stale and too
- * light for the rest of the gesture. See {@link applyImageRegion} for why one
- * scissored pass stands in for both the restore and the whole-drawable upload,
- * and for why the scoped and unscoped paths agree byte for byte.
- *
- * The fallback is today's exact path and recomputes the whole-drawable buffer,
- * because the scoped one is rect-packed. Heal never takes the scoped path: its
- * membrane solve indexes the result with the full `stroke.width` stride.
+ * One Clone frame, scoped to `strokePendingDirtyRect` when the seam allows it.
+ * Pixels inside the pending rect are recomposited with their full accumulated
+ * coverage over pristine `session.backupId`, while pixels outside it had
+ * unchanged coverage and already hold the exact earlier composite over the
+ * backup — so pending-only flushes stay byte-identical to cumulative ones.
+ * Cumulative `strokeDirtyRect` is used only on mid-gesture GPU retirement or
+ * opacity change; whole-drawable fallback still recomputes the entire stroke
+ * when the region seam refuses.
  */
 export function applyCloneFrame(
   ports: Pick<CloneContinuePorts, 'applyImage' | 'applyImageRegion' | 'restoreTarget' | 'toolOptions'>,
   session: CloneSession,
   target: DrawableTarget,
+  forceSync = false,
+  presentAfter = forceSync,
 ): void {
   const opacity = ports.toolOptions.brushOpacity / 100;
-  if (tryGpuCloneFrame(session, target, opacity)) return;
-  const rect = session.mode === 'heal' ? null : strokeDirtyRect(session.stroke);
-  // A Clone stroke with no coverage yet (every dab so far clipped away by the selection) has
-  // nothing to paint, and coverage only grows, so no earlier frame painted either: the drawable
-  // still equals the backup. The whole-drawable fallback below would read the entire source
-  // back from the GPU and re-upload a transparent image every pointer sample to prove it.
-  // `planFinish` discards a stroke whose output never gained visible alpha.
-  if (session.mode === 'clone' && !rect) return;
+  if (tryGpuCloneFrame(session, target, opacity, forceSync)) return;
+  const flush = session.mode === 'clone' ? session.frameFlush : null;
+  if (scheduleRasterFrame(flush, session.layerId, forceSync, () => applyCloneFrame(ports, session, target, true, false))) return;
+  if (flush) flush.pendingFrameFlush = false;
+  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  const needCumulative = Boolean(session.needsCumulativeFlush)
+    || (session.lastAppliedOpacity !== undefined && session.lastAppliedOpacity !== opacity);
+  const rect = session.mode === 'heal'
+    ? null
+    : needCumulative ? strokeDirtyRect(session.stroke) : strokePendingDirtyRect(session.stroke);
+  if (session.mode === 'clone') {
+    clearPendingStrokeBounds([session.stroke]);
+    if (!rect) {
+      if (presentAfter && wasFlushedOnce) flush?.presentNow?.();
+      return;
+    }
+  }
 
-  if (rect) {
+  if (rect && !session.wholeDrawableRewrite) {
     const scoped = cloneFramePixels(session, rect);
 
     if (ports.applyImageRegion(target, session.backupId, rect, scoped, opacity)) {
       session.outputPixels = scoped;
+      session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(scoped);
+      session.needsCumulativeFlush = false;
+      session.lastAppliedOpacity = opacity;
+      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
       return;
     }
   }
 
   session.wholeDrawableRewrite = true;
+  session.needsCumulativeFlush = false;
+  session.lastAppliedOpacity = opacity;
   if (session.sourceSnapshot) {
     const source = session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.sourceSnapshot.width, h: session.sourceSnapshot.height });
     if (!source) throw new Error('Could not read the Clone source.');
@@ -1295,8 +1454,10 @@ export function applyCloneFrame(
   session.outputPixels = session.mode === 'heal' && session.destPixels
     ? healPixelsFromStroke(session.stroke, session.sourcePixels, session.destPixels, session.sampleOffset, session.sampleSpace, session.layerGeometry)
     : clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset, session.sampleSpace, session.layerGeometry);
+  session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(session.outputPixels);
   ports.restoreTarget(target, session.backupId);
   ports.applyImage(target, session.outputPixels, opacity);
+  completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
 }
 
 interface CloneBeginPorts {
@@ -1472,6 +1633,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       smoother: createSmoother(initialSample),
       lastRaw: initialSample,
       gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged: ports.toolOptions.cloneSampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
+      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
     return {
       kind: 'session',
@@ -1494,9 +1656,9 @@ const cloneSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
-    if (session.gpuClone && !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true)) applyCloneFrame(ports, session, target);
+    if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode === 'clone') applyCloneFrame(ports, session, target, true);
     session.sourceSnapshot?.dispose();
-    if (ports.toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) return { kind: 'discard' };
+    if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
     const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
     if (session.gpuClone && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
@@ -1530,13 +1692,14 @@ const convolveSessionMachine = createLayerSessionMachine<
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
     const point = documentToSourcePoint(target.layer, docPoint);
     if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
+    const useGpu = canUseGpuConvolve(currentDocument, target);
     const backupId = createId('convolve-backup');
     ports.copyTarget(target, backupId);
     // The stroke-start pixels come from the backup a frame's footprint at a time;
     // a whole-layer readback here froze a 16 MP press for hundreds of milliseconds.
     const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
-    const sourcePixels = sourceSnapshot
-      ? { width: sourceSnapshot.width, height: sourceSnapshot.height, data: new Uint8Array(0) }
+    const sourcePixels = sourceSnapshot || useGpu
+      ? { width: target.width, height: target.height, data: new Uint8Array(0) }
       : compositor.readLayerPixelsSrgb(target.layer);
     if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) {
       sourceSnapshot?.dispose();
@@ -1544,7 +1707,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       return null;
     }
     const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
-    const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, ports.brushOptions(), currentDocument.selection, target.layer);
+    const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, convolveBrushOptions(ports.brushOptions(), useGpu), currentDocument.selection, target.layer);
     const session: ConvolveSession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
@@ -1561,6 +1724,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       lastRaw: initial,
       frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
+    if (useGpu) attachGpuConvolveSession(session, backupId, ports.mode, ports.rate, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
     return {
       kind: 'session',
       target,
@@ -1572,7 +1736,7 @@ const convolveSessionMachine = createLayerSessionMachine<
     kind: 'smoothed',
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
-      extendBrushStroke(session.stroke, sample, ports.brushOptions(), ports.document?.selection ?? null);
+      extendBrushStroke(session.stroke, sample, convolveBrushOptions(ports.brushOptions(), isGpuConvolveActive(session)), ports.document?.selection ?? null);
       flushConvolveSession(session, target, ports.applyImageReplaceScoped);
     },
   },
@@ -1661,7 +1825,7 @@ const smudgeSessionMachine = createLayerSessionMachine<
     const plan = ports.planTileHistory(
       target,
       session.backupId,
-      dirtyRect ? regionTileRects(dirtyRect, target.width, target.height) : [],
+      dirtyRect ? smudgeStrokeTouchedTileRects(session.stroke) ?? regionTileRects(dirtyRect, target.width, target.height) : [],
     );
     return { kind: 'history', label: 'Smudge stroke', finalIdPrefix: 'smudge-final', plan, options: { consumesFreshCanvas: true } };
   },
@@ -3871,18 +4035,35 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const backupId = createId('bucket-backup');
       copyTarget(target, backupId);
-      // A layer composites only the filled rectangle from the backup. A mask
-      // keeps the whole-drawable pass: its region pass skips one rounding step
-      // and would not give the same mask bytes.
+      // A layer composites only the filled rectangle from the backup, sampling
+      // one coverage byte per pixel. A mask keeps the whole-drawable pass: its
+      // region pass skips one rounding step and would not give the same mask bytes.
+      let appliedAsRegion = false;
       if (target.kind === 'layer') {
-        applyCoverageRegion(target, backupId, coverage.rect, coverage.bytes, false, 'normal', toolOptions.fillOpacity / 100);
+        appliedAsRegion = applyBucketFillToLayer(
+          useEditorStore.getState().resourceBridge, target, backupId, coverage,
+          rgbaToLinearTuple(hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
+        );
+        if (appliedAsRegion) dirtyRef.current = true;
+        else applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
       } else {
         applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
       }
       // The coverage composite is a float pass over the live RGBA16F drawable,
       // so texels the fill did not cover keep their exact values and the filled
       // region's tile pair fully describes the edit.
-      const plan = planTileHistory(target, backupId, regionTileRects(coverage.dirtyRect, target.width, target.height));
+      const tileRects = regionTileRects(coverage.dirtyRect, target.width, target.height);
+      // A large layer captures its tile pair off the main thread.
+      if (
+        target.kind === 'layer'
+        && tryScheduleAsyncLayerTileCommit(
+          pendingAsyncCommitRef, target, backupId, tileRects, 'Bucket fill', commitRegionTileCommand,
+          { consumesFreshCanvas: true }, true,
+        )
+      ) {
+        return;
+      }
+      const plan = planTileHistory(target, backupId, tileRects);
 
       if (plan.status === 'no-op') {
         useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
@@ -3907,7 +4088,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, applyCoverageRegion, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, planTileHistory, restoreTarget, toolOptions.fillOpacity],
+    [applyCoverage, applyCoverageRegion, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, foregroundColor, pendingAsyncCommitRef, planTileHistory, restoreTarget, toolOptions.fillOpacity],
   );
 
   // One fill at a time, in click order: a click made while an earlier fill is

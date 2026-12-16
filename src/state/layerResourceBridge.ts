@@ -153,6 +153,8 @@ export interface LayerResourceBridge {
     coverage: Uint8Array | null,
     color: readonly [number, number, number, number],
     erase: boolean,
+    /** Scales the coverage; 1 when omitted. */
+    opacity?: number,
   ) => boolean;
   beginSelectionEditDifference?: (
     layerId: string,

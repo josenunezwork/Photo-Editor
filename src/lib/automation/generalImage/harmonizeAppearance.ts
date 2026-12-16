@@ -25,11 +25,7 @@
  * is below one CIEDE2000 unit on the subject core the source bytes are returned unchanged.
  */
 import {
-  deltaE2000Lab,
   encodeLinear,
-  labToLinearRgb,
-  linearRgbToLab,
-  srgb8ToLab,
   SRGB8_TO_LINEAR,
   type CieLab,
 } from '@/lib/marketplace/color';
@@ -208,23 +204,33 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
   }
   if (insideCount === 0 || insideCount === n) return { ok: false, reason: 'subject matte needs both subject and scene pixels' };
 
-  const depthIn = chamferDistance(inside, width, height, 1);
-  const depthOut = chamferDistance(inside, width, height, 0);
+  const depthIn = chamferDistance3(inside, width, height, 1);
+  const depthOut = chamferDistance3(inside, width, height, 0);
+  const rim3 = RIM * 3;
+  const bandRim3 = (band + RIM) * 3;
   let coreIdx: number[] = [];
-  for (let p = 0; p < n; p++) if (inside[p] && visible[p] && depthIn[p]! > RIM) coreIdx.push(p);
+  for (let p = 0; p < n; p++) if (inside[p] && visible[p] && depthIn[p]! > rim3) coreIdx.push(p);
   if (coreIdx.length < 64) {
     coreIdx = [];
     for (let p = 0; p < n; p++) if (inside[p] && visible[p]) coreIdx.push(p);
   }
   let ringIdx: number[] = [];
   for (let p = 0; p < n; p++) {
-    if (!inside[p] && visible[p] && depthOut[p]! > RIM && depthOut[p]! <= band + RIM) ringIdx.push(p);
+    if (!inside[p] && visible[p] && depthOut[p]! > rim3 && depthOut[p]! <= bandRim3) ringIdx.push(p);
   }
   const ringLabAll = ringIdx.map(p => labAt(rgba, p));
   // A neutral studio sweep carries white-balance evidence but no exposure; drop it from the scene
   // statistics when enough real scene remains, otherwise treat the ring as a sweep.
   const fullRingIdx = ringIdx;
-  const nonWhite = ringIdx.filter((_, i) => !isStudioWhite(ringLabAll[i]!));
+  const nonWhite: number[] = [];
+  const nonWhiteLab: CieLab[] = [];
+  for (let i = 0; i < ringIdx.length; i++) {
+    const lab = ringLabAll[i]!;
+    if (!isStudioWhite(lab)) {
+      nonWhite.push(ringIdx[i]!);
+      nonWhiteLab.push(lab);
+    }
+  }
   const studioWhiteRing = ringIdx.length >= 16 && nonWhite.length < 16;
   if (!studioWhiteRing && nonWhite.length >= 16) ringIdx = nonWhite;
   // A flat neutral ring below studio white is a backdrop sweep whose level and cast are its own
@@ -233,7 +239,7 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
 
   const sourceLabS = coreIdx.map(p => labAt(rgba, p));
   const labS = sourceLabS;
-  const labR = studioWhiteRing ? ringLabAll : ringIdx.map(p => labAt(rgba, p));
+  const labR = studioWhiteRing ? ringLabAll : nonWhiteLab;
   const statsS = labStats(labS);
   const statsR = labStats(labR);
   const flatSweepRing = !studioWhiteRing && statsS.lStd >= 2 * SWEEP_L_STD && isFlatNeutralSweep(ringLabAll);
@@ -267,15 +273,9 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
       ...(appliedGain ? { channelGain: appliedGain } : {}),
     };
     // Predicted movement of the core under the solved transfer decides identity.
-    let shiftSum = 0;
-    for (let i = 0; i < coreIdx.length; i++) {
-      const p = coreIdx[i]!;
-      const next = transformPixel(solved, rgba[p * 4]!, rgba[p * 4 + 1]!, rgba[p * 4 + 2]!, p % width, Math.floor(p / width), width, height, 1);
-      shiftSum += deltaE2000Lab(sourceLabS[i]!, linearRgbToLab(next.out[0], next.out[1], next.out[2]));
-    }
-    const meanCoreShift = shiftSum / coreIdx.length;
+    const meanCoreShift = computeMeanCoreShift(solved, rgba, width, height, coreIdx, sourceLabS);
     const params: HarmonizeAppearanceParams = meanCoreShift < IDENTITY_DE || strength === 0 ? { ...solved, identity: true } : solved;
-    return { terms, params, meanCoreShift, replay: applyParams(params, width, height, rgba, inside, input.protect, depthIn) };
+    return { terms, params, meanCoreShift, replay: applyParams(params, width, height, rgba, inside, 1, input.protect, depthIn) };
   };
 
   const plainTerms = flatSweepRing
@@ -290,7 +290,7 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
     // pasted back), not when a different object sits on the scene.
     seamCorrelation = edgeContinuity(rgba, width, height, inside, visible, depthIn, depthOut);
     const fitted = seamCorrelation >= SEAM_CONTINUITY
-      ? fitChannelGain(rgba, coreIdx, fullRingIdx, neutralS, neutralMask(fullRingIdx.map(p => labAt(rgba, p))), plainTerms.colorFromNeutrals)
+      ? fitChannelGain(rgba, coreIdx, fullRingIdx, neutralS, neutralMask(ringLabAll), plainTerms.colorFromNeutrals)
       : null;
     if (fitted) {
       const gainedS = coreIdx.map(p => gainedLab(rgba, p, fitted.gain));
@@ -313,8 +313,9 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
   }
   const { params, replay, meanCoreShift } = chosen;
   const { clampedGains, colorFromNeutrals } = chosen.terms;
-  const after = labStats(coreIdx.map(p => labAt(replay.rgba, p)));
-  const castAfter = meanAb(coreIdx.map(p => labAt(replay.rgba, p)), neutralS);
+  const afterLabs = coreIdx.map(p => labAt(replay.rgba, p));
+  const after = labStats(afterLabs);
+  const castAfter = meanAb(afterLabs, neutralS);
   const castDe = (a: readonly number[] | null, b: readonly number[] | null) =>
     a && b ? round(Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!), 3) : -1;
 
@@ -359,52 +360,559 @@ export function replayHarmonizeAppearance(
   const { width, height, rgba } = image;
   validateGrid(width, height, rgba, subject, protect);
   if (params.revision !== HARMONIZE_APPEARANCE_REVISION) throw new RangeError(`Unsupported harmonize revision ${String(params.revision)}.`);
-  const inside = new Uint8Array(width * height);
-  for (let p = 0; p < inside.length; p++) inside[p] = subject[p]! >= 128 ? 1 : 0;
-  const depthIn = chamferDistance(inside, width, height, 1);
-  return applyParams(params, width, height, rgba, inside, protect, depthIn);
+  if (params.identity) {
+    return {
+      rgba: new Uint8ClampedArray(rgba),
+      measurements: { editedPixels: 0, clampedPixels: 0, clampedPct: 0, changedPixels: 0, maxChannelDelta: 0 },
+    };
+  }
+  const feather = params.featherPx * (width / params.workingWidth);
+  const depthIn3 = feather > 0 ? chamferDistance3(subject, width, height, 1, 128) : null;
+  return applyParams(params, width, height, rgba, subject, 128, protect, depthIn3);
 }
 
+const DEG = Math.PI / 180;
+const POW25_7 = 6_103_515_625; // 25^7
+const LAB_EPSILON = 216 / 24389;
+const LAB_KAPPA = 24389 / 27;
+const INV_LAB_THRESHOLD = 6 / 29;
+const CHAMFER_INF = 0x3fffffff;
+const ENCODE_LUT_BUCKETS = 65_536;
+const COLOR_CACHE_BITS = 15;
+const COLOR_CACHE_SIZE = 1 << COLOR_CACHE_BITS;
+const COLOR_CACHE_SHIFT = 32 - COLOR_CACHE_BITS;
+const COLOR_CACHE_MIN_PIXELS = 16_384;
+
+let encodeLinearLut = null as Uint8Array | null;
+
+function getEncodeLinearLut(): Uint8Array {
+  if (encodeLinearLut !== null) return encodeLinearLut;
+  const table = new Uint8Array(ENCODE_LUT_BUCKETS + 1);
+  for (let i = 0; i <= ENCODE_LUT_BUCKETS; i++) {
+    table[i] = encodeLinear(i / ENCODE_LUT_BUCKETS);
+  }
+  encodeLinearLut = table;
+  return table;
+}
+
+/**
+ * Exact monotonic bracket LUT for `encodeLinear`. A bucket returns directly only when both endpoints
+ * round to the same sRGB byte; boundary buckets fall back to authoritative `encodeLinear`.
+ */
+function encodeLinearFast(linear: number, lut: Uint8Array): number {
+  if (!(linear > 0)) return 0;
+  if (linear >= 1) return 255;
+  const bucket = (linear * ENCODE_LUT_BUCKETS) >>> 0;
+  const lo = lut[bucket]!;
+  return lo === lut[bucket + 1]! ? lo : encodeLinear(linear);
+}
+
+/** Zero-allocation scalar CIEDE2000 matching `deltaE2000Lab` (kL = kC = kH = 1). */
+function deltaE2000Scalar(l1: number, a1: number, b1: number, l2: number, a2: number, b2: number): number {
+  const c1 = Math.sqrt(a1 * a1 + b1 * b1);
+  const c2 = Math.sqrt(a2 * a2 + b2 * b2);
+  const meanC7 = ((c1 + c2) / 2) ** 7;
+  const g = 0.5 * (1 - Math.sqrt(meanC7 / (meanC7 + POW25_7)));
+  const a1p = (1 + g) * a1;
+  const a2p = (1 + g) * a2;
+  const c1p = Math.sqrt(a1p * a1p + b1 * b1);
+  const c2p = Math.sqrt(a2p * a2p + b2 * b2);
+  let h1p = 0;
+  if (c1p !== 0) { const d = Math.atan2(b1, a1p) / DEG; h1p = d >= 0 ? d : d + 360; }
+  let h2p = 0;
+  if (c2p !== 0) { const d = Math.atan2(b2, a2p) / DEG; h2p = d >= 0 ? d : d + 360; }
+  const deltaLp = l2 - l1;
+  const deltaCp = c2p - c1p;
+  const c1p2p = c1p * c2p;
+  let deltahp = 0;
+  if (c1p2p !== 0) {
+    deltahp = h2p - h1p;
+    if (deltahp > 180) deltahp -= 360;
+    else if (deltahp < -180) deltahp += 360;
+  }
+  const deltaHp = 2 * Math.sqrt(c1p2p) * Math.sin((deltahp / 2) * DEG);
+  const meanLp = (l1 + l2) / 2;
+  const meanCp = (c1p + c2p) / 2;
+  let meanhp = h1p + h2p;
+  if (c1p2p !== 0) {
+    if (Math.abs(h1p - h2p) > 180) meanhp += meanhp < 360 ? 360 : -360;
+    meanhp /= 2;
+  }
+  const t = 1
+    - 0.17 * Math.cos((meanhp - 30) * DEG)
+    + 0.24 * Math.cos(2 * meanhp * DEG)
+    + 0.32 * Math.cos((3 * meanhp + 6) * DEG)
+    - 0.2 * Math.cos((4 * meanhp - 63) * DEG);
+  const deltaTheta = 30 * Math.exp(-(((meanhp - 275) / 25) ** 2));
+  const meanCp7 = meanCp ** 7;
+  const rc = 2 * Math.sqrt(meanCp7 / (meanCp7 + POW25_7));
+  const meanLpSq = (meanLp - 50) ** 2;
+  const sl = 1 + (0.015 * meanLpSq) / Math.sqrt(20 + meanLpSq);
+  const sc = 1 + 0.045 * meanCp;
+  const sh = 1 + 0.015 * meanCp * t;
+  const rt = -Math.sin(2 * deltaTheta * DEG) * rc;
+  const termL = deltaLp / sl;
+  const termC = deltaCp / sc;
+  const termH = deltaHp / sh;
+  return Math.sqrt(termL * termL + termC * termC + termH * termH + rt * termC * termH);
+}
+
+/** Zero-allocation linear-RGB -> D65 CIELAB into a 3-slot scratch buffer. */
+function linearToLabInto(rl: number, gl: number, bl: number, outLab: Float64Array): void {
+  const x = (rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375) / 0.95047;
+  const y = rl * 0.2126729 + gl * 0.7151522 + bl * 0.072175;
+  const z = (rl * 0.0193339 + gl * 0.119192 + bl * 0.9503041) / 1.08883;
+  const fx = x > LAB_EPSILON ? Math.cbrt(x) : (LAB_KAPPA * x + 16) / 116;
+  const fy = y > LAB_EPSILON ? Math.cbrt(y) : (LAB_KAPPA * y + 16) / 116;
+  const fz = z > LAB_EPSILON ? Math.cbrt(z) : (LAB_KAPPA * z + 16) / 116;
+  outLab[0] = 116 * fy - 16;
+  outLab[1] = 500 * (fx - fy);
+  outLab[2] = 200 * (fy - fz);
+}
+
+/** Zero-allocation D65 CIELAB -> clamped [0, 1] linear RGB into a 3-slot scratch buffer. */
+function labToLinearClampedInto(l: number, a: number, b: number, outRgb: Float64Array): void {
+  const lc = l < 0 ? 0 : (l > 100 ? 100 : l);
+  const fy = (lc + 16) / 116;
+  const fx = fy + a / 500;
+  const fz = fy - b / 200;
+  const rx = 0.95047 * (fx > INV_LAB_THRESHOLD ? fx ** 3 : (116 * fx - 16) / LAB_KAPPA);
+  const ry = fy > INV_LAB_THRESHOLD ? fy ** 3 : (116 * fy - 16) / LAB_KAPPA;
+  const rz = 1.08883 * (fz > INV_LAB_THRESHOLD ? fz ** 3 : (116 * fz - 16) / LAB_KAPPA);
+  const nr = 3.2404542 * rx - 1.5371385 * ry - 0.4985314 * rz;
+  const ng = -0.969266 * rx + 1.8760108 * ry + 0.041556 * rz;
+  const nb = 0.0556434 * rx - 0.2040259 * ry + 1.0572252 * rz;
+  outRgb[0] = nr > 0 ? (nr < 1 ? nr : 1) : 0;
+  outRgb[1] = ng > 0 ? (ng < 1 ? ng : 1) : 0;
+  outRgb[2] = nb > 0 ? (nb < 1 ? nb : 1) : 0;
+}
+
+/** Zero-allocation specular highlight preservation weight in [0, 1]. */
+function specularWeightScalar(r: number, g: number, b: number): number {
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (!(y > 0.72)) return 0;
+  const cMax = r > g ? (r > b ? r : b) : (g > b ? g : b);
+  const cMin = r < g ? (r < b ? r : b) : (g < b ? g : b);
+  const sat = (cMax - cMin) / (cMax > 1e-6 ? cMax : 1e-6);
+  let tl = (y - 0.72) / 0.24;
+  if (tl > 1) tl = 1;
+  tl = tl * tl * (3 - 2 * tl);
+  const satNorm = sat / 0.35;
+  const ts = 1 - (satNorm > 0 ? (satNorm < 1 ? satNorm : 1) : 0);
+  return tl * ts;
+}
+
+/** Checks skin-tone membership after Lab bounds and writes bounded a*, b* into `outAb[0..1]`. */
+function skinAdjustInto(
+  r8: number, g8: number, b8: number, labA: number, labB: number,
+  skinAShift: number, skinBShift: number, outAb: Float64Array,
+): boolean {
+  const cb = 128 - 0.168736 * r8 - 0.331264 * g8 + 0.5 * b8;
+  if (cb < 77 || cb > 127) return false;
+  const cr = 128 + 0.5 * r8 - 0.418688 * g8 - 0.081312 * b8;
+  if (cr < 133 || cr > 173) return false;
+  const c0 = Math.hypot(labA, labB);
+  if (c0 < 7 || c0 > 52) return false;
+  const h0 = Math.atan2(labB, labA);
+  const hDeg = (h0 * 180) / Math.PI;
+  if (hDeg < 18 || hDeg > 76) return false;
+  // Skin keeps luminance matching but bounds the white-balance shift (<= 2 Lab), chroma loss (>= 92 %) and hue (<= 4 deg).
+  const sa = labA + skinAShift; const sb = labB + skinBShift;
+  const c1 = Math.hypot(sa, sb); const h1 = Math.atan2(sb, sa);
+  const wrapped = ((((h1 - h0 + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+  const dh = Math.min(0.0698, Math.max(-0.0698, wrapped));
+  const cc = Math.max(c1, c0 * 0.92);
+  outAb[0] = cc * Math.cos(h0 + dh); outAb[1] = cc * Math.sin(h0 + dh);
+  return true;
+}
+
+interface HoistedSpatial {
+  readonly cy: number; readonly ry: number; readonly meanV: number; readonly dx: number; readonly dy: number;
+  readonly gx0: number; readonly gx1: number; readonly gx2: number;
+  readonly gy0: number; readonly gy1: number; readonly gy2: number;
+  readonly hemi0: number; readonly hemi1: number; readonly hemi2: number;
+  readonly lo0: number; readonly lo1: number; readonly lo2: number;
+  readonly hi0: number; readonly hi1: number; readonly hi2: number;
+  readonly uTab: Float64Array;
+}
+
+function hoistSpatial(spatial: HarmonizeSpatialParams, width: number): HoistedSpatial {
+  const { cx, rx, meanU } = spatial;
+  const uTab = new Float64Array(width);
+  // Keep exact division `(x + 0.5) / width` (multiplying by `1 / width` drifts by 1 ULP on large grids).
+  for (let x = 0; x < width; x++) uTab[x] = ((x + 0.5) / width - cx) / rx - meanU;
+  return {
+    cy: spatial.cy, ry: spatial.ry, meanV: spatial.meanV, dx: spatial.dx, dy: spatial.dy,
+    gx0: spatial.gx[0], gx1: spatial.gx[1], gx2: spatial.gx[2],
+    gy0: spatial.gy[0], gy1: spatial.gy[1], gy2: spatial.gy[2],
+    hemi0: spatial.hemiShift[0], hemi1: spatial.hemiShift[1], hemi2: spatial.hemiShift[2],
+    lo0: Math.max(spatial.hemiLo[0], -0.37), lo1: Math.max(spatial.hemiLo[1], -0.37), lo2: Math.max(spatial.hemiLo[2], -0.37),
+    hi0: Math.min(spatial.hemiHi[0], 0.37), hi1: Math.min(spatial.hemiHi[1], 0.37), hi2: Math.min(spatial.hemiHi[2], 0.37),
+    uTab,
+  };
+}
+
+function applySpatialToRgb(
+  sp: HoistedSpatial, u: number, vDy: number, vGy0: number, vGy1: number, vGy2: number,
+  strength: number, skin: boolean, oneMinusKeep: number, rgb: Float64Array,
+): void {
+  const cosRaw = u * sp.dx + vDy;
+  const cosH = cosRaw < -1 ? -1 : (cosRaw > 1 ? 1 : cosRaw);
+  const c0 = 0.7 * (u * sp.gx0 + vGy0) + 0.3 * cosH * sp.hemi0;
+  const c1 = 0.7 * (u * sp.gx1 + vGy1) + 0.3 * cosH * sp.hemi1;
+  const c2 = 0.7 * (u * sp.gx2 + vGy2) + 0.3 * cosH * sp.hemi2;
+  const lg0 = c0 < sp.lo0 ? sp.lo0 : (c0 > sp.hi0 ? sp.hi0 : c0);
+  const lg1 = c1 < sp.lo1 ? sp.lo1 : (c1 > sp.hi1 ? sp.hi1 : c1);
+  const lg2 = c2 < sp.lo2 ? sp.lo2 : (c2 > sp.hi2 ? sp.hi2 : c2);
+  let sg0: number; let sg1: number; let sg2: number;
+  if (skin) {
+    // Skin keeps the luminance gradient without a spatial chromaticity shift.
+    sg0 = Math.exp(strength * (lg0 * 0.2126 + lg1 * 0.7152 + lg2 * 0.0722)); sg1 = sg0; sg2 = sg0;
+  } else {
+    sg0 = Math.exp(strength * lg0); sg1 = Math.exp(strength * lg1); sg2 = Math.exp(strength * lg2);
+  }
+  const nr = rgb[0]! * (1 + (sg0 - 1) * oneMinusKeep);
+  const ng = rgb[1]! * (1 + (sg1 - 1) * oneMinusKeep);
+  const nb = rgb[2]! * (1 + (sg2 - 1) * oneMinusKeep);
+  rgb[0] = nr > 0 ? (nr < 1 ? nr : 1) : 0; rgb[1] = ng > 0 ? (ng < 1 ? ng : 1) : 0; rgb[2] = nb > 0 ? (nb < 1 ? nb : 1) : 0;
+}
+
+/** Zero-allocation mean CIEDE2000 over core pixels under `params` at ramp = 1 (decides identity). */
+function computeMeanCoreShift(
+  params: HarmonizeAppearanceParams,
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  coreIdx: readonly number[],
+  sourceLabS: readonly CieLab[],
+): number {
+  const srgbToLin = SRGB8_TO_LINEAR;
+  const lut = getEncodeLinearLut();
+  const [muL, muA, muB] = params.subjectMean;
+  const { lGain, lShift, chromaGain, aShift, bShift, protectSkin, strength } = params;
+  const skinShiftMag = Math.hypot(aShift, bShift);
+  const skinK = skinShiftMag > 1e-6 ? Math.min(1, 2 / skinShiftMag) : 1;
+  const skinAShift = aShift * skinK;
+  const skinBShift = bShift * skinK;
+  const gain = params.channelGain;
+  const sp = params.spatial !== null ? hoistSpatial(params.spatial, width) : null;
+  const labScratch = new Float64Array(3);
+  const rgbScratch = new Float64Array(3);
+  const skinAb = new Float64Array(2);
+
+  let shiftSum = 0;
+  let lastY = -1;
+  let vDy = 0; let vGy0 = 0; let vGy1 = 0; let vGy2 = 0;
+  for (let i = 0; i < coreIdx.length; i++) {
+    const p = coreIdx[i]!;
+    const p4 = p * 4;
+    const r8 = rgba[p4]!; const g8 = rgba[p4 + 1]!; const b8 = rgba[p4 + 2]!;
+    const sr = srgbToLin[r8]!; const sg = srgbToLin[g8]!; const sb = srgbToLin[b8]!;
+    let br = sr; let bg = sg; let bb = sb;
+    let labL: number; let labA: number; let labB: number;
+    const srcLab = sourceLabS[i]!;
+    if (gain !== undefined) {
+      br = clamp01(sr * gain[0]); bg = clamp01(sg * gain[1]); bb = clamp01(sb * gain[2]);
+      linearToLabInto(br, bg, bb, labScratch);
+      labL = labScratch[0]!; labA = labScratch[1]!; labB = labScratch[2]!;
+    } else {
+      labL = srcLab.l; labA = srcLab.a; labB = srcLab.b;
+    }
+
+    const L = (labL - muL) * lGain + muL + lShift;
+    let A = (labA - muA) * chromaGain + muA + aShift;
+    let B = (labB - muB) * chromaGain + muB + bShift;
+    let skin = false;
+    if (protectSkin && labL >= 20 && labL <= 92 && labA >= 3 && labA <= 35 && labB >= 4 && labB <= 45) {
+      const sr8 = gain !== undefined ? encodeLinearFast(br, lut) : r8;
+      const sg8 = gain !== undefined ? encodeLinearFast(bg, lut) : g8;
+      const sb8 = gain !== undefined ? encodeLinearFast(bb, lut) : b8;
+      if (skinAdjustInto(sr8, sg8, sb8, labA, labB, skinAShift, skinBShift, skinAb)) {
+        skin = true; A = skinAb[0]!; B = skinAb[1]!;
+      }
+    }
+    labToLinearClampedInto(L, A, B, rgbScratch);
+    const keep = 0.85 * specularWeightScalar(br, bg, bb);
+    const oneMinusKeep = 1 - keep;
+    if (sp !== null) {
+      const x = p % width;
+      const y = (p - x) / width;
+      if (y !== lastY) {
+        lastY = y;
+        const vCoord = ((y + 0.5) / height - sp.cy) / sp.ry - sp.meanV;
+        vDy = vCoord * sp.dy; vGy0 = vCoord * sp.gy0; vGy1 = vCoord * sp.gy1; vGy2 = vCoord * sp.gy2;
+      }
+      applySpatialToRgb(sp, sp.uTab[x]!, vDy, vGy0, vGy1, vGy2, strength, skin, oneMinusKeep, rgbScratch);
+    }
+    linearToLabInto(
+      rgbScratch[0]! * oneMinusKeep + br * keep,
+      rgbScratch[1]! * oneMinusKeep + bg * keep,
+      rgbScratch[2]! * oneMinusKeep + bb * keep,
+      labScratch,
+    );
+    shiftSum += deltaE2000Scalar(srcLab.l, srcLab.a, srcLab.b, labScratch[0]!, labScratch[1]!, labScratch[2]!);
+  }
+  return shiftSum / coreIdx.length;
+}
+
+/**
+ * Applies solved parameters per pixel with zero per-pixel object allocations, exact CIEDE2000
+ * clamping (measured from the gained reference when `channelGain` is present, else from source),
+ * and an exact 65,536-entry bracket LUT for sRGB8 encoding.
+ */
 function applyParams(
   params: HarmonizeAppearanceParams,
   width: number,
   height: number,
   rgba: Uint8ClampedArray | Uint8Array,
-  inside: Uint8Array,
+  subjectMask: Uint8Array,
+  subjectThreshold: number,
   protect: Uint8Array | undefined,
-  depthIn: Float32Array,
+  depthIn3: Int32Array | null,
 ): { rgba: Uint8ClampedArray; measurements: HarmonizeReplayMeasurements } {
   const out = new Uint8ClampedArray(rgba);
-  let edited = 0;
-  let clamped = 0;
-  let changed = 0;
-  let maxDelta = 0;
-  if (!params.identity) {
-    const feather = params.featherPx * (width / params.workingWidth);
-    for (let p = 0; p < inside.length; p++) {
-      if (!inside[p] || rgba[p * 4 + 3]! === 0 || (protect && protect[p]! >= 128)) continue;
+  let edited = 0; let clamped = 0; let changed = 0; let maxDelta = 0;
+  if (params.identity) {
+    return {
+      rgba: out,
+      measurements: { editedPixels: 0, clampedPixels: 0, clampedPct: 0, changedPixels: 0, maxChannelDelta: 0 },
+    };
+  }
+
+  const srgbToLin = SRGB8_TO_LINEAR;
+  const lut = getEncodeLinearLut();
+  const feather = params.featherPx * (width / params.workingWidth);
+  const useFeather = feather > 0 && depthIn3 !== null;
+  const featherFull3 = useFeather ? Math.ceil((feather + 0.5) * 3) + 1 : 0;
+
+  const [muL, muA, muB] = params.subjectMean;
+  const { lGain, lShift, chromaGain, aShift, bShift, protectSkin, strength } = params;
+  const maxDe = params.maxCoreDeltaE;
+  const skinShiftMag = Math.hypot(aShift, bShift);
+  const skinK = skinShiftMag > 1e-6 ? Math.min(1, 2 / skinShiftMag) : 1;
+  const skinAShift = aShift * skinK;
+  const skinBShift = bShift * skinK;
+
+  const gain = params.channelGain;
+  const hasGain = gain !== undefined;
+  const gainR = hasGain ? gain[0] : 1;
+  const gainG = hasGain ? gain[1] : 1;
+  const gainB = hasGain ? gain[2] : 1;
+
+  const sp = params.spatial !== null ? hoistSpatial(params.spatial, width) : null;
+  const hasSpatial = sp !== null;
+  const spCy = hasSpatial ? sp.cy : 0; const spRy = hasSpatial ? sp.ry : 1; const spMeanV = hasSpatial ? sp.meanV : 0;
+  const spDx = hasSpatial ? sp.dx : 0; const spDy = hasSpatial ? sp.dy : 0;
+  const spGx0 = hasSpatial ? sp.gx0 : 0; const spGx1 = hasSpatial ? sp.gx1 : 0; const spGx2 = hasSpatial ? sp.gx2 : 0;
+  const spGy0 = hasSpatial ? sp.gy0 : 0; const spGy1 = hasSpatial ? sp.gy1 : 0; const spGy2 = hasSpatial ? sp.gy2 : 0;
+  const spH0 = hasSpatial ? sp.hemi0 : 0; const spH1 = hasSpatial ? sp.hemi1 : 0; const spH2 = hasSpatial ? sp.hemi2 : 0;
+  const spLo0 = hasSpatial ? sp.lo0 : 0; const spLo1 = hasSpatial ? sp.lo1 : 0; const spLo2 = hasSpatial ? sp.lo2 : 0;
+  const spHi0 = hasSpatial ? sp.hi0 : 0; const spHi1 = hasSpatial ? sp.hi1 : 0; const spHi2 = hasSpatial ? sp.hi2 : 0;
+  const uTab = hasSpatial ? sp.uTab : null;
+  const skinAb = new Float64Array(2);
+
+  // Interior pixels with no spatial field depend solely on (r8, g8, b8); memoise in a direct-mapped L2-sized table.
+  let cacheKeys = null as Int32Array | null;
+  let cacheVals = null as Int32Array | null;
+  if (!hasSpatial && width * height >= COLOR_CACHE_MIN_PIXELS) {
+    cacheKeys = new Int32Array(COLOR_CACHE_SIZE).fill(-1);
+    cacheVals = new Int32Array(COLOR_CACHE_SIZE);
+  }
+
+  for (let y = 0; y < height; y++) {
+    let vDy = 0; let vGy0 = 0; let vGy1 = 0; let vGy2 = 0;
+    if (hasSpatial) {
+      const vCoord = ((y + 0.5) / height - spCy) / spRy - spMeanV;
+      vDy = vCoord * spDy; vGy0 = vCoord * spGy0; vGy1 = vCoord * spGy1; vGy2 = vCoord * spGy2;
+    }
+    const rowBase = y * width;
+    for (let x = 0; x < width; x++) {
+      const p = rowBase + x;
+      if (subjectMask[p]! < subjectThreshold) continue;
+      const p4 = p * 4;
+      if (rgba[p4 + 3]! === 0 || (protect !== undefined && protect[p]! >= 128)) continue;
+
       let ramp = 1;
-      if (feather > 0) {
-        const t = Math.min(1, Math.max(0, (depthIn[p]! - 0.5) / feather));
-        ramp = t * t * (3 - 2 * t);
+      if (useFeather) {
+        const d3 = depthIn3[p]!;
+        if (d3 < featherFull3) {
+          const depth = d3 >= CHAMFER_INF ? Number.MAX_VALUE : Math.fround(d3 / 3);
+          const t = Math.min(1, Math.max(0, (depth - 0.5) / feather));
+          ramp = t * t * (3 - 2 * t);
+          if (ramp <= 0) continue;
+        }
       }
-      if (ramp <= 0) continue;
+
       edited++;
-      const r8 = rgba[p * 4]!; const g8 = rgba[p * 4 + 1]!; const b8 = rgba[p * 4 + 2]!;
-      const next = transformPixel(params, r8, g8, b8, p % width, Math.floor(p / width), width, height, ramp);
-      const encoded = next.ref
-        ? clampToDeltaEFrom(next.ref, next.out, params.maxCoreDeltaE)
-        : clampToDeltaE(r8, g8, b8, next.out, params.maxCoreDeltaE);
-      if (encoded.clamped) clamped++;
-      let pixelDelta = 0;
-      for (let c = 0; c < 3; c++) {
-        out[p * 4 + c] = encoded.rgb[c]!;
-        pixelDelta = Math.max(pixelDelta, Math.abs(encoded.rgb[c]! - rgba[p * 4 + c]!));
+      const r8 = rgba[p4]!; const g8 = rgba[p4 + 1]!; const b8 = rgba[p4 + 2]!;
+      let outR: number; let outG: number; let outB: number;
+      let wasClamped = false;
+
+      let cacheKey = -1;
+      let cacheSlot = 0;
+      if (cacheKeys !== null && ramp === 1) {
+        cacheKey = (r8 << 16) | (g8 << 8) | b8;
+        cacheSlot = Math.imul(cacheKey, 2654435761) >>> COLOR_CACHE_SHIFT;
+        if (cacheKeys[cacheSlot] === cacheKey) {
+          const packed = cacheVals![cacheSlot]!;
+          outR = (packed >> 16) & 0xff; outG = (packed >> 8) & 0xff; outB = packed & 0xff;
+          if ((packed & 0x01000000) !== 0) clamped++;
+          out[p4] = outR; out[p4 + 1] = outG; out[p4 + 2] = outB;
+          const dr = outR > r8 ? outR - r8 : r8 - outR;
+          const dg = outG > g8 ? outG - g8 : g8 - outG;
+          const db = outB > b8 ? outB - b8 : b8 - outB;
+          const pd = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+          if (pd > 0) changed++;
+          if (pd > maxDelta) maxDelta = pd;
+          continue;
+        }
       }
-      if (pixelDelta > 0) changed++;
-      maxDelta = Math.max(maxDelta, pixelDelta);
+
+      const sr = srgbToLin[r8]!; const sg = srgbToLin[g8]!; const sb = srgbToLin[b8]!;
+      let br = sr; let bg = sg; let bb = sb;
+      if (hasGain) {
+        br = sr * gainR; br = br > 0 ? (br < 1 ? br : 1) : 0;
+        bg = sg * gainG; bg = bg > 0 ? (bg < 1 ? bg : 1) : 0;
+        bb = sb * gainB; bb = bb > 0 ? (bb < 1 ? bb : 1) : 0;
+      }
+
+      // Linear RGB -> CIELAB (D65); when `!hasGain` this is also `srcLab` for ΔE clamping.
+      const x0 = (br * 0.4124564 + bg * 0.3575761 + bb * 0.1804375) / 0.95047;
+      const y0 = br * 0.2126729 + bg * 0.7151522 + bb * 0.072175;
+      const z0 = (br * 0.0193339 + bg * 0.119192 + bb * 0.9503041) / 1.08883;
+      const fx0 = x0 > LAB_EPSILON ? Math.cbrt(x0) : (LAB_KAPPA * x0 + 16) / 116;
+      const fy0 = y0 > LAB_EPSILON ? Math.cbrt(y0) : (LAB_KAPPA * y0 + 16) / 116;
+      const fz0 = z0 > LAB_EPSILON ? Math.cbrt(z0) : (LAB_KAPPA * z0 + 16) / 116;
+      const labL = 116 * fy0 - 16; const labA = 500 * (fx0 - fy0); const labB = 200 * (fy0 - fz0);
+
+      let L = (labL - muL) * lGain + muL + lShift;
+      let A = (labA - muA) * chromaGain + muA + aShift;
+      let B = (labB - muB) * chromaGain + muB + bShift;
+      let skin = false;
+      if (protectSkin && labL >= 20 && labL <= 92 && labA >= 3 && labA <= 35 && labB >= 4 && labB <= 45) {
+        const sr8 = hasGain ? encodeLinearFast(br, lut) : r8;
+        const sg8 = hasGain ? encodeLinearFast(bg, lut) : g8;
+        const sb8 = hasGain ? encodeLinearFast(bb, lut) : b8;
+        if (skinAdjustInto(sr8, sg8, sb8, labA, labB, skinAShift, skinBShift, skinAb)) {
+          skin = true; A = skinAb[0]!; B = skinAb[1]!;
+        }
+      }
+
+      L = L < 0 ? 0 : (L > 100 ? 100 : L);
+      const fy = (L + 16) / 116; const fx = fy + A / 500; const fz = fy - B / 200;
+      const rx = 0.95047 * (fx > INV_LAB_THRESHOLD ? fx ** 3 : (116 * fx - 16) / LAB_KAPPA);
+      const ry = fy > INV_LAB_THRESHOLD ? fy ** 3 : (116 * fy - 16) / LAB_KAPPA;
+      const rz = 1.08883 * (fz > INV_LAB_THRESHOLD ? fz ** 3 : (116 * fz - 16) / LAB_KAPPA);
+      let nr = 3.2404542 * rx - 1.5371385 * ry - 0.4985314 * rz;
+      let ng = -0.969266 * rx + 1.8760108 * ry + 0.041556 * rz;
+      let nb = 0.0556434 * rx - 0.2040259 * ry + 1.0572252 * rz;
+      nr = nr > 0 ? (nr < 1 ? nr : 1) : 0; ng = ng > 0 ? (ng < 1 ? ng : 1) : 0; nb = nb > 0 ? (nb < 1 ? nb : 1) : 0;
+
+      const keep = 0.85 * specularWeightScalar(br, bg, bb);
+      const oneMinusKeep = 1 - keep;
+      if (hasSpatial) {
+        const u = uTab![x]!;
+        const cosRaw = u * spDx + vDy;
+        const cosH = cosRaw < -1 ? -1 : (cosRaw > 1 ? 1 : cosRaw);
+        const c0 = 0.7 * (u * spGx0 + vGy0) + 0.3 * cosH * spH0;
+        const c1 = 0.7 * (u * spGx1 + vGy1) + 0.3 * cosH * spH1;
+        const c2 = 0.7 * (u * spGx2 + vGy2) + 0.3 * cosH * spH2;
+        const lg0 = c0 < spLo0 ? spLo0 : (c0 > spHi0 ? spHi0 : c0);
+        const lg1 = c1 < spLo1 ? spLo1 : (c1 > spHi1 ? spHi1 : c1);
+        const lg2 = c2 < spLo2 ? spLo2 : (c2 > spHi2 ? spHi2 : c2);
+        let sg0: number; let sg1: number; let sg2: number;
+        if (skin) {
+          sg0 = Math.exp(strength * (lg0 * 0.2126 + lg1 * 0.7152 + lg2 * 0.0722)); sg1 = sg0; sg2 = sg0;
+        } else {
+          sg0 = Math.exp(strength * lg0); sg1 = Math.exp(strength * lg1); sg2 = Math.exp(strength * lg2);
+        }
+        nr *= 1 + (sg0 - 1) * oneMinusKeep; ng *= 1 + (sg1 - 1) * oneMinusKeep; nb *= 1 + (sg2 - 1) * oneMinusKeep;
+        nr = nr > 0 ? (nr < 1 ? nr : 1) : 0; ng = ng > 0 ? (ng < 1 ? ng : 1) : 0; nb = nb > 0 ? (nb < 1 ? nb : 1) : 0;
+      }
+
+      const oneMinusRamp = 1 - ramp;
+      nr = sr * oneMinusRamp + (nr * oneMinusKeep + br * keep) * ramp;
+      ng = sg * oneMinusRamp + (ng * oneMinusKeep + bg * keep) * ramp;
+      nb = sb * oneMinusRamp + (nb * oneMinusKeep + bb * keep) * ramp;
+
+      // Encode and hold within `maxDe` CIEDE2000 of the reference (source, or feathered gained source when `channelGain` is set).
+      let refR = sr; let refG = sg; let refB = sb;
+      let refR8 = r8; let refG8 = g8; let refB8 = b8;
+      let refL = labL; let refA = labA; let refBLab = labB;
+      if (hasGain) {
+        refR = sr * oneMinusRamp + br * ramp; refG = sg * oneMinusRamp + bg * ramp; refB = sb * oneMinusRamp + bb * ramp;
+        refR8 = encodeLinearFast(refR, lut); refG8 = encodeLinearFast(refG, lut); refB8 = encodeLinearFast(refB, lut);
+        const rrl = srgbToLin[refR8]!; const rgl = srgbToLin[refG8]!; const rbl = srgbToLin[refB8]!;
+        const rxx = (rrl * 0.4124564 + rgl * 0.3575761 + rbl * 0.1804375) / 0.95047;
+        const ryy = rrl * 0.2126729 + rgl * 0.7151522 + rbl * 0.072175;
+        const rzz = (rrl * 0.0193339 + rgl * 0.119192 + rbl * 0.9503041) / 1.08883;
+        const rfx = rxx > LAB_EPSILON ? Math.cbrt(rxx) : (LAB_KAPPA * rxx + 16) / 116;
+        const rfy = ryy > LAB_EPSILON ? Math.cbrt(ryy) : (LAB_KAPPA * ryy + 16) / 116;
+        const rfz = rzz > LAB_EPSILON ? Math.cbrt(rzz) : (LAB_KAPPA * rzz + 16) / 116;
+        refL = 116 * rfy - 16; refA = 500 * (rfx - rfy); refBLab = 200 * (rfy - rfz);
+      }
+
+      const fullR = encodeLinearFast(nr, lut);
+      const fullG = encodeLinearFast(ng, lut);
+      const fullB = encodeLinearFast(nb, lut);
+      if (fullR === refR8 && fullG === refG8 && fullB === refB8) {
+        outR = fullR; outG = fullG; outB = fullB;
+      } else {
+        const frl = srgbToLin[fullR]!; const fgl = srgbToLin[fullG]!; const fbl = srgbToLin[fullB]!;
+        const fxx = (frl * 0.4124564 + fgl * 0.3575761 + fbl * 0.1804375) / 0.95047;
+        const fyy = frl * 0.2126729 + fgl * 0.7151522 + fbl * 0.072175;
+        const fzz = (frl * 0.0193339 + fgl * 0.119192 + fbl * 0.9503041) / 1.08883;
+        const ffx = fxx > LAB_EPSILON ? Math.cbrt(fxx) : (LAB_KAPPA * fxx + 16) / 116;
+        const ffy = fyy > LAB_EPSILON ? Math.cbrt(fyy) : (LAB_KAPPA * fyy + 16) / 116;
+        const ffz = fzz > LAB_EPSILON ? Math.cbrt(fzz) : (LAB_KAPPA * fzz + 16) / 116;
+        if (deltaE2000Scalar(refL, refA, refBLab, 116 * ffy - 16, 500 * (ffx - ffy), 200 * (ffy - ffz)) <= maxDe) {
+          outR = fullR; outG = fullG; outB = fullB;
+        } else {
+          wasClamped = true;
+          let lo = 0; let hi = 1;
+          let bestR = refR8; let bestG = refG8; let bestB = refB8;
+          let rejR = fullR; let rejG = fullG; let rejB = fullB;
+          const dR = nr - refR; const dG = ng - refG; const dB = nb - refB;
+          for (let iter = 0; iter < 14; iter++) {
+            const t = 0.5 * (lo + hi);
+            const cR = encodeLinearFast(refR + t * dR, lut);
+            const cG = encodeLinearFast(refG + t * dG, lut);
+            const cB = encodeLinearFast(refB + t * dB, lut);
+            if (cR === bestR && cG === bestG && cB === bestB) { lo = t; continue; }
+            if (cR === rejR && cG === rejG && cB === rejB) { hi = t; continue; }
+            const crl = srgbToLin[cR]!; const cgl = srgbToLin[cG]!; const cbl = srgbToLin[cB]!;
+            const cxx = (crl * 0.4124564 + cgl * 0.3575761 + cbl * 0.1804375) / 0.95047;
+            const cyy = crl * 0.2126729 + cgl * 0.7151522 + cbl * 0.072175;
+            const czz = (crl * 0.0193339 + cgl * 0.119192 + cbl * 0.9503041) / 1.08883;
+            const cfx = cxx > LAB_EPSILON ? Math.cbrt(cxx) : (LAB_KAPPA * cxx + 16) / 116;
+            const cfy = cyy > LAB_EPSILON ? Math.cbrt(cyy) : (LAB_KAPPA * cyy + 16) / 116;
+            const cfz = czz > LAB_EPSILON ? Math.cbrt(czz) : (LAB_KAPPA * czz + 16) / 116;
+            if (deltaE2000Scalar(refL, refA, refBLab, 116 * cfy - 16, 500 * (cfx - cfy), 200 * (cfy - cfz)) <= maxDe) {
+              lo = t; bestR = cR; bestG = cG; bestB = cB;
+            } else {
+              hi = t; rejR = cR; rejG = cG; rejB = cB;
+            }
+          }
+          outR = bestR; outG = bestG; outB = bestB;
+        }
+      }
+
+      if (cacheKey >= 0) {
+        cacheKeys![cacheSlot] = cacheKey;
+        cacheVals![cacheSlot] = (wasClamped ? 0x01000000 : 0) | (outR << 16) | (outG << 8) | outB;
+      }
+
+      if (wasClamped) clamped++;
+      out[p4] = outR; out[p4 + 1] = outG; out[p4 + 2] = outB;
+      const dr = outR > r8 ? outR - r8 : r8 - outR;
+      const dg = outG > g8 ? outG - g8 : g8 - outG;
+      const db = outB > b8 ? outB - b8 : b8 - outB;
+      const pd = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+      if (pd > 0) changed++;
+      if (pd > maxDelta) maxDelta = pd;
     }
   }
+
   return {
     rgba: out,
     measurements: {
@@ -415,146 +923,6 @@ function applyParams(
       maxChannelDelta: maxDelta,
     },
   };
-}
-
-/**
- * Source pixel -> harmonized linear RGB (before 8-bit encoding and the ΔE clamp). With a channel gain,
- * `ref` is the source after the gain alone (feathered like the edit), the point the ΔE hold measures from.
- */
-function transformPixel(
-  params: HarmonizeAppearanceParams,
-  r8: number, g8: number, b8: number,
-  x: number, y: number, width: number, height: number,
-  ramp: number,
-): { out: Vec3; ref: Vec3 | null } {
-  const src: Vec3 = [SRGB8_TO_LINEAR[r8]!, SRGB8_TO_LINEAR[g8]!, SRGB8_TO_LINEAR[b8]!];
-  const gain = params.channelGain;
-  const base: Vec3 = gain ? [clamp01(src[0] * gain[0]), clamp01(src[1] * gain[1]), clamp01(src[2] * gain[2])] : src;
-  const lab = gain ? linearRgbToLab(base[0], base[1], base[2]) : srgb8ToLab(r8, g8, b8);
-  const [muL, muA, muB] = params.subjectMean;
-  let L = (lab.l - muL) * params.lGain + muL + params.lShift;
-  let A = (lab.a - muA) * params.chromaGain + muA + params.aShift;
-  let B = (lab.b - muB) * params.chromaGain + muB + params.bShift;
-  const skin = params.protectSkin && (gain
-    ? isSkin(encodeLinear(base[0]), encodeLinear(base[1]), encodeLinear(base[2]), lab)
-    : isSkin(r8, g8, b8, lab));
-  if (skin) {
-    // Skin keeps luminance matching but bounds the white-balance shift (<= 2 Lab), chroma loss (>= 92 %) and hue (<= 4 deg).
-    const shift = Math.hypot(params.aShift, params.bShift);
-    const k = shift > 1e-6 ? Math.min(1, 2 / shift) : 1;
-    const sa = lab.a + params.aShift * k;
-    const sb = lab.b + params.bShift * k;
-    const c0 = Math.hypot(lab.a, lab.b);
-    const c1 = Math.hypot(sa, sb);
-    const h0 = Math.atan2(lab.b, lab.a);
-    const h1 = Math.atan2(sb, sa);
-    const wrapped = ((((h1 - h0 + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
-    const dh = Math.min(0.0698, Math.max(-0.0698, wrapped));
-    const cc = Math.max(c1, c0 * 0.92);
-    A = cc * Math.cos(h0 + dh);
-    B = cc * Math.sin(h0 + dh);
-  }
-  L = Math.min(100, Math.max(0, L));
-  const raw = labToLinearRgb({ l: L, a: A, b: B });
-  const next: Vec3 = [clamp01(raw[0]), clamp01(raw[1]), clamp01(raw[2])];
-  const spec = specularWeight(base);
-  if (params.spatial) {
-    const sg = spatialGain(params.spatial, x, y, width, height, params.strength, skin);
-    for (let c = 0; c < 3; c++) {
-      const g = 1 + (sg[c]! - 1) * (1 - 0.85 * spec);
-      next[c] = clamp01(next[c]! * g);
-    }
-  }
-  const keep = 0.85 * spec;
-  for (let c = 0; c < 3; c++) {
-    const v = next[c]! * (1 - keep) + base[c]! * keep;
-    next[c] = src[c]! * (1 - ramp) + v * ramp;
-  }
-  if (!gain) return { out: next, ref: null };
-  const ref: Vec3 = [
-    src[0] * (1 - ramp) + base[0] * ramp,
-    src[1] * (1 - ramp) + base[1] * ramp,
-    src[2] * (1 - ramp) + base[2] * ramp,
-  ];
-  return { out: next, ref };
-}
-
-/**
- * Encodes to sRGB8 and holds the pixel within `maxDe` CIEDE2000 of its source, measured on the encoded
- * bytes. Bisects the linear-light step from the source; t = 0 is the source itself, so the bound always holds.
- */
-function clampToDeltaE(r8: number, g8: number, b8: number, next: Vec3, maxDe: number): { rgb: Vec3; clamped: boolean } {
-  const srcLab = srgb8ToLab(r8, g8, b8);
-  const full: Vec3 = [encodeLinear(next[0]), encodeLinear(next[1]), encodeLinear(next[2])];
-  if (deltaE2000Lab(srcLab, srgb8ToLab(full[0], full[1], full[2])) <= maxDe) return { rgb: full, clamped: false };
-  const src: Vec3 = [SRGB8_TO_LINEAR[r8]!, SRGB8_TO_LINEAR[g8]!, SRGB8_TO_LINEAR[b8]!];
-  let lo = 0;
-  let hi = 1;
-  let best: Vec3 = [r8, g8, b8];
-  for (let i = 0; i < 14; i++) {
-    const t = 0.5 * (lo + hi);
-    const candidate: Vec3 = [
-      encodeLinear(src[0] + t * (next[0] - src[0])),
-      encodeLinear(src[1] + t * (next[1] - src[1])),
-      encodeLinear(src[2] + t * (next[2] - src[2])),
-    ];
-    if (deltaE2000Lab(srcLab, srgb8ToLab(candidate[0], candidate[1], candidate[2])) <= maxDe) {
-      lo = t;
-      best = candidate;
-    } else {
-      hi = t;
-    }
-  }
-  return { rgb: best, clamped: true };
-}
-
-/**
- * The ΔE hold measured from a gained reference instead of the source: encodes both, keeps the result
- * within `maxDe` CIEDE2000 of the encoded reference, and bisects the linear step from the reference.
- * `clamped` counts only movement beyond the global channel gain.
- */
-function clampToDeltaEFrom(ref: Vec3, next: Vec3, maxDe: number): { rgb: Vec3; clamped: boolean } {
-  const ref8: Vec3 = [encodeLinear(ref[0]), encodeLinear(ref[1]), encodeLinear(ref[2])];
-  const refLab = srgb8ToLab(ref8[0], ref8[1], ref8[2]);
-  const full: Vec3 = [encodeLinear(next[0]), encodeLinear(next[1]), encodeLinear(next[2])];
-  if (deltaE2000Lab(refLab, srgb8ToLab(full[0], full[1], full[2])) <= maxDe) return { rgb: full, clamped: false };
-  let lo = 0;
-  let hi = 1;
-  let best: Vec3 = ref8;
-  for (let i = 0; i < 14; i++) {
-    const t = 0.5 * (lo + hi);
-    const candidate: Vec3 = [
-      encodeLinear(ref[0] + t * (next[0] - ref[0])),
-      encodeLinear(ref[1] + t * (next[1] - ref[1])),
-      encodeLinear(ref[2] + t * (next[2] - ref[2])),
-    ];
-    if (deltaE2000Lab(refLab, srgb8ToLab(candidate[0], candidate[1], candidate[2])) <= maxDe) {
-      lo = t;
-      best = candidate;
-    } else {
-      hi = t;
-    }
-  }
-  return { rgb: best, clamped: true };
-}
-
-function spatialGain(model: HarmonizeSpatialParams, x: number, y: number, width: number, height: number, strength: number, skin: boolean): Vec3 {
-  const u = ((x + 0.5) / width - model.cx) / model.rx - model.meanU;
-  const v = ((y + 0.5) / height - model.cy) / model.ry - model.meanV;
-  const cosH = Math.min(1, Math.max(-1, u * model.dx + v * model.dy));
-  const logGain: Vec3 = [0, 0, 0];
-  for (let c = 0; c < 3; c++) {
-    const combined = 0.7 * (u * model.gx[c]! + v * model.gy[c]!) + 0.3 * cosH * model.hemiShift[c]!;
-    const lo = Math.max(model.hemiLo[c]!, -0.37);
-    const hi = Math.min(model.hemiHi[c]!, 0.37);
-    logGain[c] = Math.min(hi, Math.max(lo, combined));
-  }
-  if (skin) {
-    // Skin keeps the luminance gradient without a spatial chromaticity shift.
-    const luma = dot(logGain, LUMA);
-    logGain[0] = luma; logGain[1] = luma; logGain[2] = luma;
-  }
-  return [Math.exp(strength * logGain[0]), Math.exp(strength * logGain[1]), Math.exp(strength * logGain[2])];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -855,12 +1223,17 @@ function edgeContinuity(
   height: number,
   inside: Uint8Array,
   visible: Uint8Array,
-  depthIn: Float32Array,
-  depthOut: Float32Array,
+  depthIn3: Int32Array,
+  depthOut3: Int32Array,
 ): number {
   const sd = (x: number, y: number): number => {
     const p = y * width + x;
-    return inside[p] ? depthIn[p]! : -depthOut[p]!;
+    if (inside[p]) {
+      const d = depthIn3[p]!;
+      return d >= CHAMFER_INF ? Number.MAX_VALUE : Math.fround(d / 3);
+    }
+    const d = depthOut3[p]!;
+    return -(d >= CHAMFER_INF ? Number.MAX_VALUE : Math.fround(d / 3));
   };
   const logY = (p: number): number => Math.log(Math.max(1e-3,
     LUMA[0] * SRGB8_TO_LINEAR[rgba[p * 4]!]! + LUMA[1] * SRGB8_TO_LINEAR[rgba[p * 4 + 1]!]! + LUMA[2] * SRGB8_TO_LINEAR[rgba[p * 4 + 2]!]!));
@@ -868,7 +1241,7 @@ function edgeContinuity(
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const p = y * width + x;
-      if (!inside[p] || depthIn[p]! > 1.01) continue;
+      if (!inside[p] || depthIn3[p]! > 3) continue;
       const gx = sd(x + 1, y) - sd(x - 1, y);
       const gy = sd(x, y + 1) - sd(x, y - 1);
       const norm = Math.hypot(gx, gy);
@@ -889,8 +1262,18 @@ function edgeContinuity(
   return (sab / n - (sa / n) * (sb / n)) / Math.sqrt(va * vb);
 }
 
+function linearRgbToLabFast(rl: number, gl: number, bl: number): CieLab {
+  const x = (rl * 0.4124564 + gl * 0.3575761 + bl * 0.1804375) / 0.95047;
+  const y = rl * 0.2126729 + gl * 0.7151522 + bl * 0.072175;
+  const z = (rl * 0.0193339 + gl * 0.119192 + bl * 0.9503041) / 1.08883;
+  const fx = x > LAB_EPSILON ? Math.cbrt(x) : (LAB_KAPPA * x + 16) / 116;
+  const fy = y > LAB_EPSILON ? Math.cbrt(y) : (LAB_KAPPA * y + 16) / 116;
+  const fz = z > LAB_EPSILON ? Math.cbrt(z) : (LAB_KAPPA * z + 16) / 116;
+  return { l: 116 * fy - 16, a: 500 * (fx - fy), b: 200 * (fy - fz) };
+}
+
 function gainedLab(rgba: Uint8ClampedArray | Uint8Array, p: number, gain: Vec3): CieLab {
-  return linearRgbToLab(
+  return linearRgbToLabFast(
     clamp01(SRGB8_TO_LINEAR[rgba[p * 4]!]! * gain[0]),
     clamp01(SRGB8_TO_LINEAR[rgba[p * 4 + 1]!]! * gain[1]),
     clamp01(SRGB8_TO_LINEAR[rgba[p * 4 + 2]!]! * gain[2]),
@@ -898,7 +1281,8 @@ function gainedLab(rgba: Uint8ClampedArray | Uint8Array, p: number, gain: Vec3):
 }
 
 function labAt(rgba: Uint8ClampedArray | Uint8Array, p: number): CieLab {
-  return srgb8ToLab(rgba[p * 4]!, rgba[p * 4 + 1]!, rgba[p * 4 + 2]!);
+  const p4 = p * 4;
+  return linearRgbToLabFast(SRGB8_TO_LINEAR[rgba[p4]!]!, SRGB8_TO_LINEAR[rgba[p4 + 1]!]!, SRGB8_TO_LINEAR[rgba[p4 + 2]!]!);
 }
 
 function labStats(labs: readonly CieLab[]): { mean: Vec3; lStd: number; cStd: number } {
@@ -953,65 +1337,85 @@ function isFlatNeutralSweep(labs: readonly CieLab[]): boolean {
   return neutral >= SWEEP_NEUTRAL_SHARE * labs.length && labStats(labs).lStd < SWEEP_L_STD;
 }
 
-function specularWeight(lin: Vec3): number {
-  const y = dot(lin, LUMA);
-  const cMax = Math.max(lin[0], lin[1], lin[2]);
-  const cMin = Math.min(lin[0], lin[1], lin[2]);
-  const sat = (cMax - cMin) / Math.max(cMax, 1e-6);
-  let tl = clamp01((y - 0.72) / 0.24);
-  tl = tl * tl * (3 - 2 * tl);
-  const ts = 1 - clamp01(sat / 0.35);
-  return tl * ts;
-}
-
-function isSkin(r: number, g: number, b: number, lab: CieLab): boolean {
-  const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-  const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-  const c = Math.hypot(lab.a, lab.b);
-  const h = (Math.atan2(lab.b, lab.a) * 180) / Math.PI;
-  return cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173 && lab.l >= 20 && lab.l <= 92
-    && lab.a >= 3 && lab.a <= 35 && lab.b >= 4 && lab.b <= 45 && c >= 7 && c <= 52 && h >= 18 && h <= 76;
-}
-
 /**
- * 3-4 chamfer distance (in pixels) from each pixel whose mask equals `target` to the nearest pixel
- * that does not. The image border is not a boundary, matching SciPy's `distance_transform_edt`.
+ * 3-4 chamfer distance scaled by 3 (in integer units) from each pixel whose mask matches `target`
+ * to the nearest pixel that does not. The image border is not a boundary, matching SciPy's
+ * `distance_transform_edt`. Divide by 3 on read (`Math.fround(d / 3)` where float32 parity matters).
  */
-function chamferDistance(mask: Uint8Array, width: number, height: number, target: 0 | 1): Float32Array {
-  const INF = 1e9;
-  const d = new Float64Array(width * height);
-  for (let p = 0; p < d.length; p++) d[p] = mask[p] === target ? INF : 0;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const p = y * width + x;
-      let v = d[p]!;
+function chamferDistance3(mask: Uint8Array, width: number, height: number, target: 0 | 1, threshold?: number): Int32Array {
+  const n = width * height;
+  const d = new Int32Array(n);
+  if (threshold !== undefined) {
+    if (target === 1) for (let p = 0; p < n; p++) d[p] = mask[p]! >= threshold ? CHAMFER_INF : 0;
+    else for (let p = 0; p < n; p++) d[p] = mask[p]! < threshold ? CHAMFER_INF : 0;
+  } else {
+    for (let p = 0; p < n; p++) d[p] = mask[p] === target ? CHAMFER_INF : 0;
+  }
+  for (let x = 1; x < width; x++) {
+    const v = d[x]!;
+    if (v !== 0 && d[x - 1]! + 3 < v) d[x] = d[x - 1]! + 3;
+  }
+  for (let y = 1; y < height; y++) {
+    const row = y * width;
+    const rowLast = row + width - 1;
+    let v = d[row]!;
+    if (v !== 0) {
+      let t = d[row - width]! + 3; if (t < v) v = t;
+      if (width > 1) { t = d[row - width + 1]! + 4; if (t < v) v = t; }
+      d[row] = v;
+    }
+    for (let p = row + 1; p < rowLast; p++) {
+      v = d[p]!;
       if (v === 0) continue;
-      if (x > 0) v = Math.min(v, d[p - 1]! + 3);
-      if (y > 0) {
-        v = Math.min(v, d[p - width]! + 3);
-        if (x > 0) v = Math.min(v, d[p - width - 1]! + 4);
-        if (x < width - 1) v = Math.min(v, d[p - width + 1]! + 4);
-      }
+      let t = d[p - 1]! + 3; if (t < v) v = t;
+      const up = p - width;
+      t = d[up]! + 3; if (t < v) v = t;
+      t = d[up - 1]! + 4; if (t < v) v = t;
+      t = d[up + 1]! + 4; if (t < v) v = t;
       d[p] = v;
     }
-  }
-  for (let y = height - 1; y >= 0; y--) {
-    for (let x = width - 1; x >= 0; x--) {
-      const p = y * width + x;
-      let v = d[p]!;
-      if (v === 0) continue;
-      if (x < width - 1) v = Math.min(v, d[p + 1]! + 3);
-      if (y < height - 1) {
-        v = Math.min(v, d[p + width]! + 3);
-        if (x < width - 1) v = Math.min(v, d[p + width + 1]! + 4);
-        if (x > 0) v = Math.min(v, d[p + width - 1]! + 4);
-      }
-      d[p] = v;
+    if (width > 1 && (v = d[rowLast]!) !== 0) {
+      let t = d[rowLast - 1]! + 3; if (t < v) v = t;
+      const up = rowLast - width;
+      t = d[up]! + 3; if (t < v) v = t;
+      t = d[up - 1]! + 4; if (t < v) v = t;
+      d[rowLast] = v;
     }
   }
-  const out = new Float32Array(d.length);
-  for (let p = 0; p < d.length; p++) out[p] = d[p]! >= INF ? Number.MAX_VALUE : d[p]! / 3;
-  return out;
+  const lastRow = (height - 1) * width;
+  for (let x = width - 2; x >= 0; x--) {
+    const p = lastRow + x;
+    const v = d[p]!;
+    if (v !== 0 && d[p + 1]! + 3 < v) d[p] = d[p + 1]! + 3;
+  }
+  for (let y = height - 2; y >= 0; y--) {
+    const row = y * width;
+    const rowLast = row + width - 1;
+    let v = d[rowLast]!;
+    if (v !== 0) {
+      let t = d[rowLast + width]! + 3; if (t < v) v = t;
+      if (width > 1) { t = d[rowLast + width - 1]! + 4; if (t < v) v = t; }
+      d[rowLast] = v;
+    }
+    for (let p = rowLast - 1; p > row; p--) {
+      v = d[p]!;
+      if (v === 0) continue;
+      let t = d[p + 1]! + 3; if (t < v) v = t;
+      const dn = p + width;
+      t = d[dn]! + 3; if (t < v) v = t;
+      t = d[dn + 1]! + 4; if (t < v) v = t;
+      t = d[dn - 1]! + 4; if (t < v) v = t;
+      d[p] = v;
+    }
+    if (width > 1 && (v = d[row]!) !== 0) {
+      let t = d[row + 1]! + 3; if (t < v) v = t;
+      const dn = row + width;
+      t = d[dn]! + 3; if (t < v) v = t;
+      t = d[dn + 1]! + 4; if (t < v) v = t;
+      d[row] = v;
+    }
+  }
+  return d;
 }
 
 function channelMedians(values: readonly Vec3[]): Vec3 {

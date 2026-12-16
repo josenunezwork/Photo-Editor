@@ -14,10 +14,19 @@
 import { describe, expect, it } from 'vitest';
 
 import type { PixelBuffer } from '@/lib/export/encode';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { createRasterLayer, type Layer } from '@/model/Layer';
-import type { BrushStroke } from '@/tools/paint/brush';
+import { beginBrushStroke, extendBrushStroke, strokeCoverageAt, strokeDirtyRect, type BrushStroke, type StrokeDirtyRect } from '@/tools/paint/brush';
+import type { CloneSession } from '@/ui/canvas/hooks/interactionTypes';
 
-import { healPixelsFromStroke, spotHealLayerIsEligible } from './strokeSamples';
+import {
+  cloneFramePixels,
+  clonePixelsFromStroke,
+  cloneWalkRegionReads,
+  healPixelsFromStroke,
+  spotHealLayerIsEligible,
+  strokeSourceSampleCalls,
+} from './strokeSamples';
 
 /** A stroke with full coverage over `rect` and nothing outside it. */
 function coveredStroke(width: number, height: number, rect: { x: number; y: number; w: number; h: number }): BrushStroke {
@@ -175,5 +184,112 @@ describe('spotHealLayerIsEligible', () => {
 
   it('refuses anything that is not a raster', () => {
     expect(spotHealLayerIsEligible({ ...eligible, type: 'group' })).toBe(false);
+  });
+});
+
+/** Frozen per-pixel reference for clone sampling (pre-hoist strokeCoverageAt + sourceToDocumentPoint). */
+function referenceCloneRect(
+  stroke: BrushStroke,
+  source: PixelBuffer,
+  sampleOffset: { x: number; y: number },
+  sampleSpace: 'document' | 'layer',
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize' | 'quad'> | null,
+  rect: StrokeDirtyRect,
+  sourceOrigin: { x: number; y: number } = { x: 0, y: 0 },
+): Uint8Array {
+  const out = new Uint8Array(rect.w * rect.h * 4);
+  for (let row = 0; row < rect.h; row += 1) {
+    const y = rect.y + row;
+    for (let col = 0; col < rect.w; col += 1) {
+      const x = rect.x + col;
+      const cov = strokeCoverageAt(stroke, x, y);
+      if (cov <= 0) continue;
+      const pt = sampleSpace === 'document' && layerGeometry
+        ? (() => {
+            const doc = sourceToDocumentPoint(layerGeometry, { x: x + 0.5, y: y + 0.5 });
+            return { x: doc.x + sampleOffset.x, y: doc.y + sampleOffset.y };
+          })()
+        : { x: x + sampleOffset.x, y: y + sampleOffset.y };
+      const sx = Math.floor(pt.x) - sourceOrigin.x;
+      const sy = Math.floor(pt.y) - sourceOrigin.y;
+      if (sx < 0 || sy < 0 || sx >= source.width || sy >= source.height) continue;
+      const si = (sy * source.width + sx) * 4;
+      const di = (row * rect.w + col) * 4;
+      out[di] = source.data[si] ?? 0;
+      out[di + 1] = source.data[si + 1] ?? 0;
+      out[di + 2] = source.data[si + 2] ?? 0;
+      out[di + 3] = Math.round((source.data[si + 3] ?? 0) * cov);
+    }
+  }
+  return out;
+}
+
+describe('clonePixelsFromStroke / cloneFramePixels hoisted parity', () => {
+  const sparseW = 640;
+  const sparseH = 480;
+  const brushOptions = { size: 44, hardness: 55, opacity: 100, flow: 85, spacing: 20, kind: 'brush' as const };
+  const geometries = {
+    identity: { offset: { x: 0, y: 0 }, rotation: 0, size: { w: sparseW, h: sparseH }, sourceSize: { w: sparseW, h: sparseH } },
+    rotatedScaled: { offset: { x: 11.25, y: -7.5 }, rotation: 0.41, size: { w: 720, h: 510 }, sourceSize: { w: sparseW, h: sparseH } },
+    quad: {
+      offset: { x: 0, y: 0 }, rotation: 0, size: { w: sparseW, h: sparseH }, sourceSize: { w: sparseW, h: sparseH },
+      quad: { corners: [{ x: 12, y: 6 }, { x: 650, y: 18 }, { x: 618, y: 472 }, { x: -10, y: 458 }] },
+    },
+  };
+
+  it('matches per-pixel reference bit-for-bit across layer/document spaces, geometries, fractional offsets, and sourceOrigin', () => {
+    const stroke = beginBrushStroke(sparseW, sparseH, { x: 0, y: 0 }, { x: 24, y: 20, pressure: 0.8 }, brushOptions, null);
+    extendBrushStroke(stroke, { x: 110, y: 85, pressure: 1 }, brushOptions, null);
+    const rect = strokeDirtyRect(stroke)!;
+    const src = buffer(sparseW, sparseH, (x, y) => [
+      (x * 13 + y * 7) & 255,
+      (x * 5 + y * 19) & 255,
+      (x * 23 + y * 3) & 255,
+      (x + y) % 11 === 0 ? 0 : 120 + ((x * 3 + y) % 136),
+    ]);
+
+    const cases = [
+      { space: 'layer' as const, geometry: geometries.identity, offset: { x: -18.3, y: 14.7 }, origin: { x: 0, y: 0 } },
+      { space: 'layer' as const, geometry: geometries.identity, offset: { x: 25.5, y: -12.25 }, origin: { x: 10, y: 5 } },
+      { space: 'document' as const, geometry: geometries.rotatedScaled, offset: { x: -15.4, y: 9.6 }, origin: { x: 0, y: 0 } },
+      { space: 'document' as const, geometry: geometries.quad, offset: { x: 8.2, y: -6.8 }, origin: { x: 4, y: 3 } },
+    ];
+
+    const callsBefore = strokeSourceSampleCalls.count;
+    const readsBefore = cloneWalkRegionReads.count;
+    const coverageScratch = new Float32Array(rect.w * rect.h);
+
+    for (const c of cases) {
+      const actual = clonePixelsFromStroke(stroke, src, c.offset, c.space, c.geometry, rect, null, c.origin, coverageScratch);
+      const expected = referenceCloneRect(stroke, src, c.offset, c.space, c.geometry, rect, c.origin);
+      expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
+    }
+
+    expect(cloneWalkRegionReads.count - readsBefore).toBe(cases.length);
+    expect(strokeSourceSampleCalls.count - callsBefore).toBe(0);
+  });
+
+  it('reuses session.frameBuffer and session.coverageBuffer across shrinking and growing rects cleanly', () => {
+    const stroke = beginBrushStroke(sparseW, sparseH, { x: 0, y: 0 }, { x: 200, y: 200, pressure: 1 }, brushOptions, null);
+    const src = buffer(sparseW, sparseH, (x, y) => [(x * 9) & 255, (y * 11) & 255, ((x + y) * 5) & 255, 255]);
+    const session = {
+      stroke,
+      sourcePixels: src,
+      sampleOffset: { x: -40, y: -30 },
+      sampleSpace: 'document',
+      layerGeometry: geometries.rotatedScaled,
+    } as unknown as CloneSession;
+
+    const r1 = strokeDirtyRect(stroke)!;
+    const out1 = cloneFramePixels(session, r1).slice();
+    const expected1 = referenceCloneRect(stroke, src, session.sampleOffset, 'document', geometries.rotatedScaled, r1);
+    expect(Buffer.from(out1).equals(Buffer.from(expected1))).toBe(true);
+    expect(session.coverageBuffer).toBeInstanceOf(Float32Array);
+
+    const smallerRect = { x: r1.x + 10, y: r1.y + 10, w: 12, h: 10 };
+    const outSmall = cloneFramePixels(session, smallerRect);
+    expect(outSmall.byteLength).toBe(smallerRect.w * smallerRect.h * 4);
+    const expectedSmall = referenceCloneRect(stroke, src, session.sampleOffset, 'document', geometries.rotatedScaled, smallerRect);
+    expect(Buffer.from(outSmall).equals(Buffer.from(expectedSmall))).toBe(true);
   });
 });

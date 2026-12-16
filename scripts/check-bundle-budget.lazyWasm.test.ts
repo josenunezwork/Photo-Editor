@@ -20,25 +20,34 @@ import {
 
 const KB = 1000; // the gate's kB
 const FILTERS = LAZY_WASM_MODULES.find((module) => module.feature === 'filters')!;
+const FILTERS2 = LAZY_WASM_MODULES.find((module) => module.feature === 'filters2')!;
 const LITERT_SIZE = { rawBytes: 9_000 * KB, gzipBytes: 2_800 * KB } as const;
 const liteRtFiles = (): WasmReport['files'] =>
   Object.fromEntries(Object.entries(APPROVED_WASM_ARTIFACTS).map(([path, sha256]) => [path, { ...LITERT_SIZE, sha256 }]));
 const JPEG = LAZY_WASM_MODULES.find((module) => module.feature === 'jpeg-export')!;
 const filtersSize = { rawBytes: 52_843, gzipBytes: 21_466, sha256: FILTERS.sha256 };
+const filters2Size = { rawBytes: 33_879, gzipBytes: 14_073, sha256: FILTERS2.sha256 };
 const HEIC = LAZY_WASM_MODULES.find((module) => module.feature === 'heic-decode')!;
 const heicSize = { rawBytes: 1_463_506, gzipBytes: 483_700, sha256: '184d3d20f8323877f13e9f5254f9c6a0ce272c9a3a2f823b0b2bcd2ee9f73f80' };
+const ICC = LAZY_WASM_MODULES.find((module) => module.feature === 'icc-transform')!;
+const iccSize = { rawBytes: 186_016, gzipBytes: 84_401, sha256: ICC.sha256 };
 const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
 /**
- * main's browser build emits the filters module twice (main thread and filter worker) and the JPEG export module
- * once (the export encode worker). The HEIC decoder is emitted once, for the page and workers together.
+ * main's browser build emits the filters module twice (main thread and filter worker), the filters2 module
+ * once (main thread merge chunk), the ICC transform twice (on-demand heic-lazy/ and decode worker), and the
+ * JPEG export module once (the export encode worker). The HEIC decoder is emitted once, for the page and
+ * workers together.
  */
 const mainBuild = (): WasmReport => ({
   files: {
     ...liteRtFiles(),
     'assets/filters-BvgGWjci.wasm': { ...filtersSize },
     'worker-lazy/filters-BvgGWjci.wasm': { ...filtersSize },
+    'assets/filters2-Cd4eFg_i.wasm': { ...filters2Size },
     'worker-lazy/jpeg_encoder-Ab3dEf_h.wasm': { ...jpegSize },
     'heic-lazy/libheif-BfiPCEgt.wasm': { ...heicSize },
+    'heic-lazy/icc_transform-12345678.wasm': { ...iccSize },
+    'worker-lazy/icc_transform-12345678.wasm': { ...iccSize },
   },
 });
 const budget = (lazyModules?: readonly LazyWasmModule[]): WasmBudget => ({
@@ -61,8 +70,11 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     expect(Object.keys(matchLazyWasmModules(report, LAZY_WASM_MODULES).matched)).toEqual([
       'assets/filters-BvgGWjci.wasm',
       'worker-lazy/filters-BvgGWjci.wasm',
+      'assets/filters2-Cd4eFg_i.wasm',
       'worker-lazy/jpeg_encoder-Ab3dEf_h.wasm',
       'heic-lazy/libheif-BfiPCEgt.wasm',
+      'heic-lazy/icc_transform-12345678.wasm',
+      'worker-lazy/icc_transform-12345678.wasm',
     ]);
     expect(gate(report)).toEqual([]);
   });
@@ -201,13 +213,34 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(FILTERS.sha256);
   });
 
+  it('pins the committed filters2 binary to the loader\'s digest', async () => {
+    const { createHash } = await import('node:crypto');
+    const { readFileSync } = await import('node:fs');
+    const { FILTERS2_WASM_SHA256 } = await import('@/lib/pixelOps/filters2Wasm');
+    const bytes = readFileSync(new URL('../native/filters2-wasm/filters2.wasm', import.meta.url));
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    expect(digest).toBe(FILTERS2.sha256);
+    expect(FILTERS2_WASM_SHA256).toBe(FILTERS2.sha256);
+  });
+
   it('pins the committed JPEG export binary to the CLI loader\'s and the browser loader\'s digest', async () => {
     const { createHash } = await import('node:crypto');
     const { readFileSync } = await import('node:fs');
     const { JPEG_WASM_SHA256: cli } = await import('./marketplaceBatch/jpegWasmEncoder');
-    const { JPEG_WASM_SHA256: browser } = await import('../src/lib/export/jpegWasmEncode');
+    const { JPEG_WASM_SHA256: browser } = await import('@/lib/export/jpegWasmEncode');
     const bytes = readFileSync(new URL('../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(JPEG.sha256);
     expect([cli, browser]).toEqual([JPEG.sha256, JPEG.sha256]);
+  });
+
+  it('pins the committed ICC transform binary to the browser loader\'s digest and keeps it out of install precache', async () => {
+    const { createHash } = await import('node:crypto');
+    const { readFileSync } = await import('node:fs');
+    const { ICC_TRANSFORM_WASM_SHA256: browser } = await import('@/lib/image/iccTransformWasm');
+    const bytes = readFileSync(new URL('../native/colour-wasm/icc_transform.wasm', import.meta.url));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(ICC.sha256);
+    expect(browser).toBe(ICC.sha256);
+    expect(gate(mainBuild(), LAZY_WASM_MODULES, { ...quiet, precacheUrls: ['./heic-lazy/icc_transform-12345678.wasm'] }))
+      .toEqual([expect.stringContaining('in the install precache')]);
   });
 });

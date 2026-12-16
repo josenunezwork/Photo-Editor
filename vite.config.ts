@@ -2009,9 +2009,10 @@ export function libheifPageChunkFileName(): string {
   return libheifPageChunkFile;
 }
 
-/** `libheif.wasm` sits beside its loader; every other page asset keeps Vite's default. */
+/** `libheif.wasm` and `icc_transform.wasm` sit in the on-demand `heic-lazy/` root (never install-precached); every other page asset keeps Vite's default. */
 export function pageAssetFileName(asset: { readonly names: readonly string[] }): string {
-  return `${asset.names.includes('libheif.wasm') ? HEIC_DECODER_ROOT : 'assets'}/[name]-[hash][extname]`;
+  const heicLazy = asset.names.includes('libheif.wasm') || asset.names.includes('icc_transform.wasm');
+  return `${heicLazy ? HEIC_DECODER_ROOT : 'assets'}/[name]-[hash][extname]`;
 }
 
 /**

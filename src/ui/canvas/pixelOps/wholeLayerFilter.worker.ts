@@ -2,6 +2,7 @@ import { interpolateRgbaLinearPremultiplied } from '@/lib/bilinearResample';
 import { linearToSrgbChannel } from '@/lib/color/color';
 import { matchColor } from '@/lib/matchColor';
 import { loadFiltersWasm } from '@/lib/pixelOps/filtersWasm';
+import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
 import { WHOLE_LAYER_FILTERS, type WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import type {
@@ -144,7 +145,12 @@ function linearToSrgbByteUncached(value: number): number {
  */
 const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
   'retinexImage', 'denoiseImage', 'oilPaintImage', 'tvDenoise', 'anisotropicSmooth', 'inkSketch', 'surfaceBlur',
-  'superpixelMosaic', 'medianDenoise', 'match-color',
+  'superpixelMosaic', 'medianDenoise', 'adaptiveEqualize', 'match-color',
+]);
+
+/** Methods whose kernel asks `filters2Wasm.ts` for a tolerance op (`native/filters2-wasm/filters2.wasm`). */
+const WASM2_PRELOAD_METHODS: ReadonlySet<string> = new Set([
+  'dehazeImage',
 ]);
 
 /** The preload key of a request: its method for a registry run/band, its kind for Match Color, else null. */
@@ -156,6 +162,8 @@ function preloadKey(raw: unknown): string | null {
 
 /** True once the filters module load has been attempted and settled; later requests run synchronously. */
 let filtersLoadSettled = false;
+/** True once the filters2 module load has been attempted and settled; later requests run synchronously. */
+let filters2LoadSettled = false;
 /**
  * The tail of the messages waiting on the first load, or null when none waits. Every message that
  * arrives meanwhile is chained behind it so replies keep their arrival order. The host admits one job
@@ -169,19 +177,33 @@ function enqueueAfter(start: Promise<unknown>, raw: unknown): void {
   void tail.finally(() => { if (pendingTail === tail) pendingTail = null; });
 }
 
-scope.addEventListener('message', (event: MessageEvent) => {
-  const raw: unknown = event.data;
-  if (pendingTail) {
-    enqueueAfter(pendingTail, raw);
-    return;
-  }
-  const key = filtersLoadSettled ? null : preloadKey(raw);
-  if (key !== null && WASM_PRELOAD_METHODS.has(key)) {
+function maybeStartPreload(raw: unknown): Promise<void> | null {
+  const key = preloadKey(raw);
+  if (key === null) return null;
+  if (!filtersLoadSettled && WASM_PRELOAD_METHODS.has(key)) {
     // loadFiltersWasm resolves false on every failure; settle the flag either way before the kernel runs.
-    const load = loadFiltersWasm().then(
+    return loadFiltersWasm().then(
       () => { filtersLoadSettled = true; },
       () => { filtersLoadSettled = true; },
     );
+  }
+  if (!filters2LoadSettled && WASM2_PRELOAD_METHODS.has(key)) {
+    return loadFilters2Wasm().then(
+      () => { filters2LoadSettled = true; },
+      () => { filters2LoadSettled = true; },
+    );
+  }
+  return null;
+}
+
+scope.addEventListener('message', (event: MessageEvent) => {
+  const raw: unknown = event.data;
+  const load = maybeStartPreload(raw);
+  if (pendingTail) {
+    enqueueAfter(load ? Promise.all([pendingTail, load]) : pendingTail, raw);
+    return;
+  }
+  if (load) {
     enqueueAfter(load, raw);
     return;
   }

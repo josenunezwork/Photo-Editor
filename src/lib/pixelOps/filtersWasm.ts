@@ -9,7 +9,7 @@
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
  * Same input, same bytes, all session: resize, retinex, NLM, Kuwahara, TV denoise, anisotropic
- * diffusion, XDoG, bilateral and Match Color are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
+ * diffusion, XDoG, bilateral, Match Color, CLAHE, Catmull-Rom resample and detail-transfer composite are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
  * read and instantiated synchronously at the first call, so batch runs use WASM
@@ -51,10 +51,21 @@ interface FiltersExports {
   bilateral_rgba(src: number, dst: number, w: number, h: number, radius: number, spatial: number, range: number): number;
   slic_rgba(src: number, dst: number, w: number, h: number, step: number, compactness: number, iterations: number): number;
   match_color_rgba(src: number, dst: number, w: number, h: number, reference: number, rw: number, rh: number): number;
+  clahe_rgba(src: number, dst: number, w: number, h: number, tilesX: number, tilesY: number, clipLimit: number): number;
+  resample_catmull_rom_rgba(
+    src: number, sw: number, sh: number, dst: number, tw: number, th: number,
+    srgbToLinear: number, linearToSrgb8: number,
+  ): number;
+  detail_transfer_composite_rgba(
+    dstRgba: number, activeW: number, activeH: number, roiW: number, roiH: number, minRx: number, minRy: number,
+    alpha: number, excludeMask: number, patchRgba: number, pw: number, ph: number,
+    workingSrcRgba: number, preserveHf: number, srgbToLinear: number, linearToSrgb8: number, outChanged: number,
+  ): number;
 }
 
 const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'resize_rgba_band', 'nlm_rgba', 'kuwahara_rgba', 'tv_rgba',
-  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'match_color_rgba'] as const;
+  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'match_color_rgba', 'clahe_rgba',
+  'resample_catmull_rom_rgba', 'detail_transfer_composite_rgba'] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
 
@@ -67,7 +78,8 @@ let sourceOverride = null as ModuleSource | null;
 let calls = 0;
 let anisotropicLanes = null as readonly [number, number] | null;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'matchColor';
+type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'matchColor' | 'clahe'
+  | 'catmullRom' | 'detailTransfer';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
@@ -633,6 +645,193 @@ export function matchColorWasm(
     new Uint8Array(ex.memory.buffer, ref, refLen).set(reference);
     const code = ex.match_color_rgba(src, dst, width, height, ref, referenceWidth, referenceHeight);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/**
+ * WASM `clahe` (Adaptive Equalize) body (tilesX/tilesY already floored and clamped to 1..width / 1..height).
+ * Runs in-place on one linear-memory buffer (halving peak RAM to ~92 MiB at 24 MP) using exact f64 `lumaBin`
+ * and f32x4 ratio scaling, staying within 1/255 of JS; latched per session. Returns null to run the JS path.
+ */
+export function claheWasm(
+  data: Uint8ClampedArray, width: number, height: number, tilesX: number, tilesY: number, clipLimit: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isInteger(tilesX) || tilesX < 1 || tilesX > width) return null;
+  if (!Number.isInteger(tilesY) || tilesY < 1 || tilesY > height) return null;
+  if (!Number.isFinite(clipLimit)) return null;
+  const len = data.length;
+  return run('clahe', (ex) => {
+    const buf = ex.alloc(len);
+    if (buf === 0) return null;
+    new Uint8Array(ex.memory.buffer, buf, len).set(data);
+    const code = ex.clahe_rgba(buf, buf, width, height, tilesX, tilesY, clipLimit);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(buf, buf + len)) : null;
+    ex.free(buf, len);
+    return out;
+  });
+}
+
+/**
+ * WASM `resampleRgbaCatmullRom` body: separable clamped-Catmull-Rom resampler in premultiplied linear
+ * light with a 4-row f32x4 ring cache and the caller's 4096-bucket sRGB encode LUT. Within 1/255 of JS,
+ * latched per session. Returns null to run the JS path.
+ */
+export function resampleCatmullRomWasm(
+  data: Uint8Array, sourceWidth: number, sourceHeight: number, targetWidth: number, targetHeight: number,
+  srgbToLinear: Float32Array, linearToSrgb8: Uint8Array,
+): Uint8Array | null {
+  if (!withinCap(sourceWidth, sourceHeight) || !withinCap(targetWidth, targetHeight)) return null;
+  const srcLen = sourceWidth * sourceHeight * 4;
+  const dstLen = targetWidth * targetHeight * 4;
+  if (data.length !== srcLen || srgbToLinear.length !== 256 || linearToSrgb8.length !== 4097) return null;
+  return run('catmullRom', (ex) => {
+    const lengths = [srcLen, dstLen, srgbToLinear.byteLength, linearToSrgb8.byteLength];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst, srgbPtr, lutPtr] = ptrs as [number, number, number, number];
+    new Uint8Array(ex.memory.buffer, src, srcLen).set(data);
+    new Float32Array(ex.memory.buffer, srgbPtr, 256).set(srgbToLinear);
+    new Uint8Array(ex.memory.buffer, lutPtr, 4097).set(linearToSrgb8);
+    const code = ex.resample_catmull_rom_rgba(src, sourceWidth, sourceHeight, dst, targetWidth, targetHeight, srgbPtr, lutPtr);
+    const out = code === 0 ? new Uint8Array(ex.memory.buffer.slice(dst, dst + dstLen)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+export interface DetailTransferCompositeWasmInput {
+  readonly destinationData: Uint8Array;
+  readonly destWidth: number;
+  readonly destHeight: number;
+  readonly roiX: number;
+  readonly roiY: number;
+  readonly roiWidth: number;
+  readonly roiHeight: number;
+  readonly minRx: number;
+  readonly minRy: number;
+  readonly activeW: number;
+  readonly activeH: number;
+  readonly alpha: Uint8Array | null;
+  readonly excludeMask: Uint8Array | null;
+  readonly patchData: Uint8Array;
+  readonly patchWidth: number;
+  readonly patchHeight: number;
+  readonly workingSourceData: Uint8Array | null;
+  readonly preserveHf: boolean;
+  readonly srgbToLinear: Float32Array;
+  readonly linearToSrgb8: Uint8Array;
+}
+
+function copyPlaneBox(
+  src: Uint8Array, roiWidth: number, minRx: number, minRy: number, activeW: number, activeH: number, dst: Uint8Array,
+): void {
+  if (minRx === 0 && activeW === roiWidth) {
+    const start = minRy * roiWidth;
+    dst.set(src.subarray(start, start + activeH * roiWidth));
+    return;
+  }
+  for (let row = 0; row < activeH; row += 1) {
+    const start = (minRy + row) * roiWidth + minRx;
+    dst.set(src.subarray(start, start + activeW), row * activeW);
+  }
+}
+
+/**
+ * WASM `compositeDetailTransferPatch` body for the `!sameSize && !patchCoordinates && featherRadius === 0`
+ * path (`preserve-hf` and `none`/`match-grain` compositing). Operates in-place on the active ROI box so
+ * pixels outside `[minRx..maxRx] x [minRy..maxRy]` are never passed to WASM. Within 1/255 of JS, latched
+ * per session. Returns null to run the JS path.
+ */
+export function detailTransferCompositeWasm(
+  input: DetailTransferCompositeWasmInput,
+): { data: Uint8Array; changedPixels: number } | null {
+  const {
+    destinationData, destWidth, destHeight, roiX, roiY, roiWidth, roiHeight,
+    minRx, minRy, activeW, activeH, alpha, excludeMask, patchData, patchWidth, patchHeight,
+    workingSourceData, preserveHf, srgbToLinear, linearToSrgb8,
+  } = input;
+  if (!withinCap(activeW, activeH) || !withinCap(patchWidth, patchHeight)) return null;
+  if (destWidth < 1 || destHeight < 1 || destinationData.length !== destWidth * destHeight * 4) return null;
+  if (roiX < 0 || roiY < 0 || roiWidth < 1 || roiHeight < 1 || roiX + roiWidth > destWidth || roiY + roiHeight > destHeight) return null;
+  if (minRx < 0 || minRy < 0 || minRx + activeW > roiWidth || minRy + activeH > roiHeight) return null;
+  const activeCount = activeW * activeH;
+  const activeRgbaLen = activeCount * 4;
+  const patchLen = patchWidth * patchHeight * 4;
+  if (patchData.length !== patchLen || srgbToLinear.length !== 256 || linearToSrgb8.length !== 4097) return null;
+  if (alpha !== null && alpha.length !== roiWidth * roiHeight) return null;
+  if (excludeMask !== null && excludeMask.length !== roiWidth * roiHeight) return null;
+  if (preserveHf && (workingSourceData === null || workingSourceData.length !== patchLen)) return null;
+
+  const useExclude = preserveHf && excludeMask !== null;
+  const fullFrame = roiX === 0 && roiY === 0 && minRx === 0 && minRy === 0
+    && activeW === destWidth && activeH === destHeight;
+
+  return run('detailTransfer', (ex) => {
+    const lengths: number[] = [activeRgbaLen, patchLen, srgbToLinear.byteLength, linearToSrgb8.byteLength, 4];
+    const alphaIdx = alpha !== null ? lengths.push(activeCount) - 1 : -1;
+    const exclIdx = useExclude ? lengths.push(activeCount) - 1 : -1;
+    const workSrcIdx = preserveHf ? lengths.push(patchLen) - 1 : -1;
+
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const dstPtr = ptrs[0]!;
+    const patchPtr = ptrs[1]!;
+    const srgbPtr = ptrs[2]!;
+    const lutPtr = ptrs[3]!;
+    const changedPtr = ptrs[4]!;
+    const alphaPtr = alphaIdx >= 0 ? ptrs[alphaIdx]! : 0;
+    const exclPtr = exclIdx >= 0 ? ptrs[exclIdx]! : 0;
+    const workSrcPtr = workSrcIdx >= 0 ? ptrs[workSrcIdx]! : 0;
+
+    const dstView = new Uint8Array(ex.memory.buffer, dstPtr, activeRgbaLen);
+    if (fullFrame) {
+      dstView.set(destinationData);
+    } else {
+      const activeRowBytes = activeW * 4;
+      for (let row = 0; row < activeH; row += 1) {
+        const srcStart = ((roiY + minRy + row) * destWidth + (roiX + minRx)) * 4;
+        dstView.set(destinationData.subarray(srcStart, srcStart + activeRowBytes), row * activeRowBytes);
+      }
+    }
+    if (alpha !== null) {
+      copyPlaneBox(alpha, roiWidth, minRx, minRy, activeW, activeH, new Uint8Array(ex.memory.buffer, alphaPtr, activeCount));
+    }
+    if (useExclude && excludeMask !== null) {
+      copyPlaneBox(excludeMask, roiWidth, minRx, minRy, activeW, activeH, new Uint8Array(ex.memory.buffer, exclPtr, activeCount));
+    }
+    new Uint8Array(ex.memory.buffer, patchPtr, patchLen).set(patchData);
+    if (preserveHf && workingSourceData !== null) {
+      new Uint8Array(ex.memory.buffer, workSrcPtr, patchLen).set(workingSourceData);
+    }
+    new Float32Array(ex.memory.buffer, srgbPtr, 256).set(srgbToLinear);
+    new Uint8Array(ex.memory.buffer, lutPtr, 4097).set(linearToSrgb8);
+
+    const code = ex.detail_transfer_composite_rgba(
+      dstPtr, activeW, activeH, roiWidth, roiHeight, minRx, minRy,
+      alphaPtr, exclPtr, patchPtr, patchWidth, patchHeight,
+      workSrcPtr, preserveHf ? 1 : 0, srgbPtr, lutPtr, changedPtr,
+    );
+
+    let out: { data: Uint8Array; changedPixels: number } | null = null;
+    if (code === 0) {
+      const changedPixels = new Uint32Array(ex.memory.buffer, changedPtr, 1)[0]!;
+      let data: Uint8Array;
+      if (fullFrame) {
+        data = new Uint8Array(ex.memory.buffer.slice(dstPtr, dstPtr + activeRgbaLen));
+      } else {
+        data = destinationData.slice();
+        const resultBox = new Uint8Array(ex.memory.buffer, dstPtr, activeRgbaLen);
+        const activeRowBytes = activeW * 4;
+        for (let row = 0; row < activeH; row += 1) {
+          const dstStart = ((roiY + minRy + row) * destWidth + (roiX + minRx)) * 4;
+          data.set(resultBox.subarray(row * activeRowBytes, (row + 1) * activeRowBytes), dstStart);
+        }
+      }
+      out = { data, changedPixels };
+    }
     freeAll(ex, ptrs, lengths);
     return out;
   });
