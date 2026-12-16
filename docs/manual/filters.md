@@ -186,6 +186,13 @@ instead of guessing a replacement; import the LUT again to create a new reversib
 | Sharpen | Apply direct detail sharpening with radius, strength, and threshold. | Radius (0.75, 0.24…4), Strength (0.6, 0…3), Threshold (0) |
 | High Pass | Isolate high-frequency detail for sharpening and texture workflows. | Radius (10, 1…50) |
 
+**Sharpen** and **Clarity** change lightness only and stay within the range of the neighbouring
+pixels, so they draw no coloured outlines or glowing edges, and highlights and shadows roll off
+instead of clipping. Clarity leaves strong edges alone and adds texture and local contrast. Print and
+graphics get less punch than before. A node made before this change, a built-in look and a saved
+recipe keep the earlier rendering; replace the node to get the new one. **Unsharp Mask** stays GIMP's
+per-channel filter.
+
 #### Noise (4) — Filter ▸ Noise
 
 | Operation | What it does | Parameters |
