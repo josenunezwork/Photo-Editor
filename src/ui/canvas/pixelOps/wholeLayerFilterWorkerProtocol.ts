@@ -144,3 +144,6 @@ export type WholeLayerFilterWorkerResponse =
   | WholeLayerFilterWorkerSuccess
   | WholeLayerFilterBandSuccess
   | WholeLayerFilterWorkerFailure;
+
+/** The worker's own name for full-size noise reduction. Callers ask for `denoiseImage`; the host translates. */
+export const PHOTO_NOISE_METHOD = 'reducePhotoNoise';

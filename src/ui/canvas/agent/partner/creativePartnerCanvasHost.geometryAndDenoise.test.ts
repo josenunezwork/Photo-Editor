@@ -1037,8 +1037,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
   });
 
-  it('previews "reduce noise" at 640-px draft resolution, steers strength, and applies full-size denoise on Keep as 1 History command', async () => {
-    const noisy = new Uint8Array(960 * 720 * 4);
+  it('previews "reduce noise" at 1792-px draft resolution, steers strength, and applies full-size denoise on Keep as 1 History command', async () => {
+    const noisy = new Uint8Array(1920 * 1440 * 4);
     for (let i = 0; i < noisy.length; i += 4) {
       const v = (i / 4) % 2 === 0 ? 40 : 220;
       noisy[i] = v;
@@ -1046,7 +1046,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       noisy[i + 2] = v;
       noisy[i + 3] = 255;
     }
-    const h = createRealSessionHarness({ width: 960, height: 720, pixels: noisy });
+    const h = createRealSessionHarness({ width: 1920, height: 1440, pixels: noisy });
     expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
 
     expect(
@@ -1058,8 +1058,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     ).toBe('accepted');
 
     await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
-    // Preview ran at 896x672 draft resolution (500 permille -> NLM h = 32), leaving the 960x720 base pixels and History untouched.
-    expect(h.denoiseCalls).toEqual([{ width: 896, height: 672, strength: 32 }]);
+    // Preview ran at 1792x1344 draft resolution (500 permille -> NLM h = 32), leaving the 1920x1440 base pixels and History untouched.
+    expect(h.denoiseCalls).toEqual([{ width: 1792, height: 1344, strength: 32 }]);
     expect(h.layerStore.get('base')!.data[0]).toBe(40);
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
 
@@ -1072,14 +1072,14 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       }).code,
     ).toBe('accepted');
     await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
-    expect(h.denoiseCalls.at(-1)).toEqual({ width: 896, height: 672, strength: 48 });
+    expect(h.denoiseCalls.at(-1)).toEqual({ width: 1792, height: 1344, strength: 48 });
 
-    // Keep runs full-size 960x720 denoise and commits 1 History command.
+    // Keep runs full-size 1920x1440 denoise and commits 1 History command.
     const review = h.session.client.getView().publicationReview!;
     const keepRes = await h.session.keep(review);
     if (keepRes.code !== 'committed') throw new Error('Expected a committed Keep.');
     expect(keepRes.historyCommand).toBe(useEditorStore.getState().history.undoStack.at(-1));
-    expect(h.denoiseCalls.at(-1)).toEqual({ width: 960, height: 720, strength: 48 });
+    expect(h.denoiseCalls.at(-1)).toEqual({ width: 1920, height: 1440, strength: 48 });
     expect(useEditorStore.getState().history.undoStack.length).toBe(1);
     expect(h.layerStore.get('base')!.data[0]).not.toBe(40);
 

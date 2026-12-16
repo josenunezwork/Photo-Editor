@@ -1136,6 +1136,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/median.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/nlm.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/normalMap.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/photoDenoise.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelArt.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelSort.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/retinex.ts' },

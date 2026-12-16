@@ -62,12 +62,12 @@ describe('createWholeLayerFilterActions', () => {
 
     // `options` STAYS FIRST. This action type is structurally assigned to the agent canvas
     // gateway, whose members are `(options?) => ...`; a caller that passes only options — the
-    // agent bridge, a recipe — must keep reaching the same argument and must get defaults for
+    // agent bridge, a recipe — must keep reaching the same argument and must get the values it was saved with for
     // the parameters. That argument order is the authority boundary, not just ergonomics.
     expect(run).toHaveBeenCalledWith(
       WHOLE_LAYER_FILTER_CATALOG.denoiseImage,
       'denoiseImage',
-      WHOLE_LAYER_FILTER_PARAMS.denoiseImage.defaults,
+      { ...WHOLE_LAYER_FILTER_PARAMS.denoiseImage.defaults, savedKernel: 1 },
       options,
     );
   });

@@ -5,8 +5,33 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
-import { commitFullSizeSubjectFrameOrShadowKeepV1, createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
+import { createSessionDenoiseRunnerV1, splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
+import { commitFullSizeSubjectFrameOrShadowKeepV1, computeFullSizeDenoiseV1, createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
+
+const filterRuns = vi.hoisted(() => [] as { method: string; params: object; width: number; height: number }[]);
+vi.mock('@/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory', () => ({
+  createWholeLayerFilterWorkerHost: () => ({
+    busy: false, dispose: () => {}, nextIdentity: () => ({}),
+    run: async ({ method, params, width, height, pixels }: { method: string; params: object; width: number; height: number; pixels: Uint8ClampedArray }) => {
+      filterRuns.push({ method, params, width, height });
+      return { kind: 'ok', width, height, data: pixels };
+    },
+  }),
+}));
+
+describe('Ask noise reduction', () => {
+  it('cleans every pixel of a large photo on Keep, with the filter and window its draft used', async () => {
+    const runner = createSessionDenoiseRunnerV1(), { signal } = new AbortController();
+    await runner.run(new Uint8Array(1792 * 2 * 4), 1792, 2, 32, signal);
+    const source = { width: 4000, height: 3, data: new Uint8Array(4000 * 3 * 4).map((_, i) => i) };
+    const kept = await computeFullSizeDenoiseV1(source, 500, signal, runner.run);
+    runner.dispose();
+
+    const filter = { method: 'denoiseImage', params: { patchRadius: 2, searchRadius: 5, h: 32 } };
+    expect(filterRuns).toEqual([{ ...filter, width: 1792, height: 2 }, { ...filter, width: 4000, height: 3 }]);
+    expect(kept).toEqual(source.data);
+  });
+});
 
 describe('Ask subject composition', () => {
   afterEach(() => useEditorStore.getState().setDocument(null));
