@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Tooltip, TooltipProvider } from './Tooltip';
+import { TOOLTIP_GROUP_WINDOW_MS, Tooltip, TooltipProvider } from './Tooltip';
 
 afterEach(cleanup);
 const CONTENT = 'Tooltip detail';
@@ -63,5 +63,58 @@ describe('Tooltip without an app provider', () => {
     render(<Tooltip content={CONTENT}><button type="button">Trigger</button></Tooltip>);
     fireEvent.focus(screen.getByRole('button'));
     expect((await screen.findByRole('tooltip')).textContent).toBe(CONTENT);
+  });
+});
+
+describe('Tooltip delay grouping, focus and shortcut chip', () => {
+  function Pair() {
+    return <TooltipProvider>
+      <Tooltip content="First tip"><button type="button">One</button></Tooltip>
+      <Tooltip content="Second tip"><button type="button">Two</button></Tooltip>
+    </TooltipProvider>;
+  }
+
+  it('opens a neighbour instantly within the grouping window, and waits again after it', () => {
+    vi.useFakeTimers();
+    try {
+      render(<Pair />);
+      const [one, two] = screen.getAllByRole('button');
+      fireEvent.pointerMove(one, { pointerType: 'mouse' });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      act(() => { vi.advanceTimersByTime(260); });
+      expect(screen.getByRole('tooltip').textContent).toBe('First tip');
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      act(() => { vi.advanceTimersByTime(400); });
+      fireEvent.pointerMove(two, { pointerType: 'mouse' });
+      // No delay timer elapsed: the neighbour is already open.
+      expect(screen.getAllByText('Second tip').length).toBeGreaterThan(0);
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      act(() => { vi.advanceTimersByTime(TOOLTIP_GROUP_WINDOW_MS + 100); });
+      fireEvent.pointerMove(one, { pointerType: 'mouse' });
+      expect(screen.queryAllByText('First tip')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a keyboard-focus tooltip with no delay', () => {
+    vi.useFakeTimers();
+    try {
+      render(<Pair />);
+      act(() => { screen.getAllByRole('button')[0].focus(); });
+      expect(screen.getAllByText('First tip').length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('renders the shortcut as a kbd chip beside the text', () => {
+    render(<TooltipProvider><Tooltip content="Undo" open shortcut="Ctrl+Z"><button type="button">Trigger</button></Tooltip></TooltipProvider>);
+    const chip = document.querySelector('kbd[data-tooltip-shortcut]');
+    expect(chip?.textContent).toBe('Ctrl+Z');
+    expect(screen.getByRole('tooltip').textContent).toContain('Undo');
+    cleanup();
+    render(<TooltipProvider><Tooltip content="Undo" open><button type="button">Trigger</button></Tooltip></TooltipProvider>);
+    expect(document.querySelector('kbd')).toBeNull();
   });
 });
