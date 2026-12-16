@@ -291,7 +291,7 @@ async function convertSmallTaggedPixelsToCanvas(
       import('@/lib/export/pngWriter'),
       import('@/lib/export/metadata'),
     ]);
-    const tagged = embedPngIccProfile(encodeRgba8Png(pixels, { level: 1 }), iccProfile, 'Source ICC');
+    const tagged = await embedPngIccProfile(encodeRgba8Png(pixels, { level: 1 }), iccProfile, 'Source ICC');
     const bitmap = await createImageBitmap(new Blob([tagged as Uint8Array<ArrayBuffer>], { type: 'image/png' }), {
       colorSpaceConversion: 'default',
       premultiplyAlpha: 'none',

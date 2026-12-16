@@ -234,6 +234,28 @@ describe('worker thumbnail rendering', () => {
     const expectedP3 = downsamplePixelBuffer({ width: 64, height: 48, data: expectedConverted }, 32);
     const renderedP3 = surface.putImageData.mock.calls[0]?.[0] as { data: Uint8ClampedArray };
     expect(new Uint8Array(renderedP3.data)).toEqual(expectedP3.data);
+
+    // Non-matrix/TRC ICC profile falls back to small (<= edge) tagged PNG + createImageBitmap, never full size.
+    const lutIcc = new Uint8Array(132);
+    lutIcc.set([0x52, 0x47, 0x42, 0x20], 16); // 'RGB '
+    lutIcc.set([0x58, 0x59, 0x5a, 0x20], 20); // 'XYZ '
+    lutIcc.set([0x61, 0x63, 0x73, 0x70], 36); // 'acsp'
+    vi.spyOn(foreignDecode, 'decodeHeic').mockResolvedValueOnce({
+      width: 64,
+      height: 48,
+      data: rawPixels.slice(),
+      iccProfile: lutIcc,
+    });
+    const lutBitmapClose = vi.fn();
+    createBitmap.mockResolvedValueOnce({ width: 32, height: 24, close: lutBitmapClose });
+    surface.sizes.length = 0;
+    const lutResult = await renderProjectThumbnail({ source: { kind: 'file', file, width: 64, height: 48 }, edge: 32 });
+    expect(lutResult?.renderedEdge).toBe(32);
+    expect(createBitmap).toHaveBeenCalledOnce();
+    const taggedBlob = createBitmap.mock.calls[0]?.[0] as Blob;
+    expect(taggedBlob).toBeInstanceOf(Blob);
+    expect(taggedBlob.type).toBe('image/png');
+    expect(lutBitmapClose).toHaveBeenCalledOnce();
   });
 
   it('decodes linked PSD, ORA and GIMPshop composites directly in the worker and never falls back to createImageBitmap when composite is absent', async () => {
