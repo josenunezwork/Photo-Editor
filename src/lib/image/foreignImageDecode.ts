@@ -103,8 +103,13 @@ async function decodeForeignBytes(bytes: Uint8Array, format: ForeignImageFormat)
 
 /** Converts profiled RGBA8 pixels to sRGB in place via lazy `icc_transform.wasm`; false leaves `data` untouched. */
 async function convertProfiledPixelsInPlace(iccProfile: Uint8Array, data: Uint8Array): Promise<boolean> {
-  const { transformIccRgba8Wasm } = await import('./iccTransformWasm');
-  return transformIccRgba8Wasm(iccProfile, data);
+  try {
+    const { transformIccRgba8Wasm } = await import('./iccTransformWasm');
+    return await transformIccRgba8Wasm(iccProfile, data);
+  } catch {
+    // A failed lazy chunk load (offline, post-deploy 404) falls back to the stand-in PNG route.
+    return false;
+  }
 }
 
 /**

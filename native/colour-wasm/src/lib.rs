@@ -408,6 +408,19 @@ struct PreparedTransform {
 #[cfg(not(feature = "codecs"))]
 static mut PREPARED: Option<PreparedTransform> = None;
 
+/// True when the profile's tag table carries any `A2B0`/`A2B1`/`A2B2` LUT tag. The slim build has no `moxcms/lut`, so
+/// it would silently ignore the table on a dual-tag (matrix/TRC or kTRC plus LUT) profile and return wrong colours.
+#[cfg(not(feature = "codecs"))]
+fn has_a2b_tag(icc: &[u8]) -> bool {
+    let Some(count) = icc.get(128..132).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize) else {
+        return false;
+    };
+    (0..count.min(1024)).any(|i| {
+        let at = 132 + i * 12;
+        matches!(icc.get(at..at + 4), Some(sig) if sig == b"A2B0" || sig == b"A2B1" || sig == b"A2B2")
+    })
+}
+
 /// Parses `icc` and builds its 8-bit transform to sRGB once, so the host can stream large photos in fixed-size
 /// chunks without re-parsing the profile or exceeding a few megabytes of linear memory. Clears any prior transform
 /// first so a failure never leaves a stale one active.
@@ -421,6 +434,9 @@ pub extern "C" fn prepare_transform(icc_ptr: *const u8, icc_len: usize, intent: 
     let Ok(profile) = ColorProfile::new_from_slice(icc) else {
         return Fail::BadProfile as i32;
     };
+    if has_a2b_tag(icc) {
+        return Fail::UnsupportedProfile as i32;
+    }
     let srgb = ColorProfile::new_srgb();
     let opts = options(&profile, intent);
     let prepared = match profile.color_space {

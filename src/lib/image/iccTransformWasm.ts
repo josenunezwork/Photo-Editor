@@ -13,7 +13,7 @@
  */
 
 /** sha256 of native/colour-wasm/icc_transform.wasm as built by `native/colour-wasm/build.sh --icc`. */
-export const ICC_TRANSFORM_WASM_SHA256 = '8c43913f79fdbec6dca7322a2c069cc819479e20120ac2b3f35f52a3dad4552d';
+export const ICC_TRANSFORM_WASM_SHA256 = 'a98b9c2ff23d49ac541a13c7b7669302c85d6fcdf05dec318a101e5448c98bc0';
 
 /** Rendering intents as the WASM numbers them (ICC header order). Chromium's skcms uses perceptual. */
 export const ICC_INTENT = { perceptual: 0, relative: 1, saturation: 2, absolute: 3 } as const;
@@ -138,6 +138,9 @@ export async function transformIccRgba8Wasm(
   let bufPtr = 0;
   let bufLen = 0;
   let prepared = false;
+  // Originals of chunks already converted, so a later failure or trap can restore `rgba` (false means untouched).
+  const originals: (Uint8Array | Uint8ClampedArray)[] = [];
+  const restore = () => { originals.forEach((original, index) => rgba.set(original, index * bufLen)); };
   try {
     iccPtr = wasm.alloc(icc.byteLength);
     if (!iccPtr) return false;
@@ -157,11 +160,16 @@ export async function transformIccRgba8Wasm(
     for (let offset = 0; offset < rgba.length; offset += bufLen) {
       const len = Math.min(bufLen, rgba.length - offset);
       new Uint8Array(wasm.memory.buffer, bufPtr, len).set(rgba.subarray(offset, offset + len));
-      if (wasm.apply_transform_rgba8(bufPtr, len) !== 1) return false;
+      if (wasm.apply_transform_rgba8(bufPtr, len) !== 1) {
+        restore();
+        return false;
+      }
+      originals.push(rgba.slice(offset, offset + len));
       rgba.set(new Uint8Array(wasm.memory.buffer, bufPtr, len), offset);
     }
     return true;
   } catch {
+    restore();
     // A trap leaves linear memory / allocator state unknown: latch the session to the fallback path.
     return latch();
   } finally {

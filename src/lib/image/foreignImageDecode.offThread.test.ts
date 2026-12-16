@@ -35,6 +35,19 @@ afterEach(async () => {
 });
 
 describe('the decode worker HEIC job', () => {
+  it('falls back to the stand-in PNG route when the lazy iccTransformWasm chunk fails to load', async () => {
+    vi.resetModules();
+    vi.doMock('./iccTransformWasm', () => { throw new Error('Failed to fetch dynamically imported module'); });
+    try {
+      const { decodeForeignImageForOpen: open } = await import('./foreignImageDecode');
+      const reply = await open({ foreign: 'surface', file: heic('heic-display-p3.heic') });
+      expect(reply).toMatchObject({ bitmap: { converted: true }, foreign: { width: 64, height: 48 } });
+      expect(surfaceRequests).toHaveLength(1);
+    } finally {
+      vi.doUnmock('./iccTransformWasm');
+    }
+  });
+
   it('answers an unprofiled photo with the pixels the PNG route read back', async () => {
     const reply = await decodeForeignImageForOpen({ foreign: 'surface', file: heic('heic.heic') });
     if (!('pixels' in reply)) throw new Error('expected pixels');

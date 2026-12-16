@@ -66,7 +66,73 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Appends one tag to a valid ICC profile (tag table rebuilt, data appended). */
+function withExtraTag(profile: Uint8Array, sig: string, data: Uint8Array): Uint8Array {
+  const dv = new DataView(profile.buffer, profile.byteOffset, profile.byteLength);
+  const count = dv.getUint32(128);
+  const entries: { sig: string; data: Uint8Array }[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const e = 132 + i * 12;
+    const off = dv.getUint32(e + 4), size = dv.getUint32(e + 8);
+    entries.push({ sig: String.fromCharCode(...profile.subarray(e, e + 4)), data: profile.slice(off, off + size) });
+  }
+  entries.push({ sig, data });
+  let off = 128 + 4 + entries.length * 12;
+  const placed = entries.map(t => { const pos = off; off += Math.ceil(t.data.length / 4) * 4; return { ...t, pos }; });
+  const out = new Uint8Array(off);
+  out.set(profile.subarray(0, 128));
+  const odv = new DataView(out.buffer);
+  odv.setUint32(0, off); odv.setUint32(128, entries.length);
+  placed.forEach((t, i) => {
+    const e = 132 + i * 12;
+    for (let k = 0; k < 4; k += 1) out[e + k] = t.sig.charCodeAt(k);
+    odv.setUint32(e + 4, t.pos); odv.setUint32(e + 8, t.data.length);
+    out.set(t.data, t.pos);
+  });
+  return out;
+}
+
+/** The A2B0 mft2 table tag of `minimalRgbLutProfile()`. */
+function minimalA2b0(): Uint8Array {
+  const lut = minimalRgbLutProfile();
+  const dv = new DataView(lut.buffer);
+  for (let i = 0; i < dv.getUint32(128); i += 1) {
+    const e = 132 + i * 12;
+    if (String.fromCharCode(...lut.subarray(e, e + 4)) === 'A2B0') return lut.slice(dv.getUint32(e + 4), dv.getUint32(e + 4) + dv.getUint32(e + 8));
+  }
+  throw new Error('no A2B0');
+}
+
 describe('iccTransformWasm', () => {
+  it('refuses dual-tag RGB and Gray profiles whose A2B LUT the slim build cannot evaluate, leaving pixels untouched', async () => {
+    const rgb = withExtraTag(buildIccProfile(SPACES['display-p3']), 'A2B0', minimalA2b0());
+    const px = new Uint8Array([180, 90, 40, 200]);
+    expect(await transformIccRgba8Wasm(rgb, px)).toBe(false);
+    expect(Array.from(px)).toEqual([180, 90, 40, 200]);
+    const grey = withExtraTag(buildGreyIccProfile(GREY_GAMMA_22, 'Grey 2.2'), 'A2B0', minimalA2b0());
+    const gpx = new Uint8Array([100, 100, 100, 255]);
+    expect(await transformIccRgba8Wasm(grey, gpx)).toBe(false);
+    expect(Array.from(gpx)).toEqual([100, 100, 100, 255]);
+  });
+
+  it('leaves the whole raster untouched when a later chunk fails after earlier chunks were converted', async () => {
+    const p3 = iccProfileForNclx({ colorPrimaries: 12, transferCharacteristics: 13 })!;
+    const real = WebAssembly.instantiate.bind(WebAssembly) as (...a: unknown[]) => Promise<WebAssembly.Instance>;
+    vi.spyOn(WebAssembly, 'instantiate').mockImplementation((async (...args: unknown[]) => {
+      const result = await real(...args);
+      const exports = result.exports as Record<string, unknown>;
+      const apply = exports.apply_transform_rgba8 as (p: number, n: number) => number;
+      let calls = 0;
+      const wrapped = { ...exports, apply_transform_rgba8: (p: number, n: number) => (++calls === 2 ? -5 : apply(p, n)) };
+      return { ...result, exports: wrapped };
+    }) as unknown as typeof WebAssembly.instantiate);
+    const rgba = new Uint8Array(2 * ICC_TRANSFORM_CHUNK_BYTES);
+    for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 200; rgba[i + 1] = 100; rgba[i + 2] = 50; rgba[i + 3] = 255; }
+    const before = rgba.slice();
+    expect(await transformIccRgba8Wasm(p3, rgba)).toBe(false);
+    expect(Buffer.compare(before, rgba)).toBe(0);
+  });
+
   it('pins the committed icc_transform.wasm binary by sha256', () => {
     const bytes = readFileSync(WASM_PATH);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(ICC_TRANSFORM_WASM_SHA256);

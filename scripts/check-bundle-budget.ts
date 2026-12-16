@@ -256,7 +256,7 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     // stand-in PNG + browser decode route.
     feature: 'icc-transform',
     sourcePath: 'native/colour-wasm/icc_transform.wasm',
-    sha256: '8c43913f79fdbec6dca7322a2c069cc819479e20120ac2b3f35f52a3dad4552d',
+    sha256: 'a98b9c2ff23d49ac541a13c7b7669302c85d6fcdf05dec318a101e5448c98bc0',
     rawBudgetBytes: 220 * KB,
     gzipBudgetBytes: 100 * KB,
   },

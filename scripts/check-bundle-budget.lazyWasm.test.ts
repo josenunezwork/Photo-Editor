@@ -212,7 +212,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const { createHash } = await import('node:crypto');
     const { readFileSync } = await import('node:fs');
     const { JPEG_WASM_SHA256: cli } = await import('./marketplaceBatch/jpegWasmEncoder');
-    const { JPEG_WASM_SHA256: browser } = await import('../src/lib/export/jpegWasmEncode');
+    const { JPEG_WASM_SHA256: browser } = await import('@/lib/export/jpegWasmEncode');
     const bytes = readFileSync(new URL('../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(JPEG.sha256);
     expect([cli, browser]).toEqual([JPEG.sha256, JPEG.sha256]);
@@ -221,7 +221,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
   it('pins the committed ICC transform binary to the browser loader\'s digest and keeps it out of install precache', async () => {
     const { createHash } = await import('node:crypto');
     const { readFileSync } = await import('node:fs');
-    const { ICC_TRANSFORM_WASM_SHA256: browser } = await import('../src/lib/image/iccTransformWasm');
+    const { ICC_TRANSFORM_WASM_SHA256: browser } = await import('@/lib/image/iccTransformWasm');
     const bytes = readFileSync(new URL('../native/colour-wasm/icc_transform.wasm', import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(ICC.sha256);
     expect(browser).toBe(ICC.sha256);
