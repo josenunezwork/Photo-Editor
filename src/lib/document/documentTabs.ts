@@ -8,7 +8,7 @@ import { documentLutAssetBytes } from '@/model/LutAsset';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { Selection } from '@/model/Selection';
-import { decodeSelectionMask8, type SelectionMask8Snapshot } from '@/model/selectionMask8';
+import { decodeSelectionMask8, selectionMask8ExpectedLength, type SelectionMask8Snapshot } from '@/model/selectionMask8';
 
 // Parked inactive-tab selections (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md, phase 2).
 //
@@ -50,7 +50,8 @@ export function parkDocumentSelection(document: Document, snapshot: SelectionMas
   const selection = descriptor && 'value' in descriptor ? descriptor.value as Selection | null : null;
   if (!descriptor || !selection || !descriptor.configurable || !descriptor.enumerable) return false;
   if (snapshot.width !== selection.width || snapshot.height !== selection.height
-    || snapshot.bytes.length !== selection.data.length) return false;
+    || snapshot.bytes.length !== selectionMask8ExpectedLength(snapshot)
+    || selection.data.length !== snapshot.width * snapshot.height) return false;
   const parked: ParkedDocumentSelection = {
     snapshot,
     original: new WeakRef(selection),
