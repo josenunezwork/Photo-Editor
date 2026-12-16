@@ -1,15 +1,14 @@
 {
-  "base": "d22947b90b4b32efaf270d86ef49365fe85acb728395e38ed62508a3e8bdc169",
-  "accepted": "92bd628c9b5d9be91615f241ab6a5eb6602606679ca62e93eaebdfe4c165bdd5",
+  "base": "92bd628c9b5d9be91615f241ab6a5eb6602606679ca62e93eaebdfe4c165bdd5",
+  "accepted": "b6c010265add90a114e86b443121258f4568a8f7442668b20c17fd0510e3f64f",
   "declarations": [
     {
-      "lane": "pf-framing",
+      "lane": "pf-mlprep",
       "files": [
-        "src/lib/marketplace/color.ts",
-        "src/lib/automation/generalImage/framingRaster.ts"
+        "src/lib/segmentation/salientObjectModel.ts"
       ],
       "kind": "equivalent",
-      "reason": "Byte-identical output: encodeLinear LUT answers only buckets whose endpoint bytes agree (else exact pow), swept over 400k values; affine and perspective renderers compared byte-for-byte against the verbatim previous renderers (affine/matte/padding/exterior/taps 1-3, perspective taps 1-2) and 0 mismatches over 96M bytes at 6000x4000."
+      "reason": "preprocessForSalientObject now sums each source row horizontally into integer Uint32 sums instead of a Float64 accumulator; the sums are exact integers either way and the final expression is unchanged, so the output tensor is bit-identical (promptObjectModelParity.test.ts compares against the previous implementation with toEqual)."
     }
   ],
   "legacyIdentity": []

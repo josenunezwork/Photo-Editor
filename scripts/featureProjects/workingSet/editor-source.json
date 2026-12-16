@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f67a32f8ff2aa8e385cbb07cb40c60934560e720",
-  "editorRevision": "f67a32f8ff2aa8e385cbb07cb40c60934560e720",
+  "qualifiedBase": "4f437a5858ac7bb7500748302c70ef11505bb741",
+  "editorRevision": "4f437a5858ac7bb7500748302c70ef11505bb741",
   "files": [
     {
       "path": "index.html",
@@ -10466,13 +10466,13 @@
     },
     {
       "path": "src/lib/segmentation/promptObjectModel.ts",
-      "sha256": "bc18fac1c23b029cce7d438812896839cc9557a5f3732f7b8e4ebb9de9db9249",
-      "bytes": 6471
+      "sha256": "f6d09f5b2ba9d62fcad10ecfa0d745a3a4629be8200743366751db2d9b990b23",
+      "bytes": 7080
     },
     {
       "path": "src/lib/segmentation/salientObjectModel.ts",
-      "sha256": "5698ed9c4df3b3bb5e291b877ce71521355412eb2753da74040dc93a73fb715a",
-      "bytes": 4707
+      "sha256": "aa8701eca5d5be3bd061f45811d5088650ebbb94709a800ffa3e1a569b683b3a",
+      "bytes": 5197
     },
     {
       "path": "src/lib/segmentation/sam2MaskSelection.ts",
@@ -10486,8 +10486,8 @@
     },
     {
       "path": "src/lib/segmentation/sam2ZoomSelection.ts",
-      "sha256": "d117b1a3eddc5df45ed29bbcf88919467b07375d0f673e17c541d786bcf89738",
-      "bytes": 20661
+      "sha256": "a00112795f3093ded96f4e4f8640050399401b4ede754c5a74c5b3d296207367",
+      "bytes": 20992
     },
     {
       "path": "src/lib/segmentation/sam31Protocol.ts",
@@ -15166,8 +15166,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationClient.ts",
-      "sha256": "4e64d9699334628e724fc28a496aa83b461734a3a2281aff77d6215d3b3e3fcf",
-      "bytes": 9566
+      "sha256": "4ac26ccf67772d9b439d9687f76b842cdaa7574b7874984f962a59c7aa4333e7",
+      "bytes": 10306
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationMath.ts",
@@ -15181,8 +15181,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts",
-      "sha256": "33c38299cc9b5a27261f2b4d973565bbf88648c0e583604c4d92052db4505d75",
-      "bytes": 26963
+      "sha256": "adfa8f2e182c77119e18e840ccad76570fe24d0a2b5009c9c2abf9225e3f4091",
+      "bytes": 27674
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/samSelectionClient.ts",

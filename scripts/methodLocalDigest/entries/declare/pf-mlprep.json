@@ -1,6 +1,0 @@
-{
-  "lane": "pf-mlprep",
-  "files": ["src/lib/segmentation/salientObjectModel.ts"],
-  "kind": "equivalent",
-  "reason": "preprocessForSalientObject now sums each source row horizontally into integer Uint32 sums instead of a Float64 accumulator; the sums are exact integers either way and the final expression is unchanged, so the output tensor is bit-identical (promptObjectModelParity.test.ts compares against the previous implementation with toEqual)."
-}
