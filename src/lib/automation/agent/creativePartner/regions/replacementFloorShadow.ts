@@ -162,11 +162,12 @@ export function readFloorShadow(width: number, height: number, rgba: Uint8Array,
     // Something coloured that lies on the floor is no shadow; a red product does redden its own, the more so the deeper.
     if ((most - Math.min(...share)) / Math.max(0.02, most) <= 0.15 + 0.8 * Math.max(0, lost)) dark[g] = Math.max(0, lost) * ramp(lost, floor.noise, 4 * floor.noise);
   }
-  // Only what reaches the lower part of the product from outside is its shadow.
+  const clean = known.slice();
+  // A shadow is dark where it meets the product's foot. A band that is faint there is the sweep's own horizon.
   const joined = new Uint8Array(gw * gh), queue: number[] = [], base = Math.max(first, Math.floor((bottom - (bottom - top) * 0.2) / cell)), around = [-1, 1, -gw, gw];
   for (let gy = base; gy < gh - 2; gy += 1) for (let gx = 2; gx < gw - 2; gx += 1) {
     const g = gy * gw + gx;
-    if (dark[g]! > 0 && !joined[g] && around.some(d => !known[g + d] && (held[g + d] || held[g + d * 2]))) { joined[g] = 1; queue.push(g); }
+    if (dark[g]! > 0.08 && !joined[g] && around.some(d => !known[g + d] && (held[g + d] || held[g + d * 2]))) { joined[g] = 1; queue.push(g); }
   }
   for (let n = 0; n < queue.length; n += 1) for (const d of around) {
     const g = queue[n]! + d;
@@ -186,13 +187,14 @@ export function readFloorShadow(width: number, height: number, rgba: Uint8Array,
     for (const [g, value] of fill) { dark[g] = value; known[g] = 1; }
   }
   const away = squaredDistanceTransform(held, gw, gh), wide = right - left + 1, reach = wide * 0.8 / cell, rim = span * 0.16;
-  const soft = new Float32Array(gw * gh);
+  const soft = new Float32Array(gw * gh), fade = new Float32Array(gw * gh);
   for (let gy = first + 1; gy < gh - 1; gy += 1) for (let gx = 1; gx < gw - 1; gx += 1) {
     const g = gy * gw + gx, x = (gx + 0.5) * cell, y = (gy + 0.5) * cell;
     let sum = 0;
     for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) sum += dark[g + dy * gw + dx]! * (2 - Math.abs(dx)) * (2 - Math.abs(dy));
-    soft[g] = Math.min(0.8, sum / 16) * (1 - ramp(Math.sqrt(away[g]!), reach * 0.45, reach)) * ramp(y, Math.max(floorTop, bottom - wide * 0.9), Math.max(floorTop + wide * 0.2, bottom - wide * 0.6))
+    fade[g] = (1 - ramp(Math.sqrt(away[g]!), reach * 0.45, reach)) * ramp(y, Math.max(floorTop, bottom - wide * 0.9), Math.max(floorTop + wide * 0.2, bottom - wide * 0.6))
       * ramp(Math.min(x, width - x, height - y), 2 * cell, 2 * cell + rim);
+    soft[g] = Math.min(0.8, sum / 16) * fade[g]!;
   }
   const out = new Uint8Array(width * height);
   for (let y = first * cell; y < height; y += 1) {
@@ -200,7 +202,15 @@ export function readFloorShadow(width: number, height: number, rgba: Uint8Array,
     for (let x = 0; x < width; x += 1) {
       const u = Math.max(0, Math.min(gw - 1.001, (x + 0.5) / cell - 0.5)), gx = Math.floor(u), fx = u - gx, g = gy * gw + gx;
       const value = (soft[g]! * (1 - fx) + soft[g + 1]! * fx) * (1 - fy) + (soft[g + gw]! * (1 - fx) + soft[g + gw + 1]! * fx) * fy;
-      if (value > 0) out[y * width + x] = Math.round(value * 255);
+      if (value <= 0) continue;
+      const i = y * width + x;
+      let contact = 0;
+      // Against the product the shadow deepens within a few pixels, finer than a cell shows.
+      if (value > 0.06 && subject[i] === 0 && !clean[Math.floor(y / cell) * gw + Math.floor(x / cell)]) {
+        const at = (c: number): number => LINEAR[rgba[i * 4 + c]!]! / floor.at(x, y, c);
+        contact = Math.min(0.92, 1 - at(0) * 0.2126 - at(1) * 0.7152 - at(2) * 0.0722) * fade[g]!;
+      }
+      out[i] = Math.round(Math.max(value, contact) * 255);
     }
   }
   return out;

@@ -16,6 +16,8 @@ const LEAST_OPENING = 0.01;
 const RECTANGLE = 0.9;
 /** A neutral part passing more of the backdrop's light than this can be a glass wall. */
 const GLASS_LIGHT = 0.18;
+/** Least share of the backdrop's light at which floor counts as lit. */
+const LIT = 0.85;
 
 interface Matte { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly alpha: Uint8Array; readonly span: number }
 
@@ -28,19 +30,6 @@ function planeWhere(length: number, test: (i: number) => boolean): Uint8Array {
 
 const quantile = (sorted: readonly number[], share: number): number => sorted[Math.floor((sorted.length - 1) * share)]!;
 const ascending = (values: number[]): number[] => values.sort((a, b) => a - b);
-
-function meanAround(matte: Matte, at: number, radius: number, wanted: (i: number) => boolean): [number, number, number] | null {
-  const { width, height, rgba } = matte, x = at % width, y = (at - x) / width;
-  let r = 0, g = 0, b = 0, n = 0;
-  for (let ny = Math.max(0, y - radius); ny <= Math.min(height - 1, y + radius); ny += 1) {
-    for (let nx = Math.max(0, x - radius); nx <= Math.min(width - 1, x + radius); nx += 1) {
-      const i = ny * width + nx;
-      if (!wanted(i)) continue;
-      r += rgba[i * 4]!; g += rgba[i * 4 + 1]!; b += rgba[i * 4 + 2]!; n += 1;
-    }
-  }
-  return n ? [r / n, g / n, b / n] : null;
-}
 
 /** The largest difference in any channel between two pixels. */
 const apart = (rgba: Uint8Array, i: number, j: number): number => Math.max(Math.abs(rgba[i * 4]! - rgba[j * 4]!),
@@ -200,10 +189,10 @@ function outsideOf({ width, height, alpha }: Matte): Uint8Array {
 }
 
 /**
- * Marks the untouched backdrop the matte holds along its outline, a few pixels at most. It counts only where it equals
- * the backdrop outside and the product right behind it clearly does not.
+ * Marks the lit backdrop the matte holds along its outline, a few pixels at most. It counts only where it equals the
+ * backdrop outside and the product right behind it clearly does not. Shaded floor proves nothing: a dark sole is as dark.
  */
-function markFringe(matte: Matte, released: Uint8Array): void {
+function markFringe(matte: Matte, backdrop: BackdropSurface, left: number, top: number, released: Uint8Array): void {
   const { width, height, rgba, alpha } = matte;
   const outside = outsideOf(matte);
   const deepest = Math.max(3, Math.round(matte.span / 170)), margin = deepest + 4;
@@ -212,7 +201,8 @@ function markFringe(matte: Matte, released: Uint8Array): void {
     if (!outside[i]) continue;
     for (const d of [-1, 1, -width, width]) {
       if (alpha[i + d]! < 128 || alpha[i - d * 3]! >= 128) continue;
-      const back = i - d * 3;
+      const back = i - d * 3, bx = back % width;
+      if ([0, 1, 2].some(c => LINEAR[rgba[back * 4 + c]!]! < LIT * backdrop.at(left + bx, top + (back - bx) / width, c))) continue;
       let deep = 0;
       while (deep < deepest && apart(rgba, back, i + d * (deep + 1)) <= 14) deep += 1;
       if (deep === 0 || apart(rgba, back, i + d * (deep + 3)) < 40) continue;
@@ -231,7 +221,7 @@ function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | nul
   const openings = new Uint8Array(alpha.length);
   markOpenings(matte, backdrop, left, top, openings);
   for (let i = 0; i < openings.length; i += 1) if (openings[i]) released[i] = 1;
-  markFringe(matte, released);
+  markFringe(matte, backdrop, left, top, released);
   if (!released.includes(1)) return null;
   const most = new Uint8Array(alpha.length).fill(255);
   for (let y = 4; y < height - 4; y += 1) for (let x = 4; x < width - 4; x += 1) {

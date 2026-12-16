@@ -12,18 +12,18 @@ const CREAM: RGB = [228, 220, 207];
 const oval = (cx: number, cy: number, rx: number, ry: number): Shape => (x, y) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
 const box = (x0: number, y0: number, x1: number, y1: number): Shape => (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1;
 
-interface Picture { backdrop?: RGB; product: Shape; colour: (x: number, y: number) => RGB; seeThrough?: Shape; clear?: number; shadow?: (x: number, y: number) => number; warmShadow?: (x: number, y: number) => number }
+interface Picture { backdrop?: RGB; product: Shape; colour: (x: number, y: number) => RGB; seeThrough?: Shape; clear?: number; shadow?: (x: number, y: number) => number; warmShadow?: (x: number, y: number) => number; mottle?: number; swallows?: boolean }
 
 /** How much more of green and blue than of red a shadow beside clay takes away. */
 const WARM: RGB = [1, 1.28, 1.65];
 
 /** Draws with 3x3 samples per pixel, light falling off across the backdrop, and fine noise. */
-function draw({ backdrop = CREAM, product, colour, seeThrough, clear = 0.985, shadow, warmShadow }: Picture, scale = 1) {
+function draw({ backdrop = CREAM, product, colour, seeThrough, clear = 1, shadow, warmShadow, mottle = 0 }: Picture, scale = 1) {
   const size = SIZE * scale, rgba = new Uint8Array(size * size * 4);
   let seed = 7;
   const noise = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed / 4294967296 - 0.5) * 3; };
   for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
-    const shade = (1 - 0.02 * y / size) * (shadow?.(x / scale, y / scale) ?? 1), warm = warmShadow?.(x / scale, y / scale) ?? 1;
+    const shade = (1 - 0.02 * y / size) * (1 + mottle * Math.sin(x / scale / 17) * Math.sin(y / scale / 13)) * (shadow?.(x / scale, y / scale) ?? 1), warm = warmShadow?.(x / scale, y / scale) ?? 1;
     const light = WARM.map(power => shade * warm ** power), sum = [0, 0, 0];
     for (let n = 0; n < 9; n += 1) {
       const px = (x + (n % 3 + 0.5) / 3) / scale, py = (y + (Math.floor(n / 3) + 0.5) / 3) / scale;
@@ -61,16 +61,34 @@ async function replaced(picture: Picture, shape: Shape, options: { scale?: numbe
   return { draft: share(draft?.alpha, draft?.width ?? 0), keep: share(keep ?? undefined, full.size) };
 }
 
-/** The share of `shape` the correction alone releases, whatever the confidence step decides about the photo. */
-function released(picture: Picture, shape: Shape) {
-  const { size, rgba } = draw(picture);
-  const cut = chooseMarketplaceCutout({ width: size, height: size, data: rgba }, null);
-  expect(cut).not.toBeNull();
-  const most = findBackdropInMatte(size, size, rgba, cut!.alpha)?.most;
+/** A matte that took for product all that the product rings, and the shadow where it takes more than an eighth of the light. */
+function heldMatte({ product, seeThrough, shadow, swallows }: Picture): Uint8Array {
+  const alpha = new Uint8Array(SIZE * SIZE);
+  for (let y = 0; y < SIZE; y += 1) for (let x = 0; x < SIZE; x += 1) {
+    let on = 0;
+    for (let n = 0; n < 9; n += 1) {
+      const px = x + (n % 3 + 0.5) / 3, py = y + (Math.floor(n / 3) + 0.5) / 3;
+      if (product(px, py) || seeThrough?.(px, py) || (swallows && shadow!(px, py) < 0.88)) on += 1;
+    }
+    alpha[y * SIZE + x] = Math.round(on * 255 / 9);
+  }
+  return alpha;
+}
+
+/** The correction itself, for that matte. */
+function correction(picture: Picture) {
+  const { size, rgba } = draw(picture), alpha = heldMatte(picture);
+  return { size, rgba, alpha, found: findBackdropInMatte(size, size, rgba, alpha) };
+}
+
+/** The share of `shape`, all of it held by the matte, that the correction gives to the backdrop. */
+function released(picture: Picture, shape: Shape): number {
+  const { size, alpha, found } = correction(picture);
   let inside = 0, open = 0;
-  for (let i = 0; i < cut!.alpha.length; i += 1) if (shape(i % size + 0.5, Math.floor(i / size) + 0.5)) {
+  for (let i = 0; i < alpha.length; i += 1) if (shape(i % size + 0.5, Math.floor(i / size) + 0.5)) {
+    expect(alpha[i]).toBeGreaterThan(250);
     inside += 1;
-    if (Math.min(cut!.alpha[i]!, most?.[i] ?? 255) < 5) open += 1;
+    if ((found?.most?.[i] ?? 255) < 5) open += 1;
   }
   return open / inside;
 }
@@ -78,25 +96,24 @@ function released(picture: Picture, shape: Shape) {
 const clay = (x: number): RGB => { const t = 1 - 0.35 * Math.max(0, (x - 165) / 110); return [176 * t, 96 * t, 66 * t]; };
 const hole = oval(336, 270, 26, 44), body = box(150, 165, 320, 380);
 const gap: Shape = (x, y) => hole(x, y) && !body(x, y);
-const unshadowedMug: Picture = { product: (x, y) => body(x, y) || (oval(330, 270, 53, 70)(x, y) && !hole(x, y)), colour: clay, seeThrough: gap, clear: 0.97 };
+const unshadowedMug: Picture = { product: (x, y) => body(x, y) || (oval(330, 270, 53, 70)(x, y) && !hole(x, y)), colour: clay, seeThrough: gap, clear: 1 };
 const pool = (cx: number, cy: number, rx: number, ry: number, depth: number) => (x: number, y: number): number => 1 - depth * Math.exp(-(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2));
-const wide = pool(380, 350, 120, 95, 0.1), soft = pool(320, 385, 165, 30, 0.42), line = pool(240, 383, 95, 8, 0.5);
-/** A soft shadow to the lower right, deepest where the mug stands. */
-const mug: Picture = { ...unshadowedMug, seeThrough: undefined, shadow: (x, y) => wide(x, y) * soft(x, y) * line(x, y) };
+const under = pool(240, 383, 95, 8, 0.5), soft = pool(320, 385, 165, 30, 0.42), wide = pool(380, 350, 120, 95, 0.04);
+/** A soft shadow to the lower right and a slightly uneven backdrop, with which the cut-out takes the gap for product. */
+const mug: Picture = { ...unshadowedMug, clear: 0.995, mottle: 0.012, shadow: (x, y) => wide(x, y) * soft(x, y) * under(x, y) };
 const handleGap: Shape = (x, y) => oval(336, 270, 23, 41)(x, y) && x > 323;
-/**
- * As a studio photo of one looks: the handle joins the body at two thick joints, and the shadow, warm from the clay,
- * passes behind its lower half and pools under the round base, so no one colour describes the backdrop.
- */
-const loop = oval(330, 270, 62, 74), eye = oval(334, 270, 36, 46);
-const roundBody: Shape = (x, y) => box(150, 165, 320, 350)(x, y) || (y >= 350 && oval(235, 350, 85, 34)(x, y));
-const behindHandle = pool(390, 340, 110, 90, 0.04), underBase = pool(300, 372, 30, 10, 0.6);
-const warmMug: Picture = {
-  backdrop: [236, 227, 215], colour: clay,
-  product: (x, y) => roundBody(x, y) || (loop(x, y) && !eye(x, y)),
-  shadow: mug.shadow!, warmShadow: (x, y) => behindHandle(x, y) * underBase(x, y),
-};
-const eyeGap: Shape = (x, y) => oval(334, 270, 33, 43)(x, y) && x > 323;
+
+/** A cream vase on a grey sweep. The matte takes its wide soft shadow for vase, out to where the floor is light again. */
+const vaseShape: Shape = (x, y) => box(170, 110, 300, 360)(x, y) || (y >= 360 && oval(235, 360, 65, 34)(x, y));
+const cast = pool(310, 376, 120, 30, 0.4);
+const vase: Picture = { backdrop: [205, 205, 204], product: vaseShape, colour: x => { const t = 1 - 0.3 * Math.max(0, (x - 200) / 100); return [236 * t, 214 * t, 172 * t]; }, shadow: cast, swallows: true };
+const beside: Shape = (x, y) => x > 306 && x < 380 && y > 355 && y < 385;
+
+function meanOver(plane: Uint8Array, size: number, shape: Shape): number {
+  let sum = 0, n = 0;
+  for (let i = 0; i < plane.length; i += 1) if (shape(i % size + 0.5, Math.floor(i / size) + 0.5)) { sum += plane[i]!; n += 1; }
+  return sum / n;
+}
 
 describe('backdrop the subject matte counts as product', () => {
   it('gives the gap inside a handle the new background, in the draft and at full size', async () => {
@@ -108,75 +125,76 @@ describe('backdrop the subject matte counts as product', () => {
     expect(larger.keep).toBeGreaterThan(0.99);
   });
 
-  it('opens a handle with a warm shadow behind it', async () => {
-    const same = await replaced(warmMug, eyeGap);
-    expect(same.draft).toBeGreaterThan(0.99);
-    expect(same.keep).toBeGreaterThan(0.99);
-    expect(released(warmMug, (x, y) => oval(235, 350, 80, 29)(x, y) || box(154, 169, 316, 350)(x, y))).toBe(0);
-  });
-
-  it('cuts along a round base, not along the warm shadow beside it', () => {
-    const beside: Shape = (x, y) => x > 250 && x < 345 && y > 352 && y < 400 && !oval(235, 350, 89, 38)(x, y);
-    expect(released(warmMug, beside)).toBeGreaterThan(0.99);
-    // So wide that a few pixels inside the matte is still shadow.
-    const wider = pool(300, 378, 55, 16, 0.5);
-    expect(released({ ...warmMug, warmShadow: (x, y) => behindHandle(x, y) * wider(x, y) }, beside)).toBeGreaterThan(0.99);
-  });
-
-  it('leaves no slab of old shadow under the product', async () => {
-    // Below the mug the old floor may only darken the new one; it may not stay as product.
-    const { width, alpha } = await (async () => {
-      const { size, rgba } = draw(mug);
-      const source = { identity: {}, width: size, height: size, revision: 1, sourceTier: 'S0' as const };
-      const preparation = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba,
-        cutout: async () => chooseMarketplaceCutout({ width: size, height: size, data: rgba }, null) });
-      return (await preparation.getReplacementBackgroundDraft(new AbortController().signal))!;
-    })();
-    let solid = 0;
-    for (let y = 382; y < 400; y += 1) for (let x = 150; x < 320; x += 1) if (alpha[y * width + x]! < 64) solid += 1;
-    expect(solid).toBe(0);
-  });
-
   it('keeps every pixel of the product itself', async () => {
     expect((await replaced(mug, box(154, 169, 316, 376))).keep).toBe(0);
     expect(released(mug, box(154, 169, 316, 376))).toBe(0);
+    expect(released(vase, (x, y) => box(174, 114, 296, 360)(x, y) || (y >= 360 && oval(235, 360, 61, 30)(x, y)))).toBe(0);
   });
 
-  const ring: Picture = { product: (x, y) => oval(256, 256, 105, 110)(x, y) && !oval(256, 256, 84, 89)(x, y), colour: () => [60, 70, 120] };
-  const bag: Picture = { product: (x, y) => box(140, 215, 372, 430)(x, y) || (oval(256, 215, 75, 105)(x, y) && !oval(256, 215, 59, 88)(x, y)), colour: () => [50, 90, 80] };
-  const chair: Picture = {
-    product: (x, y) => [box(175, 90, 337, 280), box(175, 280, 198, 440), box(314, 280, 337, 440), box(175, 400, 337, 415)].some(part => part(x, y)),
-    colour: () => [120, 72, 40],
-  };
+  const bag: Picture = { product: (x, y) => box(140, 215, 372, 430)(x, y) || (oval(256, 215, 75, 105)(x, y) && !oval(256, 215, 59, 88)(x, y)), colour: () => [50, 90, 80], seeThrough: (x, y) => y < 215 && oval(256, 215, 59, 88)(x, y) };
   it.each([
-    ['a ring', ring, oval(256, 256, 81, 86)],
     ['a bag handle', bag, (x: number, y: number) => oval(256, 215, 56, 85)(x, y) && y < 212],
-    ['a chair frame', chair, box(201, 283, 311, 397)],
     ['a handle on a blue backdrop', { ...unshadowedMug, backdrop: [140, 176, 214] }, handleGap],
-    ['a handle on clipped white', { ...unshadowedMug, backdrop: [255, 255, 255] }, handleGap],
   ] as [string, Picture, Shape][])('opens %s', (_name, picture, shape) => {
     expect(released(picture, shape)).toBeGreaterThan(0.97);
+  });
+
+  // Each of these could be a gap to the eye. Nothing in the picture proves it, so the old colour stays rather than a hole.
+  const ring: Picture = { product: (x, y) => oval(256, 256, 105, 110)(x, y) && !oval(256, 256, 84, 89)(x, y), colour: () => [60, 70, 120], seeThrough: oval(256, 256, 84, 89) };
+  const chair: Picture = {
+    product: (x, y) => [box(175, 90, 337, 280), box(175, 280, 198, 440), box(314, 280, 337, 440), box(175, 400, 337, 415)].some(part => part(x, y)),
+    colour: () => [120, 72, 40], seeThrough: box(198, 280, 314, 400),
+  };
+  it.each([
+    ['a gap in deep shade', { ...unshadowedMug, clear: 0.95 }, handleGap],
+    ['a gap on clipped white', { ...unshadowedMug, backdrop: [255, 255, 255] }, handleGap],
+    ['the middle of an even ring', ring, oval(256, 256, 81, 86)],
+    ['a rectangle between chair legs', chair, box(201, 283, 311, 397)],
+  ] as [string, Picture, Shape][])('leaves %s as it was', (_name, picture, shape) => {
+    expect(released(picture, shape)).toBe(0);
   });
 
   const printed = (shape: Shape, colour: RGB, backdrop: RGB = CREAM): Picture => ({ backdrop, product: box(130, 120, 382, 410), colour: (x, y) => shape(x, y) ? colour : [40, 70, 120] });
   const round = oval(256, 260, 68, 68), plate = box(158, 208, 354, 322), window = box(163, 163, 349, 367);
   const carton = box(130, 120, 382, 410), nearEdge = oval(256, 265, 107, 125), dial = oval(256, 250, 102, 102), underPlate = pool(260, 380, 130, 13, 0.3);
+  const NAVY: RGB = [40, 52, 84], jar = box(170, 150, 340, 385), floorLine = pool(250, 389, 140, 9, 0.35);
+  const share = (k: number): RGB => [CREAM[0] * k, CREAM[1] * k, CREAM[2] * k];
+  const filled = (product: Shape, fill: Shape, k: number, before?: Shape): Picture => ({ product, colour: (x, y) => fill(x, y) && !before?.(x, y) ? share(k) : NAVY, shadow: floorLine });
+  const ear = oval(352, 170, 36, 40), pad = oval(334, 270, 30, 48), arch = oval(256, 172, 54, 76), mugBody = box(150, 165, 320, 385), bagBody = box(140, 190, 372, 385);
   it.each([
     ['a round label of the backdrop colour', printed(round, [221, 213, 200]), round],
     ['a rectangular label of the backdrop colour', printed(plate, [222, 214, 201]), plate],
     ['a white label on clipped white', printed(round, [255, 255, 255], [255, 255, 255]), round],
     ['a pale window in a box', printed(window, [224, 216, 203]), window],
-    ['a white plate with a coloured rim on clipped white', { backdrop: [255, 255, 255], product: oval(256, 250, 125, 125), colour: (x, y) => oval(256, 250, 102, 102)(x, y) ? [255, 255, 255] : [40, 60, 120] }, oval(256, 250, 100, 100)],
-    ['a plate whose middle matches the backdrop', { backdrop: [246, 246, 245], product: oval(256, 250, 125, 125), colour: (x, y) => oval(256, 250, 102, 102)(x, y) ? [239, 239, 238] : [40, 60, 120] }, oval(256, 250, 100, 100)],
+    ['a white plate with a coloured rim on clipped white', { backdrop: [255, 255, 255], product: oval(256, 250, 125, 125), colour: (x, y) => dial(x, y) ? [255, 255, 255] : [40, 60, 120] }, oval(256, 250, 100, 100)],
+    ['a plate whose middle matches the backdrop', { backdrop: [246, 246, 245], product: oval(256, 250, 125, 125), colour: (x, y) => dial(x, y) ? [239, 239, 238] : [40, 60, 120] }, oval(256, 250, 100, 100)],
     ['a mirror', { product: oval(256, 235, 125, 145), colour: (x, y) => oval(256, 235, 106, 126)(x, y) ? [214 - y * 0.06, 208 - y * 0.06, 200 - y * 0.05] : [92, 62, 40] }, oval(256, 235, 103, 123)],
     ['an oval window close to the edge of its box', { product: carton, colour: (x, y) => nearEdge(x, y) ? [220, 212, 199] : [60, 120, 80], shadow: pool(280, 425, 165, 20, 0.35) }, nearEdge],
-    ['a clock with hands', { product: oval(256, 250, 125, 125), shadow: underPlate,
-      colour: (x, y) => !dial(x, y) ? [40, 40, 44] : box(253, 170, 259, 252)(x, y) || box(253, 247, 310, 252)(x, y) ? [30, 30, 30] : [225, 217, 204] }, (x: number, y: number) => oval(256, 250, 98, 98)(x, y) && !box(250, 167, 313, 255)(x, y)],
+    ['a clock in exactly the backdrop colour, by its hands', { product: (x, y) => oval(256, 250, 125, 125)(x, y) || box(120, 330, 392, 400)(x, y), seeThrough: (x, y) => dial(x, y) && y < 320 && !box(253, 170, 259, 252)(x, y) && !box(253, 247, 310, 252)(x, y), clear: 1,
+      colour: (x, y) => dial(x, y) && y < 320 ? [30, 30, 30] : [40, 60, 120] }, (x: number, y: number) => oval(256, 250, 98, 98)(x, y) && y < 316 && !box(250, 167, 313, 255)(x, y)],
     ['a plate in the colour of a pale backdrop', { backdrop: [246, 246, 245], product: oval(256, 250, 125, 125), shadow: underPlate, colour: (x, y) => dial(x, y) ? [243, 243, 242] : [40, 60, 120] }, oval(256, 250, 100, 100)],
-    ['a clear bowl on a heavy foot', { backdrop: [200, 205, 210], product: (x, y) => oval(256, 240, 110, 110)(x, y) || box(190, 300, 322, 400)(x, y), colour: () => [130, 133, 137], seeThrough: oval(256, 236, 102, 98), clear: 0.993 }, oval(256, 236, 99, 95)],
+    ['a clear bowl on a heavy foot', { backdrop: [200, 205, 210], product: (x, y) => oval(256, 240, 110, 110)(x, y) || box(190, 300, 322, 400)(x, y), colour: () => [130, 133, 137], seeThrough: oval(256, 236, 102, 98), clear: 0.998 }, oval(256, 236, 99, 95)],
     ['a clear tumbler', { product: box(180, 125, 332, 400), colour: () => [148, 143, 135], seeThrough: box(187, 132, 325, 370) }, box(189, 134, 323, 368)],
+    ['an oval label at 87% of the backdrop', filled(jar, oval(255, 265, 60, 50), 0.87), oval(255, 265, 57, 47)],
+    ['a tall oval label', filled(box(160, 110, 350, 385), oval(255, 250, 60, 90), 0.87), oval(255, 250, 57, 87)],
+    ['an oval label a shade off the backdrop', filled(jar, oval(290, 265, 34, 60), 0.985), oval(290, 265, 31, 57)],
+    ['the pale inside of a toy ear', filled((x, y) => oval(256, 290, 100, 100)(x, y) || oval(350, 172, 50, 54)(x, y) || oval(160, 172, 50, 54)(x, y) || oval(256, 200, 95, 80)(x, y), ear, 0.95), oval(352, 170, 33, 37)],
+    ['a pale pad filling a handle', filled((x, y) => oval(330, 270, 54, 72)(x, y) || mugBody(x, y), pad, 0.97, mugBody), (x: number, y: number) => oval(334, 270, 27, 45)(x, y) && x > 324],
+    ['a pale panel under a bag handle', filled((x, y) => oval(256, 170, 70, 90)(x, y) || bagBody(x, y), arch, 0.96, bagBody), (x: number, y: number) => oval(256, 172, 51, 73)(x, y) && y < 186],
   ] as [string, Picture, Shape][])('keeps %s', (_name, picture, shape) => {
     expect(released(picture, shape)).toBe(0);
+  });
+
+  it('keeps a grey rail under a grey box, which is darker than a white floor just as a shadow is', () => {
+    const metal: Picture = { backdrop: [254, 254, 254], product: box(130, 120, 380, 388), shadow: pool(250, 392, 140, 10, 0.35),
+      colour: (x, y) => y >= 366 ? [168, 169, 170] : y >= 363 ? [60, 60, 61] : [176 - 8 * Math.sin(x * 0.05), 177 - 8 * Math.sin(x * 0.05), 178 - 8 * Math.sin(x * 0.05)] };
+    expect(released(metal, box(133, 123, 377, 385))).toBe(0);
+  });
+
+  it('keeps a white shoe upper, which stands on its sole and so is no floor', () => {
+    const shoe: Picture = { backdrop: [240, 240, 239], product: box(120, 250, 395, 385), shadow: pool(270, 388, 170, 14, 0.5),
+      colour: (_x, y) => y >= 366 ? [120, 170, 150] : [238 - (y - 250) * 0.5, 238 - (y - 250) * 0.5, 237 - (y - 250) * 0.5] };
+    expect(released(shoe, box(124, 254, 391, 381))).toBe(0);
   });
 
   it('keeps a dark sole that stands in its own shadow', () => {
@@ -184,7 +202,67 @@ describe('backdrop the subject matte counts as product', () => {
       shadow: (x, y) => 1 - 0.75 * Math.exp(-(((x - 265) / 165) ** 2 + ((y - 385) / 11) ** 2)) };
     expect(released(shoe, box(123, 366, 397, 381))).toBe(0);
     // Thin enough that the colour further in is the upper's, not the sole's.
-    const thin: Picture = { ...shoe, colour: (_x, y) => y >= 373 ? [52, 52, 54] : [150, 60, 50] };
-    expect(released(thin, box(123, 366, 397, 381))).toBe(0);
+    for (const thick of [10, 5]) {
+      const thin: Picture = { ...shoe, backdrop: CREAM, colour: (_x, y) => y >= 383 - thick ? [60, 56, 55] : [170, 48, 44], warmShadow: pool(265, 385, 165, 11, 0.3) };
+      expect(released(thin, box(123, 366, 397, 383))).toBe(0);
+    }
+  });
+});
+
+describe('the shadow a product throws, on a new background', () => {
+  it('cuts a wide soft shadow loose from a product of another colour', () => {
+    const { alpha, size, found } = correction(vase);
+    expect(released(vase, beside)).toBeGreaterThan(0.99);
+    let left = 0, taken = 0;
+    for (let i = 0; i < alpha.length; i += 1) {
+      const x = i % size + 0.5, y = Math.floor(i / size) + 0.5, kept = Math.min(alpha[i]!, found!.most![i]!);
+      const near = [-3, 0, 3].some(dx => [-3, 0, 3].some(dy => vaseShape(x + dx, y + dy)));
+      if (!near && kept > 5) left += 1;
+      if (vaseShape(x - 2, y) && vaseShape(x + 2, y) && vaseShape(x, y + 2) && vaseShape(x, y - 2) && kept < 250) taken += 1;
+    }
+    expect(left).toBe(0);
+    expect(taken).toBe(0);
+  });
+
+  it('keeps it as light lost: dark at the foot, fading to nothing before the frame', () => {
+    const { found, size } = correction(vase), shadow = found!.shadow!;
+    const spot = box(318, 366, 330, 378), lost = 1 - 0.61 ** 2.2;
+    expect(meanOver(shadow, size, spot) / 255).toBeGreaterThan(lost * 0.8);
+    expect(meanOver(shadow, size, spot) / 255).toBeLessThan(lost * 1.05);
+    expect(meanOver(shadow, size, box(400, 360, 412, 372))).toBeLessThan(meanOver(shadow, size, spot) * 0.6);
+    // No step anywhere a person could see as a cut edge, away from the vase itself.
+    let steepest = 0;
+    for (let y = 330; y < 440; y += 1) for (let x = 322; x < 500; x += 1) steepest = Math.max(steepest, Math.abs(shadow[y * size + x]! - shadow[y * size + x + 1]!), Math.abs(shadow[y * size + x]! - shadow[(y + 1) * size + x]!));
+    expect(steepest).toBeLessThanOrEqual(12);
+    for (let i = 0; i < size; i += 1) for (const at of [i, (size - 1) * size + i, i * size, i * size + size - 1]) expect(shadow[at]).toBe(0);
+  });
+
+  it('lets that much less of the new colour through, in what Ask draws', async () => {
+    const { size, rgba } = draw(mug), source = { identity: {}, width: size, height: size, revision: 1, sourceTier: 'S0' as const };
+    const preparation = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba, cutout: async () => chooseMarketplaceCutout({ width: size, height: size, data: rgba }, null) });
+    const mask = (await preparation.getReplacementBackgroundDraft(new AbortController().signal))!.alpha, spot = box(345, 384, 360, 392);
+    // Of the light lost there, about 60%.
+    expect(255 - meanOver(mask, size, spot)).toBeGreaterThan(0.45 * 255);
+    expect(255 - meanOver(mask, size, spot)).toBeLessThan(0.75 * 255);
+    expect(meanOver(mask, size, box(480, 100, 500, 200))).toBe(255);
+  });
+
+  it('makes up none: not under a product without one, not in a gap, not from a dark band across the sweep', () => {
+    expect(correction({ ...vase, shadow: undefined, swallows: false }).found?.shadow ?? null).toBeNull();
+    const { found, size } = correction({ ...vase, shadow: (x, y) => cast(x, y) * (1 - 0.07 * Math.exp(-(((y - 270) / 26) ** 2))) });
+    expect(meanOver(found!.shadow!, size, box(20, 235, 160, 320))).toBeLessThan(2);
+    const gapped = correction(mug);
+    expect(meanOver(gapped.found!.shadow!, gapped.size, handleGap)).toBe(0);
+  });
+
+  it('keeps a shadow reddened by a red product', () => {
+    const red: Picture = { ...vase, swallows: false, colour: () => [176, 70, 50], warmShadow: pool(310, 372, 90, 26, 0.3) };
+    const { found, size } = correction(red);
+    expect(meanOver(found!.shadow!, size, box(318, 366, 330, 378))).toBeGreaterThan(120);
+  });
+
+  it('leaves a product cut by the bottom of the frame without one', () => {
+    const { found } = correction({ ...vase, product: box(170, 110, 300, 512) });
+    expect(found?.shadow ?? null).toBeNull();
   });
 });
