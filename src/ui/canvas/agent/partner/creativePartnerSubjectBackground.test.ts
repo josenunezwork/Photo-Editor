@@ -1,6 +1,7 @@
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreativePartnerRegionReviewV1 } from './creativePartnerCanvasTypes';
+import { readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { createCreativePartnerSubjectBackground } from './creativePartnerSubjectBackground';
 import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 
@@ -51,6 +52,24 @@ describe('local subject proposal host', () => {
     expect(capture).toHaveBeenCalledOnce();
     live = { ...source, revision: 1 };
     expect(await draft?.forKeep(signal)).toBeNull();
+    host.dispose();
+  });
+
+  it('hands on where the floor shadow lies, read once from the working size', async () => {
+    const width = 1024, height = 1024, source = { identity: {}, width, height, revision: 0, sourceTier: 'S1' as const }, preview = new Uint8Array(512 * 512 * 4), alpha = new Uint8Array(512 * 512);
+    for (let i = 0; i < alpha.length; i += 1) {
+      const x = i % 512, y = Math.floor(i / 512), on = x >= 170 && x < 310 && y >= 120 && y < 360, grain = (i * 7919 % 5 - 2) / 2;
+      const light = 1 - 0.3 * Math.exp(-(((x - 275) / 115) ** 2 + ((y - 368) / 27) ** 2));
+      preview.set([...(on ? [168, 92, 64] : [228 * light, 220 * light, 207 * light]).map(value => Math.round(value + grain)), 255], i * 4);
+      alpha[i] = on ? 255 : 0;
+    }
+    const host = createCreativePartnerSubjectBackground({ read: () => source, capture: () => null, capturePreview: () => ({ width: 512, height: 512, data: preview }),
+      cutout: async () => ({ alpha, method: 'plain-background' }), isLocal: () => true, createReview: () => null, cancelReview: vi.fn() });
+    const pending = host.resolveReplacementBackground(new AbortController().signal);
+    await vi.runAllTimersAsync();
+    const draft = await pending;
+    expect(draft?.alpha8).toHaveLength(width * height);
+    expect(Math.max(...readFloorShadow({ ...draft?.floorShadow })!.strength)).toBeGreaterThan(50);
     host.dispose();
   });
 

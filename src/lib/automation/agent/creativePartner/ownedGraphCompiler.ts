@@ -1,6 +1,7 @@
 import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from './orderedOperations';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
-import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
+import type { FloorShadowParams } from '@/lib/selection/floorShadowMap';
+import { floorShadowOfRegionV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1, type CreativeAssignmentProgramLayerV1 } from './assignmentProgram';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
@@ -112,6 +113,7 @@ function mappedStage(
   documentUnitInstanceIds?: readonly string[],
   localAttempt = false,
   subjectSafeBlur = subjectBackground,
+  floorShadow: FloorShadowParams | null = null,
 ): AdjustmentNode[] | null {
   if (operations.length !== ids.length || operations.length > 8) return null;
   const regionalOperations = localAttempt ? CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 : CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1;
@@ -144,6 +146,7 @@ function mappedStage(
       node.params = {
         ...node.params,
         subjectSafeMask: true,
+        ...floorShadow,
         ...(operation.transparentPermille >= 500 ? { transparent: true } : {}),
       };
     }
@@ -259,7 +262,8 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       const region = graph.regions.find(region => region.regionId === stage.regionId);
       const subjectBackground = region !== undefined && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region);
       const subjectSafeBlur = subjectBackground && region?.provenance === 'local-match';
-      const nodes = mappedStage(stage.operations, planned, adjustment.effects, region !== undefined, subjectBackground, documentScale, input.documentUnitInstanceIds, localAttempt, subjectSafeBlur);
+      const nodes = mappedStage(stage.operations, planned, adjustment.effects, region !== undefined, subjectBackground, documentScale, input.documentUnitInstanceIds, localAttempt, subjectSafeBlur,
+        region && subjectBackground ? floorShadowOfRegionV1(input.subjectBackgroundCapability, region) : null);
       if (!nodes) return refused('unsupported');
       adjustmentStages.push({ targetId: adjustment.layerId, regionId: stage.regionId, nodes });
     }
