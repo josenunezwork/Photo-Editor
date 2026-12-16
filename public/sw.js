@@ -101,12 +101,39 @@ async function integrityOfBytes(bytes) {
 }
 
 /**
- * A deploy changes a few files; the rest keep their names and bytes. Each of this build's files already stored by an
- * earlier build is copied over once its bytes prove to be this build's, so an update downloads only what changed and
- * keeps whatever a person had fetched on first use. The page is left out: its own rule decides it.
+ * People's work comes first: optional files (stored in the background, or copied over on an update) take only room that
+ * is clearly spare. `navigator.storage.estimate()` can report gigabytes free with megabytes left, so the proof is a
+ * write of this size that the browser accepts and is then deleted. A refusal is remembered in this build's cache for a
+ * day, so a nearly full device is not tested at every visit; the next version tests again.
  */
-async function carryOver(cache) {
-  const files = Object.entries({ ...BUILD_FILES.install, ...BUILD_FILES.onDemand }).filter(([path]) => path !== './');
+const SPARE_ROOM_BYTES = 40 * 1024 * 1024;
+const ROOM_REFUSED = `${SCOPE}.room-refused`;
+const ROOM_TEST_CACHE = `gimpshop-room-test:${encodeURIComponent(SCOPE)}`;
+
+async function hasSpareRoom(cache) {
+  const refused = await cache.match(ROOM_REFUSED);
+  if (refused && Date.now() - Number(await refused.text()) < 24 * 60 * 60 * 1000) return false;
+  try {
+    await (await caches.open(ROOM_TEST_CACHE)).put(`${SCOPE}.room-test`, new Response(new Uint8Array(SPARE_ROOM_BYTES)));
+    await cache.delete(ROOM_REFUSED);
+    return true;
+  } catch {
+    await cache.put(ROOM_REFUSED, new Response(String(Date.now()))).catch(() => {});
+    return false;
+  } finally {
+    await caches.delete(ROOM_TEST_CACHE).catch(() => {});
+  }
+}
+
+/** Optional files: everything this build lists beyond its install set. */
+const optionalFiles = () => Object.entries(BUILD_FILES.onDemand).filter(([path]) => !(path in BUILD_FILES.install));
+
+/**
+ * A deploy changes a few files; the rest keep their names and bytes. Each of these files already stored by an earlier
+ * build is copied over once its bytes prove to be this build's, so an update downloads only what changed. The page is
+ * left out: its own rule decides it.
+ */
+async function carryOver(cache, files) {
   for (const name of await otherBuildCaches()) {
     const earlier = await caches.open(name);
     for (const [path, integrity] of files) {
@@ -124,8 +151,8 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      // Whatever cannot be copied is downloaded below, as on a first install.
-      await carryOver(cache).catch(() => {});
+      // The files this build needs first. Whatever cannot be copied is downloaded below, as on a first install.
+      await carryOver(cache, Object.entries(BUILD_FILES.install).filter(([path]) => path !== './')).catch(() => {});
       const results = await Promise.allSettled(Object.keys(BUILD_FILES.install).map(async (path) => {
         const url = new URL(path, SCOPE).href;
         // Present after a rollback to a build still kept, or an attempt the browser stopped.
@@ -140,6 +167,8 @@ self.addEventListener('install', (event) => {
       }
       const newest = await newestComplete([CACHE_NAME, ...await otherBuildCaches()]);
       await cache.put(ORDER, new Response(String(1 + (newest ? await buildOrder(newest) : 0))));
+      // Complete: the optional files a person had are copied only into clearly spare room, before the old cache goes.
+      if ((await otherBuildCaches()).length > 0 && await hasSpareRoom(cache)) await carryOver(cache, optionalFiles()).catch(() => {});
       await self.skipWaiting();
     })(),
   );
@@ -186,17 +215,21 @@ self.addEventListener('message', (event) => {
 /**
  * Stores the larger everyday tools (`BUILD_FILES.background`, decided in scripts/offline-plan.ts) one at a time, under
  * the same digest test as every other file, so a cut-off or wrong download is never kept. A file that fails is tried
- * again on the next request; a full disk stops the run. The page asks only once it is idle and not saving data.
+ * again on the next request. They start only in clearly spare room, and a full disk midway gives every one of them back.
+ * The page asks only once it is idle and not saving data.
  */
 async function storeBackgroundFiles() {
   const cache = await caches.open(CACHE_NAME);
-  const result = { stored: 0, kept: 0, failed: 0 };
+  const result = { stored: 0, kept: 0, failed: 0, skipped: 0 };
+  const missing = [];
   for (const path of BUILD_FILES.background ?? []) {
     const url = new URL(path, SCOPE).href;
-    if (await cache.match(url, MATCH)) {
-      result.kept++;
-      continue;
-    }
+    if (await cache.match(url, MATCH)) result.kept++;
+    else missing.push(url);
+  }
+  if (missing.length === 0) return result;
+  if (!await hasSpareRoom(cache)) return { ...result, skipped: missing.length };
+  for (const url of missing) {
     let response;
     try {
       response = await fetchBuildFile(url);
@@ -207,8 +240,10 @@ async function storeBackgroundFiles() {
     try {
       await cache.put(url, response);
     } catch {
-      result.failed++;
-      break;
+      // Storage filled up meanwhile: the room is the person's.
+      for (const path of BUILD_FILES.background) await cache.delete(new URL(path, SCOPE).href, MATCH).catch(() => {});
+      await cache.put(ROOM_REFUSED, new Response(String(Date.now()))).catch(() => {});
+      return { stored: 0, kept: 0, failed: result.failed + 1, skipped: missing.length - result.stored, gaveBack: true };
     }
     result.stored++;
   }
