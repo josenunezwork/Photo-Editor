@@ -111,6 +111,26 @@ describe('Gemini image model option', () => {
     expect(geminiImageCostBound(PREVIOUS_MODEL, '2K')).toBe(615_648);
   });
 
+  it.each([
+    ['an image and usage', 200, { status: 'completed', steps: [], usage: { total_input_tokens: 10 } }],
+    ['nothing else', 200, {}],
+    ['an error', 503, { error: { code: 'unavailable' } }],
+  ])('stops calling an image model after one reply names another, with %s', async (_with, status, reply) => {
+    const { fetcher } = recorder();
+    const answer = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => init?.method === 'POST' ? new Response(JSON.stringify({ ...reply, model: 'gemini-nano-banana-4' }), { status }) : answer(url, init));
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(new AbortController().signal);
+    const edit = () => adapter.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'redirect', intentEpoch: 0, prompt: 'Recolor the whole photo warmer.', ...fixture(240, 240), mask: null, maxCostMicros: cap, imageService }, new AbortController().signal);
+    const first = await edit().catch((error: unknown) => error) as { receipt?: { chargedMicros: number } };
+    expect(first).toMatchObject({ dispatch: 'sent', ...(status === 200 ? { kind: 'model-unavailable', reason: 'model-replaced', receipt: { costStatus: 'upper-bound' } } : {}) });
+    if (status === 200) expect(first.receipt!.chargedMicros).toBe(geminiImageCostBound(DEFAULT_MODEL, '1K'));
+    await expect(edit()).rejects.toMatchObject({ kind: 'model-unavailable', reason: 'model-replaced', dispatch: 'notSent' });
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    // The service stays the named recipient: a listed second provider never takes its place.
+    expect(await adapter.status(new AbortController().signal)).toEqual(imageService);
+  });
+
   it('gives Lite its own model, revision suffix and hold, and otherwise the same full-frame body as 2.1', async () => {
     const lite = await fullFrameBody(GEMINI_IMAGE_LITE_MODEL, liteCap, 240, 240), standard = await fullFrameBody(PREVIOUS_MODEL, cap, 240, 240);
     expect(lite.descriptor).toEqual({ provider: 'gemini', model: GEMINI_IMAGE_LITE_MODEL, maxCostMicrosPerCall: 300_000, executionRevision: 'gemini-image-jpeg-full-frame-v3-lite-v1' });

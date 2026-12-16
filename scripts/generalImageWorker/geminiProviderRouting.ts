@@ -10,11 +10,13 @@ export const GEMINI_PLANNER_MAX_INPUT = 64_000;
 export const GEMINI_PLANNER_MAX_OUTPUT = 8192;
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/models';
 const CARBON_FAMILY = /^gemini-(\d{1,3})(?:\.(\d{1,3}))?-carbon$/;
-/** One reviewed price, in dollars per million tokens, and the time it holds for. `until: null` means no end is announced. */
-interface GeminiPricePeriod { readonly from: number; readonly until: number | null; readonly input: number; readonly cacheWrite?: number; readonly output: number }
+/** One reviewed price, in dollars per million tokens, and the time it is trusted for. */
+interface GeminiPricePeriod { readonly from: number; readonly until: number; readonly input: number; readonly cacheWrite?: number; readonly output: number }
 const REVIEWED_FROM = Date.parse('2026-11-01T00:00:00Z');
 const FLASH_2027 = Date.parse('2027-01-01T00:00:00Z');
 const GEMINI_4_CACHE_WRITES = Date.parse('2027-01-12T00:00:00Z');
+/** Where Google has announced no end, the price is trusted until this date and must then be read again, so a quiet rise is not missed. */
+const REVIEW_BY = Date.parse('2027-04-01T00:00:00Z');
 /**
  * Standard Developer API prices, one list of periods per model, so a price that changes or ends stops that model only.
  * Output includes thinking. Periods start at midnight UTC, ahead of Google's Pacific date, so a change is never charged late.
@@ -28,17 +30,17 @@ const GEMINI_4_CACHE_WRITES = Date.parse('2027-01-12T00:00:00Z');
 const PRICES: Readonly<Record<string, readonly GeminiPricePeriod[]>> = Object.freeze({
   'gemini-3.8-flash': [
     { from: REVIEWED_FROM, until: FLASH_2027, input: 0.75, output: 3.75 },
-    { from: FLASH_2027, until: null, input: 1.5, output: 7.5 },
+    { from: FLASH_2027, until: REVIEW_BY, input: 1.5, output: 7.5 },
   ],
   'gemini-4-argon': [{ from: REVIEWED_FROM, until: Date.parse('2026-12-15T00:00:00Z'), input: 4, output: 20 }],
   [GEMINI_LATEST_MODEL]: [
     { from: REVIEWED_FROM, until: GEMINI_4_CACHE_WRITES, input: 4, output: 20 },
-    { from: GEMINI_4_CACHE_WRITES, until: null, input: 4, cacheWrite: 5, output: 20 },
+    { from: GEMINI_4_CACHE_WRITES, until: REVIEW_BY, input: 4, cacheWrite: 5, output: 20 },
   ],
 });
 function pricePeriods(model: string): readonly GeminiPricePeriod[] { return Object.hasOwn(PRICES, model) ? PRICES[model]! : []; }
 function pricePeriodAt(model: string, now: number): GeminiPricePeriod | undefined {
-  return pricePeriods(model).find(period => now >= period.from && (period.until === null || now < period.until));
+  return pricePeriods(model).find(period => now >= period.from && now < period.until);
 }
 export interface GeminiPlannerRoutingConfiguration {
   readonly model?: string;
@@ -58,16 +60,16 @@ export function geminiPlannerPricingReady(configuration: GeminiPlannerRoutingCon
   return Object.values(routeModels(configuration)).every(model => pricePeriodAt(model, now) !== undefined);
 }
 /**
- * What to tell someone starting a worker whose Gemini models include one with no price now, or with one that ends within
- * 21 days: turns on that configuration are then refused until another model is chosen or PRICES is reviewed. Null otherwise.
+ * What to tell someone starting a worker whose Gemini models include one with no price now, or with one due a check within
+ * 21 days: turns on that configuration are then refused until another model is chosen or PRICES is read again. Null otherwise.
  */
 export function geminiPlannerPriceReviewNotice(configuration: GeminiPlannerRoutingConfiguration = {}, now = Date.now()): string | null {
   const notices = [...new Set(Object.values(routeModels(configuration)))].flatMap(model => {
-    const fix = 'Choose another Gemini model, or review PRICES in scripts/generalImageWorker/geminiProviderRouting.ts.';
-    if (!pricePeriodAt(model, now)) return [`${model} has no reviewed price for today, so Gemini planner and critic turns that use it are refused. ${fix}`];
+    const fix = 'Update GIMPshop Web, or choose another Gemini model.';
+    if (!pricePeriodAt(model, now)) return [`${model} has no checked price for today, so the engine does not call it. ${fix}`];
     const until = pricePeriods(model).at(-1)!.until;
-    const days = until === null ? Infinity : Math.ceil((until - now) / 86_400_000);
-    return until === null || days > 21 ? [] : [`The reviewed price of ${model} ends on ${new Date(until).toISOString().slice(0, 10)} (${days} day${days === 1 ? '' : 's'}). After that, turns that use it are refused. ${fix}`];
+    const days = Math.ceil((until - now) / 86_400_000);
+    return days > 21 ? [] : [`${model} prices need a check before ${new Date(until).toISOString().slice(0, 10)} (${days} day${days === 1 ? '' : 's'} left). From that date the engine does not call it. ${fix}`];
   });
   return notices.length ? notices.join(' ') : null;
 }

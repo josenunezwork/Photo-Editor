@@ -122,12 +122,25 @@ describe('Gemini planner routing', () => {
       expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
     }
   });
+  it.each([
+    ['gemini-4-carbon', '2027-03-10T00:00:00Z', true, null],
+    ['gemini-4-carbon', '2027-03-31T12:00:00Z', true, 'gemini-4-carbon prices need a check before 2027-04-01 (1 day left). From that date the engine does not call it. Update GIMPshop Web, or choose another Gemini model.'],
+    ['gemini-4-carbon', '2027-04-02T12:00:00Z', false, 'gemini-4-carbon has no checked price for today, so the engine does not call it. Update GIMPshop Web, or choose another Gemini model.'],
+    ['gemini-3.8-flash', '2027-03-10T00:00:00Z', true, null],
+    ['gemini-3.8-flash', '2027-03-31T12:00:00Z', true, 'gemini-3.8-flash prices need a check before 2027-04-01 (1 day left). From that date the engine does not call it. Update GIMPshop Web, or choose another Gemini model.'],
+    ['gemini-3.8-flash', '2027-04-02T12:00:00Z', false, 'gemini-3.8-flash has no checked price for today, so the engine does not call it. Update GIMPshop Web, or choose another Gemini model.'],
+  ])('holds %s to its review date at %s', (model, date, ready, notice) => {
+    const every = { model, repairModel: model, criticModel: model, expertCriticModel: model }, now = Date.parse(date);
+    expect(geminiPlannerPricingReady(every, now)).toBe(ready);
+    expect(geminiPlannerPriceReviewNotice(every, now)).toBe(notice);
+    if (!ready) expect(() => geminiModelCostMicros(model, 1, 1, now)).toThrow();
+  });
   it('warns only about a configured model, in the last three weeks of its price and once it has ended', () => {
     const end = Date.parse('2026-12-15T00:00:00Z'), argon = { criticModel: 'gemini-4-argon' };
     expect(geminiPlannerPriceReviewNotice(argon, end - 22 * 86_400_000)).toBeNull();
-    expect(geminiPlannerPriceReviewNotice(argon, end - 20 * 86_400_000)).toContain('gemini-4-argon ends on 2026-12-15 (20 days)');
-    expect(geminiPlannerPriceReviewNotice(argon, end - 3_600_000)).toContain('(1 day)');
-    expect(geminiPlannerPriceReviewNotice(argon, end)).toContain('gemini-4-argon has no reviewed price for today');
+    expect(geminiPlannerPriceReviewNotice(argon, end - 20 * 86_400_000)).toContain('gemini-4-argon prices need a check before 2026-12-15 (20 days left)');
+    expect(geminiPlannerPriceReviewNotice(argon, end - 3_600_000)).toContain('(1 day left)');
+    expect(geminiPlannerPriceReviewNotice(argon, end)).toContain('gemini-4-argon has no checked price for today');
     for (const date of ['2026-12-31', '2027-01-02', '2027-01-13']) expect(geminiPlannerPriceReviewNotice({ criticModel: 'gemini-3.8-flash' }, Date.parse(date))).toBeNull();
   });
 });

@@ -28,6 +28,7 @@ import { attachAdapterSettlementEvidence, carryAdapterSettlementEvidence, type A
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
 import { newerListedModel } from './modelCatalog';
+import { createAnsweredModelGuard } from './answeredModel';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -1157,6 +1158,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
   const requestTimeoutMs = Math.max(10, Math.round(options.requestTimeoutMs ?? 300_000));
   const regionalMaskImage = options.regionalMaskImage ?? 'auto';
   if (regionalMaskImage !== 'auto' && regionalMaskImage !== 'always') throw new Error('Gemini regional mask option is not admitted.');
+  const answered = createAnsweredModelGuard();
+  const replacedModel = (dispatch: 'sent' | 'notSent', receipt?: GeneralImageImageReceipt) => new ImageServiceFailure('model-unavailable', dispatch, 'The reply named another model.', undefined, 'model-replaced', receipt);
   let model: string | null = null;
   let pending: { controller: AbortController; waiters: number; promise: Promise<string> } | null = null;
   async function resolveModel(signal: AbortSignal): Promise<string> {
@@ -1219,6 +1222,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
   }
   async function imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
       abortIfNeeded(signal);
+      if (answered.replaced(imageModel)) throw replacedModel('notSent');
       if (request.reference !== undefined) throw new ImageServiceFailure('input', 'notSent', 'Original reference execution is not admitted.');
       if (request.approvedReference !== undefined && request.approvedReferences !== undefined) throw new ImageServiceFailure('input', 'notSent', 'Gemini approved reference context is not admitted.');
       const requestedApprovedReferences = approvedReferencesOf(request);
@@ -1446,6 +1450,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       try { await archivePaidProviderInputs(body); }
       catch { throw new ImageServiceFailure('input', 'notSent', 'The evaluator could not archive the image input.'); }
       if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+      if (answered.replaced(model)) throw replacedModel('notSent');
       reportImageUploadStarting();
       const upstreamAbort = new AbortController();
       const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, cropOnly ? 90_000 : Infinity));
@@ -1464,6 +1469,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           const errorUsage = isRecord(errorPayload)
             ? (errorPayload.usage ?? (isRecord(errorPayload.error) ? errorPayload.error.usage : undefined))
             : undefined;
+          if (isRecord(errorPayload)) answered.record(model, errorPayload.model);
           const modelMatches = !isRecord(errorPayload) || errorPayload.model === undefined || errorPayload.model === model;
           const errorActual = modelMatches ? geminiImageActualCost(model, errorUsage, effectiveImageSize) : null;
           const invalidErrorUsage = errorUsage !== undefined && errorActual === null;
@@ -1534,6 +1540,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       const rawPayloadUsage = isRecord(payload) ? payload.usage : undefined;
       const payloadHasImage = geminiPayloadContainsImage(payload);
       const modelMatches = isRecord(payload) && payload.model === model;
+      const redirected = isRecord(payload) && answered.record(model, payload.model);
       const imageActual = modelMatches ? geminiImageActualCost(model, rawPayloadUsage, effectiveImageSize) : null;
       // HTTP 200 replies without an image are still billed by Google for input + output/thought tokens; settle from
       // reported usage when valid, and fail closed to the upper-bound quote on cropOnly (never $0) when missing/malformed.
@@ -1546,7 +1553,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       const invalidUsage = rawPayloadUsage !== undefined && actual === null;
       // On full-frame calls, HTTP 200 with NO image and NO usage settles at the published single-image price (estimated).
       // Crop-only calls stay fail-closed at the regional upper-bound quote whenever usage is missing or malformed.
-      const noImageFailure = !cropOnly && !actual && !invalidUsage && !payloadHasImage;
+      const noImageFailure = !redirected && !cropOnly && !actual && !invalidUsage && !payloadHasImage;
       const receipt: GeneralImageImageReceipt = actual
         ? { ...actual, costStatus: 'actual' as const, reservedMicros, disclosure }
         : noImageFailure
@@ -1588,6 +1595,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
         new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.', undefined, undefined, receipt),
         settlementEvidence,
       );
+      if (redirected) throw attachAdapterSettlementEvidence(replacedModel('sent', receipt), settlementEvidence);
       if (!stillBound()) throw bindingFailure();
       // Once usage is parsed from the provider response, Stop or any local decode/post-processing failure
       // must still settle that parsed receipt and evidence instead of falling back to an unconfirmed hold.

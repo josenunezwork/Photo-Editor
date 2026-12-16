@@ -75,6 +75,13 @@ describe('bounded collection sample selection transport', () => {
       }
     });
   }
+  it('stops choosing samples with a Gemini model after one reply names another', async () => {
+    const f = fixture('gemini', chosen, { modelVersion: 'gemini-5-carbon' });
+    await f.backend.status(signal);
+    await expect(f.backend.selectRepresentative!(f.request, signal)).rejects.toMatchObject({ refusalCause: 'model-replaced', receipt: { usage: null } });
+    await expect(f.backend.selectRepresentative!(f.request, signal)).rejects.toMatchObject({ refusalCause: 'model-replaced', receipt: null });
+    expect(f.generations()).toHaveLength(1);
+  });
   it('keeps the whole hold when the model price ends while an over-limit call is in flight', async () => {
     vi.setSystemTime(new Date('2026-12-14T23:59:59Z'));
     const usageMetadata = { serviceTier: 'standard', promptTokenCount: 100000, candidatesTokenCount: 10000, totalTokenCount: 110000 };

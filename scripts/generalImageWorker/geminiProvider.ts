@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRec
 import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { createAnsweredModelGuard } from './answeredModel';
 import { matchesProviderRoutingPolicy } from './policyIdentity';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import {
@@ -103,6 +104,9 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
   const unavailable = createGeminiRoutingPolicy(options, false);
   let admitted: GeneralImageModelRoutingPolicy | null = null;
   let newerModel = null as string | null;
+  const answered = createAnsweredModelGuard();
+  const replacedModel = (receipt: GeneralImageModelReceipt | null) => new GeneralImageModelTurnError('provider-refused', receipt, 'the reply named another model', 'model-replaced');
+  const refuseReplaced = (model: string) => { if (answered.replaced(model)) throw replacedModel(null); };
   // Concurrent catalog requests can admit a policy while routing awaits its own response.
   const currentPolicy=():GeneralImageModelRoutingPolicy|null=>admitted;
   const routing = async (signal: AbortSignal) => {
@@ -145,6 +149,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         return { inlineData: { mimeType: match[1], data: match[2] } };
       });
       const selected = policy[request.routing.route];
+      refuseReplaced(selected.model);
       const body = {
         contents: [{ role: 'user', parts }], systemInstruction: { parts: [{ text: contract.instructions }] },
         generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiResponseSchemaFor(contract.schema, responseSchemaMode) } }, maxOutputTokens: policy.maxOutputTokens, thinkingConfig: { thinkingLevel: GEMINI_ROUTE_THINKING[request.routing.route], includeThoughts: false } },
@@ -167,6 +172,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}`, countStatus === null || countStatus < 200 || countStatus > 299 ? generalImageModelRefusalCauseForStatus(countStatus) : null); }
       if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens) || (count.totalTokens as number) < 0 || (count.totalTokens as number) > policy.maxInputTokens) throw new GeneralImageModelTurnError('provider-refused', null, 'the input token count is missing or over the limit', isRecord(count) && Number.isSafeInteger(count.totalTokens) && (count.totalTokens as number) > policy.maxInputTokens ? 'request-too-large' : null);
       active();
+      refuseReplaced(selected.model);
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: selected.model, reservedMicros, usage: null };
       let payload: unknown;
       try {
@@ -194,6 +200,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold, null, error instanceof SyntaxError ? null : 'provider-unavailable');
       }
       active();
+      if (isRecord(payload) && answered.record(selected.model, payload.modelVersion)) throw replacedModel(hold);
       if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
       const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens);
       const receipt = { ...hold, usage };
@@ -236,6 +243,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         parts.push({ text: preview.metadata }, { inlineData: { mimeType: match[1], data: match[2] } });
       }
       const selected = policy.routine;
+      refuseReplaced(selected.model);
       const body = {
         contents: [{ role: 'user', parts }], systemInstruction: { parts: [{ text: contract.instructions }] },
         generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiResponseSchema(contract.schema) } }, maxOutputTokens: policy.maxOutputTokens, thinkingConfig: { thinkingLevel: 'LOW', includeThoughts: false } },
@@ -256,6 +264,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
       if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens) || (count.totalTokens as number) < 0 || (count.totalTokens as number) > policy.maxInputTokens) throw new GeneralImageModelTurnError('provider-refused');
       active();
+      refuseReplaced(selected.model);
       const hold: GeneralImageModelReceipt = { taskId: request.selectionId, intentEpoch: 0, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros, usage: null };
       let payload: unknown;
       try {
@@ -268,6 +277,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
       }
       if (!sample) active();
+      if (isRecord(payload) && answered.record(selected.model, payload.modelVersion)) throw replacedModel(hold);
       if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
       const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens)
         ?? (sample ? usageOverage(payload.usageMetadata, selected.model) : null);
@@ -313,6 +323,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         parts.push({ text: preview.metadata }, { inlineData: { mimeType: match[1], data: match[2] } });
       }
       const selected = policy.routine;
+      refuseReplaced(selected.model);
       const body = {
         contents: [{ role: 'user', parts }], systemInstruction: { parts: [{ text: contract.instructions }] },
         generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: geminiResponseSchema(contract.schema) } }, maxOutputTokens: policy.maxOutputTokens, thinkingConfig: { thinkingLevel: 'LOW', includeThoughts: false } },
@@ -333,6 +344,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
       if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens) || (count.totalTokens as number) < 0 || (count.totalTokens as number) > policy.maxInputTokens) throw new GeneralImageModelTurnError('provider-refused');
       active();
+      refuseReplaced(selected.model);
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros, usage: null };
       let payload: unknown;
       try {
@@ -343,6 +355,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         if (error instanceof GeneralImageModelTurnError) throw error;
         throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
       }
+      if (isRecord(payload) && answered.record(selected.model, payload.modelVersion)) throw replacedModel(hold);
       if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
       const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens) ?? usageOverage(payload.usageMetadata, selected.model);
       if (usage === null) throw new GeneralImageModelTurnError('provider-refused', hold);

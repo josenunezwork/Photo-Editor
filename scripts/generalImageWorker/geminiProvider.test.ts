@@ -60,6 +60,48 @@ describe('Gemini planner transport', () => {
     expect((await provider.status(signal)).modelRouting).toEqual(before);
     expect((await provider.propose(request, signal)).proposal.kind).toBe('finish');
   });
+  it('answers until the price review date and sends nothing after it', async () => {
+    for (const date of ['2027-03-10T12:00:00Z', '2027-03-31T12:00:00Z']) {
+      vi.setSystemTime(new Date(date));
+      expect((await backend().provider.propose(request, signal)).proposal.kind).toBe('finish');
+    }
+    const { provider, fetcher } = backend();
+    await provider.status(signal);
+    vi.setSystemTime(new Date('2027-04-02T12:00:00Z'));
+    await expect(provider.propose(request, signal)).rejects.toMatchObject({ reason: 'model-provider-unavailable' });
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent') || String(url).endsWith(':countTokens'))).toEqual([]);
+  });
+  const criticRequest = { ...request, role: 'critic', routing: { route: 'critic', reason: 'routine' } } as unknown as GeneralImageModelRequest;
+  it.each([['planner', request], ['critic', criticRequest]])('stops calling a model after one %s reply names another', async (_role, turn) => {
+    const { provider, fetcher } = backend(payload({ modelVersion: 'gemini-5-carbon' }));
+    await expect(provider.propose(turn, signal)).rejects.toMatchObject({ refusalCause: 'model-replaced', receipt: { reservedMicros: 484_000, usage: null } });
+    const sent = fetcher.mock.calls.length;
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'))).toHaveLength(1);
+    for (const next of [turn, request]) await expect(provider.propose(next, signal)).rejects.toMatchObject({ refusalCause: 'model-replaced', receipt: null });
+    expect(fetcher).toHaveBeenCalledTimes(sent);
+  });
+  it('holds back a turn that was still counting tokens when another reply named a different model', async () => {
+    const { provider, fetcher } = backend(payload({ modelVersion: 'gemini-5-carbon' }));
+    await provider.status(signal);
+    const answer = fetcher.getMockImplementation()!;
+    // Both turns are counting tokens before either may go on, and the second goes on only after the first has its reply.
+    const gates: (() => void)[] = [];
+    fetcher.mockImplementation(async (url, init) => { if (String(url).endsWith(':countTokens')) await new Promise<void>(resolve => { gates.push(resolve); }); return answer(url, init); });
+    const turns = [request, request].map(turn => provider.propose(turn, signal).catch((error: unknown) => error));
+    await vi.waitFor(() => { expect(gates).toHaveLength(2); });
+    gates[0]!();
+    const first = await Promise.race(turns);
+    expect(first).toMatchObject({ refusalCause: 'model-replaced', receipt: { usage: null } });
+    gates[1]!();
+    const second = (await Promise.all(turns)).find(error => error !== first);
+    expect(second).toMatchObject({ refusalCause: 'model-replaced', receipt: null });
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'))).toHaveLength(1);
+  });
+  it('treats a reply that names no model as an ordinary bad reply', async () => {
+    const { provider, fetcher } = backend(payload({ modelVersion: undefined }));
+    for (let turn = 0; turn < 2; turn++) await expect(provider.propose(request, signal)).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: null });
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'))).toHaveLength(2);
+  });
   it('sends nothing for a configuration whose model price has ended', async () => {
     vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
     const fetcher = vi.fn<typeof fetch>();
