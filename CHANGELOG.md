@@ -141,7 +141,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 - The image engine keeps running when its provider lists a newer model, and its status line names the newer one. Gemini planning also no longer stops on 1 January 2027.
-- If a Gemini model is replaced and another one answers, the engine stops calling it at once and says why.
+- If another model answers for the one the engine has a price for, the engine stops calling it at once and says why, with OpenAI as with Gemini, and even when you press Stop as the reply arrives. A dated or numbered name of the same model, such as `-2026-11-17` or `-001`, no longer counts as another model: those replies are used and charged as usual.
 - The most one Gemini planning call may cost is now $0.484 for Carbon (was $0.42) and $0.158 for 3.8 Flash (was $0.079). **A Gemini batch paused before this update can’t be resumed after it:** its saved settings include the old limit. Finished photos stay; start a new batch for the rest.
 - Image-engine status lines and the manual say “result” and “model review” instead of “candidate” and “critic”.
 - Keyboard users reach **Ask** from the top of the page with **Skip to Ask**, and **Esc** in Ask's empty box returns focus to the canvas, which now shows a focus ring.
