@@ -236,6 +236,13 @@ function ColorPanelBody() {
   };
 
   const supportsEyeDropper = eyeDropperSupported();
+  // One tooltip at a time in the value row: the HEX field's focus hint steps aside while a hover or
+  // focus tooltip is open on Pick / Paste / Copy, and returns when that one closes. The hint text
+  // stays available to assistive tech through `hexHintId` either way.
+  const [hexTipWanted, setHexTipWanted] = useState(false);
+  const [actionTipOpen, setActionTipOpen] = useState(null as string | null);
+  const hexHintId = 'color-panel-active-hex-hint';
+  const actionTipHandler = (id: string) => (open: boolean) => setActionTipOpen((current) => (open ? id : current === id ? null : current));
   const pickHexLabel = 'Pick ' + activeColorTarget + ' color from screen';
 
   const pickActiveColorFromScreen = async () => {
@@ -587,7 +594,7 @@ function ColorPanelBody() {
   return (
     <div className={essentials ? 'space-y-3 p-3' : 'space-y-1 p-1'}>
       <div className="grid grid-cols-[72px_1fr] gap-3">
-        <div className="relative h-16 rounded border border-border bg-input">
+        <div className="relative h-16 rounded bg-control-fill">
           <RailSwatch
             active={activeColorTarget === 'background'}
             color={backgroundColor}
@@ -677,18 +684,23 @@ function ColorPanelBody() {
         )}
       >
         <label className="text-muted" htmlFor="color-panel-active-hex">{hexInputMeta.label}</label>
-        <Tooltip content={hexInputMeta.tooltip} side="bottom">
+        <Tooltip
+          content={<span className="block max-w-[216px] whitespace-normal break-words">{hexInputMeta.tooltip}</span>}
+          onOpenChange={setHexTipWanted}
+          open={hexTipWanted && actionTipOpen === null}
+          side="bottom"
+        >
           <input
-            aria-describedby={hexInvalid ? hexErrorId : undefined}
+            aria-describedby={hexInvalid ? hexHintId + ' ' + hexErrorId : hexHintId}
             aria-invalid={hexInvalid || undefined}
             aria-label={hexInputMeta.ariaLabel}
             className={clsx(
-              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-input px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-hover',
+              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-control-fill px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover',
               // The invalid state rides the border (3:1 floor), never the typed
               // value: `--danger` is 4.00:1 on panel / 3.28:1 on hover, under
               // the 4.5:1 text floor. `aria-invalid` plus the described-by
               // error line below carry the state without colour at all.
-              hexInvalid ? 'border-danger text-primary' : 'border-border text-primary',
+              hexInvalid ? 'border-danger text-primary' : 'border-transparent text-primary',
             )}
             id="color-panel-active-hex"
             onBlur={commitHexDraft}
@@ -715,22 +727,23 @@ function ColorPanelBody() {
           />
         </Tooltip>
         {supportsEyeDropper ? (
-          <Tooltip content={pickHexLabel} side="bottom">
+          <Tooltip content={pickHexLabel} onOpenChange={actionTipHandler('pick')} side="bottom">
             <IconButton label={pickHexLabel} onClick={() => void pickActiveColorFromScreen()} size="sm">
               <Pipette aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
         ) : null}
-        <Tooltip content={pasteHexLabel} side="bottom">
+        <Tooltip content={pasteHexLabel} onOpenChange={actionTipHandler('paste')} side="bottom">
           <IconButton label={pasteHexLabel} onClick={() => void pasteActiveHex()} size="sm">
             <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
           </IconButton>
         </Tooltip>
-        <Tooltip content={copyHexLabel} side="bottom">
+        <Tooltip content={copyHexLabel} onOpenChange={actionTipHandler('copy')} side="bottom">
           <IconButton label={copyHexLabel} onClick={() => void copyActiveHex()} size="sm">
             <Clipboard aria-hidden="true" className="h-3.5 w-3.5" />
           </IconButton>
         </Tooltip>
+        <span className="sr-only" id={hexHintId}>{hexInputMeta.tooltip}</span>
         {hexInvalid ? (
           <div className="col-span-full -mt-1 text-[11px] leading-4 text-primary" id={hexErrorId}>
             {hexInputMeta.error}
@@ -1059,7 +1072,7 @@ function PinnedColorReadoutRow({
         <div className="min-w-0 flex-1">
           <input
             aria-label={'Rename saved pick ' + record.name}
-            className="focus-ring h-6 w-full rounded border border-transparent bg-transparent px-1 text-[11px] font-medium text-primary hover:border-border focus:border-accent focus:bg-input"
+            className="focus-ring h-6 w-full rounded border border-transparent bg-control-fill px-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
             maxLength={80}
             onBlur={commitName}
             onChange={(event) => setNameDraft(event.currentTarget.value)}
@@ -1757,7 +1770,7 @@ function SavedColorGrid({
   ), []);
   const moreItems: DropdownItem[] = [
     {
-      label: EXTRACTED_PALETTE_WORKFLOW_COPY.launch,
+      label: EXTRACTED_PALETTE_WORKFLOW_COPY.launch + '\u2026',
       disabled: !canExtract,
       disabledReason: canExtract ? undefined : 'Open an image to extract its colors',
       // The review is a dialog the menu's own close would pull focus out of; the workflow takes the
@@ -1775,7 +1788,7 @@ function SavedColorGrid({
     { label: copyCssTokensMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyCssTokensMeta.tooltip, onSelect: onCopyCssTokens },
     { label: sortMeta.label, disabled: !canSort, disabledReason: canSort ? undefined : sortMeta.tooltip, onSelect: onSort },
     { label: '-' },
-    { label: clearMeta.label, disabled: !canClear, disabledReason: canClear ? undefined : clearMeta.tooltip, opensDialog: true, onSelect: withRememberedDialogOpener(onClear) },
+    { label: canClear ? clearMeta.label + '\u2026' : clearMeta.label, disabled: !canClear, disabledReason: canClear ? undefined : clearMeta.tooltip, opensDialog: true, tone: 'danger', onSelect: withRememberedDialogOpener(onClear) },
   ];
 
   return (

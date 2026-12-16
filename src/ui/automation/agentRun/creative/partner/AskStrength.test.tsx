@@ -188,6 +188,18 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit less', context: view.inputContext });
   });
 
+  it('a straighten after a look keeps the slider, named for that look, and both chips', async () => {
+    const view = await drafted({ strength: { percent: 100, earlierLook: 'Brighter, +0.35 EV.' }, reply: { kind: 'draft', text: 'Straightened.', parts: [] } });
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props(view, { onInput })} />);
+    expect((await screen.findByRole('slider')).getAttribute('aria-label')).toBe('Strength: Brighter');
+    expect(within(bar()).getByRole('group', { name: 'Strength: Brighter' })).not.toBeNull();
+    const chips = within(screen.getByRole('group', { name: ASK_COPY.followUps }));
+    expect(chips.getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less']);
+    fireEvent.click(chips.getByRole('button', { name: 'A bit more' }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit more', context: view.inputContext });
+  });
+
   it('one primary Keep in view beside the canvas: the panel’s is a compact Keep on Ask’s reply row, the same action', async () => {
     const view = await drafted();
     const onKeep = vi.fn();

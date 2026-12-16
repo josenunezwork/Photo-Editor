@@ -41,6 +41,11 @@ export interface DropdownItem {
   humanOnly?: boolean;
   disabled?: boolean;
   disabledReason?: string;
+  /**
+   * `'danger'` draws a destructive row: danger-coloured label and a danger-tinted highlight. Omit it
+   * for every ordinary row, which renders exactly as before.
+   */
+  tone?: 'danger';
   /** Disabled only because the document is already as the command would leave it; see `EditorCommandSource`. */
   alreadySatisfied?: boolean;
   /** Marks a command that opens a dialog/input surface. Drives the palette's
@@ -81,6 +86,17 @@ const MENU_CONTENT_CLASS = 'z-50 max-h-[var(--radix-dropdown-menu-content-availa
 // making the explanation of why a command is unavailable the least legible thing
 // in the menu. The label and the chord dim; the explanation does not.
 const MENU_ITEM_CLASS = 'focus-ring group flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+// The same row with the danger hue. The label uses `--ai-error-raised`, the text-grade danger (4.71:1
+// on the dark raised menu, 6.2:1 on light; plain `--danger` is 3.4:1 on dark), over a
+// `--danger-surface` highlight that keeps 5.12:1 (dark) and 4.74:1 (light).
+const MENU_ITEM_DANGER_CLASS = MENU_ITEM_CLASS
+  .replace('text-secondary', 'text-[var(--ai-error-raised)]')
+  .replace('data-[highlighted]:bg-hover', 'data-[highlighted]:bg-danger-surface')
+  .replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-[var(--ai-error-raised)]');
+
+function dropdownItemClass(item: DropdownItem): string {
+  return item.tone === 'danger' ? MENU_ITEM_DANGER_CLASS : MENU_ITEM_CLASS;
+}
 
 /**
  * The leaf item's ARIA role. `aria-checked` is only meaningful on the two
@@ -162,7 +178,8 @@ function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownIt
           <DisabledReasonTip item={item}>
             <DropdownMenu.SubTrigger
               aria-label={disabledMeta.ariaLabel}
-              className={MENU_ITEM_CLASS}
+              className={dropdownItemClass(item)}
+              data-tone={item.tone}
               disabled={item.disabled}
             >
               <DropdownItemContent item={item} />
@@ -237,7 +254,8 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect }: O
     <DropdownMenu.Item
       aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}
       aria-label={dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason).ariaLabel}
-      className={MENU_ITEM_CLASS}
+      className={dropdownItemClass(item)}
+      data-tone={item.tone}
       disabled={item.disabled}
       onBlur={end}
       onFocus={schedule}

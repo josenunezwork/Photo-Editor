@@ -71,4 +71,22 @@ describe('toast state families', () => {
     view.rerender(<TooltipProvider><NotificationCenter active={[notice(3, 'info')]} history={[]} onClearHistory={vi.fn()} onDismiss={vi.fn()} /></TooltipProvider>);
     expect(card('info notice.').className).toContain('bg-panel');
   });
+
+  it('renders a toast action as a quiet borderless secondary button', () => {
+    render(
+      <TooltipProvider>
+        <NotificationCenter
+          active={[{ ...notice(1, 'success'), action: { label: 'Undo', run: vi.fn() } }]}
+          history={[]}
+          onClearHistory={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    const className = screen.getByRole('button', { name: 'Undo' }).className;
+    expect(className).not.toMatch(/\bborder\b|border-current|bg-black/);
+    for (const token of ['bg-control-fill', 'hover:bg-control-fill-hover', 'min-h-8', 'focus-ring', '[@media(pointer:coarse)]:min-h-11']) {
+      expect(className).toContain(token);
+    }
+  });
 });

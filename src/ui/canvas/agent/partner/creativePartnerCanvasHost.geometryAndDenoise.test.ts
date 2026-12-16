@@ -477,6 +477,107 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(again.session.client.getView().currentDraft!.graph.operations).toEqual(half);
   });
 
+  const conversing = async (pixels?: Uint8Array) => {
+    const h = createRealSessionHarness({ width: 400, height: 300, ...(pixels ? { pixels } : {}) });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    const view = () => h.session.client.getView();
+    const settled = () => vi.waitFor(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
+    const operation = (kind: string) => view().currentDraft!.graph.operations.find(item => item.kind === kind);
+    return { h, view, operation,
+      say: async (text: string) => {
+        expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext }).code).toBe('accepted');
+        await settled();
+      },
+      strength: async (percent: number) => {
+        expect(h.session.client.dispatch({ type: 'set-strength', percent, context: view().inputContext! }).code).toBe('accepted');
+        await settled();
+      } };
+  };
+  const exposure = (operation: unknown) => (operation as { exposureMilliEv: number }).exposureMilliEv;
+
+  it('reads "a bit less" and "a bit more" as the look of a mixed draft, and as the crop of a crop alone', async () => {
+    const ask = await conversing();
+    await ask.say('Crop to square and brighten it');
+    const square = ask.operation('crop'), asked = exposure(ask.operation('exposure'));
+    expect(square).toMatchObject({ leftPixels: 50, rightPixels: 50, topPixels: 0, bottomPixels: 0 });
+    await ask.say('a bit less');
+    const less = exposure(ask.operation('exposure'));
+    expect(less).toBeLessThan(asked); expect(less).toBeGreaterThan(0);
+    expect(ask.operation('crop')).toEqual(square);
+    await ask.say('a bit more');
+    expect(exposure(ask.operation('exposure'))).toBeGreaterThan(less);
+    expect(ask.operation('crop')).toEqual(square);
+
+    const cropOnly = await conversing();
+    await cropOnly.say('Crop to square');
+    await cropOnly.say('a bit more');
+    expect(cropOnly.operation('crop')).not.toMatchObject({ leftPixels: 50, rightPixels: 50, topPixels: 0, bottomPixels: 0 });
+  });
+
+  it('keeps the strength of an earlier look after a straighten, and scales that look alone', async () => {
+    const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+    await ask.say('brighten it');
+    const asked = exposure(ask.operation('exposure'));
+    await ask.say('straighten it');
+    const level = ask.operation('straighten');
+    expect(level).toBeDefined();
+    expect(ask.view().strength).toMatchObject({ percent: 100 });
+    await ask.strength(50);
+    expect(ask.view().strength).toMatchObject({ percent: 50 });
+    expect(exposure(ask.operation('exposure'))).toBe(asked / 2);
+    expect(ask.operation('straighten')).toEqual(level);
+    expect(ask.view().reply?.text).not.toMatch(/straighten/i);
+  });
+
+  it.each([['too much', -1], ['a bit less', -1], ['half that', -1], ['more', 1]] as const)(
+    'reads "%s" after a straighten as the straighten, never the look before it', async (words, way) => {
+      const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+      const angle = () => Math.abs((ask.operation('straighten') as { angleMillidegrees: number }).angleMillidegrees);
+      await ask.say('brighten it');
+      await ask.say('straighten it');
+      const look = ask.operation('exposure'), level = angle();
+      await ask.say(words);
+      expect(Math.sign(angle() - level)).toBe(way);
+      expect(ask.operation('exposure')).toEqual(look);
+      // Strength still looks back to the newest look.
+      expect(ask.view().strength).toMatchObject({ percent: 100 });
+    });
+
+  it('says which look the strength scales only while a later request has none', async () => {
+    const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+    await ask.say('brighten it');
+    expect(ask.view().strength).toEqual({ percent: 100 });
+    await ask.strength(50);
+    await ask.say('straighten it');
+    const bright = ask.operation('exposure'), turned = ask.operation('straighten');
+    expect(ask.view().strength).toEqual({ percent: 50, earlierLook: expect.stringMatching(/^Brighter/u) });
+    await ask.say('A bit more');
+    expect(ask.operation('straighten')).not.toEqual(turned);
+    expect(ask.operation('exposure')).toEqual(bright);
+    expect(ask.view().strength).toMatchObject({ percent: 50, earlierLook: expect.any(String) });
+    await ask.say('make it warmer');
+    expect(ask.view().strength).toEqual({ percent: 100 });
+
+    const mixed = await conversing();
+    await mixed.say('Crop to square and brighten it');
+    expect(mixed.view().strength).toEqual({ percent: 100 });
+  });
+
+  it('steps back over a straighten to the look at the strength it was given', async () => {
+    const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+    await ask.say('brighten it');
+    const asked = exposure(ask.operation('exposure'));
+    await ask.say('straighten it');
+    await ask.strength(50);
+    await ask.say('undo that');
+    expect(ask.operation('straighten')).toMatchObject({ angleMillidegrees: 0 });
+    expect(exposure(ask.operation('exposure'))).toBe(asked / 2);
+    expect(ask.view().strength).toEqual({ percent: 50 });
+    expect(ask.view().reply?.text).toBe('Undid the straightening.');
+    await ask.strength(100);
+    expect(exposure(ask.operation('exposure'))).toBe(asked);
+  });
+
   it('offers no strength for a straighten alone, which has no look to scale', async () => {
     const width = 400, height = 300;
     const h = createRealSessionHarness({ width, height, pixels: createTiltedHorizonPixels(width, height, 2) });
