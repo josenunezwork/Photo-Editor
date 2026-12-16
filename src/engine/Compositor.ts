@@ -53,6 +53,8 @@ import {
   type RegionRect,
 } from './compositeDirtyRegion';
 import { CompositorReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
+import { placedCopySize } from '@/lib/layer/placedCopySize';
+import { PlacedLayerCopies } from './placedLayerCopies';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
 import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
@@ -269,6 +271,12 @@ export class Compositor {
   private readonly flipProgram: Program;
   private readonly rotateProgram: Program;
   private readonly compositeProgram: Program;
+  private readonly placedCopies: PlacedLayerCopies;
+  /** What the pixels `drawLayer` last drew depend on beyond the layer's own texture. */
+  private placedSourceKey = '';
+  private earlierPlacedSampling = false;
+  /** Moves on a full invalidation only, so painting one layer does not remake the copies of the others. */
+  private placedGeneration = 0;
   private readonly applyMaskProgram: Program;
   private readonly maskPropertiesProgram: Program;
   private readonly processedMasks = new Map<string, { key: string; raw: Texture; result: Framebuffer }>();
@@ -470,6 +478,7 @@ export class Compositor {
         base, target, layerTexture, layer, document, layerIsDocument, clipBase,
       ) => this.drawTextureLayer(base, target, layerTexture, layer, document, layerIsDocument, clipBase),
       (source, destination) => this.copyTexture(source, destination));
+      this.placedCopies = new PlacedLayerCopies(this.gl, this.quad, this.formats);
     } finally {
       endDeferredLinks();
     }
@@ -1088,6 +1097,8 @@ export class Compositor {
           }
         : null,
     );
+    // An effect centred on the document draws a layer differently once the window moves.
+    child.placedCopies?.clear();
 
     const activeIds = new Set(preview.layers.map(layer => layer.id));
     for (const cachedId of [...this.askDraftLayerCache.keys()]) {
@@ -1301,6 +1312,7 @@ export class Compositor {
   private releaseBorrowedDocument(): void {
     this.ops.setDocumentCoordFrame(null);
     this.layerStyles?.invalidateAll();
+    this.placedCopies?.clear();
     for (const cached of this.processedMasks.values()) this.pool.release(cached.result);
     this.processedMasks.clear();
     this.resources.disposeAll();
@@ -1989,6 +2001,7 @@ export class Compositor {
       throw new Error('Composite targets were not initialized.');
     }
 
+    this.placedCopies?.startComposite();
     const roots = document.layers.filter((layer) => layer.parentId === null);
     if (!this.resources || this.renderLayerSequence !== Compositor.prototype.renderLayerSequence) {
       let read = this.accumulatorA;
@@ -2371,6 +2384,8 @@ export class Compositor {
       this.presentProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
       this.presentProgram.setUniform('uZoom', viewport.zoom);
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
+      const screenPixels = viewport.zoom * canvasSize.dpr;
+      this.presentProgram.setUniform('uFootprint', [texture.width / (document.width * screenPixels), texture.height / (document.height * screenPixels)]);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
       this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
       if (maskInspectActive && inspectMask && inverse) {
@@ -2506,11 +2521,13 @@ export class Compositor {
           this.processedMasks.delete(id);
         }
         this.layerStyles?.invalidateLayer(id);
+        this.placedCopies?.invalidateLayer(id);
       }
     }
     if (releaseAllTransient) {
       this.releaseAskDraftResources();
       this.layerStyles?.invalidateAll();
+      this.placedCopies?.clear();
       this.releaseStrokeStagingTextures();
       this.destroyCompositeTargets();
       this.cachedWidth = 0;
@@ -2579,6 +2596,7 @@ export class Compositor {
     this.destroyPrefixComposite();
     this.releaseAskDraftResources();
     this.layerStyles?.invalidateAll();
+    this.placedCopies?.clear();
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -2610,6 +2628,7 @@ export class Compositor {
   invalidate(): void {
     this.creativeCaptures?.revokeAll();
     this.contentGeneration += 1;
+    this.placedGeneration += 1;
     this.cachedRevision = -1;
     this.cachedDocumentId = null;
     this.cachedLayers = null;
@@ -2659,6 +2678,7 @@ export class Compositor {
     this.maskPropertiesProgram.destroy();
     this.readback.dispose();
     this.layerStyles.dispose();
+    this.placedCopies?.dispose();
     this.presentProgram.destroy();
     this.comparisonOverlayProgram.destroy();
     this.adjustmentMixProgram.destroy();
@@ -2750,6 +2770,7 @@ export class Compositor {
       this.maskMoved(layerId);
       this.ops.invalidateLayer(layerId);
       this.layerStyles?.invalidateLayer(layerId);
+      this.placedCopies?.invalidateLayer(layerId);
     }
     this.invalidate();
   }
@@ -2798,6 +2819,7 @@ export class Compositor {
     this.recoveryRegionRuns?.clear();
     this.ops.invalidateAll();
     this.layerStyles?.invalidateAll();
+    this.placedCopies?.clear();
 
     for (const resource of snapshot.resources) {
       this.sourceRevisions.set(resource.id, 1);
@@ -2910,6 +2932,7 @@ export class Compositor {
   invalidateLayerCache(layerId: string): void {
     this.ops.invalidateLayer(layerId);
     this.layerStyles?.invalidateLayer(layerId);
+    this.placedCopies?.invalidateLayer(layerId);
     this.invalidate();
   }
 
@@ -2925,6 +2948,7 @@ export class Compositor {
     this.recoveryRegionRuns?.delete(layerId);
     this.ops.invalidateLayer(layerId);
     this.layerStyles?.invalidateLayer(layerId);
+    this.placedCopies?.invalidateLayer(layerId);
     if (this.askDraftLayerCache?.has(layerId)) {
       this.askDraftRenderer?.resources.dispose(layerId);
       this.askDraftRenderer?.ops.invalidateLayer(layerId);
@@ -2984,6 +3008,7 @@ export class Compositor {
     const cached = this.processedMasks?.get(layerId);
     if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layerId); }
     this.layerStyles?.invalidateLayer(layerId);
+    this.placedCopies?.invalidateLayer(layerId);
     this.resources.setMask(layerId, undefined);
     this.invalidate();
   }
@@ -3469,13 +3494,14 @@ export class Compositor {
     for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB, this.prefixComposite])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
     const effectCacheBytes = this.ops.layerCacheRetainedBytes() + this.ops.prefixCacheRetainedBytes();
     const styleCacheBytes = this.layerStyles?.retainedBytes() ?? 0;
+    const placedCopyBytes = this.placedCopies?.retainedBytes() ?? 0;
     const draftCacheBytes = this.retainedAskDraftBytes();
     // Per-gesture staging is a main pixel allocation like any other: the
     // coverage buffer is drawable-sized, so omitting it under-reported the
     // renderer by tens of MiB for the whole life of a stroke.
     const stagingBytes = this.strokeStagingBytes();
-    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, styleCacheBytes, draftCacheBytes, stagingBytes,
-      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + styleCacheBytes + draftCacheBytes + stagingBytes });
+    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, styleCacheBytes, placedCopyBytes, draftCacheBytes, stagingBytes,
+      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + styleCacheBytes + placedCopyBytes + draftCacheBytes + stagingBytes });
   }
 
   /** Captures identity only; the opaque proof cannot read or mutate the texture. */
@@ -5385,6 +5411,20 @@ export class Compositor {
     return this.readTextureSrgb(composite.texture, document.width, document.height, false);
   }
 
+  /** The composite as it was drawn before 2026-12-16, for checking a document against pixels saved then. */
+  readEarlierCompositePixelsSrgb(document: Document): ReadbackPixels {
+    this.earlierPlacedSampling = true;
+    this.invalidate();
+    this.layerStyles?.invalidateAll();
+    try {
+      return this.readCompositePixelsSrgb(document);
+    } finally {
+      this.earlierPlacedSampling = false;
+      this.invalidate();
+      this.layerStyles?.invalidateAll();
+    }
+  }
+
   async readCompositePixelsSrgbAsync(document: Document, signal?: AbortSignal): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost()) {
       return null;
@@ -6454,19 +6494,24 @@ export class Compositor {
         ))
       : layerTexture;
 
+    const enabledEffects = variant === 'full' ? layer.effects.filter((effect) => effect.enabled) : [];
+    const styled = variant === 'full' && this.hasActiveStyles(layer);
+    const placedSize = placedCopySize(layer, effectedTexture.width, effectedTexture.height);
+    const effectsKey = enabledEffects.length === 0 || !(styled || placedSize)
+      ? ''
+      : JSON.stringify([
+          enabledEffects,
+          effectSelection?.cacheKey ?? '',
+          document.lutAssets
+            ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
+            : '',
+        ]);
+    if (!placedSize) this.placedCopies?.invalidateLayer(layer.id);
+    this.placedSourceKey = `${this.placedGeneration}|${sourceRevision}|${this.ops.isExactSpatialOps?.() ? 'exact' : 'fast'}|${effectsKey}`;
+
     if (variant === 'full') {
-      if (this.hasActiveStyles(layer)) {
+      if (styled) {
         const rawMask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
-        const enabledEffects = layer.effects.filter((effect) => effect.enabled);
-        const effectsKey = enabledEffects.length === 0
-          ? ''
-          : JSON.stringify([
-              enabledEffects,
-              effectSelection?.cacheKey ?? '',
-              document.lutAssets
-                ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
-                : '',
-            ]);
         return this.layerStyles.render(base, target, layer, effectedTexture, document, clipBase, {
           sourceRevision,
           maskTexture: rawMask,
@@ -6498,6 +6543,30 @@ export class Compositor {
     clipBase: Texture | null,
   ): boolean {
     const mask = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
+    const size = layerIsDocument || this.earlierPlacedSampling || !this.placedCopies ? null : placedCopySize(layer, layerTexture.width, layerTexture.height);
+    if (!size) return this.drawLayerPixels(base, target, layerTexture, mask, layer, document, layerIsDocument, clipBase);
+    const maskKey = mask ? `${mask.storageMutationGeneration}|${this.resources.getMaskGeneration(layer.id)}|${this.processedMasks.get(layer.id)?.key ?? ''}` : '';
+    // Replays scissor in document space, but the copy is made and reused in the layer's own.
+    const copy = this.withScissorDisabled(() => this.placedCopies.acquire(
+      layer.id, `${layerTexture.storageMutationGeneration}|${this.placedSourceKey}|${maskKey}`, layerTexture, mask, size,
+    ));
+    try {
+      return this.drawLayerPixels(base, target, copy.texture, null, layer, document, false, clipBase);
+    } finally {
+      copy.release();
+    }
+  }
+
+  private drawLayerPixels(
+    base: Framebuffer,
+    target: Framebuffer,
+    layerTexture: Texture,
+    mask: Texture | null,
+    layer: Layer,
+    document: Document,
+    layerIsDocument: boolean,
+    clipBase: Texture | null,
+  ): boolean {
     const mode = getBlendModeDefinition(layer.blendMode === 'pass-through' ? 'normal' : layer.blendMode);
     target.bind();
     this.compositeProgram.use();

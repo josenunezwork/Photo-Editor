@@ -6,8 +6,7 @@ import { Texture } from './texture';
 
 /** Rows drawn per pass are chosen so the intermediate strip stays within this. */
 const STRIP_BYTES = 8 * 1024 * 1024;
-const WEIGHT_TEXTURE_WIDTH = 4096;
-const HEADER = 4;
+const WEIGHT_TEXTURE_WIDTH = 1024;
 
 const VERTEX = `#version 300 es
 layout(location=0) in vec2 a_position;
@@ -36,30 +35,30 @@ uniform int u_has_mask;
 uniform int u_stride;
 uniform int u_limit;
 out vec4 outColor;
-float weightAt(int index) { return texelFetch(u_weights, ivec2(index % ${WEIGHT_TEXTURE_WIDTH}, index / ${WEIGHT_TEXTURE_WIDTH}), 0).r; }
+vec4 weightsAt(int index) { return texelFetch(u_weights, ivec2(index % ${WEIGHT_TEXTURE_WIDTH}, index / ${WEIGHT_TEXTURE_WIDTH}), 0); }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   int target = u_first == 1 ? p.y + u_row : p.x;
   int base = target * u_stride;
-  int start = int(weightAt(base));
-  int count = int(weightAt(base + 1));
-  int coreStart = int(weightAt(base + 2));
-  int coreEnd = int(weightAt(base + 3));
+  ivec4 range = ivec4(weightsAt(base));
+  int start = range.x, count = range.y, coreStart = range.z, coreEnd = range.w;
+  vec4 weights = vec4(0.0);
   vec4 sum = vec4(0.0);
   vec4 low = vec4(1e30), high = vec4(-1e30);
   vec3 lowColour = vec3(1e30), highColour = vec3(-1e30);
   for (int k = 0; k < count; k++) {
     int i = start + k;
+    if ((k & 3) == 0) weights = weightsAt(base + 1 + (k >> 2));
     ivec2 q = u_input_origin + (u_first == 1 ? ivec2(p.x, i) : ivec2(i, p.y - u_row));
     vec4 v = texelFetch(u_input, q, 0);
     vec3 colour = v.rgb;
     if (u_coverage == 1) {
       if (u_first == 1) {
-        if (u_has_mask == 1) v.a *= texelFetch(u_mask, q, 0).r;
+        if (u_has_mask == 1) v.a *= texelFetch(u_mask, q * textureSize(u_mask, 0) / textureSize(u_input, 0), 0).r;
         v.rgb *= v.a;
       } else if (v.a > 0.0) colour = v.rgb / v.a;
     }
-    sum += v * weightAt(base + ${HEADER} + k);
+    sum += v * weights[k & 3];
     if (u_limit == 1 && i >= coreStart && i < coreEnd) {
       low = min(low, v);
       high = max(high, v);
@@ -84,7 +83,7 @@ void main() {
 
 export interface SeparableResampleInput {
   readonly source: Texture;
-  /** Multiplied into the coverage, so the result needs no mask of its own. Same size as `source`. */
+  /** Multiplied into the coverage, so the result needs no mask of its own. */
   readonly mask?: Texture | null;
   /** True for a photo layer, whose alpha says how much each colour counts. False for a mask. */
   readonly coverage: boolean;
@@ -98,22 +97,18 @@ interface WeightTexture { readonly texture: Texture; readonly stride: number }
 
 /**
  * Resizes a texture as the export does (Lanczos, limited ringing) in two passes over short strips, so the memory
- * beyond the result stays fixed. Draws with scissor, blend and dither off; the caller restores the state it needs.
+ * beyond the result stays fixed. Leaves scissor, blend and dither as they were, and the viewport
+ * and framebuffer for the caller to set.
  */
 export class SeparableResampler {
   private readonly program: Program;
-  private readonly framebuffer: WebGLFramebuffer;
+  private readonly framebuffers: readonly WebGLFramebuffer[];
+  private readonly pairs = new Map<string, WebGLUniformLocation | null>();
   private readonly weightCache = new Map<string, WeightTexture>();
 
   constructor(private readonly gl: WebGL2RenderingContext, private readonly quad: FullscreenQuad, private readonly float: boolean) {
     this.program = new Program(gl, VERTEX, FRAGMENT, 'separable-resample');
-    const framebuffer = gl.createFramebuffer();
-    if (!framebuffer) { this.program.destroy(); throw new Error('Resample framebuffer is unavailable.'); }
-    this.framebuffer = framebuffer;
-  }
-
-  isUsable(): boolean {
-    return !this.gl.isContextLost() && this.gl.isProgram(this.program.handle) && this.gl.isFramebuffer(this.framebuffer);
+    this.framebuffers = [gl.createFramebuffer(), gl.createFramebuffer()];
   }
 
   private weights(source: number, target: number): WeightTexture {
@@ -122,15 +117,15 @@ export class SeparableResampler {
     if (cached) return cached;
     const gl = this.gl;
     const axis = resampleWeights(source, target);
-    const stride = HEADER + axis.reduce((most, entry) => Math.max(most, entry.values.length), 0);
+    const stride = 1 + Math.ceil(axis.reduce((most, entry) => Math.max(most, entry.values.length), 0) / 4);
     const height = Math.ceil(stride * target / WEIGHT_TEXTURE_WIDTH);
-    const data = new Float32Array(WEIGHT_TEXTURE_WIDTH * height);
+    const data = new Float32Array(WEIGHT_TEXTURE_WIDTH * height * 4);
     axis.forEach((entry, i) => {
-      data.set([entry.start, entry.values.length, entry.coreStart, entry.coreEnd], i * stride);
-      data.set(entry.values, i * stride + HEADER);
+      data.set([entry.start, entry.values.length, entry.coreStart, entry.coreEnd], i * stride * 4);
+      data.set(entry.values, (i * stride + 1) * 4);
     });
     const texture = new Texture(gl, {
-      width: WEIGHT_TEXTURE_WIDTH, height, internalFormat: gl.R32F, format: gl.RED, type: gl.FLOAT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
+      width: WEIGHT_TEXTURE_WIDTH, height, internalFormat: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
     });
     texture.uploadPixels(data);
     if (this.weightCache.size >= 8) {
@@ -143,9 +138,9 @@ export class SeparableResampler {
     return entry;
   }
 
-  private attach(texture: Texture): void {
+  private attach(framebuffer: WebGLFramebuffer, texture: Texture): void {
     const gl = this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Resample target is incomplete.');
   }
@@ -167,14 +162,18 @@ export class SeparableResampler {
     const { program } = this;
     const sampler = (value: number) => ({ kind: 'sampler2D' as const, value });
     const int = (value: number) => ({ kind: 'int' as const, value });
+    const pair = (name: string, x: number, y: number) => {
+      if (!this.pairs.has(name)) this.pairs.set(name, gl.getUniformLocation(program.handle, name));
+      gl.uniform2i(this.pairs.get(name)!, x, y);
+    };
+    const [stripBuffer, targetBuffer] = this.framebuffers as [WebGLFramebuffer, WebGLFramebuffer];
     const pass = (first: boolean, input: Texture, output: Texture, row: number, count: number) => {
-      this.attach(output);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, first ? stripBuffer : targetBuffer);
       gl.viewport(0, first ? 0 : row, output.width, count);
       input.bind(0);
       (first && mask ? mask : input).bind(1);
       source.bind(2);
       (first ? vertical : horizontal).texture.bind(3);
-      const pair = (name: string, x: number, y: number) => { gl.uniform2i(gl.getUniformLocation(program.handle, name), x, y); };
       pair('u_input_origin', first ? window.x : 0, first ? window.y : 0);
       pair('u_source_origin', window.x, window.y);
       pair('u_source_size', window.width, window.height);
@@ -186,10 +185,13 @@ export class SeparableResampler {
       program.setUniform('u_limit', int((first ? window.height > target.height : window.width > target.width) ? 1 : 0));
       this.quad.drawFullscreen(program);
     };
+    const switches = [gl.SCISSOR_TEST, gl.BLEND, gl.DITHER].filter(name => gl.isEnabled(name));
     try {
       gl.disable(gl.SCISSOR_TEST);
       gl.disable(gl.BLEND);
       gl.disable(gl.DITHER);
+      this.attach(stripBuffer, strip);
+      this.attach(targetBuffer, target);
       program.use();
       program.setUniform('u_input', sampler(0));
       program.setUniform('u_mask', sampler(1));
@@ -202,21 +204,24 @@ export class SeparableResampler {
         pass(false, strip, target, row, count);
       }
     } finally {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+      for (const framebuffer of this.framebuffers) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+      }
       for (let unit = 1; unit < 4; unit += 1) {
         gl.activeTexture(gl.TEXTURE0 + unit);
         gl.bindTexture(gl.TEXTURE_2D, null);
       }
       gl.activeTexture(gl.TEXTURE0);
       strip.destroy();
+      for (const name of switches) gl.enable(name);
     }
   }
 
   destroy(): void {
     for (const { texture } of this.weightCache.values()) texture.destroy();
     this.weightCache.clear();
-    this.gl.deleteFramebuffer(this.framebuffer);
+    for (const framebuffer of this.framebuffers) this.gl.deleteFramebuffer(framebuffer);
     this.program.destroy();
   }
 }

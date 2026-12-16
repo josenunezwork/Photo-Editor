@@ -93,7 +93,7 @@ async function setup(handleSource = false, storeOriginal = false, pauseAfterFirs
     openPhotoHistory: () => open ? background ?? { document: useEditorStore.getState().document!, history: useEditorStore.getState().history } : null,
     onProjectChanged, cloudBackupEnabled: () => false });
   let background: { document: typeof before; history: typeof initial.history } | null = null;
-  return { ...s, before, ports, captureSnapshot, readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, onProjectChanged,
+  return { ...s, before, ports, renderer, captureSnapshot, readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, onProjectChanged,
     setTransient: () => { transient = true; },
     setActive: (v: boolean) => { active = v; }, setOpen: (v: boolean) => { open = v; },
     setEditorConflict: (error: ProjectMethodEditorConflictError) => { editorConflict = error; },
@@ -1136,6 +1136,16 @@ it.each(['hidden RGB', 'visible RGB', 'alpha'] as const)('checks a reopened tran
   expect(useEditorStore.getState().history.undoStack).toHaveLength(allowed ? 1 : 0);
   if (allowed) expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
   expect((await loadProject(s.project.id))!.documents[0]).toEqual(s.project.documents[0]);
+});
+
+it.each([true, false])('keeps on a photo saved before small layers were averaged only if its earlier drawing matches (%s)', async matches => {
+  const s = await setup();
+  const source = s.sources[0]!, size = { width: source.width, height: source.height };
+  const changed = source.rgba.slice();
+  changed[changed.findIndex((alpha, i) => i % 4 === 3 && alpha > 0) - 3]! ^= 1;
+  s.readCompositePixelsSrgb.mockReturnValueOnce({ ...size, data: changed });
+  Object.assign(s.renderer, { readEarlierCompositePixelsSrgb: () => ({ ...size, data: matches ? source.rgba.slice() : changed }) });
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual([matches ? 'kept' : 'not-kept']);
 });
 
 it('stages a handle-backed project photo without changing it and restores its exact handle after Keep/Undo', async () => {

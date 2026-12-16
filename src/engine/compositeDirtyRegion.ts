@@ -1,5 +1,6 @@
 import { applyHomography, homographyFromRect } from '@/lib/homography';
 import { quadCorners } from '@/lib/layer/layerQuad';
+import { placedCopySize } from '@/lib/layer/placedCopySize';
 import type { Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { buildLayerSequence } from '@/model/LayerClipping';
@@ -366,12 +367,16 @@ export function planIncrementalComposite(
 
     // + 1 source texel of LINEAR-filter bleed; CLAMP_TO_EDGE folds influence
     // beyond the source bounds onto edge texels, which stay inside the clamp.
-    const expand = pad + 1;
+    // A layer drawn smaller than its pixels spreads each one over the averaging filter: three pixels of its copy,
+    // and one more where that copy is read between pixels.
+    const copy = placedCopySize(layer, source.w, source.h);
+    const expandX = pad + 1 + (copy && copy.width < source.w ? Math.ceil(4 * source.w / copy.width) : 0);
+    const expandY = pad + 1 + (copy && copy.height < source.h ? Math.ceil(4 * source.h / copy.height) : 0);
     const expanded: Aabb = {
-      x0: Math.max(0, rect.x0 - expand),
-      y0: Math.max(0, rect.y0 - expand),
-      x1: Math.min(source.w, rect.x1 + expand),
-      y1: Math.min(source.h, rect.y1 + expand),
+      x0: Math.max(0, rect.x0 - expandX),
+      y0: Math.max(0, rect.y0 - expandY),
+      x1: Math.min(source.w, rect.x1 + expandX),
+      y1: Math.min(source.h, rect.y1 + expandY),
     };
     const mapped = mapSourceRectToDocAabb(layer, expanded);
 
