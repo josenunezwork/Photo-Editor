@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fc50fab9a982ba951184a2152382a4ae648da4e9",
-  "editorRevision": "fc50fab9a982ba951184a2152382a4ae648da4e9",
+  "qualifiedBase": "cd8367340637a548cc8a0b226d306012666d96fb",
+  "editorRevision": "cd8367340637a548cc8a0b226d306012666d96fb",
   "files": [
     {
       "path": "index.html",
@@ -14571,8 +14571,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
-      "sha256": "bd98e3a087e2dbf06702cc22b090898ee5d80ff6e8501deee0c0a13a5f47c0e1",
-      "bytes": 35350
+      "sha256": "a7bffbec50c2491ae0df866070f04ef2216aeac11af049e0617c911d01ca0e43",
+      "bytes": 45485
     },
     {
       "path": "src/ui/canvas/hooks/useNotificationLifetimes.ts",
@@ -14898,6 +14898,21 @@
       "path": "src/ui/canvas/pixelOps/localSegmentationRemoveBackground.ts",
       "sha256": "01e970d4c11ab9ef6d705851d0a594b0d23f0a7e128444d2d40c29cc3361b355",
       "bytes": 2924
+    },
+    {
+      "path": "src/ui/canvas/pixelOps/multiLayerMerge.worker.ts",
+      "sha256": "5bae3fc5685e1a99bac0cf5a2ef4f3f3dae77020ca7eb1d180fa21353d6148ab",
+      "bytes": 6417
+    },
+    {
+      "path": "src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts",
+      "sha256": "37f2f3933d62bd218d7f89e88b0f593f2deba1140e21213b9e5d0a9a9562dffc",
+      "bytes": 11640
+    },
+    {
+      "path": "src/ui/canvas/pixelOps/multiLayerMergeWorkerProtocol.ts",
+      "sha256": "6f0854a10fc65ad4bbebddb5e63b5e9e2addda12ebfc7dcdff7e3de84abee5a4",
+      "bytes": 2806
     },
     {
       "path": "src/ui/canvas/pixelOps/pickerSample.ts",
