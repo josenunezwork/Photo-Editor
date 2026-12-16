@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "148d8180fb59ce2f155553b0b091a89f76863054",
-  "editorRevision": "148d8180fb59ce2f155553b0b091a89f76863054",
+  "qualifiedBase": "13c5ddb47e587c7798d9f5ba08bd0ef96ca61128",
+  "editorRevision": "13c5ddb47e587c7798d9f5ba08bd0ef96ca61128",
   "files": [
     {
       "path": "index.html",
@@ -731,8 +731,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "3bf6a2a7853265f525189008c7aa9fc9b9188d2356c4caa2cf431f3f0031555a",
-      "bytes": 16424
+      "sha256": "b92552d0802705255d6556c5b66b557fc754cebe101316a077e1675e5a9bbc6e",
+      "bytes": 16420
     },
     {
       "path": "scripts/check-ui-contract.ts",
@@ -17271,8 +17271,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "916f1f31cf43a9e6d169eb53b4c0d058619196354dadadee66be685848b0b4fa",
-      "bytes": 18541
+      "sha256": "b4f5719e41fbf65f73943b35b30bd91599218119aacd973e0a98a6ebcb56d98d",
+      "bytes": 18639
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
