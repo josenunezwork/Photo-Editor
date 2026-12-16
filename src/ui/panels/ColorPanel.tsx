@@ -236,6 +236,13 @@ function ColorPanelBody() {
   };
 
   const supportsEyeDropper = eyeDropperSupported();
+  // One tooltip at a time in the value row: the HEX field's focus hint steps aside while a hover or
+  // focus tooltip is open on Pick / Paste / Copy, and returns when that one closes. The hint text
+  // stays available to assistive tech through `hexHintId` either way.
+  const [hexTipWanted, setHexTipWanted] = useState(false);
+  const [actionTipOpen, setActionTipOpen] = useState(null as string | null);
+  const hexHintId = 'color-panel-active-hex-hint';
+  const actionTipHandler = (id: string) => (open: boolean) => setActionTipOpen((current) => (open ? id : current === id ? null : current));
   const pickHexLabel = 'Pick ' + activeColorTarget + ' color from screen';
 
   const pickActiveColorFromScreen = async () => {
@@ -677,9 +684,14 @@ function ColorPanelBody() {
         )}
       >
         <label className="text-muted" htmlFor="color-panel-active-hex">{hexInputMeta.label}</label>
-        <Tooltip content={hexInputMeta.tooltip} side="bottom">
+        <Tooltip
+          content={<span className="block max-w-[216px] whitespace-normal break-words">{hexInputMeta.tooltip}</span>}
+          onOpenChange={setHexTipWanted}
+          open={hexTipWanted && actionTipOpen === null}
+          side="bottom"
+        >
           <input
-            aria-describedby={hexInvalid ? hexErrorId : undefined}
+            aria-describedby={hexInvalid ? hexHintId + ' ' + hexErrorId : hexHintId}
             aria-invalid={hexInvalid || undefined}
             aria-label={hexInputMeta.ariaLabel}
             className={clsx(
@@ -715,22 +727,23 @@ function ColorPanelBody() {
           />
         </Tooltip>
         {supportsEyeDropper ? (
-          <Tooltip content={pickHexLabel} side="bottom">
+          <Tooltip content={pickHexLabel} onOpenChange={actionTipHandler('pick')} side="bottom">
             <IconButton label={pickHexLabel} onClick={() => void pickActiveColorFromScreen()} size="sm">
               <Pipette aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
         ) : null}
-        <Tooltip content={pasteHexLabel} side="bottom">
+        <Tooltip content={pasteHexLabel} onOpenChange={actionTipHandler('paste')} side="bottom">
           <IconButton label={pasteHexLabel} onClick={() => void pasteActiveHex()} size="sm">
             <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
           </IconButton>
         </Tooltip>
-        <Tooltip content={copyHexLabel} side="bottom">
+        <Tooltip content={copyHexLabel} onOpenChange={actionTipHandler('copy')} side="bottom">
           <IconButton label={copyHexLabel} onClick={() => void copyActiveHex()} size="sm">
             <Clipboard aria-hidden="true" className="h-3.5 w-3.5" />
           </IconButton>
         </Tooltip>
+        <span className="sr-only" id={hexHintId}>{hexInputMeta.tooltip}</span>
         {hexInvalid ? (
           <div className="col-span-full -mt-1 text-[11px] leading-4 text-primary" id={hexErrorId}>
             {hexInputMeta.error}

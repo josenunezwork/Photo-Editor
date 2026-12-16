@@ -2,7 +2,7 @@
 //
 // Enter on an icon action that disables itself (Save active color once saved, Clear
 // recent once empty) used to replace the focused button and drop focus to the page.
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -76,4 +76,34 @@ it('keeps focus on Clear recent after it clears and turns unavailable', async ()
   expect(clear.getAttribute('aria-disabled')).toBe('true');
   expect(document.activeElement).toBe(clear);
   expect(document.activeElement).not.toBe(document.body);
+});
+
+function visibleTooltips(): string[] {
+  return Array.from(document.querySelectorAll('[data-gimpshop-tooltip="true"]')).map((node) => node.textContent ?? '');
+}
+
+it('keeps the HEX hint as an accessible description while its tooltip is hidden', () => {
+  renderPanel();
+  const hex = screen.getByRole('textbox', { name: /HEX color/u });
+  const hintId = hex.getAttribute('aria-describedby')?.split(' ')[0] ?? '';
+  expect(document.getElementById(hintId)?.textContent).toMatch(/#RGB or #RRGGBB/u);
+  expect(visibleTooltips()).toHaveLength(0);
+});
+
+it('shows one tooltip at a time when HEX is focused and the pointer is over an action', async () => {
+  const user = userEvent.setup();
+  Object.defineProperty(window, 'EyeDropper', { configurable: true, value: class {} });
+  renderPanel();
+  const hex = screen.getByRole('textbox', { name: /HEX color/u });
+
+  await act(async () => { hex.focus(); });
+  expect(visibleTooltips().filter((text) => /#RGB or #RRGGBB/u.test(text))).toHaveLength(1);
+
+  await user.hover(screen.getByRole('button', { name: /Pick foreground color from screen/u }));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+  const shown = visibleTooltips();
+  expect(shown).toHaveLength(1);
+  expect(shown[0]).toMatch(/Pick foreground color from screen/u);
+
+  delete (window as unknown as { EyeDropper?: unknown }).EyeDropper;
 });
