@@ -300,8 +300,12 @@ let wasmUnloadedLatch = false;
 /** Connects the lazy `healWasm` runtime without statically importing it into the editor boot chunk (ADR 0011). */
 export function registerHealWasmRuntime(runtime: HealWasmRuntime | null): void {
   wasmRuntime = runtime;
-  wasmUnloadedLatch = false;
-  if (runtime === null) wasmChunkPromise = null;
+  // Only unregistering resets the session latch: a runtime that registers after dab 1 already ran JS must not
+  // switch the session to WASM bytes mid-stroke (ADR 0011 rule 2).
+  if (runtime === null) {
+    wasmUnloadedLatch = false;
+    wasmChunkPromise = null;
+  }
 }
 
 /** Preloads the lazy `healWasm` chunk and compiles `heal.wasm` before the first interactive heal dab. */

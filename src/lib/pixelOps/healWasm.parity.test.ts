@@ -284,6 +284,18 @@ describe('heal.wasm loader and session determinism', () => {
     expect(sameBytes(first, second)).toBe(true);
   });
 
+  it('a first dab before the runtime registers keeps the whole session on JS after it registers', async () => {
+    registerHealWasmRuntime(null);
+    const { source, destination, mask } = syntheticPair(217, 217, 'opaque', 2571, 'disc');
+    const first = healRegion(source, destination, mask, 217, 217, { linearLight: true, multigrid: true });
+    expect(await preloadHealWasm()).toBe(true);
+    // The lazy chunk registers itself when it loads; simulate that registration after dab 1 latched to JS.
+    registerHealWasmRuntime({ healMembraneLinearWasm });
+    const second = healRegion(source, destination, mask, 217, 217, { linearLight: true, multigrid: true });
+    expect(healWasmCallCount()).toBe(0);
+    expect(sameBytes(first, second)).toBe(true);
+  });
+
   it('unregistered runtime latches to JS on first call without crashing', () => {
     registerHealWasmRuntime(null);
     const { source, destination, mask } = syntheticPair(25, 25, 'opaque', 19, 'disc');
