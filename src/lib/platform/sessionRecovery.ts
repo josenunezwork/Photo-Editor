@@ -51,6 +51,7 @@ import {
 import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
+  MissingRecoveryResourceError,
   blitRgbaTiles,
   extractRgbaTiles,
   tilesForRect,
@@ -337,13 +338,9 @@ export interface TiledRecoverySaveResult {
 // ── 2. Storage ownership ─────────────────────────────────────────
 
 const MAX_LEGACY_RECOVERY_RECORD_BYTES = 256 * 1024 * 1024;
-/**
- * Recovery records retained across the session. Coupled to `MAX_DOCUMENT_TABS`: a tab with no
- * record gets no crash checkpoint and reports "Not protected", so this must never sit below the tab
- * cap. Origin storage headroom (`navigator.storage.estimate()`) bounds total stored bytes.
- * See the note on `MAX_DOCUMENT_TABS`; `documentTabs.capCoupling.test.ts` pins it.
- */
-export const MAX_RECOVERY_SESSION_RECORDS = 24;
+// No limit on how many checkpoints are stored. Every crash, other window and unanswered recovery notice leaves some
+// behind, and only a person may delete those, so a count would end up refusing the newest work. Free storage is the limit.
+const RECOVERY_COLLECTED_RETRIES = 4;
 export const MAX_RECOVERY_METADATA_BYTES = 4 * 1024 * 1024;
 const MAX_BINARY_METADATA_BYTES = 256 * 1024 * 1024;
 const EAGER_SNAPSHOT_DECODE_MAX_RAW_BYTES = 16 * 1024 * 1024;
@@ -654,24 +651,7 @@ export async function saveRecoverySession(archive: Uint8Array, meta: SessionReco
   const record: LegacyStoredSession = tabId === KEY ? { ...meta, archive } : { ...meta, archive, tabId };
 
   try {
-    await enqueueRecoveryMutation(async () => {
-      const [legacyValues, tiledValues] = await Promise.all([
-        loadLegacySessionsUnsafe(),
-        tileStore.loadDocuments<unknown>(),
-      ]);
-      const records = legacyValues.filter(isLegacyStoredSession);
-      const tiledRecords = tiledValues.filter((candidate) => {
-        const session = tiledSessionFromRecord(candidate);
-        return session && session.tabId !== tabId;
-      });
-      const otherCount = records.filter((candidate) => (candidate.tabId ?? KEY) !== tabId).length;
-
-      if (otherCount + tiledRecords.length + 1 > MAX_RECOVERY_SESSION_RECORDS) {
-        return;
-      }
-
-      await runStore('readwrite', (store) => store.put(record, tabId));
-    });
+    await enqueueRecoveryMutation(() => runStore('readwrite', (store) => store.put(record, tabId)));
   } catch {
     /* recovery is best-effort; never surface storage errors to the editing flow */
   }
@@ -691,7 +671,13 @@ export async function saveRecoverySession(archive: Uint8Array, meta: SessionReco
 export async function saveTiledRecoverySession(
   options: SaveTiledRecoverySessionOptions,
 ): Promise<TiledRecoverySaveResult> {
-  const result = await runTiledRecoverySave(options);
+  let result = await runTiledRecoverySave(options);
+  // Another window saving at the same moment can clean up pixels stored here before this checkpoint names them. The
+  // next autosave comes only with the next edit, so store them again now.
+  for (let attempt = 0; result === 'resources-collected' && attempt < RECOVERY_COLLECTED_RETRIES; attempt++) {
+    result = await runTiledRecoverySave(options);
+  }
+  if (result === 'resources-collected') result = emptySaveResult('failed');
   reportAutosaveOutcome(options.tabId, result.status, options.document.name, result.requiredBytes);
   return result;
 }
@@ -741,7 +727,7 @@ async function runTiledRecoverySave({
   projectLink,
   tabId,
   viewport,
-}: SaveTiledRecoverySessionOptions): Promise<TiledRecoverySaveResult> {
+}: SaveTiledRecoverySessionOptions): Promise<TiledRecoverySaveResult | 'resources-collected'> {
   const startedAt = nowMilliseconds();
   if (!idbAvailable()) {
     return { ...emptySaveResult('unavailable'), elapsedMs: elapsedMilliseconds(startedAt) };
@@ -852,7 +838,7 @@ async function runTiledRecoverySave({
       };
       const initialEstimatedBytes = estimateTiledSessionBytes(initialSession);
 
-      if (!Number.isFinite(initialEstimatedBytes) || !(await sessionCountFitsLimit(tabId, tileDocumentId))) {
+      if (!Number.isFinite(initialEstimatedBytes)) {
         return { ...emptySaveResult('limit'), estimatedBytes: initialEstimatedBytes, elapsedMs: elapsedMilliseconds(startedAt) };
       }
 
@@ -1012,6 +998,7 @@ async function runTiledRecoverySave({
       };
     });
   } catch (error) {
+    if (error instanceof MissingRecoveryResourceError) return 'resources-collected';
     // Storage exhaustion is the one failure a user can act on, so it must not
     // collapse into the generic code alongside genuinely unknown faults.
     const quota = isQuotaExceededError(error);
@@ -3045,20 +3032,6 @@ function tileReferenceBytes(
   const bytesPerPixel = options.singleChannel || options.sparseProcedural ? 1 : 4;
   const bytes = pixels * bytesPerPixel;
   return Number.isSafeInteger(bytes) ? bytes : Number.POSITIVE_INFINITY;
-}
-
-async function sessionCountFitsLimit(tabId: string, tileDocumentId: string): Promise<boolean> {
-  const [tiledRecords, legacyValues] = await Promise.all([
-    tileStore.loadDocuments<unknown>(),
-    loadLegacySessionsUnsafe(),
-  ]);
-  const otherTiled = tiledRecords.filter((record) => record.documentId !== tileDocumentId && tiledSessionFromRecord(record));
-  const otherLegacy = legacyValues.filter((value) => (
-    isLegacyStoredSession(value) && (value.tabId ?? KEY) !== tabId
-  )) as LegacyStoredSession[];
-  const recordCount = otherTiled.length + otherLegacy.length + 1;
-
-  return recordCount <= MAX_RECOVERY_SESSION_RECORDS;
 }
 
 function tiledSessionFromRecord(record: TileDocumentRecord<unknown>): StoredTiledSession | null {

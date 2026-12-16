@@ -553,6 +553,15 @@ function casResourceKey(contentHash: string): string {
   return `${CAS_RESOURCE_PREFIX}${contentHash}`;
 }
 
+/** A resource the checkpoint names was gone when it was committed: another window's cleanup ran between the two. */
+export class MissingRecoveryResourceError extends Error {
+  override readonly name = 'MissingRecoveryResourceError';
+
+  constructor(hash: string) {
+    super(`Cannot commit checkpoint with missing pixel resource "${hash}".`);
+  }
+}
+
 const inFlightResourcesByDb = new Map<string, Map<string, number>>();
 
 function inFlightMapForDatabase(databaseName: string): Map<string, number> {
@@ -1579,7 +1588,7 @@ export class IndexedDbTileStore {
         completedReads += 1;
         if (completedReads !== expectedReads) return;
         try {
-          if (missingHashes.length > 0) throw new Error(`Cannot commit checkpoint with missing pixel resource "${missingHashes[0]}".`);
+          if (missingHashes.length > 0) throw new MissingRecoveryResourceError(missingHashes[0]!);
           documents.put(
             {
               ...record,

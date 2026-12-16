@@ -529,8 +529,8 @@ class LocalSegmentationFirstUseBoundary extends Component<LocalSegmentationFirst
       >
         <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. No image pixels were read or changed. Try again when this device has a connection; after a successful first use, its local assets remain available offline.</p>
         <div className={DIALOG_FOOTER_CLASS}>
-          <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={this.props.onDismiss} type="button">Use Manual Selection</button>
-          <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover" onClick={this.props.onRetry} type="button">Try Again</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={this.props.onDismiss} type="button">Use Manual Selection</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={this.props.onRetry} type="button">Try Again</button>
         </div>
       </Dialog>
     );
@@ -1285,6 +1285,8 @@ export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
 const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
 const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
+/** Quiet borderless action for notices and the inline text bar: control fill on hover, no hairline. */
+const QUIET_ACTION_CLASS = 'focus-ring pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
 const LAYER_PICKER_CONTENT_CLASS ='z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] w-56 overflow-y-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/50 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
 const LAYER_PICKER_ITEM_CLASS = 'focus-ring flex w-full cursor-default select-none items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 
@@ -10565,7 +10567,7 @@ export function CanvasView() {
       {showPerfHud && perfHudUnavailable ? (
         <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
           <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Performance diagnostics are unavailable offline.</span>
-          <button className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover [@media(pointer:coarse)]:h-11" onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+          <button className={QUIET_ACTION_CLASS} onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
         </div>
       ) : null}
       {transientDocumentPreviewState ? (
@@ -10604,7 +10606,7 @@ export function CanvasView() {
         pixelProvenanceInspectorUnavailable ? (
           <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
             <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Pixel provenance is unavailable offline until it has been opened once. Your document remains open.</span>
-            <button className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover [@media(pointer:coarse)]:h-11" onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
+            <button className={QUIET_ACTION_CLASS} onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
           </div>
         ) : PixelProvenanceInspector ? (
           <PixelProvenanceInspector
@@ -10638,7 +10640,7 @@ export function CanvasView() {
             <button
               aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
               aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
-              className="focus-ring pointer-events-auto h-8 rounded shrink-0 border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+              className="focus-ring pointer-events-auto h-8 rounded shrink-0 bg-control-fill px-2.5 text-[11px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11"
               onClick={cancellableBusyWork.cancel}
               type="button"
             >
@@ -10675,9 +10677,9 @@ export function CanvasView() {
           ) : null}
           <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
           <button
-            className={'focus-ring pointer-events-auto h-8 shrink-0 rounded border px-3 [@media(pointer:coarse)]:h-11 ' + (enginePanel.reload === 'primary'
-              ? 'border-action-border bg-action ring-1 ring-inset ring-action-border font-semibold text-white hover:bg-action-hover'
-              : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')}
+            className={enginePanel.reload === 'primary'
+              ? 'focus-ring pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded border border-action-border bg-action px-3 text-[11px] font-semibold text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
+              : QUIET_ACTION_CLASS}
             onClick={() => window.location.reload()}
             type="button"
           >
@@ -10888,18 +10890,18 @@ export function CanvasView() {
               />
             </Suspense>
           </InlineTextInput>
-          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded border border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
+          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded bg-panel px-2 py-1 shadow-xl shadow-black/40 ring-1 ring-accent-muted" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
             <span className="text-[10px] text-muted">{inlineTextEditorKeyHint}</span>
             <span className="flex gap-1">
               <button
-                className="focus-ring h-6 rounded border border-border bg-input px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+                className={QUIET_ACTION_CLASS}
                 onClick={cancelInlineTextEdit}
                 type="button"
               >
                 Cancel
               </button>
               <button
-                className="focus-ring h-6 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2 text-[10px] font-medium text-white hover:bg-action-hover [@media(pointer:coarse)]:h-11"
+                className="focus-ring inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[11px] font-medium text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={commitInlineTextEdit}
                 type="button"
               >
@@ -11161,7 +11163,7 @@ export function CanvasView() {
       {archiveImportResult && archiveImportResult.added === 0 ? (
         <Dialog
           description="No documents could be added. The empty Local project was preserved so you can inspect its metadata or recover the source files."
-          descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
+          descriptionClassName="rounded bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary"
           onOpenChange={(open) => {
             if (!open) {
               setArchiveImportResult(null);
@@ -11171,9 +11173,9 @@ export function CanvasView() {
           role="alertdialog"
           title="Import Added No Documents"
         >
-          <ul className="mt-3 max-h-48 space-y-1.5 overflow-y-auto rounded border border-border bg-panel p-2" aria-label="Skipped documents">
+          <ul className="mt-3 max-h-48 space-y-1.5 overflow-y-auto rounded bg-control-fill p-2" aria-label="Skipped documents">
             {archiveImportResult.skipped.map((item, index) => (
-              <li className="rounded bg-input px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>
+              <li className="rounded bg-panel px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>
                 <p className="truncate font-medium text-primary">{item.title}</p>
                 <p className="mt-0.5 text-secondary">{item.reason}</p>
               </li>
