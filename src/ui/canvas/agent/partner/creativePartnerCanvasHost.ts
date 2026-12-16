@@ -29,7 +29,7 @@ import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '
 import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
-import { graphWithKeptLooksV1, settleKeptLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
+import { graphBeforeKeptLooksV1, graphWithKeptLooksV1, settleKeptLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -1688,6 +1688,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
     targetForSubjectBackgroundRegion: region => subjectRecolors.has(region.acceptanceId) ? 'subject' : [...subjectBackgroundRegions].find(([, binding]) =>
       binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
+    withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
     isSubjectBackgroundFeatureless: () => subjectBackground?.isBackgroundFeatureless() ?? false,
     // CP02's displayed preview, read only: it mints no frame, review or Keep authority.
     progressiveDisplay: progressiveChannel,

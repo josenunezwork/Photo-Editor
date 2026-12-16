@@ -66,7 +66,14 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
   const keep = async (step) => {
     const before = await page.look();
     if (!before.bar) return;
-    if (!before.keepReady) { if (!/nothing to keep/iu.test(before.status)) await fail('draft cannot be kept', asked, `Keep is off; the bar says "${before.status}"`); return; }
+    if (!before.keepReady) {
+      if (!/nothing to keep/iu.test(before.status)) { await fail('draft cannot be kept', asked, `Keep is off; the bar says "${before.status}"`); return; }
+      // "Nothing to keep" is only true of a draft that looks like the photo.
+      const shown = await page.shootDraft(), photo = states[before.depth];
+      const d = shown !== null && photo ? await page.compare(shown, photo.id) : null;
+      if (d && !keptAsDrafted(d)) await fail('draft cannot be kept', asked, `Keep says nothing changed; the draft is ${d.size ?? `${d.mean.toFixed(1)}/255 on average`} from the photo`);
+      return;
+    }
     const draft = await page.shootDraft(), racing = /at (\d+)$/u.exec(step);
     const opacity = racing ? await page.keepWhile(Number(racing[1])) : undefined;
     if (!racing && !(await page.press(/^Keep/u))) { await fail('draft cannot be kept', asked, 'Keep could not be pressed'); return; }

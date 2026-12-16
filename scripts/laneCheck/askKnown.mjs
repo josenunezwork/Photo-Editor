@@ -22,7 +22,13 @@ export const KNOWN = [
   // Ask took no more requests after the photo was edited during Keep.
   'plain: cinematic > crop to 4:5 > Keep while opacity at 30 > brighten it',
   'tilted: straighten it > brighten it > Strength 0 > Keep',
-  // Older faults, still on main on 2026-12-16: the kept photo is not the draft; the look is applied twice.
+  // 2026-12-16: the kept photo is not the draft; the look is applied twice.
   'plain: crop tighter > a bit more > Keep > reduce noise > make it cooler > Keep',
   'transparent: add a soft floor shadow > sharpen it > Keep > crop to square > sharpen it > Keep',
+  // 2026-12-16: the opposite of a look kept with a crop showed a draft that Keep called no change.
+  'plain: brighten it and crop to square > Keep > darken it > Keep',
+  'plain: make it warmer and crop to square > Keep > make it cooler > Keep',
+  // Going back from a stronger kept look took the kept look off as well.
+  'plain: sharpen it > crop to square > Keep > sharpen it > undo that > Keep',
+  'plain: brighten it > crop to square > Keep > brighten it > Strength 0 > Keep',
 ];

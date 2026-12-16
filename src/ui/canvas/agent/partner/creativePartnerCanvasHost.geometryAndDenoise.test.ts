@@ -13,6 +13,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
 import { replayAskPhotoRequests } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import {
   createCreativePartnerCanvasSessionV1,
   type CreativePartnerCanvasDependenciesV1,
@@ -1432,6 +1433,33 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(looks()).toEqual([once]);
     useEditorStore.getState().redo();
     expect(looks()).toEqual(twice);
+  });
+
+  it.each([
+    { kept: ['make it warmer', 'crop to square'], opposite: 'make it cooler' }, { kept: ['make it warmer', 'reduce noise'], opposite: 'make it cooler' },
+    { kept: ['make it cooler', 'crop to square'], opposite: 'make it warmer' },
+  ])('lets $opposite be kept after $kept, though it takes the kept look to nothing', async ({ kept, opposite }) => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    for (const text of kept) await ask.say(text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    await ask.say(opposite);
+    expect(ask.view().actions.keep.enabled).toBe(true);
+    expect(ask.view().currentDraft!.graph.operations.every(askOperationChangesNothing)).toBe(false);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+  });
+
+  it.each(['undo that', 'Strength 0'])('goes back to the kept look, not below it, with "%s" after asking for it again', async back => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    for (const text of ['sharpen it', 'crop to square']) await ask.say(text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!.layers.flatMap(layer => layer.effects)[0]!.params;
+    await ask.say('sharpen it');
+    if (back === 'undo that') {
+      ask.h.session.client.dispatch({ type: 'submit', text: back, context: ask.view().inputContext });
+    } else ask.h.session.client.dispatch({ type: 'set-strength', percent: 0, context: ask.view().inputContext! });
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', reply: { text: 'Back to what you kept.' } }));
+    expect(ask.h.shownPreview()!.layers.flatMap(layer => layer.effects).map(effect => effect.params)).toEqual([kept]);
+    expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'invalid-input' });
   });
 
   it('changes only the look that is asked for again, and leaves the one kept beside it alone', async () => {

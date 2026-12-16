@@ -91,6 +91,11 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly getOrigin?: (text: string, graph: CreativeAssignmentGraphV1) => CreativeAssignmentAttemptV1['origin'];
   readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
   readonly isSubjectBackgroundFeatureless?: () => boolean;
+  /**
+   * `graph` with the looks a Keep left inside the photo that `like` changes, at the values they were kept with. Those
+   * looks are in no graph until they are asked for again, so going back from there means going back to them.
+   */
+  readonly withKeptLooks?: (graph: CreativeAssignmentGraphV1, like: CreativeAssignmentGraphV1) => CreativeAssignmentGraphV1;
   readonly getSubjectBackgroundCapability?: () => SubjectBackgroundCapabilityV1 | undefined;
   /** Local prepared request only. Opens the exact host sharing review and sends nothing. */
   readonly onSharingNeeded?: (request: CreativeAssignmentStageRequestV1) => void;
@@ -223,6 +228,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
    * only where the photo is admitted afresh (reconcile, an undone Keep); a Discard leaves the Keep in place.
    */
   let keptInSession = false;
+  const withKeptLooks = options.withKeptLooks ?? ((graph: CreativeAssignmentGraphV1) => graph);
   const keptBeneath = () => keptInSession || hasKeptEdits(baselineGraph);
   let sourceAdmissionFresh = source !== null;
   let pendingDemonstration: CreativeAssignmentDemonstrationV1 | null = null;
@@ -326,7 +332,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }) : null,
       lastStep: unkept ? snapshot(unkept) : null,
       firstStep: first ? snapshot(first) : null,
-      baselineGraph,
+      baselineGraph: baselineGraph && state.graph ? withKeptLooks(baselineGraph, state.graph) : baselineGraph,
       triedDirections: Object.freeze([...triedDirections]),
       earlierKeep: last ? null : earlierKeep(),
     });
@@ -365,7 +371,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const { graph, ...lifecycle } = internal;
     const program = graph === undefined ? state.program : graph && readCreativeAssignmentProgramV1(graph);
     state = refreshAssignmentLifecycleV1({
-      ...state, ...lifecycle, program, keptGraph: baselineGraph,
+      ...state, ...lifecycle, program, keptGraph: baselineGraph && state.view.currentDraft ? withKeptLooks(baselineGraph, state.view.currentDraft.graph) : baselineGraph,
       view: Object.freeze({ ...state.view, ...('refusal' in view || view.currentDraft === null ? { retainedDraftAfterRefusal: undefined } : {}), ...view, viewRevision: state.view.viewRevision + 1 }),
     });
   }
@@ -833,6 +839,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         let reply = state.view.reply;
         let scopedUndo = false;
         const settledGraph = settled.graph;
+        const beforeGraph = withKeptLooks(startGraph, settledGraph);
         const selections = new Map<string, SelectionContext>();
         for (const operation of settledGraph.operations) {
           if (operation.scope.kind !== 'whole-photo') continue;
@@ -858,37 +865,37 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           } else if (attempt.origin === 'local' && isCreativeAssignmentExplorationRequestV1(input.text)) {
             const dir = ownExecutable[0]?.wording ?? input.text;
             if (!triedDirections.includes(dir)) triedDirections.push(dir);
-            const base = baselineGraph ?? startGraph;
+            const base = baselineGraph ? withKeptLooks(baselineGraph, settledGraph) : beforeGraph;
             const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
-            steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: dir }, stepProgram));
+            steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: dir }, stepProgram));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             reply = describeCreativeAssignmentDraftReplyV1({ text: dir, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
           } else if (attempt.origin === 'local' && readDraftScopeFollowUpV1(input.text, 'local') !== null) {
-            const base = baselineGraph ?? { ...startGraph, operations: [], regions: [], protection: null };
+            const base = withKeptLooks(baselineGraph ?? { ...startGraph, operations: [], regions: [], protection: null }, settledGraph);
             const priorText = unkeptStep()?.text ?? input.text;
             const wordings = Object.freeze([priorText]);
-            steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
+            steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             reply = describeCreativeAssignmentDraftReplyV1({ text: priorText, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
           } else {
-            if (creativeAssignmentFieldChangesV1(startGraph, settledGraph).length > 0) {
+            if (creativeAssignmentFieldChangesV1(beforeGraph, settledGraph).length > 0) {
               const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
               // "A bit less" corrects the request before it; "less" after it still means less of that quality.
               // A comparative ("warmer") inherits the last change only when it moved the same controls; after
               // "make it pop" then "and warmer", "more" means more warmth, not more pop.
               const lastFields = talk.lastChange ? creativeAssignmentFieldChangesV1(talk.lastChange.before, talk.lastChange.after) : [];
-              const steersLastChange = creativeAssignmentFieldChangesV1(startGraph, settledGraph).every((change) => lastFields.some((prior) =>
+              const steersLastChange = creativeAssignmentFieldChangesV1(beforeGraph, settledGraph).every((change) => lastFields.some((prior) =>
                 prior.kind === change.kind && prior.field === change.field && sameAssignmentScope(prior.scope, change.scope)));
               const followed = talk.lastChange !== null && (creativeAssignmentContextualFollowUpV1(input.text, request) !== null
                 || (talk.lastStep !== null && readComparativeSteeringV1(input.text) !== null && steersLastChange));
-              const basis = followed ? talk.lastChange! : Object.freeze({ before: startGraph, after: settledGraph, wordings });
-              steps.push(mapDraftStep({ basis, before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
+              const basis = followed ? talk.lastChange! : Object.freeze({ before: beforeGraph, after: settledGraph, wordings });
+              steps.push(mapDraftStep({ basis, before: beforeGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
               if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
             }
             // MAGIC1 L2 item 2: a partly understood request names what it skipped.
             const skipped = ownClauses.filter((clause) => clause.support !== 'executable').map((clause) => clause.wording);
             reply = describeCreativeAssignmentDraftReplyV1({
-              text: input.text, before: startGraph, after: settledGraph, skipped,
+              text: input.text, before: beforeGraph, after: settledGraph, skipped,
               ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
               requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion,
               backgroundAlreadySoft: options.isSubjectBackgroundFeatureless?.() === true,
@@ -920,7 +927,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           reply = describeCreativeAssignmentKeptUndoneReplyV1();
         }
         // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
-        if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath() });
+        if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, withKeptLooks(baselineGraph, settledGraph)) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath() });
         return reply;
       };
       const candidates: RetainedCandidate[] = [];

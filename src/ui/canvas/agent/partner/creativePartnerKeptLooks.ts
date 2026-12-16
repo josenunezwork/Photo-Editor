@@ -1,4 +1,5 @@
 import type { Document } from '@/model/Document';
+import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
@@ -19,6 +20,8 @@ export interface CreativePartnerKeptLookV1 {
 }
 
 const CARRIED = new Set<string>(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(kind => kind !== 'color-fill' && kind !== 'recolor'));
+const hasAmount = (operation: CreativeAssignmentOperationV1) => CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]
+  .some(field => ((operation as unknown as Readonly<Record<string, number>>)[field] ?? 0) !== 0);
 const longEdge = (document: Document) => Math.max(document.width, document.height);
 const effectIdsOf = (document: Document) => new Set(document.layers.flatMap(layer => layer.effects.map(effect => effect.id)));
 
@@ -96,6 +99,24 @@ export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: re
     taken.add(look.operation.kind);
     shown.unshift({ ...look.operation, scope: scope() });
   }
+  return withOperations(graph, shown);
+}
+
+/** `graph` with the kept looks that `like` changes and it does not hold yet, as they were kept and where `like` has them. */
+export function graphBeforeKeptLooksV1(graph: CreativeAssignmentGraphV1, like: CreativeAssignmentGraphV1,
+  looks: readonly CreativePartnerKeptLookV1[]): CreativeAssignmentGraphV1 {
+  const held = new Set(graph.operations.map(operation => operation.instanceId));
+  const missing = like.operations.flatMap(operation => {
+    const look = held.has(operation.instanceId) ? undefined : looks.find(value => value.operation.instanceId === operation.instanceId);
+    return look ? [{ ...look.operation, scope: { ...operation.scope } }] : [];
+  });
+  const areas = like.regions.filter(region => !graph.regions.some(value => value.regionId === region.regionId)
+    && missing.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId));
+  return withOperations(areas.length ? { ...graph, regions: [...graph.regions, ...areas] } : graph, missing);
+}
+
+/** Adds operations in the order a graph lists them; in one kept in the order asked, the kept looks came first. */
+function withOperations(graph: CreativeAssignmentGraphV1, shown: readonly CreativeAssignmentOperationV1[]): CreativeAssignmentGraphV1 {
   if (!shown.length) return graph;
   if (graph.operationOrder === 'request') return { ...graph, operations: [...shown, ...graph.operations] };
   const rank = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'whole-photo' ? -1
@@ -107,14 +128,14 @@ export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: re
 
 /**
  * Takes the kept looks the request left alone back out: they stay in the photo as they are. Null when the request took
- * one away altogether, which a graph cannot say.
+ * one away altogether, which a graph cannot say, or down to nothing, which Keep would read as no change.
  */
 export function settleKeptLooksV1<T extends Readonly<{ graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1; submittedClauseIds: readonly string[] }>>(
   result: T, before: CreativeAssignmentGraphV1, shown: CreativeAssignmentGraphV1): T | null {
   const held = new Set(before.operations.map(operation => operation.instanceId));
   const lent = shown.operations.filter(operation => !held.has(operation.instanceId));
   if (!lent.length) return result;
-  if (lent.some(look => !result.graph.operations.some(operation => operation.instanceId === look.instanceId))) return null;
+  if (lent.some(look => !result.graph.operations.some(operation => operation.instanceId === look.instanceId && hasAmount(operation)))) return null;
   const asked = new Set(result.brief.clauses.filter(clause => result.submittedClauseIds.includes(clause.clauseId)).map(clause => clause.operation?.kind));
   const untouched = new Set(lent.filter(look => !asked.has(look.kind)
     && JSON.stringify(result.graph.operations.find(operation => operation.instanceId === look.instanceId)) === JSON.stringify(look)).map(look => look.instanceId));
