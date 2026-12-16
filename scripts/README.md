@@ -353,6 +353,9 @@ the code and photo under `.tmp/laneCheck/`, so a second run only computes the br
 Generated scenes have a known outline, colours and shadow, so they are judged by what is true. Real photos have no true
 answer, so there the base stands in for it: a fault both sides share is not reported.
 
+Ask's fill is drawn from each commit's own compiled settings. When a commit's outline, fill or shader takes something this
+check does not know, it stops with exit 2 and names it, rather than judge a picture the app never shows.
+
 The photo list is a file outside git, because names can name a shop: `~/.gimpshop-tools/photo-check/photos.json`, or
 `--photos`. Each entry is one photo by exact path, relative to `tests/fixtures/photos` of the main checkout or starting
 with `~/`; no folder is listed. Without the file only generated scenes are checked.

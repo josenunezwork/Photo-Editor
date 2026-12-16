@@ -6,7 +6,7 @@ import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { LIN, change, drawScene, loadPhoto, saveJpeg, shrink, toSrgb } from './photoScenes.mjs';
-import { hash, judge, keepGap, measure, resultKey } from './photoMeasure.mjs';
+import { hash, judge, keepGap, measure, resultKey, unknownInputs } from './photoMeasure.mjs';
 
 const setup = JSON.parse(process.env.PHOTO_CHECK_SETUP), { sides, work, checkerKey, fresh } = setup;
 globalThis.fetch = async () => { throw new Error('A photo check never uses the network.'); };
@@ -91,11 +91,17 @@ async function runProduct(side, im, unit, cases) {
 }
 
 let page = null;
-async function shader(side, w, h, photo, mask, colour) {
+/** A commit whose fill takes something this checker does not know would be judged on a picture the app never shows. */
+class Unknown extends Error {}
+function refuseUnknown(side, inputs) {
+  const unknown = unknownInputs(inputs); if (unknown) throw new Unknown(`${sides[side].label}: ${unknown}`);
+}
+async function shader(side, w, h, photo, mask, colour, found = {}) {
   if (!page) { const browser = await chromium.connect(setup.browser); page = await browser.newPage(); }
   if (!code[`${side} shader`]) { await page.addScriptTag({ content: `${fs.readFileSync(sides[side].file.shader, 'utf8')};window.side_${side}=__shader` }); code[`${side} shader`] = true; }
   const base64 = d => Buffer.from(d.buffer, d.byteOffset, d.length).toString('base64');
-  return new Uint8Array(Buffer.from(await page.evaluate(a => window[`side_${a[0]}`].draw(...a.slice(1)), [side, w, h, base64(photo), base64(mask), colour]), 'base64'));
+  const { out, settings, uniforms } = await page.evaluate(a => window[`side_${a[0]}`].draw(...a.slice(1)), [side, w, h, base64(photo), base64(mask), colour, found]);
+  refuseUnknown(side, { settings, uniforms }); return new Uint8Array(Buffer.from(out, 'base64'));
 }
 /** Ask's outline and fill. Above 3 MP Ask previews on a smaller copy and Keep redraws at full size, so both are drawn. */
 async function runAsk(side, im, unit, cases) {
@@ -109,11 +115,12 @@ async function runAsk(side, im, unit, cases) {
   const preparation = B.createSubjectBackgroundPreparation({ read: () => source, capture: () => im.d.slice(), ...(large ? { capturePreview: () => ({ width: small.w, height: small.h, data: small.d.slice() }) } : {}),
     cutout: (held, pixels, stop) => B.computeSubjectCutout({ ...held, rgba: pixels, documentId: 'photo' }, stop, undefined, {}) });
   const draft = await preparation.getReplacementBackgroundDraft(signal), keep = await preparation.getReplacementBackground(signal), answers = [];
+  const { width: _w, height: _h, alpha: _a, ...found } = draft ?? {}; refuseUnknown(side, { outline: Object.keys(found) });
   const why = preparation.replacementNeedsSubjectConfirmation() ? 'asks the person to confirm the product' : preparation.getStatus();
   for (const one of cases) {
     if (!keep) { answers.push({ state: 'held', why, w: 0, h: 0, ...(draft ? { refusedAtKeep: why } : {}) }); continue; }
-    const colour = rgb(one.colour), out = await shader(side, im.w, im.h, im.d, keep, colour), mask = keep.map(v => 255 - v), answer = { state: 'done', why: '', w: im.w, h: im.h };
-    if (large && draft) { const preview = await shader(side, draft.width, draft.height, small.d, draft.alpha, colour), wide = new Uint8Array(im.w * im.h * 4).fill(255); for (let i = 0; i < im.w * im.h; i++) wide.set(out.subarray(i * 3, i * 3 + 3), i * 4);
+    const colour = rgb(one.colour), out = await shader(side, im.w, im.h, im.d, keep, colour, found), mask = keep.map(v => 255 - v), answer = { state: 'done', why: '', w: im.w, h: im.h };
+    if (large && draft) { const preview = await shader(side, draft.width, draft.height, small.d, draft.alpha, colour, found), wide = new Uint8Array(im.w * im.h * 4).fill(255); for (let i = 0; i < im.w * im.h; i++) wide.set(out.subarray(i * 3, i * 3 + 3), i * 4);
       const low = shrink({ w: im.w, h: im.h, d: wide }, 1500).d, kept = new Uint8Array(draft.width * draft.height * 3); for (let i = 0; i < draft.width * draft.height; i++) kept.set(low.subarray(i * 4, i * 4 + 3), i * 3);
       answer.keepGap = keepGap(preview, kept, draft.width, draft.height, draft.alpha.reduce((n, v) => n + (v < 128), 0)); }
     answers.push({ ...answer, out: pack(out), mask: pack(mask) });
@@ -142,7 +149,7 @@ async function run(unit) {
     const files = unit.cases.map(one => stored(resultKey(checkerKey, sides[side].key[unit.part], photoKey, one.id))), missing = unit.cases.filter((_, i) => fresh || !fs.existsSync(files[i]));
     let made = [];
     if (missing.length) try { made = await (unit.part === 'product' ? runProduct : runAsk)(side, im, unit, missing); }
-    catch (error) { made = missing.map(() => ({ state: 'failed', why: String(error?.message ?? error).split('\n')[0].slice(0, 160), w: 0, h: 0 })); }
+    catch (error) { if (error instanceof Unknown) throw error; made = missing.map(() => ({ state: 'failed', why: String(error?.message ?? error).split('\n')[0].slice(0, 160), w: 0, h: 0 })); }
     results[side] = unit.cases.map((one, i) => { const k = missing.indexOf(one); if (k < 0) return v8.deserialize(fs.readFileSync(files[i])); if (made[k].state !== 'failed') store(files[i], made[k]); return made[k]; });
   }
   return unit.cases.map((one, i) => {
@@ -159,6 +166,6 @@ async function run(unit) {
 process.on('message', async job => {
   if (job.end) process.exit(0);
   try { process.send({ done: job.learn ? (await learn(job.learn), []) : await run(job.unit) }); }
-  catch (error) { process.send({ failed: String(error?.stack ?? error).slice(0, 600) }); }
+  catch (error) { process.send(error instanceof Unknown ? { stop: error.message } : { failed: String(error?.stack ?? error).slice(0, 600) }); }
 });
 process.send({ ready: true });

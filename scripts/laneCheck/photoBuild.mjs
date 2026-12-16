@@ -48,28 +48,35 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { compileCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { issueSubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
-/** The fill node Ask's own compiler writes, so a setting added there reaches the shader here. */
-function fillNode([r, g, b]: number[]) {
+/** The fill node Ask's own compiler writes, so a setting added there reaches the shader here. "found" is what the outline found besides its mask. */
+function fillNode([r, g, b]: number[], found: any) {
   const digest = 'a'.repeat(64), size = { width: 9, height: 5 };
   const document = createDocument({ id: 'photo', name: 'p', ...size, layers: [createRasterLayer({ id: 'base', name: 'b', ...size })], activeLayerId: 'base' });
   const region: any = { regionId: 'area', acceptanceId: 'a', referenceBranchId: 'r', referenceFrameId: 'f', ...size, mapping: 'identity-v1', maskGeneration: 1,
     maskDigest: 'a8:9x5:45:0:0', provenance: 'local-match', polarity: 'edit-inside', source: { documentId: 'photo', revision: 1, replacementEpoch: 1, historyEpoch: 1,
       resourceGeneration: 1, rendererGeneration: 1, ...size, sourceDigest: digest, sourceDigestAlgorithm: 'sha256-native-source-v1', sourceTier: 'S0' } };
-  const capability = issueSubjectBackgroundCapabilityV1({ sessionId: 's', assignmentId: 'a', intentRevision: 1, workEpoch: 1, attemptId: 't', source: region.source, parentBranchId: null, origin: 'local' }, [region])!;
+  const capability = issueSubjectBackgroundCapabilityV1({ sessionId: 's', assignmentId: 'a', intentRevision: 1, workEpoch: 1, attemptId: 't', source: region.source, parentBranchId: null, origin: 'local' }, [region], () => found.floorShadow ?? null)!;
   const graph: any = { version: 'creative-assignment-graph-v1', sourceDigest: digest, regions: [region], protection: null, operations: [{ instanceId: 'fill',
     scope: { kind: 'region', regionId: 'area' }, kind: 'color-fill', opacityPermille: 1000, redByte: r, greenByte: g, blueByte: b, transparentPermille: 0 }] };
   const ownedIds: any = { strategy: 'masked-adjustment-v1', protectionLayerId: null, baseLayerId: 'base', adjustmentLayerId: null, globalEffects: [],
     regionAdjustments: [{ regionId: 'area', layerId: 'bg', effects: [{ instanceId: 'fill', effectId: 'e' }] }] };
   const made: any = compileCreativeAssignmentGraphV1({ sourceDocument: document, anchorDocument: document, graph, ownedIds, regions: [region], attemptOrigin: 'local', subjectBackgroundCapability: capability } as any);
   if (made.code !== 'compiled') throw new Error('Ask refused the colour fill: ' + made.reason);
-  return made.document.layers[1].effects[0];
+  const node = made.document.layers[1].effects[0];
+  for (const part of Object.values(found)) for (const [name, value] of Object.entries(part ?? {})) if (JSON.stringify(node.params[name]) !== JSON.stringify(value)) throw new Error('The outline found ' + name + ', and the compiled fill does not carry it');
+  return node;
 }
 const LIN = Float32Array.from({ length: 256 }, (_, c) => { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
 const SRGB = Uint8Array.from({ length: 4097 }, (_, i) => { const v = i / 4096; return Math.round(255 * (v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055)); });
 const bytes = (text: string) => (Uint8Array as any).fromBase64(text) as Uint8Array;
 let engine: any = null;
-/** Draws one fill the way the compositor does: the op on the linear photo, then mixed by the mask. Opaque photos only. */
-export function draw(w: number, h: number, photo64: string, mask64: string, colour: number[]): string {
+const flip = (from: any, w: number, h: number, step: number) => { const to = new from.constructor(from.length), row = w * step; for (let y = 0; y < h; y++) to.set(from.subarray(y * row, (y + 1) * row), (h - 1 - y) * row); return to; };
+/**
+ * Draws one fill the way the compositor does: the op on the linear photo, then mixed by the mask. Opaque photos only.
+ * Textures hold the bottom row first, as in the app, because a fill can look up its place in the document. Also answers
+ * which settings the fill had and which uniforms its programs read, for the checker to refuse what it does not know.
+ */
+export function draw(w: number, h: number, photo64: string, mask64: string, colour: number[], found: any): { out: string; settings: string[]; uniforms: string[] } {
   if (!engine) {
     const gl = document.createElement('canvas').getContext('webgl2', { premultipliedAlpha: false })!;
     if (!gl?.getExtension('EXT_color_buffer_float')) throw new Error('WebGL2 with float targets is unavailable');
@@ -79,17 +86,21 @@ export function draw(w: number, h: number, photo64: string, mask64: string, colo
   const { gl, formats, ops } = engine, photo = bytes(photo64), mask = bytes(mask64), linear = new Float32Array(w * h * 4);
   for (let i = 0; i < linear.length; i += 4) { for (let c = 0; c < 3; c++) linear[i + c] = LIN[photo[i + c]!]!; linear[i + 3] = 1; }
   const source = new Texture(gl, { width: w, height: h, ...formats }), cover = new Texture(gl, { width: w, height: h, internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, filter: gl.NEAREST } as any);
-  source.uploadPixels(linear, gl.RGBA, gl.FLOAT);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); cover.uploadPixels(mask); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-  const result = ops.applyEffects(source, [fillNode(colour)], w, h, null, cover), filled = new Float32Array(w * h * 4);
-  result.framebuffer.bind(); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, filled);
+  source.uploadPixels(flip(linear, w, h, 4), gl.RGBA, gl.FLOAT);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); cover.uploadPixels(flip(mask, w, h, 1)); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  const node = fillNode(colour, found), used = new Set<WebGLProgram>(), uniforms = new Set<string>(), use = gl.useProgram;
+  gl.useProgram = (program: WebGLProgram) => { if (program) used.add(program); use.call(gl, program); };
+  let result: any; try { result = ops.applyEffects(source, [node], w, h, null, cover); } finally { delete gl.useProgram; }
+  for (const program of used) for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) uniforms.add(gl.getActiveUniform(program, i).name.replace(/\\[0\\]$/, ''));
+  let filled: any = new Float32Array(w * h * 4);
+  result.framebuffer.bind(); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, filled); filled = flip(filled, w, h, 4);
   ops.release(result); source.destroy?.(); cover.destroy?.();
   if (gl.getError()) throw new Error('WebGL reported an error');
   const out = new Uint8Array(w * h * 3);
   for (let i = 0; i < w * h; i++) { const m = mask[i]! / 255; for (let c = 0; c < 3; c++) {
     const v = m === 0 ? linear[i * 4 + c]! : m === 1 ? filled[i * 4 + c]! : linear[i * 4 + c]! * (1 - m) + filled[i * 4 + c]! * m;
     out[i * 3 + c] = SRGB[Math.round(Math.max(0, Math.min(1, v)) * 4096)]!; } }
-  return (out as any).toBase64();
+  return { out: (out as any).toBase64(), settings: Object.keys(node.params), uniforms: [...uniforms] };
 }`,
 };
 

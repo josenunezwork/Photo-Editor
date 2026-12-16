@@ -14,6 +14,7 @@ export interface PhotoSide { readonly state: 'done' | 'held' | 'failed'; readonl
 export const MARGINS: Readonly<Record<'lostPct' | 'lostPx' | 'leftPct' | 'edge' | 'patch' | 'streakPct' | 'centre' | 'keepPct', number>>;
 export function hash(...parts: (string | Uint8Array)[]): string;
 export function resultKey(checkerKey: string, codeKey: string, photoKey: string, caseId: string): string;
+export function unknownInputs(inputs: Partial<Record<'outline' | 'settings' | 'uniforms', readonly string[]>>): string | null;
 export function keepGap(preview: Uint8Array, kept: Uint8Array, w: number, h: number, product: number): number;
 export function measure(input: {
   readonly src: Uint8Array; readonly w: number; readonly h: number; readonly truth?: PhotoTruth;

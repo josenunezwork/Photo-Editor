@@ -59,14 +59,14 @@ function plan(photos) {
 
 /** Runs jobs on a few processes. A job that kills its process or takes over five minutes counts against the side it was running. */
 async function pool(jobs, setup, onDone) {
-  let next = 0; const size = Math.min(Math.max(1, Number(args.jobs) || 1), jobs.length, os.availableParallelism());
-  await Promise.all(Array.from({ length: size }, async () => { while (next < jobs.length) await new Promise((finished, broke) => {
+  let next = 0; const children = new Set(), size = Math.min(Math.max(1, Number(args.jobs) || 1), jobs.length, os.availableParallelism());
+  try { await Promise.all(Array.from({ length: size }, async () => { while (next < jobs.length) await new Promise((finished, broke) => {
     const child = fork(path.join(import.meta.dirname, 'photoWorker.mjs'), [], { serialization: 'advanced', execArgv: ['--max-old-space-size=4096'], env: { ...process.env, GIMPSHOP_OBJECT_MODEL_THREADS: '2', PHOTO_CHECK_SETUP: JSON.stringify(setup), ...(fs.existsSync(setup.models) ? { GIMPSHOP_MODEL_CACHE: setup.models } : {}) } });
-    let job = null, side = 'base', timer, ready = false;
+    children.add(child); let job = null, side = 'base', timer, ready = false;
     const give = () => { job = jobs[next++] ?? null; if (job) job.at = Date.now(); side = 'base'; if (!job) { child.send({ end: true }); return; } clearTimeout(timer); timer = setTimeout(() => child.kill('SIGKILL'), 300_000); child.send(job); };
-    child.on('message', message => { if (message.doing) side = message.doing; else if (message.ready) { ready = true; give(); } else { onDone(job, message.done, message.failed, side); job = null; give(); } });
-    child.on('exit', code => { clearTimeout(timer); if (!ready) { broke(new Error('A photo process could not start; its error is above.')); return; } if (job) onDone(job, null, `the process stopped (${code ?? 'killed after five minutes'})`, side); finished(); });
-  }); }));
+    child.on('message', message => { if (message.stop) broke(new Error(message.stop)); else if (message.doing) side = message.doing; else if (message.ready) { ready = true; give(); } else { onDone(job, message.done, message.failed, side); job = null; give(); } });
+    child.on('exit', code => { children.delete(child); clearTimeout(timer); if (!ready) { broke(new Error('A photo process could not start; its error is above.')); return; } if (job) onDone(job, null, `the process stopped (${code ?? 'killed after five minutes'})`, side); finished(); });
+  }); })); } finally { for (const child of children) child.kill('SIGKILL'); }
 }
 
 const sides = { base: await buildSide(args.base), branch: await buildSide(args.head) }, photos = readPhotos(), all = plan(photos);
@@ -80,6 +80,7 @@ const batches = {}; for (const p of photos) if (p.product && p.batch) (batches[p
 const server = units.some(u => u.part === 'ask') ? await chromium.launchServer(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] })) : null;
 const setup = { sides, work: WORK, out, batches, fresh: args.fresh, noise: args.noise, browser: server?.wsEndpoint(), models: path.join(path.dirname(args.photos), 'models'),
   checkerKey: hash(...['photoWorker.mjs', 'photoScenes.mjs'].map(f => fs.readFileSync(path.join(import.meta.dirname, f)))) };
+let stopped = null;
 try {
   const used = [...new Set(units.filter(u => u.part === 'product' && u.batch).map(u => u.batch))];
   await pool(used.flatMap(batch => ['base', 'branch'].map(side => ({ learn: { side, batch } }))), setup, (job, done, failed) => { if (!done) throw new Error(`Could not learn the shared logos: ${failed}`); });
@@ -90,7 +91,8 @@ try {
     else for (const one of job.unit.cases) (side === 'branch' ? rows : broken).push({ id: one.id, verdict: 'WORSE', score: 100, why: `fails: ${failed.split('\n')[0]}`, base: {}, branch: {}, m: null });
     if (Date.now() - told > 60_000) { told = Date.now(); console.log(`  ${finished} of ${units.length} photos, ${seconds()} s, ${rows.filter(r => r.verdict === 'WORSE').length} worse so far`); }
   });
-} finally { await server?.close(); }
+} catch (error) { stopped = error; } finally { await server?.close(); }
+if (stopped) { console.error(`\nStopped, nothing was judged. ${stopped.message}`); process.exit(2); }
 
 rows.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(rows, null, 1));

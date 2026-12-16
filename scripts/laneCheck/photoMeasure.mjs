@@ -113,6 +113,18 @@ export function keepGap(preview, kept, w, h, product) {
   return round(100 * solidPiece(on, w, h).px / Math.max(1, product));
 }
 
+/**
+ * What Ask's fill may take: what its outline finds besides the mask, the settings its compiler writes, and what its
+ * shader reads. The fill is drawn from the commit's own compiled settings, not from this list; the list only stops the
+ * check when a fill takes something new. Add a name once photoBuild.mjs passes it on and its picture matches the app's.
+ */
+const KNOWN = { outline: ['floorShadow'], settings: ['color', 'opacity', 'subjectSafeMask', 'groundShadow', 'floorShadow', 'floorShadowPlace'],
+  uniforms: ['uSource', 'uMask', 'uColor', 'uOpacity', 'uTransparent', 'uTexelSize', 'uSearchRadius', 'uGroundShadow', 'uHasFloorShadow', 'uFloorShadow', 'uFloorShadowX', 'uFloorShadowY', 'uGlOrigin', 'uDocSize'] };
+export function unknownInputs(inputs) {
+  const unknown = Object.entries(inputs).flatMap(([kind, names]) => names.filter(name => !KNOWN[kind].includes(name)).map(name => `${kind === 'outline' ? 'outline result' : kind.slice(0, -1)} "${name}"`));
+  return unknown.length ? `Ask's fill takes ${unknown.join(', ')}, which this check does not know, so its picture could differ from the app's. Pass it on in photoBuild.mjs and add it to KNOWN in photoMeasure.mjs.` : null;
+}
+
 /** What a rise must pass before it counts. See the README for how each was set. */
 export const MARGINS = { lostPct: .05, lostPx: 30, leftPct: .2, edge: 3, patch: 12, streakPct: .05, centre: .02, keepPct: .05 };
 

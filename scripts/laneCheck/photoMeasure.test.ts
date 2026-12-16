@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MARGINS, judge, keepGap, measure, resultKey, type PhotoSide } from './photoMeasure.mjs';
+import { MARGINS, judge, keepGap, measure, resultKey, unknownInputs, type PhotoSide } from './photoMeasure.mjs';
 
 const W = 80, H = 80, at = (x: number, y: number) => y * W + x;
 const inBox = (x: number, y: number, x0: number, y0: number, x1: number, y1: number) => x >= x0 && x < x1 && y >= y0 && y < y1;
@@ -89,6 +89,11 @@ describe('photo check verdicts', () => {
     for (let y = 10; y < 20; y++) b.fill(200, at(10, y) * 3, at(20, y) * 3);
     expect(keepGap(a, a, W, H, 1000)).toBe(0);
     expect(keepGap(a, b, W, H, 1000)).toBeGreaterThan(1);
+  });
+
+  it('names every outline result, setting and uniform of a fill it does not know', () => {
+    expect(unknownInputs({ outline: ['floorShadow'], settings: ['color', 'floorShadow'], uniforms: ['uMask', 'uFloorShadow'] })).toBeNull();
+    expect(unknownInputs({ outline: ['rim'], settings: ['color', 'rimWidth'], uniforms: ['uMask', 'uRim'] })).toContain('outline result "rim", setting "rimWidth", uniform "uRim"');
   });
 
   it('names a stored result by checker, code, photo and case', () => {
