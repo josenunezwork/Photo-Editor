@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "da1d13d42c6eeee25fcf35742f5c7b75faac7f30",
-  "editorRevision": "da1d13d42c6eeee25fcf35742f5c7b75faac7f30",
+  "qualifiedBase": "7f2273abc87891e39ea04dd6cd8467bf65405477",
+  "editorRevision": "7f2273abc87891e39ea04dd6cd8467bf65405477",
   "files": [
     {
       "path": "index.html",
@@ -8616,8 +8616,8 @@
     },
     {
       "path": "src/lib/document/documentTabs.ts",
-      "sha256": "d7644cfcb004206f8e21b8fb6f84382f7aef55e876c4a18f35a005218ed151cd",
-      "bytes": 17873
+      "sha256": "c3f441a4d2d78d183ab1324b6299af1f38d3043d15e700e3cae1cebd18cba121",
+      "bytes": 17714
     },
     {
       "path": "src/lib/document/imageImportIntent.ts",
@@ -10106,8 +10106,8 @@
     },
     {
       "path": "src/lib/platform/autosaveStatus.ts",
-      "sha256": "83ddcb81eb194b4e22b6a80d9bd9bd0ced8149c2fb2358289bb18613fb7fd297",
-      "bytes": 12435
+      "sha256": "3b3f2cf8b271255a1147f3c7e79638651d403ba7264f65d79d281a9793fd3468",
+      "bytes": 12350
     },
     {
       "path": "src/lib/platform/desktopDragOut.ts",
@@ -10201,8 +10201,8 @@
     },
     {
       "path": "src/lib/platform/recoveryDeparture.ts",
-      "sha256": "d503b5a6fab4f92aa65c40f17466e7e292e1eec7c6d5d93a18308f31c866d907",
-      "bytes": 1957
+      "sha256": "f7a5574baf0ddf7de54f0c12fee970e8c925d223468fc4acd54417468cf51cf4",
+      "bytes": 1934
     },
     {
       "path": "src/lib/platform/recoveryResource.worker.ts",
@@ -10276,8 +10276,8 @@
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
-      "sha256": "442708ee36b468948f664472068e0bf10044dafb5a63e436931199ca1b419810",
-      "bytes": 130346
+      "sha256": "4e6565b2b6a4f03bab9d13ab24dc8df023cc001ccb78b70154353c864c24dcd2",
+      "bytes": 129442
     },
     {
       "path": "src/lib/platform/storageFullCopy.ts",
@@ -10311,8 +10311,8 @@
     },
     {
       "path": "src/lib/platform/tileStore.ts",
-      "sha256": "110b1b16f187eb6fc6ed2f4d6d147a9ac0477dc2f977fcc463644f029f17ada0",
-      "bytes": 88816
+      "sha256": "a55fa0f79e3a1627d36229350b25f0cd25441f93b046da627e846febb5263da4",
+      "bytes": 89129
     },
     {
       "path": "src/lib/poisson.ts",
@@ -14616,8 +14616,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useRecoveryReview.ts",
-      "sha256": "5dd119239e57640cc1e549abcf1edc062ed926036d4d818889ce9acb31911e65",
-      "bytes": 33207
+      "sha256": "e367d302136f167c1145fe5ae5f102d18fb9003aadbaa206aedef4753f96ad50",
+      "bytes": 33229
     },
     {
       "path": "src/ui/canvas/hooks/useSelectionRefinementWorkflow.ts",
