@@ -8,10 +8,10 @@ import {
   summarizePhotoForBrandMarks,
   type BrandMarkRaster,
 } from '@/lib/marketplace/brandMarks';
-import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { photoMeasurementFileKey, photoMeasurementSourceKey, reusablePhotoMeasurements } from './photoMeasurementCache';
-import { measurePhoto, type PhotoMeasurements } from './photoMeasurements';
-import { brandMarkRasterFromRgba } from './projectPhotoBrandRaster';
+import { measurePhotoMessage } from './photoMeasurementWorker';
+import { decodeProjectPhotoForBrandMarks } from './projectPhotoBrandRaster';
+import { projectDocumentToFile } from './projectDocuments';
 import { assessProjectSampleSubject } from './projectPhotoPrepSubject';
 import type { ProjectPhotoPreparation } from './projectPhotoPrepStore';
 import { isLocalLibraryImageDataUrl } from './thumbnailSizing';
@@ -19,7 +19,6 @@ import type { LibraryDocumentRef } from './types';
 
 /** Bounds optional background work without imposing a decode cap on the editor. */
 const MAX_IDLE_PHOTO_PIXELS = 64_000_000;
-const MEASUREMENT_MAX_EDGE = 768;
 const THUMBNAIL_EDGE = 320;
 const THUMBNAIL_WEBP_QUALITY = 0.9;
 
@@ -88,38 +87,6 @@ export function resampleBoxRgba(
 }
 
 /**
- * Computes plain-background photo measurements directly from an already-decoded (or <=768 px) RGBA raster,
- * matching `measurePhotoMessage` (`subject: false`) without re-decoding the file or re-encoding snapshots.
- */
-export function measurePhotoFromRgba(source: BrandMarkRaster): PhotoMeasurements | null {
-  if (source.width < 1 || source.height < 1 || source.rgba.length !== source.width * source.height * 4) return null;
-  try {
-    const fitted = downscaleForBrandMarkLearning(source, MEASUREMENT_MAX_EDGE);
-    const frame = fitted.width < 3 || fitted.height < 3
-      ? resampleBoxRgba(fitted, Math.max(3, fitted.width), Math.max(3, fitted.height))
-      : fitted;
-    const subjectWidth = Math.max(3, Math.round(frame.width / 3));
-    const subjectHeight = Math.max(3, Math.round(frame.height / 3));
-    const small = resampleBoxRgba(frame, subjectWidth, subjectHeight);
-    const working = plainBackgroundCutout({ width: small.width, height: small.height, data: small.rgba });
-    let matte: Uint8Array | undefined;
-    if (working) {
-      matte = new Uint8Array(frame.width * frame.height);
-      for (let y = 0; y < frame.height; y++) {
-        const sy = Math.min(small.height - 1, Math.floor(y * small.height / frame.height)) * small.width;
-        const row = y * frame.width;
-        for (let x = 0; x < frame.width; x++) {
-          matte[row + x] = working[sy + Math.min(small.width - 1, Math.floor(x * small.width / frame.width))]!;
-        }
-      }
-    }
-    return measurePhoto({ width: frame.width, height: frame.height, data: frame.rgba }, matte, 'plain-background');
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Renders a WebP grid thumbnail directly from the <=768 px working raster without re-decoding the source file.
  * Dimensions use `Math.ceil` like `renderProjectThumbnail` so `renderedEdge` satisfies `achievableGridThumbnailEdge`.
  */
@@ -183,14 +150,21 @@ export async function prepareProjectPhoto({ ref, thumbnail, folderFile }: Projec
     BRAND_MARK_LEARN_MAX_EDGE,
   );
   const sourceKey = photoMeasurementSourceKey(ref);
+  // Measurements and the brand raster keep main's browser-resampled paths (`measurePhotoMessage`,
+  // `decodeProjectPhotoForBrandMarks`): stored rows are mixed with fresh measurements under one digest,
+  // so a box-filtered variant would score the same photo about 2x softer.
   const directFile = file && /^image\/(jpeg|png|webp)$/u.test(file.type) ? file : null;
-  const shouldMeasure = directFile !== null
-    || (ref.source.kind === 'snapshot' && !reusablePhotoMeasurements(ref.photoMeasurements, sourceKey, sourceKey));
-  const measurements = shouldMeasure ? measurePhotoFromRgba(working768) : null;
+  const previewFile = directFile
+    ?? (ref.source.kind === 'snapshot' && !reusablePhotoMeasurements(ref.photoMeasurements, sourceKey, sourceKey)
+      ? await projectDocumentToFile(ref).catch(() => null) : null);
+  const measurement = previewFile
+    ? await measurePhotoMessage({ kind: 'photo-measurement', file: previewFile, width: ref.width, height: ref.height, subject: false })
+    : null;
+  const measurements = measurement && 'evidence' in measurement ? measurement.evidence : null;
   const rendered = thumbnail && directFile && ref.source.kind === 'handle'
     ? await renderThumbnailFromRgba(working768, source.width, source.height, THUMBNAIL_EDGE)
     : null;
-  const raster = brandMarkRasterFromRgba(working768);
+  const raster = await decodeProjectPhotoForBrandMarks(ref, file);
   const brandSummary = raster ? summarizePhotoForBrandMarks(raster) : undefined;
   const classical = deriveClassicalSubject(
     source,

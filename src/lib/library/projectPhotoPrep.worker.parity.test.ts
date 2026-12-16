@@ -6,16 +6,15 @@ import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLoca
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { downscaleForBrandMarkLearning, summarizePhotoForBrandMarks, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
-import { hashDistance } from './photoMeasurements';
+import { measurePhoto } from './photoMeasurements';
 import { photoMeasurementSourceKey } from './photoMeasurementCache';
-import { measurePhotoMessage } from './photoMeasurementWorker';
-import { brandMarkRasterFromRgba, decodeProjectPhotoForBrandMarks } from './projectPhotoBrandRaster';
 import { achievableGridThumbnailEdge } from './projectThumbnailCache';
 import type { LibraryDocumentRef } from './types';
 
 const ports = vi.hoisted(() => ({
   decodes: [] as string[],
   snapshotExports: 0,
+  measured: [] as string[],
   sourceById: new Map<string, LocalMethodSource>(),
 }));
 
@@ -44,12 +43,20 @@ vi.mock('./projectDocuments', async importActual => {
     ...actual,
     projectDocumentToFile: async () => {
       ports.snapshotExports += 1;
-      throw new Error('snapshot must not be re-encoded during idle prep');
+      return new File([new Uint8Array([1])], 'snapshot.png', { type: 'image/png' });
     },
   };
 });
 
-import { measurePhotoFromRgba, prepareProjectPhoto, renderThumbnailFromRgba, resampleBoxRgba } from './projectPhotoPrep.worker';
+// Main's measurement path is the reference for stored rows: prep must reuse it, not a box-filtered variant.
+vi.mock('./photoMeasurementWorker', () => ({
+  measurePhotoMessage: async (request: { file: File }) => {
+    ports.measured.push(request.file.name);
+    return { evidence: { sentinel: 'measurePhotoMessage' } };
+  },
+}));
+
+import { prepareProjectPhoto, renderThumbnailFromRgba, resampleBoxRgba } from './projectPhotoPrep.worker';
 
 /** Synthetic studio photograph with a smooth backdrop gradient, centred product and corner logo mark. */
 function syntheticStudioRaster(width: number, height: number): BrandMarkRaster {
@@ -158,6 +165,7 @@ if (typeof Blob.prototype.arrayBuffer !== 'function') {
 beforeEach(() => {
   ports.decodes = [];
   ports.snapshotExports = 0;
+  ports.measured = [];
   ports.sourceById.clear();
 });
 
@@ -180,63 +188,6 @@ describe('single-decode in-memory prep parity', () => {
       }
       expect(maxDiff).toBe(0);
     }
-  });
-
-  it('measurePhotoFromRgba matches measurePhotoMessage (hash, exposure, colour cast, sharpness, subject)', async () => {
-    installBoxCanvasStub();
-    const full = syntheticStudioRaster(1200, 800);
-    const pngBytes = encodeRgba8Png({ width: full.width, height: full.height, data: full.rgba } as never);
-    const file = new File([pngBytes as BlobPart], 'studio.png', { type: 'image/png' });
-    Object.defineProperty(file, 'arrayBuffer', { value: async () => pngBytes.buffer.slice(pngBytes.byteOffset, pngBytes.byteOffset + pngBytes.byteLength) });
-
-    const reference = await measurePhotoMessage({ kind: 'photo-measurement', file, width: full.width, height: full.height, subject: false });
-    expect('evidence' in reference).toBe(true);
-    const refEvidence = 'evidence' in reference ? reference.evidence : null;
-    expect(refEvidence).not.toBeNull();
-
-    const actual = measurePhotoFromRgba(full);
-    expect(actual).not.toBeNull();
-    expect(actual!.width).toBe(refEvidence!.width);
-    expect(actual!.height).toBe(refEvidence!.height);
-    expect(hashDistance(actual!.hash, refEvidence!.hash)).toBe(0);
-    expect(actual!.sharpnessRegion).toBe(refEvidence!.sharpnessRegion);
-    expect(Math.abs(actual!.exposure.mean - refEvidence!.exposure.mean)).toBeLessThan(0.005);
-    expect(Math.abs(actual!.exposure.median - refEvidence!.exposure.median)).toBeLessThan(0.01);
-    expect(Math.abs(actual!.colourCast.strength - refEvidence!.colourCast.strength)).toBeLessThan(0.005);
-    expect(actual!.subject?.method).toBe(refEvidence!.subject?.method);
-    if (refEvidence!.subject && actual!.subject) {
-      expect(Math.abs(actual!.subject.area - refEvidence!.subject.area)).toBeLessThan(0.01);
-      expect(Math.abs(actual!.subject.x - refEvidence!.subject.x)).toBeLessThan(0.01);
-      expect(Math.abs(actual!.subject.y - refEvidence!.subject.y)).toBeLessThan(0.01);
-    }
-  });
-
-  it('brandMarkRasterFromRgba + summarizePhotoForBrandMarks matches decodeProjectPhotoForBrandMarks and enforces size guards', async () => {
-    const { bitmapCalls } = installBoxCanvasStub();
-    const full = syntheticStudioRaster(1200, 800);
-    const pngBytes = encodeRgba8Png({ width: full.width, height: full.height, data: full.rgba } as never);
-    const file = new File([pngBytes as BlobPart], 'studio.png', { type: 'image/png' });
-    Object.defineProperty(file, 'arrayBuffer', { value: async () => pngBytes.buffer.slice(pngBytes.byteOffset, pngBytes.byteOffset + pngBytes.byteLength) });
-
-    const viaFile = await decodeProjectPhotoForBrandMarks({ source: { kind: 'folder', grantId: 'g', path: 'a.png' } }, file);
-    expect(viaFile).not.toBeNull();
-    // Large >768 px file passes resizeWidth/resizeHeight to createImageBitmap instead of full-res decode.
-    expect(bitmapCalls).toHaveLength(1);
-    expect(bitmapCalls[0]!.options).toEqual({ resizeWidth: 768, resizeHeight: 512, resizeQuality: 'high' });
-
-    const inMemory = brandMarkRasterFromRgba(full);
-    expect(inMemory).not.toBeNull();
-    expect(inMemory!.width).toBe(viaFile!.width);
-    expect(inMemory!.height).toBe(viaFile!.height);
-
-    const sumA = summarizePhotoForBrandMarks(inMemory!);
-    const sumB = summarizePhotoForBrandMarks(viaFile!);
-    expect(sumA.width).toBe(sumB.width);
-    expect(sumA.height).toBe(sumB.height);
-    expect(sumA.fingerprint).toEqual(sumB.fingerprint);
-
-    expect(brandMarkRasterFromRgba({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) })).toBeNull();
-    expect(brandMarkRasterFromRgba({ width: 9000, height: 9000, rgba: new Uint8Array(0) })).toBeNull();
   });
 
   it('renderThumbnailFromRgba derives a 320 px thumbnail from the 768 px intermediate within 1-2 LSB of full-res downscale', async () => {
@@ -266,17 +217,12 @@ describe('single-decode in-memory prep parity', () => {
     expect(maxSmoothDiff).toBeLessThanOrEqual(2);
   });
 
-  it('handles tiny and extreme aspect ratios safely without throwing', () => {
-    const tiny = measurePhotoFromRgba({ width: 2, height: 2, rgba: new Uint8Array(16).fill(180) });
-    expect(tiny).not.toBeNull();
-    expect(tiny!.width).toBe(3);
-    expect(tiny!.height).toBe(3);
-    const strip = measurePhotoFromRgba({ width: 1000, height: 2, rgba: new Uint8Array(1000 * 2 * 4).fill(128) });
-    expect(strip).not.toBeNull();
-    expect(strip!.height).toBe(3);
+  it('box resampling handles tiny and extreme aspect ratios safely', () => {
+    expect(resampleBoxRgba({ width: 2, height: 2, rgba: new Uint8Array(16).fill(180) }, 3, 3).rgba).toHaveLength(36);
+    expect(resampleBoxRgba({ width: 1000, height: 2, rgba: new Uint8Array(1000 * 2 * 4).fill(128) }, 333, 3).height).toBe(3);
   });
 
-  it('prepareProjectPhoto decodes once for handle, folder and snapshot, never re-encodes snapshots, and guards measurementFileKey', async () => {
+  it('prepareProjectPhoto keeps the measurement and brand-raster paths of main, decodes the pixels once and guards measurementFileKey', async () => {
     const { bitmapCalls } = installBoxCanvasStub();
     const full = syntheticStudioRaster(900, 600);
     const pngBytes = encodeRgba8Png({ width: full.width, height: full.height, data: full.rgba } as never);
@@ -305,7 +251,7 @@ describe('single-decode in-memory prep parity', () => {
     const handleRes = await prepareProjectPhoto({ ref: handleRef, thumbnail: true });
     expect(handleRes.kind).toBe('ok');
     if (handleRes.kind === 'ok') {
-      expect(handleRes.preparation.measurements).toMatchObject({ version: 1, width: 768, height: 512 });
+      expect(handleRes.preparation.measurements).toEqual({ sentinel: 'measurePhotoMessage' });
       expect(handleRes.preparation.measurementFileKey).toBe(JSON.stringify([file.size, 42, 'image/png']));
       expect(handleRes.preparation.brandSummary).toMatchObject({ width: 768, height: 512 });
       expect(handleRes.thumbnail?.renderedEdge).toBe(320);
@@ -321,7 +267,7 @@ describe('single-decode in-memory prep parity', () => {
     const folderRes = await prepareProjectPhoto({ ref: folderRef, thumbnail: true, folderFile: file });
     expect(folderRes.kind).toBe('ok');
     if (folderRes.kind === 'ok') {
-      expect(folderRes.preparation.measurements).toMatchObject({ version: 1, width: 768, height: 512 });
+      expect(folderRes.preparation.measurements).toEqual({ sentinel: 'measurePhotoMessage' });
       expect(folderRes.preparation.measurementFileKey).toBeUndefined();
       expect(folderRes.preparation.brandSummary).toMatchObject({ width: 768, height: 512 });
       expect(folderRes.thumbnail).toBeNull();
@@ -336,16 +282,15 @@ describe('single-decode in-memory prep parity', () => {
     const snapRes = await prepareProjectPhoto({ ref: snapRef, thumbnail: false });
     expect(snapRes.kind).toBe('ok');
     if (snapRes.kind === 'ok') {
-      expect(snapRes.preparation.measurements).toMatchObject({ version: 1, width: 768, height: 512 });
+      expect(snapRes.preparation.measurements).toEqual({ sentinel: 'measurePhotoMessage' });
       expect(snapRes.preparation.measurementFileKey).toBeUndefined();
-      expect(snapRes.preparation.brandSummary).toMatchObject({ width: 768, height: 512 });
     }
 
     // 4. Snapshot photo with already-reusable measurements omits measurements (preserves existing contract).
     const sourceKey = photoMeasurementSourceKey(snapRef);
     const snapCachedRef: LibraryDocumentRef = {
       ...snapRef,
-      photoMeasurements: { sourceKey, fileKey: sourceKey, evidence: snapRes.kind === 'ok' ? snapRes.preparation.measurements! : undefined! },
+      photoMeasurements: { sourceKey, fileKey: sourceKey, evidence: measurePhoto({ width: full.width, height: full.height, data: full.rgba }, undefined, 'plain-background') },
     };
     const snapCachedRes = await prepareProjectPhoto({ ref: snapCachedRef, thumbnail: false });
     expect(snapCachedRes.kind).toBe('ok');
@@ -353,9 +298,11 @@ describe('single-decode in-memory prep parity', () => {
       expect(snapCachedRes.preparation.measurements).toBeUndefined();
     }
 
-    // Every photo decoded once; zero redundant createImageBitmap decodes; zero snapshot re-encodes.
+    // One pixel read per photo; the brand raster is main's full-bitmap decode (no resize options, same resampler as main).
     expect(ports.decodes).toEqual(['source:h1', 'pixels:f1', 'source:s1', 'source:s1']);
-    expect(bitmapCalls).toHaveLength(0);
-    expect(ports.snapshotExports).toBe(0);
+    expect(bitmapCalls.map(call => call.options)).toEqual([undefined, undefined]);
+    // Measurements come from measurePhotoMessage for files and for a snapshot's exported file; a reusable snapshot is skipped.
+    expect(ports.measured).toEqual(['photo.png', 'photo.png', 'snapshot.png']);
+    expect(ports.snapshotExports).toBe(1);
   });
 });

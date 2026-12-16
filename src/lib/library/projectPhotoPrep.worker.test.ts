@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 
-const ports = vi.hoisted(() => ({ read: vi.fn(), readPixels: vi.fn(), witness: vi.fn() }));
-vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({
-  readProjectMethodSource: ports.read,
-  readProjectMethodPixels: ports.readPixels,
-}));
+const ports = vi.hoisted(() => ({ read: vi.fn(), witness: vi.fn() }));
+vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({ readProjectMethodSource: ports.read }));
 vi.mock('@/lib/automation/generalImage/methodSampleProof', () => ({ methodSampleWitness: ports.witness }));
+vi.mock('./photoMeasurementWorker', () => ({ measurePhotoMessage: vi.fn() }));
+vi.mock('./projectThumbnailRender', () => ({ renderProjectThumbnail: vi.fn() }));
+vi.mock('./projectPhotoBrandRaster', () => ({ decodeProjectPhotoForBrandMarks: vi.fn(async () => null) }));
+vi.mock('./projectDocuments', () => ({ projectDocumentToFile: vi.fn() }));
 
 import { prepareProjectPhoto } from './projectPhotoPrep.worker';
 import type { LibraryDocumentRef } from './types';

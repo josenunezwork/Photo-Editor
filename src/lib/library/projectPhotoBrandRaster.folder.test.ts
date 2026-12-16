@@ -21,13 +21,9 @@ vi.mock('./projectDocuments', () => ({
   loadProjectDocumentFittedComposite: async () => ports.fitted,
   projectDocumentToFile: async () => null,
 }));
-// The production prep path decodes the verified folder File once via readProjectMethodPixels and derives brand marks in memory.
+// The production prep path around the brand decode: these stand-ins only let prepareProjectPhoto reach it.
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({
-  readProjectMethodPixels: async (input: { file?: File }) => {
-    if (!input.file) return { width: 8, height: 8, rgba: new Uint8Array(256) };
-    const decoded = await decodePngPixels(new Uint8Array(await input.file.arrayBuffer()));
-    return { width: decoded.width, height: decoded.height, rgba: decoded.data };
-  },
+  readProjectMethodPixels: async () => ({ width: 8, height: 8, rgba: new Uint8Array(256) }),
   readProjectMethodSource: async () => { throw new Error('a folder photo never reaches the host reader'); },
 }));
 vi.mock('@/lib/automation/generalImage/methodSampleProof', () => ({
@@ -165,7 +161,7 @@ describe('snapshot and handle sources keep main\'s results', () => {
 });
 
 describe('production prep path (prepareProjectPhoto)', () => {
-  it('derives the folder brand summary from the single decoded source without re-decoding via createImageBitmap', async () => {
+  it('a folder photo reaches the folder decode once and its preparation carries a brand summary', async () => {
     const file = pngFile(markedPhoto(600, 400));
     const ref = { id: 'p', title: 'p', width: 600, height: 400, thumbnail: null, layerCount: 1, addedAt: 1,
       sourceByteHash: 'folder-hash', ...folderRef } as unknown as LibraryDocumentRef;
@@ -173,7 +169,7 @@ describe('production prep path (prepareProjectPhoto)', () => {
     expect(result.kind).toBe('ok');
     const preparation = result.kind === 'ok' ? result.preparation : null;
     expect(preparation?.brandSummary).toMatchObject({ width: 600, height: 400 });
-    expect(ports.bitmaps).toEqual([]);
+    expect(ports.bitmaps).toEqual([file]);
     expect(ports.linkedReads).toEqual([]);
   });
 });

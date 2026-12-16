@@ -386,3 +386,23 @@ describe('project photo idle preparation', () => {
     });
   });
 });
+
+describe('too-large skip does not confirm handle access', () => {
+  it('sends one permission probe on an ungranted handle project even when the first photo is too large', async () => {
+    cores = 16;
+    const target: LibraryProject = { ...project, documents: Array.from({ length: 20 }, (_, i) => ({
+      id: `p${i}`, title: `p${i}`, width: i === 0 ? 9000 : 100, height: i === 0 ? 8000 : 100, thumbnail: null, layerCount: 1, addedAt: 1,
+      source: { kind: 'handle' as const, handle: {} as FileSystemFileHandle },
+    })) };
+    ports.load.mockResolvedValue(target);
+    const requests: string[] = [];
+    prep = startProjectIdlePrep(target, { visiblePhotoIds: () => [], workerFactory: () => {
+      const worker = new TestWorker();
+      worker.postMessage.mockImplementation(r => { requests.push(r.ref.id); queueMicrotask(() => worker.onmessage?.({ data:
+        r.ref.width * r.ref.height > 64_000_000 ? { kind: 'skipped', reason: 'too-large' } : { kind: 'skipped', reason: 'no-access' } })); });
+      return worker as unknown as Worker;
+    } });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(requests).toEqual(['p0', 'p1']);
+  });
+});

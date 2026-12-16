@@ -45,6 +45,10 @@ vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', async importA
     },
   };
 });
+vi.mock('./photoMeasurementWorker', () => ({ measurePhotoMessage: async () => ({ evidence: { measured: true } }) }));
+vi.mock('./projectThumbnailRender', () => ({ renderProjectThumbnail: async () => null }));
+vi.mock('./projectPhotoBrandRaster', () => ({ decodeProjectPhotoForBrandMarks: async () => null }));
+
 import { startProjectIdlePrep } from './projectPhotoPrepScheduler';
 import { prepareProjectPhoto, type ProjectPhotoPrepRequest } from './projectPhotoPrep.worker';
 import {
@@ -174,7 +178,7 @@ describe('idle prep for desktop folder photos', () => {
     expect(projectPhotoPrepFolderCheckCount() - checks).toBe(1);
     expect(host.counts.read - firstReads).toBe(1);
     expect(stored?.witness.originalByteDigest).toBe(project.documents[0]!.sourceByteHash);
-    expect(stored?.measurements).toMatchObject({ version: 1, width: 8, height: 8 });
+    expect(stored?.measurements).toEqual({ measured: true });
     // A folder File's lastModified is its read time: no file key that could never match again.
     expect(stored).not.toBeNull();
     expect(stored?.measurementFileKey).toBeUndefined();

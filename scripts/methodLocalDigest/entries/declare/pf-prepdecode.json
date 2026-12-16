@@ -5,5 +5,5 @@
     "src/lib/library/projectPhotoPrep.worker.ts"
   ],
   "kind": "equivalent",
-  "reason": "Single-decode in-memory derivation of the 768 px working raster (byte-identical to localMethodWorkingSource), plain-background measurements, brand-mark summary, and 320 px thumbnail; no saved-Look pixel, matte, tone or hold output changes (verified by worker parity tests and methodLocalCatalog.test.ts)."
+  "reason": "Single decode of the working raster (byte-identical to localMethodWorkingSource) for the 320 px thumbnail and classical subject; measurements and the brand-mark raster keep the browser-resampled paths of main (measurePhotoMessage, decodeProjectPhotoForBrandMarks), so stored rows are unchanged; no saved-Look pixel, matte, tone or hold output changes."
 }

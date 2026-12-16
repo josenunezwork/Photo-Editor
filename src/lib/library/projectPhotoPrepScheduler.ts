@@ -297,7 +297,9 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
       if (result?.kind === 'skipped' && result.reason === 'no-access' && ref.source.kind === 'handle' && !signal.aborted) {
         // The rest of this pass's handle photos would fail the same way (and none may prompt). A refresh retries them.
         pending = pending.filter(entry => entry.kind !== 'photo' || entry.ref.source.kind !== 'handle');
-      } else if (ref.source.kind === 'handle' && outcome.status === 'reply' && !signal.aborted) {
+      } else if (ref.source.kind === 'handle' && outcome.status === 'reply' && !signal.aborted
+        && !(result?.kind === 'skipped' && result.reason === 'too-large')) {
+        // A too-large skip is answered before any permission check, so it says nothing about access.
         handleAccessConfirmed = true;
       }
     } catch {
