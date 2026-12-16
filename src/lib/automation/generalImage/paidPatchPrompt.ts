@@ -1,3 +1,5 @@
+import { cleanRemovalTarget, shortenRemovalTarget } from './removalTargetWords';
+
 export const PAID_PATCH_PROMPT_LIMIT = 480;
 
 export const PAID_PATCH_KINDS = [
@@ -121,6 +123,7 @@ interface PatchTemplate {
 }
 
 const TEMPLATES: Readonly<Record<PaidPatchKind, PatchTemplate>> = {
+  // Task-class briefs only (catalogue clean plates); every other removal is written by removalRequest.
   remove: {
     target: 'Inside the white mask of Image 2, remove what is marked and continue the surrounding surface',
     slot: { before: ', with ', after: '' },
@@ -224,6 +227,8 @@ export function isNegativeOnlyPaidInstruction(text: string): boolean {
 
 interface ParsedPaidPatchPrompt extends PaidPatchPromptOptions {
   readonly kind: PaidPatchKind;
+  /** Written by a task class, whose removal wording the worker must re-frame without re-wording. */
+  readonly classed?: true;
 }
 
 function promptDimensions(lead: RegExpExecArray): { width?: number; height?: number } {
@@ -258,16 +263,24 @@ function parsePaidPatchPrompt(text: string): ParsedPaidPatchPrompt | undefined {
 
   const { body, edges } = readFrameEdges(text.slice(lead[0].length));
   const frameEdges = edges.length > 0 ? { frameEdges: edges } : {};
+  const removal = REMOVAL_REQUEST_RE.exec(body);
+  if (removal) {
+    const [, target, kept, surface] = removal;
+    const detail = `${surface ?? SURROUND} continuing unbroken where ${target!} was${kept ? `, and ${kept} left intact` : ''}`;
+    return { kind: 'remove', ...promptDimensions(lead), detail, ...frameEdges };
+  }
   for (const kind of PAID_PATCH_KINDS) {
-    for (const { target, slot, match, preserve } of [TEMPLATES[kind], ...(LEGACY_TEMPLATES[kind] ?? [])]) {
+    for (const template of [TEMPLATES[kind], ...(LEGACY_TEMPLATES[kind] ?? [])]) {
+      const { target, slot, match, preserve } = template;
+      const classed = template === TEMPLATES.remove ? { classed: true as const } : {};
       const ending = `. ${match} ${preserve}`;
       if (!body.endsWith(ending)) continue;
       const clause = body.slice(0, -ending.length);
       const dims = promptDimensions(lead);
-      if (clause === target) return { kind, ...dims, ...frameEdges };
+      if (clause === target) return { kind, ...dims, ...frameEdges, ...classed };
       if (slot && clause.startsWith(target + slot.before) && clause.endsWith(slot.after)) {
         const detail = clause.slice(target.length + slot.before.length, clause.length - slot.after.length);
-        return { kind, ...dims, detail, ...frameEdges };
+        return { kind, ...dims, detail, ...frameEdges, ...classed };
       }
     }
   }
@@ -360,6 +373,66 @@ function structuredClause(options: PaidPatchPromptOptions & { readonly taskClass
   return kept ? `${core}, and ${kept} left intact` : core;
 }
 
+interface RemovalParts {
+  readonly target: string | null;
+  readonly keep: readonly string[];
+  readonly surface: string | null;
+}
+
+/** Names for this app's own failed repair, which the image model is not shown. */
+const OWN_WORK_RE = /\b(?:lama|inpaint\w*|drafts?|patched|artefacts?|artifacts?)\b/iu;
+const SURROUND = 'the surface';
+/** The flow's removal brief (paidRemovalBrief, regionalRemovalBrief), and what a stored request parses back to. */
+const REMOVAL_BRIEF_RE = /^(.+?) continuing(?: unbroken)? where (.+?) was(?:, and (.+) left intact|, keeping (.+) unchanged)?$/iu;
+const UNNAMED_TARGET_RE = /^(?:(?:marked|removed) (?:object|area)|mark|what is marked)$/iu;
+const UNNAMED_SURFACE_RE = /^(?:the )?(?:surrounding )?surface(?: texture)?$/iu;
+const UNNAMED_TARGET = 'what is marked';
+const ANY_SHADOW = ', together with any shadow';
+const SURFACE_AROUND = ' already visible around it';
+const REMOVAL_LEAD = 'Inside the white mask of Image 2, remove ';
+const REMOVAL_CLOSE = ', continuing its lines, texture and grain in the same light. Keep every other object, any other text and the framing exactly as they are.';
+const REMOVAL_REQUEST_RE = new RegExp(`^${REMOVAL_LEAD}(.+?)(?:${ANY_SHADOW})?(?:, leaving (.+?) untouched)?\\. Fill the space with (.+?)(?:${SURFACE_AROUND})?${REMOVAL_CLOSE.replaceAll('.', '\\.')}$`, 'u');
+
+function removalParts(detail: string): RemovalParts {
+  const brief = REMOVAL_BRIEF_RE.exec(cleanSlot(detail));
+  if (brief) {
+    const target = cleanRemovalTarget(brief[2]!);
+    const keep = (brief[3] ?? brief[4] ?? '').split(/,\s+(?:and\s+)?|\s+and\s+(?=the\s)/u).map(name => name.trim()).filter(Boolean);
+    return { target: !target || UNNAMED_TARGET_RE.test(target) ? null : target, keep, surface: UNNAMED_SURFACE_RE.test(brief[1]!) ? null : brief[1]! };
+  }
+  const named = REMOVAL_BRIEF_RE.exec(namedTargetHint(detail) ?? '');
+  const surface = named ? named[1]! : surfaceHint(detail);
+  // Free text never gives a name: it can be a copy of what the person typed, or be about another object.
+  const words = named ? cleanRemovalTarget(named[2]!) : null;
+  return { target: words && !OWN_WORK_RE.test(words) ? words : null, keep: [],
+    surface: !surface || UNNAMED_SURFACE_RE.test(surface) ? null : surface };
+}
+
+/**
+ * The removal request as plain instructions: the object by name, what to fill the space with, what to leave. When it is
+ * too long the neighbours go first, then the described surface; the name is only shortened, never dropped.
+ */
+function removalRequest(detail: string, available: number): string {
+  const { target, keep, surface } = removalParts(detail);
+  const own = surface?.replace(/^(?:the\s+)?surrounding\s+/iu, '') || null;
+  const build = (name: string | null, kept: readonly string[], fill: string | null): string => {
+    const what = name ? `the ${name}${/\bshadows?\b/iu.test(name) ? '' : ANY_SHADOW}` : UNNAMED_TARGET;
+    const list = kept.length > 1 ? `${kept.slice(0, -1).join(', ')} and ${kept.at(-1)!}` : kept[0];
+    const ground = fill === null ? SURROUND + SURFACE_AROUND
+      : /[,;]|\b(?:around|surrounding|visible)\b/iu.test(fill) ? fill : `${/^(?:the|an?)\s/iu.test(fill) ? fill : `the ${fill}`}${SURFACE_AROUND}`;
+    return `${REMOVAL_LEAD}${what}${list ? `, leaving ${list} untouched` : ''}. Fill the space with ${ground}${REMOVAL_CLOSE}`;
+  };
+  const name = target && shortenRemovalTarget(target);
+  for (const fill of own === null ? [null] : [own, null]) {
+    for (let count = keep.length; count >= 0; count -= 1) {
+      const text = build(name, keep.slice(0, count), fill);
+      if (text.length <= available) return text;
+    }
+  }
+  const over = build(name, [], null).length - available;
+  return build(name && shortenRemovalTarget(name, Math.max(1, name.length - over)), [], null);
+}
+
 function concreteSubject(subject: string): boolean {
   if (PLACEHOLDER_SUBJECT_RE.test(subject)) return false;
   const words = subject.toLowerCase().match(/\p{L}[\p{L}\p{M}\p{N}]*/gu) ?? [];
@@ -388,6 +461,11 @@ export function paidPatchPrompt(
   const height = merged.height ?? parsed?.height;
   const dims = validDimension(width) && validDimension(height) ? `${width}x${height} px ` : '';
   const lead = `Edit Image 1 in place to return the ${dims}photograph.`;
+  if (kind === 'remove' && !merged.taskClass && !parsed?.classed) {
+    const edges = frameEdgeSentence(merged.frameEdges ?? parsed?.frameEdges);
+    const asked = parsed?.kind === kind ? parsed.detail ?? '' : parsed ? '' : raw;
+    return `${lead} ${removalRequest(asked, PAID_PATCH_PROMPT_LIMIT - lead.length - 1 - edges.length)}${edges}`;
+  }
   const { target, slot, match, preserve } = TEMPLATES[kind];
   const prefix = `${lead} ${target}`;
   const suffix = `. ${match} ${preserve}${FRAME_EDGE_KINDS.has(kind) ? frameEdgeSentence(merged.frameEdges ?? parsed?.frameEdges) : ''}`;

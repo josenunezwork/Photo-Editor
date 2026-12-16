@@ -190,8 +190,8 @@ describe('failure brief tables', () => {
       }
     }
     for (const [reason, code] of FAILURE_BRIEF_SHARED_REASONS) expect(classifyFailureReason(reason)).toBe(code);
-    // 14 imported from shared constants + 19 inline literals = 33 mapped reasons (tl3-failurebrief mapped 30).
-    expect([FAILURE_BRIEF_SHARED_REASONS.size, pinned]).toEqual([14, 19]);
+    // 14 imported from shared constants + 20 inline literals = 34 mapped reasons (tl3-failurebrief mapped 30).
+    expect([FAILURE_BRIEF_SHARED_REASONS.size, pinned]).toEqual([14, 20]);
   });
 
   it('builds a repair brief only once an attempt or paid gate maps to a code', () => {

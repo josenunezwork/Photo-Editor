@@ -105,13 +105,12 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
   it('keeps whole words and complete framing when an optional hint exceeds its slot', () => {
     const detail = 'Continue the brushed steel grain ' + 'in alternating long ribbons '.repeat(20);
     const prompt = paidPatchPrompt(detail, { kind: 'remove', width: 1024, height: 1024 });
-    const hint = /, with (.+?)\. Match/u.exec(prompt)?.[1];
-    expect(hint).toBeDefined();
-    expect(detail).toContain(`${hint} `);
-    expect(prompt).toMatch(/everything else identical\.$/u);
+    expect(prompt).toContain('Fill the space with the surface already visible around it,');
+    expect(prompt).toMatch(/the framing exactly as they are\.$/u);
     expect(prompt).not.toMatch(/locks|labels|hardware/u);
-    expect(paidPatchPrompt('Remove the mark and continue the brushed steel.')).toContain('with the brushed steel.');
-    expect(paidPatchPrompt('Remove the red sticker.')).not.toContain('red sticker');
+    expect(paidPatchPrompt('the surrounding surface continuing where the mark was', { kind: 'remove' })).toContain('remove what is marked. Fill');
+    expect(paidPatchPrompt('Remove the mark and continue the brushed steel.')).toContain('remove what is marked. Fill the space with the brushed steel already visible around it,');
+    expect(paidPatchPrompt('Remove the red sticker.')).toContain('remove what is marked. Fill'); // free text can be what the person typed
     expect(paidPatchPrompt('Add dark blue serif lettering "EST. 1998" on wood.', { kind: 'add-integrate' }))
       .toContain('lettering "EST. 1998" on wood');
   });
@@ -223,5 +222,30 @@ describe('frame-edge protection on regional removals', () => {
       expect(paidPatchPrompt(detail, { kind, frameEdges: ['top'] })).toBe(paidPatchPrompt(detail, { kind }));
     }
     expect(paidPatchPrompt(detail, { kind: 'remove', frameEdges: [] })).toBe(paidPatchPrompt(detail, { kind: 'remove' }));
+  });
+});
+
+describe('the removal request', () => {
+  const size = { kind: 'remove', width: 1024, height: 1024 } as const;
+  const long = 'white cup holding a pair of toothbrushes, coloured green';
+
+  it('names the object, the fill and the neighbours in plain instructions, and survives the worker re-framing', () => {
+    const prompt = paidPatchPrompt('the surface continuing unbroken where the white cup was, and the glass jar and the tap left intact', size);
+    expect(prompt).toBe('Edit Image 1 in place to return the 1024x1024 px photograph. Inside the white mask of Image 2, remove the white cup, together with any shadow, leaving the glass jar and the tap untouched. Fill the space with the surface already visible around it, continuing its lines, texture and grain in the same light. Keep every other object, any other text and the framing exactly as they are.');
+    expect(paidPatchPrompt(prompt, size)).toBe(prompt);
+    expect(detectPaidPatchKind(prompt)).toBe('remove');
+    expect(paidPatchPrompt(prompt, { ...size, width: 800, height: 600 })).toContain('800x600 px photograph. Inside the white mask of Image 2, remove the white cup, together');
+  });
+
+  it('gives up neighbours, then the described surface, and never the name, when every frame edge is named', () => {
+    const detail = `the speckled grey terrazzo counter continuing unbroken where the ${long} was, and the glass jar and the tap left intact`;
+    const prompt = paidPatchPrompt(detail, { ...size, frameEdges: ['top', 'right', 'bottom', 'left'] });
+    expect(prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+    expect(prompt).toContain('remove the white cup holding a pair of toothbrushes, coloured green, together');
+    expect(prompt).not.toContain('glass jar');
+  });
+
+  it('asks for a shadow once when the shadow is the target', () => {
+    expect(paidPatchPrompt('the surface continuing unbroken where the hard shadow was', size)).toContain('remove the hard shadow. Fill');
   });
 });
