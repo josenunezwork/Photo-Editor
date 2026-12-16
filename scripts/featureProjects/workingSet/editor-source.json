@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f362df9e7494788786ceb3cd6ff8537f75f3710c",
-  "editorRevision": "f362df9e7494788786ceb3cd6ff8537f75f3710c",
+  "qualifiedBase": "15bd2f8b16b71e56473692525c3d1cc96c3a8c33",
+  "editorRevision": "15bd2f8b16b71e56473692525c3d1cc96c3a8c33",
   "files": [
     {
       "path": "index.html",
@@ -17646,8 +17646,8 @@
     },
     {
       "path": "src/ui/primitives/Dropdown.tsx",
-      "sha256": "1b24ebdd23b297c8b252288593be5e7b34a74961780827281e689970c15412b8",
-      "bytes": 18353
+      "sha256": "3b44e98619d84d5479ab1ce6e29b5c076f3bcac3496be1b36f5dbd89cfdd3f86",
+      "bytes": 18938
     },
     {
       "path": "src/ui/primitives/IconButton.tsx",
@@ -17686,8 +17686,8 @@
     },
     {
       "path": "src/ui/primitives/Select.tsx",
-      "sha256": "fdb12bfcfc9620afb0a45eda53c1a10368774a32f3fd3db96e8c50f59699b5cd",
-      "bytes": 17321
+      "sha256": "95a02b26ec1f79b68cbbc48397793ff5546a07b3b3e59fb171031291a9ba0fc4",
+      "bytes": 17872
     },
     {
       "path": "src/ui/primitives/Separator.tsx",
