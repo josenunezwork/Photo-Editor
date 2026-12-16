@@ -15,6 +15,7 @@ const CORE_SIZE = UPSCALE_TILE_SIZE - 2 * CONTEXT;
 const SCALE = UPSCALE_MODEL_SCALE;
 const PREDICTION_TILE_SIZE = SCALE * UPSCALE_TILE_SIZE;
 const PREDICTION_TILE_LENGTH = PREDICTION_TILE_SIZE * PREDICTION_TILE_SIZE;
+export const UPSCALE_PREDICTION_TILE_LENGTH = PREDICTION_TILE_LENGTH;
 const PREDICTION_ROW_STRIDE = SCALE * PREDICTION_TILE_SIZE;
 const DETAIL_FLOOR = 2 / 255;
 const DETAIL_STRENGTH = 0.8;
@@ -89,7 +90,7 @@ export async function renderLayerUpscaleRaster(
   signal.throwIfAborted();
   const refusal = generalImageUpscaleRefusal(source, target);
   if (refusal) throw new SourceUnavailableError('reframe:upscale', refusal);
-  if (source.width < 1 || source.height < 1 || source.data.length !== source.width * source.height * 4) {
+  if (!Number.isSafeInteger(source.width) || !Number.isSafeInteger(source.height) || source.width < 1 || source.height < 1 || source.data.length !== source.width * source.height * 4) {
     throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.unavailable);
   }
   if (upscale.upscaleRgba) {
@@ -437,7 +438,8 @@ export async function renderGeneralImageUpscaleRgba(
 ): Promise<RgbaImage> {
   signal.throwIfAborted();
   const { width, height, data: input } = source;
-  if (width < 1 || height < 1 || input.length !== width * height * 4 || generalImageUpscaleRefusal(source, target)) {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
+    || input.length !== width * height * 4 || generalImageUpscaleRefusal(source, target)) {
     throw new Error('Invalid upscale dimensions or pixels.');
   }
   const nativeWidth = width * SCALE;

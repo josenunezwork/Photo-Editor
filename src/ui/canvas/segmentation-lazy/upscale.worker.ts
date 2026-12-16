@@ -50,7 +50,7 @@ const post = (reply: UpscaleWorkerReply, transfer: Transferable[] = []) => self.
 function resolveSameOrigin(rawUrl: string): string {
   const base = self.location.protocol === 'blob:' ? self.location.origin : self.location.href;
   const resolved = new URL(rawUrl, base);
-  if (resolved.origin !== self.location.origin) {
+  if (resolved.origin === 'null' || self.location.origin === 'null' || resolved.origin !== self.location.origin) {
     throw new Error('The upscale model must be served by the editor.');
   }
   return resolved.href;

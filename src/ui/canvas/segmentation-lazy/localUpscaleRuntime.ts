@@ -35,7 +35,9 @@ function resolveSameOriginUrl(rawUrl: string): string {
       ? (location.protocol === 'blob:' ? location.origin : location.href)
       : 'http://localhost/';
   const url = new URL(rawUrl, base);
-  if (typeof location !== 'undefined' && url.origin !== location.origin) {
+  const expectedOrigin = typeof location !== 'undefined' ? location.origin : new URL(base).origin;
+  // Opaque origins ('null': file:, data:, sandboxed) compare equal to each other, so refuse them outright.
+  if (url.origin === 'null' || expectedOrigin === 'null' || url.origin !== expectedOrigin) {
     throw new Error('The upscale model must be served by the editor.');
   }
   return url.href;
@@ -81,7 +83,7 @@ export class LocalUpscaleWorkerClient {
     return worker;
   }
 
-  upscaleRgba(source: RgbaImage, target: Size, signal: AbortSignal): Promise<RgbaImage> {
+  async upscaleRgba(source: RgbaImage, target: Size, signal: AbortSignal): Promise<RgbaImage> {
     signal.throwIfAborted();
     const wasmUrl = resolveSameOriginUrl(this.resolveWasmUrl());
     const resolvedModelUrl = resolveSameOriginUrl(this.resolveModelUrl());

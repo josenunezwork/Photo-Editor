@@ -1,6 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import {
+  UPSCALE_PREDICTION_TILE_LENGTH,
   UPSCALE_TILE_SIZE,
   renderGeneralImageUpscaleRgba,
   wrapRgbaUpscaler,
@@ -102,6 +103,11 @@ export function createLiteRtGeneralImageUpscaler<Input extends Disposable>(
   const ensureLoaded = async (signal: AbortSignal): Promise<CachedModel> => {
     clearIdleTimer();
     if (cached) return cached;
+    // A load whose controller was aborted (cancelled draft or release) is dead: never join it, start fresh.
+    if (loading && loadController?.signal.aborted) {
+      loading = null;
+      loadController = null;
+    }
     if (!loading) {
       const controller = new AbortController();
       const generation = releaseGeneration;
@@ -128,12 +134,14 @@ export function createLiteRtGeneralImageUpscaler<Input extends Disposable>(
       );
     }
     loadWaiters += 1;
+    const joined = loading;
+    const joinedController = loadController;
     try {
-      return await raceAbort(loading, signal);
+      return await raceAbort(joined, signal);
     } finally {
       loadWaiters -= 1;
       if (loadWaiters === 0 && !cached && signal.aborted) {
-        loadController?.abort(signal.reason);
+        joinedController?.abort(signal.reason);
       }
     }
   };
@@ -166,6 +174,7 @@ export function createLiteRtGeneralImageUpscaler<Input extends Disposable>(
             if (outputs.length !== 1) throw new Error('Unexpected upscale tensor count.');
             const values = await outputs[0]!.data();
             if (!(values instanceof Float32Array)) throw new Error('Unexpected upscale tensor type.');
+            if (values.length !== UPSCALE_PREDICTION_TILE_LENGTH) throw new Error('Invalid upscale model output.');
             let allZero = true;
             for (let i = 0; i < values.length; i += 1) {
               const value = values[i]!;
@@ -197,6 +206,8 @@ export function createLiteRtGeneralImageUpscaler<Input extends Disposable>(
         }
       }
     } finally {
+      // An abort between ensureLoaded() and the run (or any early exit) must not leave the idle timer disarmed.
+      if (activeRuns === 0 && cached && idleTimer === null) armIdleTimer();
       releaseQueue?.();
     }
   };
