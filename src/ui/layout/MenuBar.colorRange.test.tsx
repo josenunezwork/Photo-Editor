@@ -111,8 +111,11 @@ import { combineSelections, createFullSelection } from '@/model/Selection';
 // Priming the barrel once lets React.lazy resolve from the module cache in
 // microtasks, so the act() flush after an open gesture settles the mount
 // deterministically instead of racing vite-node's first module transform.
+// The photo action dialog is a module of its own but sits in the same Suspense
+// boundary, so Color Range is not on screen until that has loaded too.
 beforeAll(async () => {
   await import('@/ui/dialogs/menuBarDialogs');
+  await import('@/ui/dialogs/PhotoActionDialog');
 });
 
 /** Left half red, right half white — a by-colour selection must find one half. */
