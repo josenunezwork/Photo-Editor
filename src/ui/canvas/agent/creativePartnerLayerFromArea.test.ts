@@ -8,6 +8,7 @@ import { proveCreativePartnerKeptLayerFromAreaV1 } from './creativePartnerKeptPr
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { commitLayerFromAreaKeepV1, layerFromAreaDocumentRefusalV1, layerFromAreaPrepareRefusalV1, splitLayerFromAreaPixelsV1 } from './creativePartnerLayerFromArea';
+import { createCreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
 
 const W = 6, H = 4;
 /** A photo layer with a transparent left column, so alpha is exercised; the mark covers x 2..4 of rows 1..2, soft at x 4. */
@@ -61,6 +62,9 @@ afterEach(() => {
   useEditorStore.getState().setDocument(null);
 });
 
+const guardFor = (f: ReturnType<typeof setup>) => createCreativePartnerKeepGuardV1({ document: f.document, history: f.history,
+  bridge: f.bridge as unknown as LayerResourceBridge, renderer: f.renderer, sourceCurrent: () => true });
+
 it('splits at half coverage: the new layer holds the photo under the mark, a lift clears exactly those pixels', () => {
   const photo = photoPixels(), mask = markAlpha();
   const lift = splitLayerFromAreaPixelsV1(photo, mask, true)!;
@@ -88,7 +92,7 @@ it.each([[0, 'Area Copy'], [1, 'Lifted Area']] as const)('cut %i publishes one H
   const f = setup();
   const before = f.resident.get(f.base)!.slice();
   const kept = commitLayerFromAreaKeepV1({ document: f.document, history: f.history, renderer: f.renderer, bridge: f.bridge as unknown as LayerResourceBridge,
-    graph: f.graph(cut), mask: cut === 1 ? markAlpha() : opaqueMarkAlpha(), cut: cut === 1, isCurrent: () => true });
+    graph: f.graph(cut), mask: cut === 1 ? markAlpha() : opaqueMarkAlpha(), cut: cut === 1, guard: guardFor(f) });
   if (kept.code !== 'committed') throw new Error(kept.code);
   const live = useEditorStore.getState();
   expect(live.history.undoStack).toHaveLength(f.history.undoStack.length + 1);
@@ -111,7 +115,7 @@ it.each([0, 1] as const)('cut %i refuses without History when the installed laye
   const f = setup({ tamper: true });
   const before = f.resident.get(f.base)!.slice();
   const kept = commitLayerFromAreaKeepV1({ document: f.document, history: f.history, renderer: f.renderer, bridge: f.bridge as unknown as LayerResourceBridge,
-    graph: f.graph(cut), mask: markAlpha(), cut: cut === 1, isCurrent: () => true });
+    graph: f.graph(cut), mask: markAlpha(), cut: cut === 1, guard: guardFor(f) });
   expect(kept.code).toBe('refused');
   expect(useEditorStore.getState().history).toBe(f.history);
   expect(useEditorStore.getState().document).toBe(f.document);
@@ -123,7 +127,7 @@ it('refuses a copy of partly transparent pixels, which would composite more opaq
   const copy = setup();
   const before = copy.resident.get(copy.base)!.slice();
   expect(commitLayerFromAreaKeepV1({ document: copy.document, history: copy.history, renderer: copy.renderer, bridge: copy.bridge as unknown as LayerResourceBridge,
-    graph: copy.graph(0), mask: markAlpha(), cut: false, isCurrent: () => true }).code).toBe('refused');
+    graph: copy.graph(0), mask: markAlpha(), cut: false, guard: guardFor(copy) }).code).toBe('refused');
   expect(useEditorStore.getState().history).toBe(copy.history);
   expect(copy.resident.get(copy.base)).toEqual(before);
   expect(layerFromAreaPrepareRefusalV1({ document: copy.document, renderer: copy.renderer, mask: markAlpha(), cut: false })).toBe('see-through-copy');
@@ -137,7 +141,7 @@ it('refuses, before any draft and again at Keep, a layer clipped to the photo la
   expect(layerFromAreaPrepareRefusalV1({ document: f.document, renderer: f.renderer, mask: markAlpha(), cut: true })).toBe('clipped-above');
   for (const cut of [0, 1] as const) {
     expect(commitLayerFromAreaKeepV1({ document: f.document, history: f.history, renderer: f.renderer, bridge: f.bridge as unknown as LayerResourceBridge,
-      graph: f.graph(cut), mask: cut === 1 ? markAlpha() : opaqueMarkAlpha(), cut: cut === 1, isCurrent: () => true }).code).toBe('refused');
+      graph: f.graph(cut), mask: cut === 1 ? markAlpha() : opaqueMarkAlpha(), cut: cut === 1, guard: guardFor(f) }).code).toBe('refused');
   }
   expect(useEditorStore.getState().history).toBe(f.history);
   expect([...f.resident.keys()]).toEqual([f.base]);

@@ -5,6 +5,7 @@ import { createBlankDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { commitMarkRemovalKeep } from './creativePartnerKeepCommits';
+import { createCreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
 
 function setup() {
   useEditorStore.getState().setDocument(createBlankDocument(320, 280, 'Shop photo'));
@@ -25,6 +26,7 @@ function setup() {
   };
   useEditorStore.setState({ resourceBridge: bridge as unknown as LayerResourceBridge });
   const renderer = {
+    isContextLost: () => false,
     layerResourceAbsent: (id: string) => !resident.has(id),
     captureLayerResourceWitness: (id: string) => resident.has(id) ? { id } : null,
     layerResourceWitnessMatches: ({ id }: { id: string }) => resident.has(id),
@@ -37,10 +39,13 @@ afterEach(() => {
   useEditorStore.getState().setDocument(null);
 });
 
+const guardFor = (f: ReturnType<typeof setup>, sourceCurrent: () => boolean) => createCreativePartnerKeepGuardV1({ document: f.document,
+  history: f.history, bridge: f.bridge as unknown as LayerResourceBridge, renderer: f.renderer, sourceCurrent });
+
 it('publishes a bounded editable layer in one command and undoes its resource and model exactly', () => {
   const fixture = setup();
   const { document, history, resident, bridge } = fixture;
-  const kept = commitMarkRemovalKeep({ ...fixture, bridge: bridge as unknown as LayerResourceBridge, isCurrent: () => true });
+  const kept = commitMarkRemovalKeep({ ...fixture, bridge: bridge as unknown as LayerResourceBridge, guard: guardFor(fixture, () => true) });
   expect(kept.code).toBe('committed');
   const live = useEditorStore.getState();
   expect(live.history.undoStack).toHaveLength(history.undoStack.length + 1);
@@ -57,7 +62,7 @@ it('publishes a bounded editable layer in one command and undoes its resource an
 it('disposes the provisional layer if the reviewed frame becomes stale during installation', () => {
   const fixture = setup();
   const { document, history, resident, bridge } = fixture;
-  const kept = commitMarkRemovalKeep({ ...fixture, bridge: bridge as unknown as LayerResourceBridge, isCurrent: () => resident.size === 0 });
+  const kept = commitMarkRemovalKeep({ ...fixture, bridge: bridge as unknown as LayerResourceBridge, guard: guardFor(fixture, () => resident.size === 0) });
   expect(bridge.installLayerPixelsChecked).toHaveBeenCalledOnce();
   expect(kept).toEqual({ code: 'refused' });
   expect(useEditorStore.getState().document).toBe(document);
