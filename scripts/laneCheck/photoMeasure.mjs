@@ -140,6 +140,7 @@ export function judge(base, branch, m, margins = MARGINS) {
     }
     if (branch.centre > margins.centre && !(base.state === 'done' && branch.centre - base.centre < margins.centre / 2)) worse.push([40, `finishes ${round(100 * branch.centre, 1)}% off centre`]);
     if (base.state === 'done' && base.centre > margins.centre && branch.centre <= margins.centre) better.push('centred');
+    if (base.state === 'done' && rise([branch.keepGap ?? 0, base.keepGap ?? 0], margins.keepPct)) better.push(`Keep closer to the preview (${base.keepGap}% -> ${branch.keepGap ?? 0}%)`);
     if (rise([base.keepGap ?? 0, branch.keepGap ?? 0], margins.keepPct)) worse.push([35, `Keep differs from the preview (${base.keepGap ?? 0}% -> ${branch.keepGap}%)`]);
   }
   if (worse.length) { worse.sort((a, b) => b[0] - a[0]); return { verdict: 'WORSE', score: worse[0][0], why: worse.map(v => v[1]).join('; ') + (better.length ? `; but ${better.join(', ')}` : ''), at: worse.find(v => v[2])?.[2] ?? null }; }

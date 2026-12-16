@@ -75,6 +75,7 @@ describe('photo check verdicts', () => {
     expect(judge(off, done, null).verdict).toBe('BETTER');
     expect(judge(done, gap, null).verdict).toBe('WORSE');
     expect(judge(gap, gap, null).verdict).toBe('SAME');
+    expect(judge(gap, done, null).verdict).toBe('BETTER');
   });
 
   it('allows a margin plus a tenth of what was there, and calls anything past it worse', () => {

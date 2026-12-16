@@ -374,7 +374,7 @@ what the base already had.
 | Streaks | 0.05% | 99% are under 0.002%; below this they are a few pixels. |
 | Lost part | 0.05%, 30 px, 5 px thick | Chosen, not measured: half of the smallest real loss so far, a metal rail at 0.1%. Thinner is a moved outline. |
 | Off centre | 2% | Chosen: about where it shows. Main's own moves are larger, because it misplaces some photos. |
-| Keep against preview | 0.05% of pixels 40 levels apart, 5 px thick | 99% of main's own moves are under 0.008%; main itself shows up to 0.16% on striped metal. |
+| Keep against preview | 0.05% of pixels 40 levels apart, 5 px thick | 99% of main's own moves are under 0.008%; A few of main's own photos differ far more; the summary counts them. |
 
 What it cannot tell: a fault main has too, on a real photo; whether a pale patch on a real photo is label or gap (LOOK);
 product parts under 5 px thick that vanish, unless they are a scene's edge or hair; what Ask does after a person picks
