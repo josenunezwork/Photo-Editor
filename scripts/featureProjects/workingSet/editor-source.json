@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "516b6de9f46ded99f0be09cc2422380c42a281d5",
-  "editorRevision": "516b6de9f46ded99f0be09cc2422380c42a281d5",
+  "qualifiedBase": "e6aba118b848d7eb7cd31053d7a5e3c40d514c15",
+  "editorRevision": "e6aba118b848d7eb7cd31053d7a5e3c40d514c15",
   "files": [
     {
       "path": "index.html",
@@ -3185,6 +3185,11 @@
       "bytes": 498
     },
     {
+      "path": "src/engine/gl/halfPacker.ts",
+      "sha256": "a32c013e34ba183c3f06fb853c45c2d240c8a7a8a9a3bc28b079b6fbf36605a0",
+      "bytes": 20987
+    },
+    {
       "path": "src/engine/gl/idleProgramWarmup.ts",
       "sha256": "7fdca8319755c9b225be4cfcb3b17f6cebd0a68419c39aa273fda24fe8665518",
       "bytes": 6280
@@ -3211,13 +3216,13 @@
     },
     {
       "path": "src/engine/gl/rawTextureSnapshot.ts",
-      "sha256": "c8c50279b318dcdb38822c122e319a7b9646158b8eee916982cf4366c28e307a",
-      "bytes": 48326
+      "sha256": "229a0bca5fb32a38b795eb013199a380a40d8559328d844e555d9a7cfac44272",
+      "bytes": 58992
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
-      "sha256": "0af478e9ee1705267928c27e35781d12e726d3f2f4c4699f91affb9b489520ce",
-      "bytes": 70579
+      "sha256": "44ccc4d621ccff853a9d5466093bbf58a3f0b64010b4150be7caf2efa7a86dca",
+      "bytes": 64035
     },
     {
       "path": "src/engine/gl/selectionRefinementPreview.ts",
