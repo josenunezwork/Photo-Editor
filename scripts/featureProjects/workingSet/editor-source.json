@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "99da32e16311af55dbff050f1bda6f0fd9948288",
-  "editorRevision": "99da32e16311af55dbff050f1bda6f0fd9948288",
+  "qualifiedBase": "8bd0a49e14d84e1f9cfa31993278dee519ddbf7c",
+  "editorRevision": "8bd0a49e14d84e1f9cfa31993278dee519ddbf7c",
   "files": [
     {
       "path": "index.html",
@@ -16591,8 +16591,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "d287f89d51a35aa2c7a8442af781b50eabaa681aab0f4f1385941b5351293d5d",
-      "bytes": 198843
+      "sha256": "4236f40fd498f488c6e45b6bcaf9c21b15e263813ea1ed8b128c85b7fc461615",
+      "bytes": 199177
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -17696,8 +17696,8 @@
     },
     {
       "path": "src/ui/primitives/Slider.tsx",
-      "sha256": "b5975d0513817cfe3aa8030465dcc85853ad9ebc10dca95323224e41b2735610",
-      "bytes": 14849
+      "sha256": "f32b12b47514b6734f3f67d0f6b3e7e152c2e8ce9d84405799c16d7a389ee71a",
+      "bytes": 17843
     },
     {
       "path": "src/ui/primitives/Switch.tsx",
