@@ -1,14 +1,15 @@
 {
-  "base": "ac4b09eb3d3ad8bd10af219f57c16ac1abe83b3b3a955bbb8c3418d2b6464922",
-  "accepted": "452c88bd7cb4fc05214629b05d82d5164ef8e12fdc94c511719b05f60d53c562",
+  "base": "452c88bd7cb4fc05214629b05d82d5164ef8e12fdc94c511719b05f60d53c562",
+  "accepted": "0adb688add307081becdf3c7be900a47b726f0d0d0631727e571cbabbaf3d616",
   "declarations": [
     {
-      "lane": "pf-intakegate",
+      "lane": "pf-detailxfer",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodBatchPool.ts"
+        "src/lib/automation/generalImage/detailTransfer.ts",
+        "src/lib/pixelOps/filtersWasm.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only worker count, window byte estimates and pool reuse change in the witness and brand-summary intake passes; each photo still goes through the same worker task, and ordered output is identical (projectMethodBatchPool.intake.test.ts)."
+      "reason": "Accelerate resampleRgbaCatmullRom and the !sameSize && !patchCoordinates && featherRadius === 0 path of compositeDetailTransferPatch with latched WASM SIMD exports in native/filters-wasm (4-row f32x4 ring cache, shared 4096-bucket sRGB LUT, JS reference fallback preserved). Saved-Look catalogue runs render at workingSize === nativeSize (sameSize), and detailTransfer.wasm.test.ts verifies WASM-vs-JS parity within 1/255 with exact 0 outside-matte delta across all modes."
     }
   ],
   "legacyIdentity": []

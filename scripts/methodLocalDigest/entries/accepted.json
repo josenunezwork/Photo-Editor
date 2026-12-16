@@ -1161,6 +1161,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "src/lib/pixelOps/filtersWasm.ts",
+      "accepted": "cf214a86446775027de44d1c4961eae1773c77ae7d0edbdaee695414c04a50d7"
     }
   ]
 }

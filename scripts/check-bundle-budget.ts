@@ -224,20 +224,20 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     // TV denoise and Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
     // (w-sketchblurwasm), SLIC superpixel mosaic and Match Color (w-slicmatchwasm; single-pass f32x4 streaming by
     // pf-matchcolor), one-pass-per-row anisotropic smooth (w-anisof32), banded export resize (pf-wasmresize),
-    // Adaptive Equalize / CLAHE (pf-clahe):
-    // 145,823 B raw / 56,105 B gzip, under the precache ceiling.
+    // Adaptive Equalize / CLAHE (pf-clahe), Catmull-Rom resample and detail-transfer compositing (pf-detailxfer):
+    // 161,958 B raw / 62,761 B gzip, under the precache ceiling.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
-    sha256: 'bcd27a19b58e9b1ff83f8233d0992ada0451d33fb8af4ecbbfd2089dd8b514bb',
+    sha256: '06b4b3e1c028a882aceff588edd192aec94d667350b046020b1d7a019583a3f0',
     rawBudgetBytes: 160 * KB,
     gzipBudgetBytes: 64 * KB,
   },
   {
-    // Image pyramid, focus stack, exposure fusion (pf-pyramid) and Dark Channel Prior dehaze (pf-dehaze;
-    // pf-canny adds to this crate next): 65,174 B raw / 24,774 B gzip, under the precache ceiling.
+    // Image pyramid, focus stack, exposure fusion (pf-pyramid), Dark Channel Prior dehaze (pf-dehaze) and
+    // Canny Edges (pf-canny): 94,543 B raw / 34,863 B gzip, under the precache ceiling.
     feature: 'filters2',
     sourcePath: 'native/filters2-wasm/filters2.wasm',
-    sha256: '2cd3bed69f84e16e825f108c878ff1b6f23d428b1c56fe4a9d62055f3e4077de',
+    sha256: 'a6de83ee8c9537db713a730fcd0cc3c71f5d1eba4699a7db2b1b5267e277f53e',
     rawBudgetBytes: 128 * KB,
     gzipBudgetBytes: 64 * KB,
   },
