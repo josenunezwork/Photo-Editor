@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "44a041cf26dd52c12577bdd35f5ba7d9460da91a",
-  "editorRevision": "44a041cf26dd52c12577bdd35f5ba7d9460da91a",
+  "qualifiedBase": "225d6946f9775988d024208e0721a55bb2f4e0dd",
+  "editorRevision": "225d6946f9775988d024208e0721a55bb2f4e0dd",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "159fec470bdf3e90a3e6e66a3f675899f47f571146c230cad249d7e7ea9a9a47",
-      "bytes": 212895
+      "sha256": "ced12f56fc313e627445626e485bd9f553c3a9bd21aecb4e67f36aeb33554601",
+      "bytes": 213254
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -9990,6 +9990,11 @@
       "bytes": 3990
     },
     {
+      "path": "src/lib/pixelOps/healWasm.ts",
+      "sha256": "5ba75cff9d52a9b5e9963ab64bd1c8d71e4da74facd9ad0ee0c5944187b6f374",
+      "bytes": 12960
+    },
+    {
       "path": "src/lib/pixelOps/imagePyramid.ts",
       "sha256": "135f0a9068829d604fecaa477bd8cc18a9ce9e0f2520e9ff04ce271cdf9ba3e8",
       "bytes": 26319
@@ -11606,8 +11611,8 @@
     },
     {
       "path": "src/tools/paint/heal.ts",
-      "sha256": "105db9694d3e648b3248126d689479ca18f265329dcdef9ffd5ee74e7919dbc7",
-      "bytes": 12552
+      "sha256": "0a167f0f24b47b9169115cbe3541f8e8d08ad3d17e08471c65e9bd73bf125c48",
+      "bytes": 16647
     },
     {
       "path": "src/tools/paint/healMembraneMultigrid.ts",
@@ -14521,8 +14526,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "5c1f239149bf753c183424590d674cf6f9c49db316e8975d4d787992e56925d6",
-      "bytes": 355454
+      "sha256": "8df7e5a91a7a13faad97db8864df2dcd4bd094cc928dbcbf7e089f54aa346d62",
+      "bytes": 355680
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -14568,6 +14573,11 @@
       "path": "src/ui/canvas/hooks/useDrawableTarget.ts",
       "sha256": "5de8e78842967802384af7b4906cfcf6813debffbbc22af7962b7f1a6a70da27",
       "bytes": 2850
+    },
+    {
+      "path": "src/ui/canvas/hooks/useHealWasmPreload.ts",
+      "sha256": "87416f51e252488d8ac68fcca00224a0de525c3b31275cd97ef089fdf9f2a4fc",
+      "bytes": 368
     },
     {
       "path": "src/ui/canvas/hooks/useInlineTextBox.ts",
