@@ -6,7 +6,7 @@ import type { HistogramData } from '@/model/Histogram';
 import { Select } from '@/ui/primitives';
 
 import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
-import { ArraySliderEntryControl, ParamControl, type ArrayEntryDisplayScale } from './ParamControl';
+import { ArraySliderEntryControl, HueRangeRingControl, ParamControl, type ArrayEntryDisplayScale } from './ParamControl';
 import { BALANCE_RANGE_LABELS, RANGE_ADJUSTMENT_COPY as COPY } from './rangeAdjustmentCopy';
 import type { EffectGestureFactory } from './useEffectDraftGesture';
 
@@ -103,7 +103,10 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
   const rangeLabel = configuration.labels[rangeIndex]!;
   const options = rangeSelectorOptions(layout);
 
+  const ring = node.type === 'hue-saturation' ? parameters.find(({ spec }) => spec.name === 'hue')?.spec : undefined;
+
   return <div className="space-y-3">
+    {ring ? <HueRangeRingControl createGesture={createGesture} node={node} setParam={setParam} spec={ring} /> : null}
     <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2"
       onPointerDownCapture={event => {
         if (!isComposing()) return;
