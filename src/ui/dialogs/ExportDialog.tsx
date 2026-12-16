@@ -1833,7 +1833,7 @@ export function ExportDialog({
 
                 {squareSize !== undefined ? <div className="text-[11px] text-secondary">
                   <div className="w-44">
-                    <DraftNumberInput label={EXPORT_FLOW_COPY.square} max={largestSquare} min={1} step={1} value={squareSize}
+                    <DraftNumberInput label={EXPORT_FLOW_COPY.square} math max={largestSquare} min={1} step={1} unit="px" value={squareSize}
                       onClamp={(typed, committed) => setSquareNotice(heldClampNotice(EXPORT_FLOW_COPY.square, typed, committed, 'px'))}
                       onCommit={(value) => {
                         setSquareNotice(null);

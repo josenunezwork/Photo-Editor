@@ -363,8 +363,10 @@ export function TextLayerDialog({
             <div className="relative min-w-0">
               <DraftNumberInput
                 aria-label={TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel}
-                className="!h-8 !pr-8 !text-[13px]"
+                className="!h-8 !text-[13px]"
                 label=""
+                math
+                unit="px"
                 max={400}
                 min={6}
                 scrub={false}
@@ -373,12 +375,6 @@ export function TextLayerDialog({
                 step={1}
                 value={fontSize}
               />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 select-none text-[11px] text-muted"
-              >
-                px
-              </span>
             </div>
           </div>
           <div className="grid grid-cols-[72px_1fr] items-center gap-2">
@@ -386,8 +382,10 @@ export function TextLayerDialog({
             <div className="relative min-w-0">
               <DraftNumberInput
                 aria-label={TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel}
-                className="!h-8 !pr-7 !text-[13px]"
+                className="!h-8 !text-[13px]"
                 label=""
+                math
+                unit="×"
                 max={3}
                 min={0.5}
                 scrub={false}
@@ -396,12 +394,6 @@ export function TextLayerDialog({
                 step={0.05}
                 value={Math.round(lineHeight * 100) / 100}
               />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 select-none text-[11px] text-muted"
-              >
-                ×
-              </span>
             </div>
           </div>
           <div className="grid grid-cols-[72px_1fr] items-center gap-2">
@@ -409,8 +401,10 @@ export function TextLayerDialog({
             <div className="relative min-w-0">
               <DraftNumberInput
                 aria-label={TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel}
-                className="!h-8 !pr-8 !text-[13px]"
+                className="!h-8 !text-[13px]"
                 label=""
+                math
+                unit="px"
                 max={80}
                 min={-20}
                 scrub={false}
@@ -419,12 +413,6 @@ export function TextLayerDialog({
                 step={0.5}
                 value={Math.round(letterSpacing * 10) / 10}
               />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 select-none text-[11px] text-muted"
-              >
-                px
-              </span>
             </div>
           </div>
           <div className="grid grid-cols-[72px_1fr] items-center gap-2">

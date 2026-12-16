@@ -227,7 +227,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
         {dimensionsAvailable ? <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <DraftNumberInput
-              disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef} label={EXPORT_FLOW_COPY.longEdge}
+              disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef} label={EXPORT_FLOW_COPY.longEdge} math unit="px"
               {...exportSideRange(longEdge, savable)} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
               onClamp={(typed, committed) => setSizeNotice(heldClampNotice(EXPORT_FLOW_COPY.longEdge, typed, committed, 'px'))}
               onCommit={(value) => {
@@ -246,19 +246,19 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
           <div className="space-y-1 [&_label>span:first-child]:min-w-[4.5rem]">
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative}
-              label={COPY.scale} {...scaleRange} step={0.01}
+              label={COPY.scale} {...scaleRange} math step={0.01}
               onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.scale, typed, committed, '%'))}
               onCommit={(value) => { setSizeNotice(null); if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
               value={scalePercent}
             />
             <DraftNumberInput
-              disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.width}
+              disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.width} math unit="px"
               {...exportSideRange(source.width!, savable)} step={1} value={dimensions.width!}
               onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.width, typed, committed, 'px'))}
               onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleForSide(source.width, value, savable) }); }}
             />
             <DraftNumberInput
-              disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.height}
+              disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.height} math unit="px"
               {...exportSideRange(source.height!, savable)} step={1} value={dimensions.height!}
               onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.height, typed, committed, 'px'))}
               onCommit={(value) => { setSizeNotice(null); if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleForSide(source.height, value, savable) }); }}
@@ -268,7 +268,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
           {/* No pixel size to show: Scale is the only size that can still be set. */}
           <DraftNumberInput
             disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
-            label={COPY.scale} {...scaleRange} step={0.01}
+            label={COPY.scale} {...scaleRange} math step={0.01}
             onClamp={(typed, committed) => setSizeNotice(heldClampNotice(COPY.scale, typed, committed, '%'))}
             onCommit={(value) => { setSizeNotice(null); if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
             value={scalePercent}
