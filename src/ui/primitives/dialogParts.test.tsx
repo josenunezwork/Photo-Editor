@@ -185,7 +185,7 @@ describe('Dialog subtitleTitle', () => {
   const renderDialog = (subtitleTitle?: string, description?: string) =>
     render(
       <TooltipProvider>
-        <Dialog {...(description ? { description } : {})} onOpenChange={() => {}} open subtitle="A very long document name · 3 layers" {...(subtitleTitle ? { subtitleTitle } : {})} title="Name layers">
+        <Dialog {...(description ? { description } : {})} onOpenChange={() => {}} open subtitle="A very long document name · 3 layers" {...(subtitleTitle ? { subtitleTitle } : {})} title="Name Layers">
           <p>Body</p>
         </Dialog>
       </TooltipProvider>,
