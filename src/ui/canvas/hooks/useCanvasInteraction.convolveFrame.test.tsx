@@ -206,7 +206,7 @@ function useHarness(compositor: Compositor, schedulePaintFrameFlush?: (flush: ()
   return { api: useCanvasInteraction(ports), convolveRef: state.convolveRef };
 }
 
-function openPhoto(backend: ReturnType<typeof createPixelBackend>, mode: ConvolveMode) {
+function openPhoto(backend: { bridge: LayerResourceBridge }, mode: ConvolveMode) {
   const layer = createRasterLayer({ id: LAYER_ID, name: 'Photo', width: WIDTH, height: HEIGHT });
   useEditorStore.getState().setDocument(null);
   useEditorStore.setState({
@@ -361,33 +361,30 @@ describe('Blur/Sharpen frames on a large photo', () => {
       return true;
     });
     const captureTileRects: Array<readonly { x: number; y: number; width: number; height: number }[]> = [];
-    const captureDrawableTiles = vi.fn<NonNullable<LayerResourceBridge['captureDrawableTiles']>>((_layerId, _kind, sourceId, rects) => (
+    const packTiles = (sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => (
       rects.map((r) => ({
+        role: 'layer' as const,
+        storage: 'rgba8' as const,
         x: r.x,
         y: r.y,
         width: r.width,
         height: r.height,
-        storage: 'rgba8' as const,
-        bytes: packRegion(backend.drawables.get(sourceId)!, { x: r.x, y: r.y, w: r.width, h: r.height }),
+        glY: HEIGHT - (r.y + r.height),
+        data: packRegion(backend.drawables.get(sourceId)!, { x: r.x, y: r.y, w: r.width, h: r.height }),
       }))
+    );
+    const captureDrawableTiles = vi.fn<NonNullable<LayerResourceBridge['captureDrawableTiles']>>((_layerId, _kind, sourceId, rects) => (
+      packTiles(sourceId, rects)
     ));
     const captureDrawableTilePair = vi.fn<NonNullable<LayerResourceBridge['captureDrawableTilePair']>>((_layerId, _kind, beforeId, afterId, rects) => {
       captureTileRects.push(rects);
-      const pack = (id: string) => rects.map((r) => ({
-        x: r.x,
-        y: r.y,
-        width: r.width,
-        height: r.height,
-        storage: 'rgba8' as const,
-        bytes: packRegion(backend.drawables.get(id)!, { x: r.x, y: r.y, w: r.width, h: r.height }),
-      }));
-      return { before: pack(beforeId), after: pack(afterId) };
+      return { before: packTiles(beforeId, rects), after: packTiles(afterId, rects) };
     });
     const restoreDrawableTilesChecked = vi.fn<NonNullable<LayerResourceBridge['restoreDrawableTilesChecked']>>((layerId, _kind, desired) => {
       const target = backend.drawables.get(layerId);
       if (!target) return false;
       for (const tile of desired) {
-        const bytes = tile.bytes as Uint8Array;
+        const bytes = tile.data as Uint8Array;
         for (let row = 0; row < tile.height; row += 1) {
           target.set(bytes.subarray(row * tile.width * 4, (row + 1) * tile.width * 4), ((tile.y + row) * WIDTH + tile.x) * 4);
         }
@@ -405,9 +402,10 @@ describe('Blur/Sharpen frames on a large photo', () => {
     const gpuCompositor = {
       ...backend.compositor,
       loadGpuPaint,
+      adoptCachedCompositeRevision: vi.fn(),
     } as unknown as Compositor;
 
-    openPhoto({ ...backend, bridge: gpuBridge, compositor: gpuCompositor }, mode);
+    openPhoto({ bridge: gpuBridge }, mode);
     // Brush Opacity < 100 must NOT dampen Blur/Sharpen (CPU convolveRegion mixes by coverage with opacity = 1).
     useEditorStore.setState({ toolOptions: { ...useEditorStore.getState().toolOptions, brushOpacity: 35 } });
 
@@ -476,7 +474,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
       const layer = doc.layers[0]!;
       useEditorStore.getState().setDocument({
         ...doc,
-        layers: [{ ...layer, quad: [{ x: 0, y: 0 }, { x: WIDTH, y: 0 }, { x: WIDTH, y: HEIGHT }, { x: 0, y: HEIGHT }] }],
+        layers: [{ ...layer, quad: { corners: [{ x: 0, y: 0 }, { x: WIDTH, y: 0 }, { x: WIDTH, y: HEIGHT }, { x: 0, y: HEIGHT }] } }],
       });
     });
     drawStroke(quadBackend.compositor);
