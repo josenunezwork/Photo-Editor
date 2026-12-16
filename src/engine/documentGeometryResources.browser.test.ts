@@ -32,6 +32,58 @@ describe('document geometry resources on real WebGL2', () => {
     }
   }
 
+  it.each([undefined, 90])('turns the mask of a look alike on the CPU, on the GPU and in the preview (square output %s)', async outputSquarePixels => {
+    await withPage(async page => {
+      const worst = await page.evaluate(async square => {
+        const [{ Compositor }, docs, layers, geometry, resources, tools] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/lib/document/documentGeometry.ts")'),
+          (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
+          (0, eval)('import("/src/tools/cropGeometry.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/document/documentGeometry'), typeof import('./documentGeometryResources'), typeof import('@/tools/cropGeometry')];
+        const canvas = document.createElement('canvas');
+        const renderer = new Compositor(canvas), width = 90, height = 70, maxBytes = 16 * 1024 * 1024;
+        const look = { ...layers.createAdjustmentLayer({ id: 'look', name: 'Look', width, height, effects: [] }), hasMask: true };
+        const model = docs.createDocument({ id: 'turn', name: 'Turn', width, height, layers: [look] });
+        renderer.uploadPixelsToLayer('look', width, height, new Uint8Array(width * height * 4));
+        renderer.resources.uploadMaskData('look', width, height, Float32Array.from({ length: width * height }, (_, i) => (i % width < 40 ? 1 : 0.2) * (Math.floor(i / width) < 50 ? 1 : 0.5)));
+        // The frame reaches past the turned photo, so some of it was never in the mask.
+        const crop = { kind: 'crop' as const, x: 0, y: 5, width: 60, height: 60, angle: 0.3, ...(square ? { outputSquarePixels: square } : {}) };
+        const planned = geometry.planDocumentGeometry(model, crop);
+        if (planned.kind !== 'planned') throw new Error('Turned crop was refused');
+        const work = resources.planDocumentGeometryResources(planned);
+        await renderer.prepareAgentDocumentGeometryResources();
+        const preview = renderer.captureEffectiveMaskSample(tools.documentForCropRotation(model, crop.angle).layers[0]!, 4096)!;
+        // An inverted mask moved apart from its look: the kept photo draws it where the preview did, away from the strip the move left at the edges.
+        // The offset turns into whole pixels (6, -4), so drawing the kept mask does not soften its edge a second time.
+        const apart = { inverted: true, offset: { x: 6 * Math.cos(crop.angle) - 4 * Math.sin(crop.angle), y: -6 * Math.sin(crop.angle) - 4 * Math.cos(crop.angle) } };
+        const apartBefore = renderer.captureEffectiveMaskSample(tools.documentForCropRotation({ ...model, layers: [{ ...look, maskProperties: apart }] }, crop.angle).layers[0]!, 4096);
+        const cpu = resources.transformDocumentGeometryResourceBundle(work, renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes), maxBytes).entries[0]!.mask!;
+        (await renderer.prepareBoundedDocumentGeometry()).transformSync(work);
+        const gpu = renderer.captureAgentDocumentGeometryResources(work.afterPlan, maxBytes).entries[0]!.mask!;
+        const apartPlan = geometry.planDocumentGeometry({ ...model, layers: [{ ...look, maskProperties: apart }] }, crop);
+        if (apartPlan.kind !== 'planned') throw new Error('Turned crop was refused');
+        const apartKept = renderer.captureEffectiveMaskSample(apartPlan.after.layers[0]!, 4096)!;
+        let paths = 0, shown = 0, empty = 0, moved = 0;
+        for (let y = 0; y < cpu.height; y++) for (let x = 0; x < cpu.width; x++) {
+          const at = (y * cpu.width + x) * 4;
+          paths = Math.max(paths, Math.abs(cpu.data[at]! - gpu.data[at]!));
+          if (cpu.data[at] === 0) empty += 1;
+          if (!square && apartBefore && Math.min(x, y, cpu.width - 1 - x, cpu.height - 1 - y) > 10) moved = Math.max(moved, Math.abs(apartKept.data[((cpu.height - 1 - y) * cpu.width + x) * 4]! - apartBefore.data[((crop.y + cpu.height - 1 - y) * width + crop.x + x) * 4]!));
+          if (!square) shown = Math.max(shown, Math.abs(cpu.data[at]! - preview.data[((crop.y + cpu.height - 1 - y) * width + crop.x + x) * 4]!));
+        }
+        renderer.dispose();
+        return { paths, shown, empty, moved };
+      }, outputSquarePixels);
+      expect(worst.paths).toBeLessThanOrEqual(1);
+      expect(worst.shown).toBeLessThanOrEqual(2);
+      expect(worst.moved).toBeLessThanOrEqual(3);
+      expect(worst.empty).toBeGreaterThan(0);
+    });
+  }, 60_000);
+
   it.each([false, true])('captures, transforms, checks, recaptures, and restores D4 resources (%s)', async (fallback) => {
     await withPage(async (page) => {
       const result = await page.evaluate(async ({ fallback: forceFallback }) => {

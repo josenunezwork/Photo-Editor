@@ -66,7 +66,16 @@ function installReaders(barSelector) {
     return shots.length - 1;
   };
   lane.compare = (a, b) => {
-    const [x, y] = [shots[a], shots[b]];
+    let [x, y] = [shots[a], shots[b]];
+    // The draft of a turned photo fills the frame; the kept one is smaller, with the same shape. They are compared at the kept size.
+    if (x.w > y.w && Math.abs(x.w / x.h - y.w / y.h) < 0.01) {
+      const data = new Uint8Array(y.data.length), at = (column, row, channel) => x.data[(Math.min(x.h - 1, row) * x.w + Math.min(x.w - 1, column)) * 4 + channel];
+      for (let i = 0; i < data.length; i++) {
+        const u = Math.max(0, ((i >> 2) % y.w + 0.5) * x.w / y.w - 0.5), v = Math.max(0, (Math.floor((i >> 2) / y.w) + 0.5) * x.h / y.h - 0.5), c = Math.floor(u), r = Math.floor(v);
+        data[i] = (at(c, r, i & 3) * (1 - u + c) + at(c + 1, r, i & 3) * (u - c)) * (1 - v + r) + (at(c, r + 1, i & 3) * (1 - u + c) + at(c + 1, r + 1, i & 3) * (u - c)) * (v - r);
+      }
+      x = { ...y, data };
+    }
     if (x.w !== y.w || x.h !== y.h) return { size: `${x.w}x${x.h} and ${y.w}x${y.h}`, most: 255, mean: 255, masks: 255 };
     let most = 0, sum = 0, masks = x.masks.length === y.masks.length ? 0 : 255;
     for (let i = 0; i < x.data.length; i++) { const d = Math.abs(x.data[i] - y.data[i]); sum += d; if (d > most) most = d; }
