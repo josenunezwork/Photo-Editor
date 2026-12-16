@@ -791,7 +791,12 @@ it('keeps the single primary in the footer when the engine cannot write, and rea
   fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: 'light grey background, a bit more room, soft shadow' } });
   fireEvent.click(tryButton);
   expect((await screen.findByText('Light grey background · more room · soft shadow')).getAttribute('role')).toBe('status');
-  expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
+  // Reading the words back applies them and then tries the samples, so the Look form is gone once the Check step opens.
+  // Wait for that step, go back, and read the applied settings from the form that returns.
+  await screen.findByText(COPY.sampleCheckProgress(ids.length, ids.length));
+  await screen.findByText(COPY.acceptRemainingNone);
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect((await screen.findByRole('radio', { name: COPY.lightGrey })).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.addShadow }).getAttribute('aria-checked')).toBe('true');
   expect(mocks.author).not.toHaveBeenCalled();
 });

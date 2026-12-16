@@ -2186,6 +2186,29 @@ describe('a new request after Stop', () => {
     expect(f.coverage.revoke).toHaveBeenCalledTimes(1);
   });
 
+  it('clears its own message when Stop finds nothing running', async () => {
+    const f = local();
+    f.stages.render.mockResolvedValueOnce({ code: 'refused', reason: 'cancelled' });
+    f.send('brighten it');
+    await until(f.controller, view => view.execution === 'idle' && view.refusal === 'cancelled');
+    stop(f);
+    expect(viewOf(f)).toMatchObject({ execution: 'idle', refusal: null });
+  });
+
+  it('clears its own message when the stopped run ends with nothing left to continue', async () => {
+    const f = local();
+    let end!: () => void;
+    f.stages.render.mockImplementationOnce(() => new Promise(resolve => { end = () => resolve({ code: 'refused', reason: 'cancelled' }); }));
+    f.send('brighten it');
+    await until(f.controller, view => view.execution === 'rendering');
+    stop(f);
+    expect(viewOf(f)).toMatchObject({ execution: 'stopping', refusal: 'cancelled' });
+    f.controller.client.dispatch({ type: 'dismiss-preview' });
+    end();
+    await until(f.controller, view => view.execution === 'idle');
+    expect(viewOf(f).refusal).toBeNull();
+  });
+
   it('leaves the strength of an earlier draft alone while stopped', async () => {
     const f = local();
     await draft(f, 'brighten it');

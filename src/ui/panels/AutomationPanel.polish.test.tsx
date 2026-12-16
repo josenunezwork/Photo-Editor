@@ -93,4 +93,14 @@ describe('AutomationPanel polish', () => {
       expect(name.startsWith(button.textContent ?? '')).toBe(true);
     }
   });
+
+  it('keeps the four recipe file buttons on one line each in the narrow dock', () => {
+    const buttons = [...document.querySelectorAll<HTMLElement>('[data-automation-recipe-file]')];
+    expect(buttons.length).toBe(4);
+    for (const button of buttons) {
+      const label = button.querySelector('span')!;
+      expect(label.className).toContain('whitespace-nowrap');
+      expect(label.className).toContain('truncate');
+    }
+  });
 });
