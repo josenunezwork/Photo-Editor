@@ -62,13 +62,14 @@ function installReaders(barSelector) {
     const box = { x: crop?.leftPixels ?? 0, y: crop?.topPixels ?? 0, width: doc.width - (crop ? crop.leftPixels + crop.rightPixels : 0), height: doc.height - (crop ? crop.topPixels + crop.bottomPixels : 0) };
     const data = new Uint8Array(box.width * box.height * 4);
     for (let y = 0; y < box.height; y++) data.set(whole.data.subarray(((box.y + y) * doc.width + box.x) * 4, ((box.y + y) * doc.width + box.x + box.width) * 4), y * box.width * 4);
-    shots.push({ w: box.width, h: box.height, data, masks: [] });
+    shots.push({ w: box.width, h: box.height, data, masks: [], whole: !crop });
     return shots.length - 1;
   };
   lane.compare = (a, b) => {
     let [x, y] = [shots[a], shots[b]];
     // The draft of a turned photo fills the frame; the kept one is smaller, with the same shape. They are compared at the kept size.
-    if (x.w > y.w && Math.abs(x.w / x.h - y.w / y.h) < 0.01) {
+    // With a crop as well, the draft does not say where the kept frame lies.
+    if (x.whole && x.w > y.w && Math.abs(x.w / x.h - y.w / y.h) < 0.01) {
       const data = new Uint8Array(y.data.length), at = (column, row, channel) => x.data[(Math.min(x.h - 1, row) * x.w + Math.min(x.w - 1, column)) * 4 + channel];
       for (let i = 0; i < data.length; i++) {
         const u = Math.max(0, ((i >> 2) % y.w + 0.5) * x.w / y.w - 0.5), v = Math.max(0, (Math.floor((i >> 2) / y.w) + 0.5) * x.h / y.h - 0.5), c = Math.floor(u), r = Math.floor(v);
