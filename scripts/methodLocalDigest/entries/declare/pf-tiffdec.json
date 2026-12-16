@@ -1,0 +1,1 @@
+{ "lane": "pf-tiffdec", "files": ["src/lib/image/tiffIcc.ts"], "kind": "equivalent", "reason": "Only adds bulk convertRgba8/convertRgba16 methods to the SrgbConverter; convert() and every table are unchanged, and tiffDecoder.fastPath.test.ts asserts byte-identical (maxAbsDiff 0) decode output against the general path with ICC profiles." }
