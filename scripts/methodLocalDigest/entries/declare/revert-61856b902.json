@@ -1,0 +1,9 @@
+{
+  "lane": "revert-61856b902",
+  "files": [
+    "src/lib/marketplace/resample.ts",
+    "src/lib/selection/subjectBackgroundFill.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of 61856b902 (Merge branch cx/mb-resample) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}
