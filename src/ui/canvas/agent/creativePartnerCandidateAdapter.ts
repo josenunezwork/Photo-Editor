@@ -504,8 +504,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const plan = planDocumentGeometry(masked ? compiled : live.document, masked ?? buildGeometryKeepOperationV1(live.document, split.crop, split.straighten));
     if (plan.kind === 'no-op') return null;
     const refusal = { code: 'refused' as const, reason: 'unsupported' as const };
-    if (plan.kind !== 'planned' || admittedTier === 'S4' && compiled.layers.some(layer => layer.type !== 'raster'
-      && layer.effects.some(effect => effect.enabled && !FRAME_FREE_EFFECTS.has(effect.type)))) return refusal;
+    // Dissolve lays its speckle out from the frame's edges too, on any layer.
+    if (plan.kind !== 'planned' || admittedTier === 'S4' && compiled.layers.some(layer => layer.visible && (layer.blendMode === 'dissolve' || layer.blendMode === 'legacy-dissolve')
+      || layer.type !== 'raster' && layer.effects.some(effect => effect.enabled && !FRAME_FREE_EFFECTS.has(effect.type)))) return refusal;
     const { w, h } = plan.outputSize;
     return Math.max(w, h) <= (renderer.caps?.maxTextureSize ?? Infinity) && admitPredictedDocumentByteGrowth({
       beforeDocument: live.document, predictedAfterRetainedBytes: plan.predictedRetainedBytes, historyBytes: live.history.estimatedMemoryBytes,
