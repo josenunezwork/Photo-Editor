@@ -359,6 +359,13 @@ describe('where a kept shadow begins and ends', () => {
     expect(meanOver(shadow, SIZE, box(230, 380, 240, 381)) / 255).toBeGreaterThan(0.5);
   });
 
+  it('reads the contact where the matte ends in a last trace of product, too', () => {
+    const picture: Picture = { ...plain, product: box(170, 110, 300, 380), shadow: (x, y) => cast(x, y) * pool(235, 381, 90, 3, 0.6)(x, y) }, { rgba } = draw(picture), alpha = heldMatte(picture);
+    for (let x = 170; x < 300; x += 1) alpha[380 * SIZE + x] = 1;
+    const shadow = findBackdropInMatte(SIZE, SIZE, rgba, alpha)!.shadow!;
+    expect(meanOver(shadow, SIZE, box(230, 380, 240, 381)) / 255).toBeGreaterThan(0.9 * (1 - picture.shadow!(235, 380.5) ** 2.2));
+  });
+
   it('ends one that runs out of the frame before the frame, and one that runs on and on before it is far', () => {
     const shadow = shadowOf({ ...plain, product: box(60, 110, 160, 390), shadow: (x, y) => 1 - 0.4 * (x > 110 ? 1 : 0) * Math.exp(-(((y - 385) / 24) ** 2)) });
     for (let y = 0; y < SIZE; y += 1) expect(shadow[y * SIZE + SIZE - 1]).toBe(0);

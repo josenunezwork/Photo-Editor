@@ -163,13 +163,11 @@ void main() {
     // floor's colour over the new one.
     vec3 ground = bgW > 0.0 ? bgSum / bgW : floorLin;
     vec3 unexplained = max(cSrc - m * ground, vec3(0.0));
-    if (fgW > 0.0) {
-      if (bgW == 0.0) hatFg = clamp(unexplained / max(alpha, 0.12), 0.0, 1.0);
-    } else {
-      // Away from the product the mask holds shadow only, unless something soft such as hair adds light of its own.
-      const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-      hatFg *= smoothstep(0.12, 0.35, dot(unexplained, LUMA) / max(dot(ground, LUMA), 0.02));
-    }
+    const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+    if (fgW > 0.0 && bgW == 0.0) hatFg = clamp(unexplained / max(alpha, 0.12), 0.0, 1.0);
+    // The mask follows the shadow closely, not exactly: a little light over is floor still. Far more is product, or
+    // something soft such as hair.
+    if (fgW == 0.0 || bgW == 0.0) hatFg *= smoothstep(0.12, 0.35, dot(unexplained, LUMA) / max(dot(ground, LUMA), 0.02));
   }
 
   if (uTransparent == 1) {

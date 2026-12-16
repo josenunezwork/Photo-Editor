@@ -206,8 +206,8 @@ export function readFloorShadow(width: number, height: number, rgba: Uint8Array,
       if (value <= 0) continue;
       const i = y * width + x;
       let contact = 0;
-      // Against the product the shadow deepens within a few pixels, finer than a cell shows.
-      if (value > 0.06 && subject[i] === 0 && !clean[Math.floor(y / cell) * gw + Math.floor(x / cell)]) {
+      // Against the product the shadow deepens within a few pixels, finer than a cell shows. The matte's last trace of product is floor too.
+      if (value > 0.06 && subject[i]! < 26 && !clean[Math.floor(y / cell) * gw + Math.floor(x / cell)]) {
         const at = (c: number): number => LINEAR[rgba[i * 4 + c]!]! / floor.at(x, y, c);
         contact = (1 - at(0) * 0.2126 - at(1) * 0.7152 - at(2) * 0.0722) * fade[g]!;
       }
