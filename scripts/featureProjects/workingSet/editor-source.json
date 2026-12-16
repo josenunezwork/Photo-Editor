@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8aeef3ad42038857c5d6caa430515514f8311e81",
-  "editorRevision": "8aeef3ad42038857c5d6caa430515514f8311e81",
+  "qualifiedBase": "682b71e02c3faece943c46d0ce1350c2a2c8172d",
+  "editorRevision": "682b71e02c3faece943c46d0ce1350c2a2c8172d",
   "files": [
     {
       "path": "index.html",
@@ -13951,8 +13951,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "f94de1213d7be61d46f5640ed59ab8331026645dc0c07503aa5fdcfa8e0947ac",
-      "bytes": 575345
+      "sha256": "0487a8d7b128e4d3918dd20bfd6410b4c1cb5ad732b64594cac6eabb192ea604",
+      "bytes": 575263
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
