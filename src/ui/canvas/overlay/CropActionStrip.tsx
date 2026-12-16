@@ -23,7 +23,6 @@ interface CropActionStripProps {
   angle?: number;
   constrain?: boolean;
   drawing?: boolean;
-  straightenDisabled?: boolean;
   onAngleChange?: (angle: number) => void;
   onConstrainChange?: (constrain: boolean) => void;
   onDrawHorizon?: () => void;
@@ -47,7 +46,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   onRectChange,
   onApply,
   onCancel,
-  angle = 0, constrain = true, drawing = false, straightenDisabled = false, onAngleChange, onConstrainChange, onDrawHorizon, onAuto, idle = false,
+  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onDrawHorizon, onAuto, idle = false,
 }, forwardedCompletionRef) {
   const stripRef = useRef<HTMLDivElement>(null);
   const geometryScrollRef = useRef<HTMLDivElement>(null);
@@ -112,7 +111,6 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
 
   const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
     : clampNote ? clampNote
-    : straightenDisabled ? cropActionStripCopy.unsupported
       : drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing
         : autoMessage || cropActionStripCopy.liveHint;
 
@@ -236,21 +234,21 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         <div className="flex min-w-40 flex-1 items-center gap-2">
           <span>{cropActionStripCopy.straighten}</span>
           <div className="min-w-12 flex-1">
-            <Slider disabled={straightenDisabled} label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => { clearAutoMessage(); onAngleChange(value * Math.PI / 180); }} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={`${(angle * 180 / Math.PI).toFixed(1)}°`} />
+            <Slider label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => { clearAutoMessage(); onAngleChange(value * Math.PI / 180); }} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={`${(angle * 180 / Math.PI).toFixed(1)}°`} />
           </div>
           <output className="w-12 shrink-0 text-right tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
         </div>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">
           {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
-          <button aria-disabled={analysing || straightenDisabled || undefined} className="focus-ring rounded border border-border px-2 py-1 aria-disabled:opacity-40" onClick={() => {
-            if (!onAuto || analysing || straightenDisabled) return;
+          <button aria-disabled={analysing || undefined} className="focus-ring rounded border border-border px-2 py-1 aria-disabled:opacity-40" onClick={() => {
+            if (!onAuto || analysing) return;
             setAnalysing(true);
             const run = ++autoRunRef.current;
             const report = (message: string) => { if (run === autoRunRef.current) setAutoMessage(message); };
             void onAuto().then(result => report(result === null ? '' : result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone)).catch(() => report(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
           }} type="button">{cropActionStripCopy.auto}</button>
         </Tooltip>
-        <button aria-pressed={drawing} className="focus-ring rounded border border-border px-2 py-1 disabled:opacity-40" disabled={straightenDisabled} onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
+        <button aria-pressed={drawing} className="focus-ring rounded border border-border px-2 py-1" onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
         <Checkbox checked={constrain} label={cropActionStripCopy.constrain} onChange={event => onConstrainChange?.(event.target.checked)} rowClassName="min-h-6" />
       </div> : null}
       {/* Reserve prompt space so entering and finishing horizon mode leaves the photo under the pointer. */}

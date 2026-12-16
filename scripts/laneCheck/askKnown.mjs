@@ -45,4 +45,10 @@ export const KNOWN = [
   'plain: remove the background > Keep > Reload > crop tighter > Keep > Undo > Redo > Reload',
   'large: brighten it > Keep > Reload > crop to 4:5 > Keep > Undo > Redo > Reload',
   'tilted: crop to 4:5 > Keep > make it warmer > Keep > Reload > rotate it 3 degrees > Keep > Undo > Redo > Reload',
+  // 2026-12-16: a photo with a masked look on it could not be turned, in Ask or with the crop tool.
+  'masked: rotate it 3 degrees > Keep > Undo > Redo > Reload',
+  'masked: Mask off > rotate it 3 degrees > Keep > Reload',
+  'plain: remove the background > Keep > Reload > rotate it 3 degrees > make it warmer > Keep > Undo > Redo > Reload',
+  'large: brighten it > Keep > Reload > rotate it 3 degrees > Keep > Undo > Redo > Reload',
+  'large: brighten it > Keep > Reload > rotate it 3 degrees > Keep while opacity at 30 > Undo > Redo',
 ];
