@@ -151,7 +151,7 @@ describe('selection boundary reuse', () => {
       let maxSliceReads = 0;
       const realCoverage = state.coverage;
       let reads = 0;
-      state.coverage = new Proxy(realCoverage, {
+      (state as { coverage: Uint8Array }).coverage = new Proxy(realCoverage, {
         get(target, prop) {
           if (typeof prop === 'string' && /^\d+$/.test(prop)) reads += 1;
           const value = Reflect.get(target, prop, target) as unknown;
