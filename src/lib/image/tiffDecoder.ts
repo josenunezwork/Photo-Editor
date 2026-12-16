@@ -612,7 +612,7 @@ function decodeChunkyFast(plan: FastPlan): Uint8Array {
       ? new Uint16Array(decoded.buffer, decoded.byteOffset, decoded.byteLength >> 1) : null;
     for (let y = 0; y < rows && y0 + y < height; y += 1) {
       let src8: Uint8Array = decoded;
-      let src16 = row16;
+      let src16: Uint16Array | null = row16;
       let at = y * rowBytes;
       if (bits === 8) {
         if (row8) {
