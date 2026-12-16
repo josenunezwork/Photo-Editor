@@ -416,6 +416,9 @@ export function pyramidAccumBandWasm(
     const pCur = ptrs[2]!;
     const pExp = expanded === null ? 0 : ptrs[3]!;
     let code = 0;
+    // Results are staged and copied into the caller's `acc` only after every chunk succeeded, so a later
+    // chunk's failure leaves `acc` untouched and the JS fallback does not accumulate earlier chunks twice.
+    const staged = new Float32Array(len);
     for (let offset = 0; offset < len; offset += chunkFloats) {
       const n = Math.min(chunkFloats, len - offset);
       const end = offset + n;
@@ -427,10 +430,12 @@ export function pyramidAccumBandWasm(
       }
       code = ex.pyramid_accum_band_f32(pAcc, pWeight, pCur, pExp, n);
       if (code !== 0) break;
-      acc.set(new Float32Array(ex.memory.buffer, pAcc, n), offset);
+      staged.set(new Float32Array(ex.memory.buffer, pAcc, n), offset);
     }
     freeAll(ex, ptrs, lengths);
-    return code === 0 ? true : null;
+    if (code !== 0) return null;
+    acc.set(staged);
+    return true;
   });
   return ok === true;
 }

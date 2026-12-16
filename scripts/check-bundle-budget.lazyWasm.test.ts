@@ -209,7 +209,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
   it('pins the committed filters2 binary to the loader\'s digest', async () => {
     const { createHash } = await import('node:crypto');
     const { readFileSync } = await import('node:fs');
-    const { FILTERS2_WASM_SHA256 } = await import('../src/lib/pixelOps/filters2Wasm');
+    const { FILTERS2_WASM_SHA256 } = await import('@/lib/pixelOps/filters2Wasm');
     const bytes = readFileSync(new URL('../native/filters2-wasm/filters2.wasm', import.meta.url));
     const digest = createHash('sha256').update(bytes).digest('hex');
     expect(digest).toBe(FILTERS2.sha256);
@@ -220,7 +220,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const { createHash } = await import('node:crypto');
     const { readFileSync } = await import('node:fs');
     const { JPEG_WASM_SHA256: cli } = await import('./marketplaceBatch/jpegWasmEncoder');
-    const { JPEG_WASM_SHA256: browser } = await import('../src/lib/export/jpegWasmEncode');
+    const { JPEG_WASM_SHA256: browser } = await import('@/lib/export/jpegWasmEncode');
     const bytes = readFileSync(new URL('../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(JPEG.sha256);
     expect([cli, browser]).toEqual([JPEG.sha256, JPEG.sha256]);

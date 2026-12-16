@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { exposureFusionWeights, fuseExposures } from './exposureFusion';
 import {
   FILTERS2_WASM_MAX_PIXELS,
@@ -364,5 +364,40 @@ describe('filters2.wasm loader, guards, and session determinism', () => {
     const frames = [syntheticImage(48, 36, 'opaque', 41), syntheticImage(48, 36, 'opaque', 42)];
     focusStack(frames);
     expect(filters2WasmCallCount()).toBeGreaterThan(0);
+  });
+
+  it('pyramidAccumBandWasm leaves acc untouched when a later chunk fails (no double accumulate in the JS fallback)', async () => {
+    const realBytes = await browserLikeSource();
+    const realInstantiate = WebAssembly.instantiate.bind(WebAssembly);
+    const spy = vi.spyOn(WebAssembly, 'instantiate').mockImplementation((async (module: WebAssembly.Module, imports?: WebAssembly.Imports) => {
+      const instance = await realInstantiate(module, imports);
+      const real = instance.exports.pyramid_accum_band_f32 as (...a: number[]) => number;
+      let n = 0;
+      return {
+        exports: {
+          ...instance.exports,
+          pyramid_accum_band_f32: (...a: number[]) => {
+            n += 1;
+            const code = real(...a);
+            return n === 1 ? code : 1;
+          },
+        },
+      } as unknown as WebAssembly.Instance;
+    }) as never);
+    try {
+      resetFilters2WasmForTests(() => Promise.resolve(realBytes), null);
+      expect(await loadFilters2Wasm()).toBe(true);
+      const len = 300_000;
+      const acc = new Float32Array(len).fill(1);
+      const weight = new Float32Array(len).fill(1);
+      const current = new Float32Array(len).fill(50);
+      expect(pyramidAccumBandWasm(acc, weight, current, null)).toBe(false);
+      expect(acc[0]).toBe(1);
+      expect(acc[len - 1]).toBe(1);
+    } finally {
+      spy.mockRestore();
+      resetFilters2WasmForTests();
+      await loadFilters2Wasm();
+    }
   });
 });
