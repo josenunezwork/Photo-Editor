@@ -1,12 +1,28 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { buildCatalogueFramingRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeSource } from '../marketplaceBatch/decode';
+import { parseRoleCatalogueArgs } from './args';
 import { refuseHeldOutPath } from './batchJournal';
 import { runRoleProgramBatch } from './roleProgramBatch';
+import { runCatalogue } from './run';
 
-function cataloguePhoto(stamped: boolean) {
+const tempDirs: string[] = [];
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  while (tempDirs.length) await rm(tempDirs.pop()!, { recursive: true, force: true });
+});
+
+async function makeTempDir(prefix: string): Promise<string> {
+  await mkdir('.tmp', { recursive: true });
+  const dir = refuseHeldOutPath(await mkdtemp(join('.tmp', prefix)));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function cataloguePhoto(stamped: boolean, shade = 0, cornerBadge = false) {
   const width = 256, height = 256;
   const data = new Uint8Array(width * height * 4).fill(255);
   function paint(x: number, y: number, w: number, h: number, rgb: readonly number[]) {
@@ -14,7 +30,8 @@ function cataloguePhoto(stamped: boolean) {
       data.set(rgb, (row * width + col) * 4);
     }
   }
-  paint(88, 25, 80, 206, [108, 118, 128, 255]);
+  paint(88, 25, 80, 206, [96 + shade, 110 + shade, 124 + shade, 255]);
+  if (cornerBadge) paint(8, 8, 26, 14, [24, 28, 34, 255]);
   if (stamped) for (let glyph = 0; glyph < 7; glyph++) {
     paint(43 + 28 * glyph, 182 - 19 * glyph, 4, 16, [215, 45, 48, 255]);
   }
@@ -22,30 +39,146 @@ function cataloguePhoto(stamped: boolean) {
 }
 
 it('reports a surviving cross-subject stamp even when the corner patches are clean', async () => {
-  await mkdir('.tmp', { recursive: true });
-  const dir = refuseHeldOutPath(await mkdtemp('.tmp/role-program-verdict-'));
-  try {
-    const assets = join(dir, 'assets');
-    await mkdir(assets);
-    await writeFile(join(assets, 'clean.png'), cataloguePhoto(false));
-    await writeFile(join(assets, 'stamp.png'), cataloguePhoto(true));
-    const program = buildCatalogueFramingRoleProgram({
-      name: 'Catalogue', width: 256, height: 256, margin: 0.075,
-      background: [255, 255, 255], removeCornerMarks: true, shadow: 'remove',
-    });
-    const result = await runRoleProgramBatch({
-      program: { ...program, reframe: null, pre: program.pre.filter(layer => layer.id === 'remove-corner-marks') },
-      assets, destination: join(dir, 'out'), names: ['clean.png', 'stamp.png'],
-      dryRun: false, resume: false, log: () => {},
-    });
-    expect(result?.failedInputs).toEqual([]);
-    const [clean, stamped] = result!.photos;
-    expect(clean?.verdict.state).toBe('clean');
-    expect(stamped?.measurement.cornerMarkResidual).toBe(0);
-    expect(stamped?.verdict).toMatchObject({ state: 'partial', doubts: expect.arrayContaining([
-      expect.objectContaining({ layerId: 'remove-overlay-text', from: 'measured', gating: true, box: expect.any(Object) }),
-    ]) });
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  const dir = await makeTempDir('role-program-verdict-');
+  const assets = join(dir, 'assets');
+  await mkdir(assets);
+  await writeFile(join(assets, 'clean.png'), cataloguePhoto(false));
+  await writeFile(join(assets, 'stamp.png'), cataloguePhoto(true));
+  const program = buildCatalogueFramingRoleProgram({
+    name: 'Catalogue', width: 256, height: 256, margin: 0.075,
+    background: [255, 255, 255], removeCornerMarks: true, shadow: 'remove',
+  });
+  const result = await runRoleProgramBatch({
+    program: { ...program, reframe: null, pre: program.pre.filter(layer => layer.id === 'remove-corner-marks') },
+    assets, destination: join(dir, 'out'), names: ['clean.png', 'stamp.png'],
+    dryRun: false, resume: false, log: () => {},
+  });
+  expect(result?.failedInputs).toEqual([]);
+  const [clean, stamped] = result!.photos;
+  expect(clean?.verdict.state).toBe('clean');
+  expect(stamped?.measurement.cornerMarkResidual).toBe(0);
+  expect(stamped?.verdict).toMatchObject({ state: 'partial', doubts: expect.arrayContaining([
+    expect.objectContaining({ layerId: 'remove-overlay-text', from: 'measured', gating: true, box: expect.any(Object) }),
+  ]) });
 }, 60_000);
+
+it('parses --concurrency and --jobs for --program runs and rejects invalid or conflicting values', () => {
+  const base = ['--program', 'p.json', '--assets', 'assets', '--out', 'out', '--local-only'];
+  expect(parseRoleCatalogueArgs(base).concurrency).toBeUndefined();
+  expect(parseRoleCatalogueArgs([...base, '--concurrency', '4']).concurrency).toBe(4);
+  expect(parseRoleCatalogueArgs([...base, '--jobs', '12']).concurrency).toBe(12);
+  expect(parseRoleCatalogueArgs([...base, '--jobs', '32']).concurrency).toBe(32);
+
+  for (const bad of ['0', '33', '-1', '1.5', 'four', '04']) {
+    expect(() => parseRoleCatalogueArgs([...base, '--concurrency', bad]), bad).toThrow(/expected an integer from 1 to 32/u);
+    expect(() => parseRoleCatalogueArgs([...base, '--jobs', bad]), bad).toThrow(/expected an integer from 1 to 32/u);
+  }
+  expect(() => parseRoleCatalogueArgs([...base, '--concurrency', '2', '--jobs', '2'])).toThrow(/Repeated argument/u);
+  expect(() => parseRoleCatalogueArgs([...base, '--jobs', '2', '--jobs', '3'])).toThrow(/Repeated argument/u);
+});
+
+it('matches serial JS output bit-for-bit under parallel workers, wasm PNG, journal order, and --resume', async () => {
+  const dir = await makeTempDir('role-program-parallel-');
+  const assets = join(dir, 'assets');
+  await mkdir(assets);
+  await writeFile(join(assets, '01-alpha.png'), cataloguePhoto(false, 0, true));
+  await writeFile(join(assets, '02-beta.png'), cataloguePhoto(false, 12, true));
+  await writeFile(join(assets, '03-corrupt.png'), Buffer.from('not-a-valid-png'));
+  await writeFile(join(assets, '04-gamma.png'), cataloguePhoto(false, 24, true));
+  await writeFile(join(assets, '05-delta.png'), cataloguePhoto(false, 36, true));
+
+  const program = buildCatalogueFramingRoleProgram({
+    name: 'Parallel Catalogue', width: 256, height: 256, margin: 0.08,
+    background: [255, 255, 255], removeCornerMarks: true, shadow: 'remove',
+  });
+  const names = ['01-alpha.png', '02-beta.png', '03-corrupt.png', '04-gamma.png', '05-delta.png'];
+
+  // Reference: serial + pure-JS PNG encoder
+  vi.stubEnv('GIMPSHOP_PNG_ENCODER', 'js');
+  const outJsSerial = join(dir, 'out-js-serial');
+  const serial = (await runRoleProgramBatch({
+    program, assets, destination: outJsSerial, names,
+    dryRun: false, resume: false, log: () => {}, concurrency: 1,
+  }))!;
+
+  // Parallel + pure-JS PNG encoder (PNG bytes must also be byte-identical to serial JS)
+  const outJsParallel = join(dir, 'out-js-parallel');
+  const parallelJs = (await runRoleProgramBatch({
+    program, assets, destination: outJsParallel, names,
+    dryRun: false, resume: false, log: () => {}, concurrency: 3,
+  }))!;
+
+  // Parallel + default png-wasm encoder (decoded pixels must be bit-identical; PNG framing may differ)
+  vi.unstubAllEnvs();
+  const outWasmParallel = join(dir, 'out-wasm-parallel');
+  const parallelWasm = (await runRoleProgramBatch({
+    program, assets, destination: outWasmParallel, names,
+    dryRun: false, resume: false, log: () => {}, jobs: 3,
+  }))!;
+
+  expect(serial.failedInputs).toHaveLength(1);
+  expect(serial.failedInputs[0]!.photo).toBe('03-corrupt.png');
+  expect(parallelJs.failedInputs).toEqual(serial.failedInputs);
+  expect(parallelWasm.failedInputs).toEqual(serial.failedInputs);
+
+  const expectedOrder = ['01-alpha.png', '02-beta.png', '04-gamma.png', '05-delta.png'];
+  expect(serial.photos.map(p => p.photoId)).toEqual(expectedOrder);
+  expect(parallelJs.photos.map(p => p.photoId)).toEqual(expectedOrder);
+  expect(parallelWasm.photos.map(p => p.photoId)).toEqual(expectedOrder);
+
+  // Journal rows stay in exact sorted order across parallel runs
+  const readKeys = async (root: string) => (await readFile(join(root, 'rows.ndjson'), 'utf8'))
+    .trim().split('\n').map(line => (JSON.parse(line) as { key: string }).key);
+  const expectedJournalKeys = ['@set', ...names];
+  expect(await readKeys(outJsSerial)).toEqual(expectedJournalKeys);
+  expect(await readKeys(outJsParallel)).toEqual(expectedJournalKeys);
+  expect(await readKeys(outWasmParallel)).toEqual(expectedJournalKeys);
+
+  // Set summary and per-photo outputSha256 + decoded pixels match bit-for-bit
+  expect(await readFile(join(outJsParallel, 'set-summary.json'), 'utf8'))
+    .toBe(await readFile(join(outJsSerial, 'set-summary.json'), 'utf8'));
+  expect(await readFile(join(outWasmParallel, 'set-summary.json'), 'utf8'))
+    .toBe(await readFile(join(outJsSerial, 'set-summary.json'), 'utf8'));
+
+  for (let i = 0; i < serial.photos.length; i++) {
+    const fileName = `${serial.photos[i]!.photoId.replace(/\.[^.]+$/u, '')}-result.png`;
+    expect(parallelJs.photos[i]!.outputSha256).toBe(serial.photos[i]!.outputSha256);
+    expect(parallelWasm.photos[i]!.outputSha256).toBe(serial.photos[i]!.outputSha256);
+    expect(await readFile(join(outJsParallel, fileName))).toEqual(await readFile(join(outJsSerial, fileName)));
+
+    const dSerial = decodeSource(await readFile(join(outJsSerial, fileName)));
+    const dWasm = decodeSource(await readFile(join(outWasmParallel, fileName)));
+    expect(dSerial.ok && dWasm.ok).toBe(true);
+    if (dSerial.ok && dWasm.ok) {
+      let maxAbsDiff = 0;
+      for (let p = 0; p < dSerial.source.rgba.length; p++) {
+        const diff = Math.abs(dSerial.source.rgba[p]! - dWasm.source.rgba[p]!);
+        if (diff > maxAbsDiff) maxAbsDiff = diff;
+      }
+      expect(maxAbsDiff).toBe(0);
+    }
+  }
+
+  // Resume reuses completed receipts without appending duplicate rows for succeeded photos
+  const journalBeforeResume = await readFile(join(outWasmParallel, 'rows.ndjson'), 'utf8');
+  const resumed = (await runRoleProgramBatch({
+    program, assets, destination: outWasmParallel, names,
+    dryRun: false, resume: true, log: () => {}, concurrency: 2,
+  }))!;
+  expect(resumed.photos.map(p => p.outputSha256)).toEqual(parallelWasm.photos.map(p => p.outputSha256));
+  const resumedKeys = await readKeys(outWasmParallel);
+  // Only the previously failed row (03-corrupt.png) retries on resume; all completed rows and @set are reused
+  expect(resumedKeys.filter(k => k === '@set')).toHaveLength(1);
+  expect(resumedKeys.filter(k => k === '01-alpha.png')).toHaveLength(1);
+  expect(journalBeforeResume.length).toBeGreaterThan(0);
+
+  // CLI path through runCatalogue forwards --jobs
+  const programPath = join(dir, 'program.json');
+  await writeFile(programPath, JSON.stringify(program));
+  const cliOut = join(dir, 'out-cli');
+  const cliResult = await runCatalogue(parseRoleCatalogueArgs([
+    '--program', programPath, '--assets', assets, '--out', cliOut, '--local-only',
+    '--jobs', '2', '--photo', '01-alpha.png', '--photo', '02-beta.png',
+  ]), () => {});
+  expect(cliResult?.photos.map(p => p.photoId)).toEqual(['01-alpha.png', '02-beta.png']);
+}, 90_000);
