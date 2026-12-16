@@ -71,6 +71,8 @@ function makeBrowser() {
     log: [] as string[],
     /** Set to collect the worker's timers instead of letting them pass at once. */
     timers: null as (() => void)[] | null,
+    /** The length of every pause the worker asked for, in milliseconds. */
+    pauses: [] as number[],
     requests: [] as { url: string; init: RequestInit }[],
     /** Registers the deployed worker. False when it did not install, which leaves the active one in charge. */
     async update({ activate = true } = {}): Promise<boolean> {
@@ -89,9 +91,9 @@ function makeBrowser() {
       return { status: response.status, text: await response.text() };
     },
     /** Whether the worker answers a request at all, rather than leave it to the browser. */
-    async handles(url: string, method = 'GET') {
+    async handles(url: string, method = 'GET', mode = 'cors') {
       let answered = false;
-      await run(active!, 'fetch', { request: { url, method, mode: 'cors' }, respondWith: () => { answered = true; } });
+      await run(active!, 'fetch', { request: { url, method, mode }, respondWith: () => { answered = true; } });
       return answered;
     },
     async text(path: string, mode?: string) { return (await browser.get(path, mode)).text; },
@@ -159,7 +161,7 @@ function makeBrowser() {
         return fetch(url, init);
       },
       Date: class extends Date { static now() { return Date.now() + browser.clockOffset; } },
-      setTimeout: (done: () => void) => { if (browser.timers) browser.timers.push(done); else queueMicrotask(done); },
+      setTimeout: (done: () => void, pause: number) => { browser.pauses.push(pause); if (browser.timers) browser.timers.push(done); else queueMicrotask(done); },
       URL, Response, crypto, btoa,
     });
     return handlers;
@@ -365,6 +367,43 @@ describe('a page that is loading when the next worker may take over', () => {
       await pass(browser);
       expect(load.finished).toBe(false);
     }
+    await pass(browser);
+    expect(load.finished).toBe(true);
+    // Shorter lets go between two files; longer lets a broken worker stay for someone who keeps reloading.
+    expect(new Set(browser.pauses)).toEqual(new Set([500]));
+  });
+
+  it('leaves a page with a query string to the browser, and still stays for the files it asks for', async () => {
+    const browser = await installed();
+    browser.timers = [];
+    browser.requests.length = 0;
+    requested = [];
+    const load = { finished: false, answered: undefined as boolean | undefined };
+    void browser.handles(`${scope}?code=one-time`, 'GET', 'navigate').then((answered) => { Object.assign(load, { finished: true, answered }); });
+    await settle();
+    for (const path of ['assets/app-A.js', 'assets/app-A.css']) {
+      await browser.get(path);
+      await pass(browser);
+      expect(load.finished).toBe(false);
+    }
+    await pass(browser);
+    expect(load).toEqual({ finished: true, answered: false });
+    expect(browser.requests).toEqual([]);
+    expect(requested).toEqual([]);
+
+    await browser.handles(`${scope}api?code=one-time`);
+    expect(browser.timers).toEqual([]);
+  });
+
+  it('does not stay for files that come from the network', async () => {
+    const browser = await installed();
+    for (const entries of browser.storage.values()) for (const url of entries.keys()) if (url.includes('assets')) entries.delete(url);
+    browser.timers = [];
+    const load = send(browser, './', 'navigate');
+    await settle();
+    expect((await browser.get('assets/app-A.js')).status).toBe(200);
+    await pass(browser);
+    expect((await browser.get('assets/app-A.css')).status).toBe(200);
     await pass(browser);
     expect(load.finished).toBe(true);
   });

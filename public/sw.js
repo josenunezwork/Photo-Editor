@@ -161,8 +161,9 @@ let served = 0;
 /**
  * Chromium stops this worker the moment a waiting one may replace it and no event is in hand. A loading page leaves such
  * moments between its requests, and those then on their way fail: reload several tabs for an update and they stay blank.
- * The page's own event therefore lasts until half a second passes with no file served, or 20 seconds. A worker that
- * fails to serve files gets no such hold, so it is replaced as soon as before.
+ * The page's own event therefore lasts until half a second passes with no file served. A worker that fails to serve
+ * files gets no such hold, so it is replaced as soon as before. Twenty seconds limits this hold, not the whole wait: a
+ * slow or hung request that began during it is an event of its own, and keeps the old worker until it ends.
  */
 async function untilLoaded() {
   let seen;
@@ -238,8 +239,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Authentication callbacks carry one-time PKCE codes in the query string. Leave them to the browser.
-  if (url.search) return;
+  // Authentication callbacks carry one-time PKCE codes in the query string. Leave them to the browser. The page that
+  // comes back still gets its files here.
+  if (url.search) {
+    if (request.mode === 'navigate') event.waitUntil(untilLoaded());
+    return;
+  }
 
   url.hash = '';
   const file = url.href === `${SCOPE}index.html` ? SCOPE : url.href;
