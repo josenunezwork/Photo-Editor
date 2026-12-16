@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
-  computeSnapshotBrandSummaries, computeTargetWitnessesParallel, createIntakeGate, takeProjectMethodBatchPool,
+  browserProjectBatchPoolLimits, computeSnapshotBrandSummaries, computeTargetWitnessesParallel, createIntakeGate, takeProjectMethodBatchPool,
 } from './projectMethodBatchPool';
 import type { ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
 
@@ -21,14 +21,15 @@ vi.mock('./projectMethodSourceReader', () => ({
 }));
 
 const PROJECT_ID = 'project-intake';
-const workers = { created: 0, busy: 0, widest: 0, bigBeside: -1, ids: new Set<string>() };
+const workers = { created: 0, busy: 0, widest: 0, bigBeside: -1, ids: new Set<string>(), failOn: new Set<string>() };
 
 beforeEach(() => {
-  workers.created = 0; workers.busy = 0; workers.widest = 0; workers.bigBeside = -1; workers.ids.clear();
+  workers.created = 0; workers.busy = 0; workers.widest = 0; workers.bigBeside = -1; workers.ids.clear(); workers.failOn.clear();
   reads.active = 0; reads.widest = 0; reads.order = []; reads.failOn.clear();
   vi.stubGlobal('navigator', { hardwareConcurrency: 18, deviceMemory: 8 });
   class TestWorker {
     onmessage?: (event: MessageEvent<ProjectMethodWorkerResponse>) => void;
+    onerror?: () => void;
     constructor() { workers.created++; }
     postMessage(message: ProjectMethodWorkerRequest) {
       if (message.kind !== 'task') return;
@@ -41,6 +42,7 @@ beforeEach(() => {
       setTimeout(() => {
         workers.busy--;
         workers.ids.delete(taskId);
+        if (workers.failOn.has(taskId)) { this.onerror?.(); return; }
         const source = 'source' in task ? task.source as { id: string } : { id: '?' };
         const result = task.kind === 'witness' ? { kind: 'witness' as const, witness: { id: source.id } as never }
           : { kind: 'brand-summary' as const, summary: { id: source.id } as never };
@@ -103,12 +105,57 @@ it('still runs one camera file alone among shop photos', async () => {
   expect(workers.bigBeside).toBe(0);
 });
 
-it('sizes brand summaries from the fitted composite, not the full photo', async () => {
-  const docs = Array.from({ length: 24 }, (_, index) => doc(`s${index}`, 'snapshot', 6000, 4000));
-  const summaries = await computeSnapshotBrandSummaries(PROJECT_ID, docs);
-  expect(summaries.size).toBe(24);
-  // 24 MP sized by the full photo gave one worker; the fitted 768 px edge gives the CPU cap.
-  expect(workers.widest).toBeGreaterThan(8);
+it('sizes brand summaries by the full photo, since a snapshot composite inflates at full resolution', async () => {
+  const width = 8000;
+  const height = 6250;
+  const docs = Array.from({ length: 24 }, (_, index) => doc(`s${index}`, 'snapshot', width, height));
+  const budget = browserProjectBatchPoolLimits(width * height, docs.length).poolBudgetBytes;
+  await computeSnapshotBrandSummaries(PROJECT_ID, docs);
+  expect(workers.widest * width * height * 4).toBeLessThanOrEqual(budget);
+});
+
+it('still runs small snapshots wide for brand summaries', async () => {
+  const docs = Array.from({ length: 24 }, (_, index) => doc(`s${index}`, 'snapshot', 1000, 1000));
+  await computeSnapshotBrandSummaries(PROJECT_ID, docs);
+  expect(workers.widest).toBeGreaterThan(4);
+});
+
+it('stops queued linked-file reads after abort', async () => {
+  const docs = Array.from({ length: 12 }, (_, index) => doc(`d${index}`, 'handle'));
+  const ac = new AbortController();
+  let entered!: () => void;
+  const firstEntered = new Promise<void>(resolve => { entered = resolve; });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const run = computeTargetWitnessesParallel(projectOf(docs), docs.map(d => d.id), async () => {
+    entered();
+    await hold;
+    return true;
+  }, undefined, ac.signal);
+  await firstEntered;
+  ac.abort();
+  await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+  release();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(reads.order).toEqual(['d0']);
+});
+
+it('stops queued linked-file reads after a worker crash rejects the pass', async () => {
+  const docs = Array.from({ length: 12 }, (_, index) => doc(`d${index}`, 'handle'));
+  workers.failOn.add('d0');
+  let entered!: () => void;
+  const secondEntered = new Promise<void>(resolve => { entered = resolve; });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const run = computeTargetWitnessesParallel(projectOf(docs), docs.map(d => d.id), async handle => {
+    if ((handle as unknown as { id: string }).id === 'd1') { entered(); await hold; }
+    return true;
+  });
+  await secondEntered;
+  await expect(run).rejects.toThrow();
+  release();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(reads.order).toEqual(['d0', 'd1']);
 });
 
 it('gates calls one at a time in call order and survives a rejection', async () => {

@@ -4,7 +4,6 @@ import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSa
 import type { ProjectPhotoPrepLocator } from '@/lib/library/projectPhotoPrepStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
-import { BRAND_MARK_LEARN_MAX_EDGE } from '@/lib/marketplace/brandMarks';
 import type { ObjectSegmentationConnection, OpenObjectSegmentation } from '@/lib/segmentation/objectSegmentationPort';
 import type {
   ProjectMethodWorkerCall, ProjectMethodWorkerConfig, ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest,
@@ -584,14 +583,16 @@ export async function computeSnapshotBrandSummaries(
   const snapshots = docs.flatMap(doc => doc.source.kind === 'snapshot' ? [{ doc, source: doc.source }] : []);
   const summaries = new Map<LibraryDocumentRef, BrandMarkPhotoSummary | null>();
   if (!snapshots.length) return summaries;
-  const maxPixels = snapshots.reduce((max, { doc }) => Math.max(max, doc.width * doc.height), 0);
-  // The worker decodes only a composite fitted to the learning edge, so a 24 MP photo costs what a 0.6 MP one does.
-  const limits = browserProjectBatchPoolLimits(Math.min(maxPixels, BRAND_MARK_LEARN_MAX_EDGE ** 2), snapshots.length);
+  const pixelsOf = (ordinal: number) => snapshots[ordinal]!.doc.width * snapshots[ordinal]!.doc.height;
+  // A modern snapshot inflates its full-resolution composite in the worker before fitting it, so a photo costs its real pixels.
+  const limits = browserProjectBatchPoolLimits(typicalProjectBatchPixels(snapshots.map((_, ordinal) => pixelsOf(ordinal))), snapshots.length);
   const pool = takeProjectMethodBatchPool(projectId, limits.applyWorkers);
   try {
     await runOrderedProjectMethodWindow({
       from: 0, end: snapshots.length, workers: limits.applyWorkers, byteLimit: limits.maxInFlightCandidateBytes,
       estimateBytes: () => BRAND_SUMMARY_RESULT_BYTES,
+      runningByteLimit: limits.poolBudgetBytes,
+      estimateRunningBytes: ordinal => projectBatchWorkerPeakBytes(pixelsOf(ordinal)),
       prepare(ordinal) {
         const { doc, source } = snapshots[ordinal]!;
         return pool.brandSummary({ kind: 'snapshot', id: doc.id, tileDocumentId: source.tileDocumentId }, doc.width * doc.height);
@@ -633,6 +634,8 @@ export async function computeTargetWitnessesParallel(project: LibraryProject, re
   const witnesses: (MethodSampleWitness | null)[] = [];
   // Only the read (a permission prompt, a linked file's current size) needs the foreground, one at a time and in order.
   const readOne = createIntakeGate();
+  // Once the pass has stopped (abort, worker crash), reads still queued behind the gate must not prompt or read.
+  let stopped = false;
   try {
     await runOrderedProjectMethodWindow({
       from: 0, end: refIds.length, workers: width, byteLimit: limits.maxInFlightCandidateBytes,
@@ -640,7 +643,10 @@ export async function computeTargetWitnessesParallel(project: LibraryProject, re
       runningByteLimit: limits.poolBudgetBytes,
       estimateRunningBytes: ordinal => projectBatchWorkerPeakBytes(pixelsById.get(refIds[ordinal]!) ?? 0),
       async prepare(ordinal) {
-        const input = await readOne(() => projectMethodSourceInput(project, refIds[ordinal]!, ensureReadPermission)).catch(() => null);
+        const input = await readOne(async () => {
+          if (stopped || signal?.aborted) return null;
+          return projectMethodSourceInput(project, refIds[ordinal]!, ensureReadPermission);
+        }).catch(() => null);
         // A linked file can have grown since it was listed, so every photo gets the allowance of the largest.
         return input ? pool.witness(input, maxPixels) : null;
       },
@@ -654,6 +660,7 @@ export async function computeTargetWitnessesParallel(project: LibraryProject, re
     parkProjectMethodBatchPool(project.id, pool);
     return witnesses;
   } catch (error) {
+    stopped = true;
     pool.dispose(error);
     throw error;
   }
