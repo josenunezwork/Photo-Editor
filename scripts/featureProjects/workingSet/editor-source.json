@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "148d8180fb59ce2f155553b0b091a89f76863054",
-  "editorRevision": "148d8180fb59ce2f155553b0b091a89f76863054",
+  "qualifiedBase": "e0f6cf77a057993b982eb7d5381ed9d3c184153b",
+  "editorRevision": "e0f6cf77a057993b982eb7d5381ed9d3c184153b",
   "files": [
     {
       "path": "index.html",
@@ -763,6 +763,11 @@
       "path": "scripts/codemod-parent-imports.ts",
       "sha256": "5ec858a3d2169bfc5d8828dac26c81e2c758cf71c04d36e97cca7ae8bdd5f7a2",
       "bytes": 10762
+    },
+    {
+      "path": "scripts/compositor-page-only.ts",
+      "sha256": "95b0c40d7554bfe322577f45c2763ecda8239a9bc23ff9281628803c5362262f",
+      "bytes": 2159
     },
     {
       "path": "scripts/configure-hosted-runtime.ts",
@@ -5886,8 +5891,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "40c1ba9d862670b55fd2e57c39208e1b4abed18fbe23e389757c4a6cdffe98bd",
-      "bytes": 66413
+      "sha256": "0ec994c8dd174991df2cd1c5380c3e69cc8cb0cadd4dda2fa29f712f871ff41c",
+      "bytes": 68976
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -11581,8 +11586,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "1c19343072a3d3daa0f71360ef559d831b2c979459c6b1b41362c8f1184f1d33",
-      "bytes": 60999
+      "sha256": "4fc598e64f744b6babc280163fce17c126392c38a1a750e34a2acc56afe943e6",
+      "bytes": 64150
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -14925,9 +14930,14 @@
       "bytes": 6417
     },
     {
+      "path": "src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts",
+      "sha256": "3995d4a90ecca3296008086618248263cd71d55148a15aa583a0bf4c6ba20f3d",
+      "bytes": 471
+    },
+    {
       "path": "src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts",
-      "sha256": "37f2f3933d62bd218d7f89e88b0f593f2deba1140e21213b9e5d0a9a9562dffc",
-      "bytes": 11640
+      "sha256": "4e1087b915047670a7f939d6525fb4f30ab884a26beac3d3a276008c7a2062cf",
+      "bytes": 11630
     },
     {
       "path": "src/ui/canvas/pixelOps/multiLayerMergeWorkerProtocol.ts",
@@ -19931,8 +19941,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "0234672d967a0926c6ff1a3544de78b5c06bf52c9af6b8875228130e5331adc9",
-      "bytes": 185434
+      "sha256": "a0e96c49fc00fb45f6635b875635558ac83e5b1abf7726920aae2898e7b94f26",
+      "bytes": 185549
     }
   ]
 }
