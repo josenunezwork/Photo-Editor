@@ -205,3 +205,16 @@ saved recipes and the agent-run journal both pin — does not grow.
 - **Vertex-stage transform (draw a warped quad instead of a fullscreen triangle)** — rejected: it
   would bypass the inverse mapping that masks, styles, and clipping all depend on, and would require
   each of those paths to grow its own transform.
+
+## Amendment (2026-12-16): averaging when pixels are made smaller
+
+Reading the four pixels beside each point skips the rest once a photo is drawn below half its size. Fine lines turned
+into moiré and small lettering broke up.
+
+### Image Size and crops to a set size
+
+Both resize photos and masks with the export's filter: Lanczos over every source pixel, in linear light, with ringing
+held to the range under the pixel. Enlarging still interpolates. `resampleWeights` gives the weights to the export, to
+`resampleSnapshot` (small layers, on the CPU) and to `SeparableResampler` (the GPU, in strips of at most 8 MB), so the
+three agree. A photo's colour counts by its alpha, so a cut-out edge takes nothing from the hidden colour beside it; a
+mask's channels are filtered as they are. Turned crops and the nearest-pixel option are unchanged.
