@@ -1399,15 +1399,16 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       expect([...h.layerStore.keys()]).toEqual(['base']);
     });
 
-  it.each(['crop to square', 'rotate it 3 degrees'])('drafts noise reduction over the canvas, not the layer a kept "%s" leaves', async framing => {
+  it.each(['crop to square', 'rotate it 3 degrees'])('drafts noise reduction on the photo layer itself, where a kept "%s" left it', async framing => {
     const ask = await conversing(productPhoto(400, 300).pixels);
     await ask.say(framing);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     const kept = useEditorStore.getState().document!;
     expect(kept.layers[0]!.size.w).toBeGreaterThan(kept.width);
     await ask.say('reduce noise');
-    const drawn = ask.h.shownPreview()!.layers[0]!;
-    expect(drawn).toMatchObject({ offset: { x: 0, y: 0 }, size: { w: kept.width, h: kept.height }, rotation: 0 });
+    const [drawn] = ask.h.shownPreview()!.layers, [photo] = kept.layers;
+    expect(drawn).toMatchObject({ offset: photo!.offset, size: photo!.size, rotation: photo!.rotation });
+    expect(drawn!.sourceSize.w / drawn!.sourceSize.h).toBeCloseTo(photo!.sourceSize.w / photo!.sourceSize.h, 2);
   });
 
   it.each([
