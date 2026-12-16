@@ -39,10 +39,15 @@ export async function checkStaticDeployment(site: URL, fetchImplementation: Fetc
   const files = Object.entries(build.install).filter(([path]) => path !== './');
   for (let index = 0; index < files.length; index += FILES_AT_ONCE) {
     const problems = await Promise.all(files.slice(index, index + FILES_AT_ONCE).map(async ([path, integrity]) => {
-      const file = await get(new URL(path, site), { 'User-Agent': BROWSER_HEADERS['User-Agent'] });
-      if (file.status !== 200) return `${path} answered HTTP ${file.status.toString()}, so no browser can install this deploy.`;
-      return integrityOf(new Uint8Array(await file.arrayBuffer())) === integrity ? null
-        : `${path} is not the file this build shipped (does the host minify or rewrite scripts?), so no browser can install this deploy.`;
+      const check = async () => {
+        const file = await get(new URL(path, site), { 'User-Agent': BROWSER_HEADERS['User-Agent'] });
+        if (file.status !== 200) return `${path} answered HTTP ${file.status.toString()}, so no browser can install this deploy.`;
+        return integrityOf(new Uint8Array(await file.arrayBuffer())) === integrity ? null
+          : `${path} is not the file this build shipped (does the host minify or rewrite scripts?), so no browser can install this deploy.`;
+      };
+      // Among hundreds of requests one dropped answer is ordinary, and a new attempt would start all of them again.
+      const passed = await check().then((problem) => problem === null, () => false);
+      return passed ? null : check();
     }));
     const first = problems.find((problem) => problem !== null);
     if (first) return first;

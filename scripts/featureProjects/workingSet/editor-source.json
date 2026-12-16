@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2a11022159b05f8e29fb1616bcd13b575f9fcbff",
-  "editorRevision": "2a11022159b05f8e29fb1616bcd13b575f9fcbff",
+  "qualifiedBase": "f23e384f39cb5272ab0ce62748f77abd5c3c6bd6",
+  "editorRevision": "f23e384f39cb5272ab0ce62748f77abd5c3c6bd6",
   "files": [
     {
       "path": "index.html",
@@ -91,8 +91,8 @@
     },
     {
       "path": "public/sw.js",
-      "sha256": "2272291c9e7ae970db917ae4d3f1b7430e31c1ab0c05d0af2e16b4a634dee5cf",
-      "bytes": 9911
+      "sha256": "80120f701e0fac1ef9a1583619350f2d96b6f6aa2929f257c18c719fa574e92e",
+      "bytes": 11049
     },
     {
       "path": "scripts/agent-invariant-gemini-canary.ts",

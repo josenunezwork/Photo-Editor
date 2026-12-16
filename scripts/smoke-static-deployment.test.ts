@@ -43,6 +43,21 @@ describe('the live static deployment', () => {
     await expect(smokeStaticDeployment([SITE.href], { fetchImplementation: fetchPage, attempts: 2, pauseMs: 0 })).rejects.toThrow(message);
   });
 
+  it.each<[string, () => Response]>([
+    ['drops the connection', () => { throw new TypeError('fetch failed'); }],
+    ['answers with an error', () => new Response('', { status: 502 })],
+    ['cuts the file short', () => new Response('ap')],
+  ])('asks once more for a file when the host %s, without starting again', async (_name, fail) => {
+    let asked = 0;
+    const flaky = host(PAGE, WORKER, undefined, () => ++asked === 1 ? fail() : new Response('app'));
+    await smokeStaticDeployment([SITE.href], { fetchImplementation: flaky, attempts: 1 });
+    expect(flaky.mock.calls.map(([url]) => url.pathname).filter((path) => path !== '/assets/index-A.js')).toEqual(['/sw.js', '/']);
+
+    const broken = host(PAGE, WORKER, undefined, fail);
+    await expect(smokeStaticDeployment([SITE.href], { fetchImplementation: broken, attempts: 1 })).rejects.toThrow();
+    expect(broken.mock.calls.filter(([url]) => url.pathname === '/assets/index-A.js')).toHaveLength(2);
+  });
+
   it('judges a page by the same root element as the worker does', () => {
     expect(readFileSync('public/sw.js', 'utf8')).toContain(`!${PAGE_ROOT.toString()}.test(text)`);
   });
