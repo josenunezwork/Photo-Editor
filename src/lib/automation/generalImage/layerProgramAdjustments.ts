@@ -1,5 +1,5 @@
-import { hasOp } from '@/engine/ops/registry';
-import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness, usesEdgeSafeDetail } from '@/engine/ops/edgeSafeDetail';
+import { hasOp, usesEdgeSafeDetail } from '@/engine/ops/registry';
+import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
 import { buildCurveLut } from '@/engine/ops/curveMath';
 import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
 import { hexToRgba } from '@/lib/color/color';

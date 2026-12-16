@@ -3,12 +3,10 @@ import { parseEffects } from '@/lib/project/gimpshop';
 import { createAdjustmentLayer } from '@/model/Layer';
 import { createDocument } from '@/model/Document';
 import { resetEffectParamsValue } from '@/state/effectStateHelpers';
-import {
-  EDGE_SAFE_DETAIL_PARAM, EDGE_SAFE_MARGIN_CAP, edgeSafeDetailLinear, linearLightness, linearToOklab, usesEdgeSafeDetail,
-} from './edgeSafeDetail';
+import { EDGE_SAFE_MARGIN_CAP, edgeSafeDetailLinear, linearLightness, linearToOklab } from './edgeSafeDetail';
 import { OP_PRESETS, instantiateOpPresetNodes } from './presets';
 import { programsForNode } from './programPreparation';
-import { createAdjustmentNode, createNewAdjustmentNode } from './registry';
+import { createAdjustmentNode, createNewAdjustmentNode, EDGE_SAFE_DETAIL_PARAM, usesEdgeSafeDetail } from './registry';
 
 describe('which Sharpen and Clarity nodes use the edge-safe rule', () => {
   it('nodes a person adds now carry it; Unsharp Mask and every other op do not', () => {

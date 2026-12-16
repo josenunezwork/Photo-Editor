@@ -1,5 +1,4 @@
-import { getOpDefinition } from '@/engine/ops/registry';
-import { EDGE_SAFE_DETAIL_PARAM } from '@/engine/ops/edgeSafeDetail';
+import { getOpDefinition, splitOpVersionedParams } from '@/engine/ops/registry';
 import { isSeedLocked } from '@/lib/effect/seedLock';
 import {
   INITIAL_TRANSIENT_RENDER_REVISION,
@@ -112,8 +111,8 @@ export function resetEffectParamsValue(document: Document, layerId: string, node
     params[spec.name] = spec.name === 'seed' && isSeedLocked(nodeId) && typeof node.params.seed === 'number'
       ? node.params.seed : spec.defaultValue;
   }
-  // Reset returns the settings, not an older rule: a node made with the edge-safe rule keeps it.
-  if (node.params[EDGE_SAFE_DETAIL_PARAM] === 1) params[EDGE_SAFE_DETAIL_PARAM] = 1;
+  // Reset returns the settings, not an older rule: hidden versioned settings (edge-safe Sharpen) stay.
+  Object.assign(params, splitOpVersionedParams(node.type, node.params).versioned);
 
   const opacityAtDefault = (node.opacity ?? 1) === 1;
   const paramsAtDefault =

@@ -16,7 +16,8 @@ import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorF
 import {
   edgeSafeDetailFragmentShader, edgeSafeGuideCoefficientsFragmentShader, edgeSafeGuidePackFragmentShader,
 } from '@/engine/shaders/ops/edgeSafeDetail';
-import { clarityGuideSigma, usesEdgeSafeDetail } from './edgeSafeDetail';
+import { clarityGuideSigma } from './edgeSafeDetail';
+import { usesEdgeSafeDetail } from './registry';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 
 export interface ProgramRecipe { key: string; fragment: string }

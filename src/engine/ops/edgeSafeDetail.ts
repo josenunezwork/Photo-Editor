@@ -17,11 +17,8 @@
  * methods hold such nodes.
  */
 
-/** The node parameter that selects this rule. Absent (every older node) means the per-channel rule. */
-export const EDGE_SAFE_DETAIL_PARAM = 'edgeSafe';
-
-/** Sharpen and Clarity nodes a person creates now; Unsharp Mask stays GIMP's per-channel filter. */
-export const EDGE_SAFE_DETAIL_OPS: ReadonlySet<string> = new Set(['sharpen', 'clarity']);
+// Which nodes take this rule is declared once, on the ops' registry definitions (`versionedParams`, read by
+// `usesEdgeSafeDetail` in `registry.ts`); this module stays import-free so workers can share the arithmetic.
 
 /** Sharpen: detail of this size in Oklab lightness (0..1) gets half the gain, so flat areas gain little noise. */
 export const EDGE_SAFE_CORE = 0.01;
@@ -56,11 +53,6 @@ export const CLARITY_MARGIN_ABS = 0.004;
 
 /** Share of the room to black (or white) a move may use; the tanh roll-off approaches it softly. */
 export const EDGE_SAFE_ROLLOFF = 0.6;
-
-/** True when a node's parameters select the edge-safe rule. */
-export function usesEdgeSafeDetail(type: string, params: Readonly<Record<string, unknown>>): boolean {
-  return EDGE_SAFE_DETAIL_OPS.has(type) && params[EDGE_SAFE_DETAIL_PARAM] === 1;
-}
 
 /** Gaussian sigma of Clarity's guided filter for a node radius. */
 export function clarityGuideSigma(radius: number): number {

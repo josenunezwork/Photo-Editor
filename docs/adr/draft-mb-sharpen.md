@@ -39,12 +39,30 @@ and engine programs. They must keep rendering byte for byte.
 `params.edgeSafe === 1` uses the rule; a node without it (every saved node) runs the old shader and the old CPU loop,
 whose code is unchanged.
 
-- `createNewAdjustmentNode` adds `edgeSafe: 1` for Sharpen and Clarity. The menu commands, Add Adjustment Layer and the
-  menu preview use it. Reset keeps the parameter.
-- Ask's live compiler (`ownedGraphCompiler`) adds it to the Sharpen and Clarity nodes it writes.
+**One declaration of hidden versioned settings.** The setting is declared once, on the operation's own registry entry:
+`OpDefinition.versionedParams` (`src/engine/ops/registry.ts`), `{ edgeSafe: 1 }` on Sharpen and Clarity only. Everything
+else asks the registry: `withNewOpVersionedParams` adds the settings to a node made now, `opVersionedParam` tells a
+strict checker that a key is a hidden setting holding its one allowed value, `splitOpVersionedParams` separates them
+from the visible settings, and `usesEdgeSafeDetail` (the renderers' switch) reads the same entry.
+
+- New nodes: `createNewAdjustmentNode` (menu commands, Add Adjustment Layer, the menu preview), Ask's live compiler
+  (`ownedGraphCompiler`), and Ask on a set of photos (`compileAskSetDocument` for operations without a captured node,
+  and the full-size set Keep). A kept Ask Look lives for the session only, so every set edit is a new edit and looks the
+  same as the same edit on one photo. The set preview tiles run the same rule on the CPU (a 3x3 binomial blur in place
+  of the node's Gaussian, as before); Clarity is still not previewed on set tiles, only rendered at Keep.
+- Stored nodes keep it everywhere: History, undo and redo, duplicate, Reset, project files, saved Looks and their
+  reload, Look snapshots for project batches, History recipes (mint, save, reload, replay), recorded automations,
+  project Look rehearsal and recipes saved from Ask's set sheet. The checkers that compare keys with the visible
+  settings (the Look snapshot capture and validator, the minted-step replay and the project Look rehearsal, which reuse
+  the AI providers' closed grammar) admit exactly the declared settings; any other value is refused. Removing the
+  setting would silently bring back the old picture.
+- AI providers still cannot set it: the agent effect and adjustment grammars and the layer-program contract do not
+  admit the key. Recipes and rehearsals hold it back from that grammar and put it on the node afterwards.
 - `createAdjustmentNode` and `mapCreativeAssignmentTreatmentV1` do not add it, because built-in Looks, recipes, saved
-  methods, kept Ask Looks without captured nodes, and engine programs rebuild their nodes through them. The
-  layer-program contract does not admit the key, so engine planners cannot ask for it.
+  methods and engine programs rebuild their nodes through them.
+- `src/lib/automation/hiddenOpSettings.routes.test.ts` runs every op that declares a hidden setting through each of
+  these routes (add, save, reload, replay, same pixels) and checks the AI grammars refuse it, so an op that gains a
+  hidden setting some checker does not accept fails there.
 - Unsharp Mask is unchanged for new nodes too: it is GIMP's per-channel filter.
 
 Screen, export, the Ask draft and Keep run the GPU executor; the CPU path in `layerProgramAdjustments.ts` (CLI and
@@ -84,6 +102,5 @@ texture = spread of L* detail away from strong edges, both as a ratio to the ori
   coarser.
 - Out-of-range channels no longer come from Ask's sharpening; one masked-region parity fixture relied on them and now
   asserts the range instead.
-- The CPU preview for Ask on a set of photos (`askSetWorkerOps.ts`) still approximates the old per-channel sharpening;
-  the full-size Keep uses whatever node the kept Look captured.
+- Ask on a set of photos renders new Sharpen and Clarity with the rule in preview and Keep, as on one photo.
 - Old documents keep the old look until the node is replaced; there is no in-place upgrade.

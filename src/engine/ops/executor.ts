@@ -36,10 +36,10 @@ import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorF
 import {
   edgeSafeDetailFragmentShader, edgeSafeGuideCoefficientsFragmentShader, edgeSafeGuidePackFragmentShader,
 } from '@/engine/shaders/ops/edgeSafeDetail';
-import { clarityGuideSigma, usesEdgeSafeDetail } from './edgeSafeDetail';
+import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, stableParamHash } from './registry';
+import { effectsHash, stableParamHash, usesEdgeSafeDetail } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,

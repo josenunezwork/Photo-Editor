@@ -4,7 +4,8 @@ import type { Size } from '@/model/types';
 import { gaussianHalf, numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
-import { clarityGuideSigma, usesEdgeSafeDetail } from './edgeSafeDetail';
+import { clarityGuideSigma } from './edgeSafeDetail';
+import { usesEdgeSafeDetail } from './registry';
 
 /**
  * Spatial-reach classification for every adjustment op, consumed by the
