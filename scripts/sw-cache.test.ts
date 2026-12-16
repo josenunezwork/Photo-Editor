@@ -63,7 +63,7 @@ type Handler = (event: object) => void;
 
 /** One browser profile: its Cache Storage, its open windows, the active worker and whether it is online. */
 function makeBrowser() {
-  const storage = new Map<string, Map<string, { body: string; init: ResponseInit; size: number }>>();
+  const storage = new Map<string, Map<string, { body: string; init: ResponseInit }>>();
   let active = null as Map<string, Handler[]> | null;
   const browser = {
     storage, online: true, windows: 1, freeEntries: Infinity, freeBytes: Infinity, storageBroken: false, clockOffset: 0,
@@ -136,27 +136,27 @@ function makeBrowser() {
         const entry = entries.get(url);
         return entry && new Response(entry.body, entry.init);
       },
-      put: async (url: string, response: Response) => {
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        if (browser.freeEntries <= 0 || bytes.byteLength > browser.freeBytes) throw new DOMException('Quota exceeded', 'QuotaExceededError');
-        release(entries.get(url));
-        browser.freeEntries -= 1;
-        browser.freeBytes -= bytes.byteLength;
-        browser.log.push(url);
-        entries.set(url, { body: new TextDecoder().decode(bytes), init: { status: response.status }, size: bytes.byteLength });
-      },
       delete: async (url: string) => {
         release(entries.get(url));
         return entries.delete(url);
       },
+      put: async (url: string, response: Response) => {
+        const body = await response.text();
+        if (browser.freeEntries <= 0 || body.length > browser.freeBytes) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        release(entries.get(url));
+        browser.freeEntries -= 1;
+        browser.freeBytes -= body.length;
+        browser.log.push(url);
+        entries.set(url, { body, init: { status: response.status } });
+      },
     };
   }
 
-  /** A deleted entry gives its room back. */
-  function release(entry: { size: number } | undefined) {
+  /** A deleted entry gives its room back. Sizes count characters, which are bytes for these files and the test write. */
+  function release(entry: { body: string } | undefined) {
     if (!entry) return;
     browser.freeEntries += 1;
-    browser.freeBytes += entry.size;
+    browser.freeBytes += entry.body.length;
   }
 
   function start(source: string) {
