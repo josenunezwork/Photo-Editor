@@ -517,9 +517,12 @@ export function isOnDemandWorkerAssetPath(path: string): boolean {
   return normalized.startsWith('worker-lazy/');
 }
 
-/** First Open File needs the decode worker, its shared codec imports, and the exact PNG decoder in image-codecs. */
+/**
+ * First Open File needs the decode worker, its shared codec imports, and the exact PNG decoder in image-codecs.
+ * The selection fills' worker (9 kB gzip) is here too: both fills must work offline the first time they are used.
+ */
 export function isInstallPrecachedImageDecodeAssetPath(path: string): boolean {
-  return /^(?:worker-lazy\/codec-worker-(?:decode|pack)|image-codecs-lazy\/image-codecs)-[\w-]{8}\.js$/u.test(path);
+  return /^(?:worker-lazy\/(?:codec-worker-(?:decode|pack)|selectionFill\.worker)|image-codecs-lazy\/image-codecs)-[\w-]{8}\.js$/u.test(path);
 }
 /**
  * Return a deterministic precache manifest source list for the standalone

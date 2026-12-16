@@ -404,6 +404,8 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const imageCost = configuration.imageCost;
   if (imageCost === null) return modelBackend;
   const imageRequestTimeout = turnTimeoutMs !== undefined && turnTimeoutMs > 300_000 ? { requestTimeoutMs: turnTimeoutMs } : {};
+  let newerImageModel = null as string | null;
+  const newerGeminiImageModel = () => newerImageModel;
   const createService = (provider: GeneralImageProvider): GeneralImageImageService => {
     const common = { maxCostMicrosPerCall: imageCost, fetcher, ...imageRequestTimeout };
     const archive = (service: GeneralImageImageService) => withPaidResponseArchive(service, environment.GENERAL_IMAGE_EVAL_PAID_ARCHIVE, provider);
@@ -415,7 +417,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
     }
     const structuralModel = configuration.geminiImageModel === 'nano-banana-2.1' ? { model: GEMINI_IMAGE_NANO_BANANA_2_1_MODEL } : {};
     const regionalMask = configuration.geminiRegionalMask ? { regionalMask: configuration.geminiRegionalMask } : {};
-    const base = archive(createGeminiFullFrameImageService({ ...common, ...structuralModel, ...regionalMask, apiKey: key, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }));
+    const base = archive(createGeminiFullFrameImageService({ ...common, ...structuralModel, ...regionalMask, apiKey: key, onNewerModel: newer => { newerImageModel = newer; }, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }));
     // Opt-in Lite-first routing keeps the default's identity and ceiling; a ceiling below Lite's floor keeps every call on the default.
     if (configuration.geminiImageModel !== 'lite-first' || imageCost < GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS) return base;
     const routine = archive(createGeminiFullFrameImageService({ ...common, apiKey: key, model: GEMINI_IMAGE_LITE_MODEL, imageSize: '1K', focusWindow: 'auto', allowApprovedReference: false }));
@@ -423,7 +425,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   };
   if (configuration.imageProviders) {
     const fallback = createImageProviderFallback(configuration.imageProviders, createService);
-    return createGeneralImageMixedBackend({ planner: modelBackend, imageService: fallback.service, providerRefusal: fallback.refusal });
+    return createGeneralImageMixedBackend({ planner: modelBackend, imageService: fallback.service, providerRefusal: fallback.refusal, newerGeminiImageModel });
   }
-  return createGeneralImageMixedBackend({ planner: modelBackend, imageService: createService(configuration.imageProvider) });
+  return createGeneralImageMixedBackend({ planner: modelBackend, imageService: createService(configuration.imageProvider), newerGeminiImageModel });
 }

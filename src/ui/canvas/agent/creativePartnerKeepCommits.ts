@@ -748,7 +748,8 @@ export interface CreativePartnerAdapterKeepV1 {
   readonly readHistoryEnvironment: () => Readonly<{ document: Document | null; bridge: LayerResourceBridge | null }> | null;
   readonly initialBridge: LayerResourceBridge;
   readonly storage: 'rgba16f-float32' | 'rgba8';
-  readonly singleLayerCutoutCandidate: boolean;
+  /** The photo may be see-through: a cutout, or a photo whose own mask hides part of it. */
+  readonly photoSeeThrough: boolean;
   readonly committedResources: Map<string, CreativePartnerRetainedResourceV1>;
   pendingResources: Map<string, CreativePartnerRetainedResourceV1> | null;
   pendingOwner: CreativePartnerResourceOwnerV1 | null;
@@ -771,7 +772,7 @@ export interface CreativePartnerAdapterKeepV1 {
 
 /** The adapter's native Keep ports. Keep-only, so they load with this module (see the note at the top). */
 export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartnerAdapterKeepV1): CreativePartnerNativeKeepPortsV1 {
-  const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, storage, singleLayerCutoutCandidate } = a;
+  const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, storage, photoSeeThrough } = a;
   return { compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
@@ -871,10 +872,10 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
       // With every look dropped the Keep is a crop alone: no look means no edge outside which the photo must be unchanged.
       const cropAlone = c.split.changesDocumentPixelsOrGeometry && built.proofStages.length === 0;
       if (!cropAlone && !await keptProof.proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
-        sourceAllowsTranslucent: singleLayerCutoutCandidate,
+        sourceAllowsTranslucent: photoSeeThrough,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
         onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
-      const allowTranslucent = singleLayerCutoutCandidate
+      const allowTranslucent = photoSeeThrough
         || built.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
           && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
           && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
@@ -897,7 +898,7 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
 export async function keepCreativePartnerCandidateV1(a: CreativePartnerAdapterKeepV1, review: CreativeAssignmentPublicationReviewV1,
   signal?: AbortSignal): Promise<CreativePartnerKeepOutcomeV1> {
   const { reviews, claims, claimCandidates, refinedMasks, current, absent, displayedCurrent, clear, localMaskedCrop, compiler, renderer, registry,
-    block, storage, singleLayerCutoutCandidate, keptTransparentBackdrop, ports, denoiseRunner, initialBridge, initialDocumentEpoch,
+    block, storage, photoSeeThrough, keptTransparentBackdrop, ports, denoiseRunner, initialBridge, initialDocumentEpoch,
     initialContextGeneration, rebaseGeometryKeep } = a;
     const ticket = reviews.get(review); reviews.delete(review);
     if (!ticket) return { code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' };
@@ -953,7 +954,7 @@ export async function keepCreativePartnerCandidateV1(a: CreativePartnerAdapterKe
             masks: c.keepMasks ?? c.masks, anchorDocument: claimed.anchor.document, anchorHistory: claimed.anchor.history,
             globalEffectIds: claimed.commitIds.globalEffects, signal: claimed.signal, builtDocument: built.document,
             resourcePlan: built.resourcePlan, onRecovery: block, renderer,
-            bridge: initialBridge, storage, allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
+            bridge: initialBridge, storage, allowTranslucent: photoSeeThrough || keptTransparentBackdrop,
             commitDocumentGeometry: ports.commitDocumentGeometry, runDenoise: denoiseRunner.run,
             keepCurrent: () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c) });
           if (made.code === 'changed-since') return { code: 'committed' as const, historyCommand: made.historyCommand };

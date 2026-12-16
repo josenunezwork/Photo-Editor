@@ -604,6 +604,13 @@ describe('standalonePrecachePaths', () => {
     }
   });
 
+  it('precaches the selection fill worker, so a first fill works offline', () => {
+    const list = JSON.parse(standalonePrecachePaths(['app.js'], [], [], {
+      worker: ['selectionFill.worker-Dqz0QmXG.js', 'wandSelect.worker-Dqz0QmXG.js', 'nested/selectionFill.worker-Dqz0QmXG.js'],
+    }));
+    expect(list).toEqual(['./', './index.html', './assets/app.js', './worker-lazy/selectionFill.worker-Dqz0QmXG.js']);
+  });
+
   it('matches the worker-build root without capturing a nested lookalike', () => {
     expect(isOnDemandWorkerAssetPath('worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
     expect(isOnDemandWorkerAssetPath('./worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);

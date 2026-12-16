@@ -20,6 +20,7 @@ import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackgr
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
+import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
 /** Draft preview edge for destructive denoise, matching desktop viewport width inside NLM's 1024 cap. */
@@ -202,7 +203,7 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
 
 /**
  * Applies straighten rotation to a transient preview document. Without an explicit crop rect,
- * raster layers scale uniformly so the inscribed auto-cropped rectangle fills the frame.
+ * raster layers and the masks of looks scale uniformly so the inscribed auto-cropped rectangle fills the frame.
  */
 export function applyStraightenPreviewTransformV1(
   document: Document,
@@ -219,8 +220,9 @@ export function applyStraightenPreviewTransformV1(
   const center = { x: document.width / 2, y: document.height / 2 };
   return {
     ...rotated,
-    layers: rotated.layers.map(layer => {
-      if (layer.type !== 'raster') return layer;
+    layers: rotated.layers.map(rotatedLayer => {
+      if (rotatedLayer.type !== 'raster' && !rotatedLayer.hasMask) return rotatedLayer;
+      const layer = mapLayerMaskOffset(rotatedLayer, offset => ({ x: offset.x * zoomFactor, y: offset.y * zoomFactor }));
       if (layer.quad) {
         const quad = layerQuadFromCorners(
           layer.quad.corners.map(point => ({
