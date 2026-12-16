@@ -308,8 +308,16 @@ export function registerHealWasmRuntime(runtime: HealWasmRuntime | null): void {
   }
 }
 
+/** Test hook: restore the session latch and chunk promise to their initial state. */
+export function resetHealWasmSessionForTests(): void {
+  wasmUnloadedLatch = false;
+  wasmChunkPromise = null;
+}
+
 /** Preloads the lazy `healWasm` chunk and compiles `heal.wasm` before the first interactive heal dab. */
 export function preloadHealWasm(): Promise<boolean> {
+  // Once the session is latched to JS the WASM bytes can never be used, so fetching and compiling heal.wasm is waste.
+  if (wasmUnloadedLatch) return Promise.resolve(false);
   wasmChunkPromise ??= import('@/lib/pixelOps/healWasm')
     .then((mod) => mod.loadHealWasm())
     .catch(() => false);
@@ -337,9 +345,8 @@ function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<numb
       if (fast) return fast;
     } else if (!wasmRuntime) {
       // Latch this session to JS if the first call arrived before `preloadHealWasm()` resolved
-      // (same input, same bytes all session — ADR 0011), while starting the chunk load.
+      // (same input, same bytes all session — ADR 0011). No chunk load: this session can never use it.
       wasmUnloadedLatch = true;
-      void preloadHealWasm();
     }
   }
   const total = width * height;

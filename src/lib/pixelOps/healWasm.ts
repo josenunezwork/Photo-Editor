@@ -19,7 +19,7 @@
  * churn; a retired instance is rebuilt synchronously from the compiled module so
  * a large call never flips the next dab to JS.
  */
-import { registerHealWasmRuntime } from '@/tools/paint/heal';
+import { registerHealWasmRuntime, resetHealWasmSessionForTests } from '@/tools/paint/heal';
 
 /** Larger patches run in JS: avoids exhausting the 4 GB wasm32 address space. */
 export const HEAL_WASM_MAX_PIXELS = 16_000_000;
@@ -327,6 +327,7 @@ export function resetHealWasmForTests(source: ModuleSource | null = null): void 
   calls = 0;
   bufferAllocations = 0;
   latched = null;
+  resetHealWasmSessionForTests();
   registerHealWasmRuntime({ healMembraneLinearWasm });
 }
 
