@@ -1112,6 +1112,15 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
 const DEFAULT_STRIP_ROWS = 512;
 const DEFAULT_COMPOSITE_STRIP_ROWS = 256;
 const MAX_COMPOSITE_WORKERS = 6;
+const COMPOSITE_WORKER_CEILING = 16;
+
+/** Two cores stay with the page; never fewer workers than the old six-worker rule gave. */
+export function compositeWorkerCap(hardwareThreads: number): number {
+  return Math.max(
+    Math.min(MAX_COMPOSITE_WORKERS, Math.max(2, hardwareThreads - 1)),
+    Math.min(COMPOSITE_WORKER_CEILING, Math.max(2, hardwareThreads - 2)),
+  );
+}
 
 function yieldToEventLoop(): Promise<void> {
   if (typeof MessageChannel !== 'undefined') {
@@ -1425,7 +1434,7 @@ export async function compositeWholePhotoStripsAsync(options: {
       const hardwareThreads = typeof navigator !== 'undefined' && navigator.hardwareConcurrency > 0
         ? navigator.hardwareConcurrency
         : 4;
-      const desiredWorkers = Math.min(MAX_COMPOSITE_WORKERS, Math.max(2, hardwareThreads - 1), totalStrips);
+      const desiredWorkers = Math.min(compositeWorkerCap(hardwareThreads), totalStrips);
       while (workers.length < desiredWorkers) {
         const extra = pool.spawn();
         if (!extra) break;
