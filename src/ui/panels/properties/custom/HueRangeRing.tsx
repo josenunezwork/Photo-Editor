@@ -12,10 +12,12 @@ import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from 
 const DEGREES = 180;
 /** Where each range sits on the ring (degrees clockwise from the top); "All colors" has no hue and rides the inner ring at the top. */
 const BASE_HUE = [0, 0, 60, 120, 180, 240, 300] as const;
-const SIZE = 176;
+const SIZE = 200;
 const CENTER = SIZE / 2;
 const OUTER = 74;
-const INNER = 46;
+const INNER = 44;
+/** The thin track outside the ring that carries the shift arcs. */
+const ARC_R = OUTER + 17;
 const SHIFT_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
 
 export interface HueRangeRingProps {
@@ -48,17 +50,17 @@ function usePrefersReducedMotion(): boolean {
 const wrap = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;
 const radians = (degrees: number) => (degrees - 90) * Math.PI / 180;
 const radiusOf = (index: number) => (index === 0 ? INNER : OUTER);
-function pointAt(index: number, hue: number): { x: number; y: number } {
-  const r = radiusOf(index);
+function pointAt(index: number, hue: number, radius = radiusOf(index)): { x: number; y: number } {
+  const r = radius;
   return { x: r * Math.cos(radians(hue)), y: r * Math.sin(radians(hue)) };
 }
 const hueColor = (hue: number) => 'hsl(' + String(((hue % 360) + 360) % 360) + ' 85% 55%)';
 
-/** The arc from the base position to the shifted one, along the ring the node rides. */
+/** The arc from the base position to the shifted one, on the outer track so it never covers a node. */
 function arcPath(index: number, shiftDegrees: number): string {
-  const base = pointAt(index, BASE_HUE[index]!);
-  const end = pointAt(index, BASE_HUE[index]! + shiftDegrees);
-  const r = radiusOf(index);
+  const r = ARC_R;
+  const base = pointAt(index, BASE_HUE[index]!, r);
+  const end = pointAt(index, BASE_HUE[index]! + shiftDegrees, r);
   const large = Math.abs(shiftDegrees) > 180 ? 1 : 0;
   const sweep = shiftDegrees >= 0 ? 1 : 0;
   const f = (n: number) => (CENTER + n).toFixed(2);
@@ -148,7 +150,8 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
             WebkitMask: 'radial-gradient(circle, transparent ' + String(OUTER - 12) + 'px, #000 ' + String(OUTER - 11) + 'px, #000 ' + String(OUTER + 11) + 'px, transparent ' + String(OUTER + 12) + 'px)',
           } as CSSProperties} />
         <svg aria-hidden="true" className="pointer-events-none absolute inset-0" height={SIZE} viewBox={'0 0 ' + String(SIZE) + ' ' + String(SIZE)} width={SIZE}>
-          <circle className="stroke-border" cx={CENTER} cy={CENTER} fill="none" r={INNER} strokeDasharray="2 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <circle className="stroke-border" cx={CENTER} cy={CENTER} fill="none" r={INNER} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <circle className="stroke-border" cx={CENTER} cy={CENTER} fill="none" r={ARC_R} strokeDasharray="2 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />
           {value.map((entry, index) => {
             const shift = entry * DEGREES;
             if (Math.abs(shift) < 0.5) return null;
@@ -162,7 +165,7 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
           const { x, y } = pointAt(index, hue);
           const name = HUE_RANGE_LABELS[index] ?? 'Range ' + String(index + 1);
           const active = dragging === index;
-          const text = String(Math.round(shift * 10) / 10 || 0) + '°';
+          const text = (Math.round(shift * 10) / 10 || 0).toString().replace('-', '−') + '°';
           return (
             <div key={index} role="slider" tabIndex={0}
               aria-label={label + ' ' + name} aria-orientation="horizontal"
@@ -171,12 +174,12 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
               className={clsx(
                 'focus-ring absolute left-1/2 top-1/2 -ml-3 -mt-3 h-6 w-6 cursor-grab rounded-full border-2 shadow-sm',
                 'after:absolute after:-inset-2.5 after:rounded-full after:content-[""]',
-                selected === index ? 'border-accent' : 'border-panel-raised',
+                selected === index ? 'z-10 border-accent' : 'border-panel-raised',
                 active && 'cursor-grabbing',
                 !reduced && !active && 'transition-[transform,box-shadow] duration-150 ease-pro hover:shadow-[0_0_0_4px_var(--accent-veil)] motion-reduce:transition-none',
                 !reduced && active && 'shadow-[0_0_0_6px_var(--accent-veil)]',
               )}
-              style={{ transform: 'translate(' + x.toFixed(2) + 'px, ' + y.toFixed(2) + 'px)', background: index === 0 && Math.abs(shift) < 0.5 ? 'var(--bg-inset)' : hueColor(hue) }}
+              style={{ transform: 'translate(' + x.toFixed(2) + 'px, ' + y.toFixed(2) + 'px)', background: index === 0 ? 'conic-gradient(from 0deg, hsl(0 85% 55%), hsl(60 85% 55%), hsl(120 85% 55%), hsl(180 85% 55%), hsl(240 85% 55%), hsl(300 85% 55%), hsl(360 85% 55%))' : hueColor(BASE_HUE[index]!) }}
               onDoubleClick={() => { setSelected(index); oneShot(index, defaultDegrees(index)); }}
               onFocus={() => setSelected(index)}
               onKeyDown={event => onNodeKeyDown(event, index)}
@@ -207,12 +210,12 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
             />
           );
         })}
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center" style={{ padding: 40 }}>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center" style={{ padding: 54 }}>
           <span className="max-w-full truncate text-[10px] text-muted" data-hue-name="">{selectedName}</span>
           <span className="pointer-events-auto flex items-center text-[13px] text-primary">
             <EffectNumberInput createGesture={entryGesture(selected)} inline label={label + ' ' + selectedName + ' value'}
               max={maxDeg} min={minDeg} onSet={next => oneShot(selected, next)} step={step} value={Math.round(selectedShift * 10) / 10 || 0} />
-            <span aria-hidden="true" className="text-muted">°</span>
+            <span aria-hidden="true" className="-ml-1.5 text-muted">°</span>
           </span>
         </div>
       </div>

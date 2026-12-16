@@ -33,12 +33,12 @@ beforeEach(() => {
     hasPointerCapture: { configurable: true, value: vi.fn(() => true) },
     releasePointerCapture: { configurable: true, value: vi.fn() },
   });
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 176, height: 176, right: 176, bottom: 176, x: 0, y: 0, toJSON: () => ({}) });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 200, height: 200, right: 200, bottom: 200, x: 0, y: 0, toJSON: () => ({}) });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-// Pointer positions around the centre (88, 88): clockwise degrees from the top.
-const at = (deg: number) => ({ clientX: 88 + 70 * Math.sin(deg * Math.PI / 180), clientY: 88 - 70 * Math.cos(deg * Math.PI / 180) });
+// Pointer positions around the centre (100, 100): clockwise degrees from the top.
+const at = (deg: number) => ({ clientX: 100 + 70 * Math.sin(deg * Math.PI / 180), clientY: 100 - 70 * Math.cos(deg * Math.PI / 180) });
 
 describe('HueRangeRing', () => {
   it('names one slider per range with degree values', () => {
@@ -136,6 +136,25 @@ describe('HueRangeRing', () => {
     fireEvent.focus(node('Yellows'));
     expect(document.querySelector('[data-hue-name]')!.textContent).toBe('Yellows');
     expect((screen.getByLabelText('Hue shift Yellows value') as HTMLInputElement).value).toBe('90');
+  });
+
+  it('the centre names the node being dragged or focused', () => {
+    harness([0, 0, 0, 0, 0, 0, 0.5]);
+    const name = () => document.querySelector('[data-hue-name]')!.textContent;
+    const blues = node('Blues');
+    fireEvent.pointerDown(blues, { button: 0, pointerId: 1, ...at(240) });
+    expect(name()).toBe('Blues');
+    fireEvent.pointerMove(blues, { pointerId: 1, ...at(260) });
+    expect(name()).toBe('Blues');
+    fireEvent.pointerUp(blues, { pointerId: 1 });
+    fireEvent.focus(node('Magentas'));
+    expect(name()).toBe('Magentas');
+    expect((screen.getByLabelText('Hue shift Magentas value') as HTMLInputElement).value).toBe('90');
+  });
+
+  it('writes a shifted value with a true minus and no gap', () => {
+    harness([0, -0.25, 0, 0, 0, 0, 0]);
+    expect(node('Reds').getAttribute('aria-valuetext')).toBe('−45°');
   });
 
   it('draws an arc only for shifted ranges', () => {
