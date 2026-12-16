@@ -1,5 +1,5 @@
 import type { DocumentGeometryResourceWork } from './documentGeometryResources';
-import { transformDocumentGeometryResourceBundle } from './documentGeometryResources';
+import { cropResamples, transformDocumentGeometryResourceBundle } from './documentGeometryResources';
 import type { AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import type { ResourceManager } from './ResourceManager';
 import type { GLTextureFormats } from './gl/context';
@@ -189,7 +189,8 @@ function operationShaderParams(
 ): { kind: number; nearest: number; offset: readonly [number, number]; turn: readonly [number, number]; window: readonly [number, number, number, number] } {
   const sizedCrop = operation.kind === 'crop' && operation.outputSquarePixels !== undefined && operation.outputSquarePixels !== operation.width;
   const angle = operation.kind === 'crop' ? operation.angle ?? 0 : 0;
-  const kind = angle ? 7 : operation.kind === 'scale-image' || sizedCrop ? 0
+  const turned = operation.kind === 'crop' && cropResamples(operation, before);
+  const kind = turned ? 7 : operation.kind === 'scale-image' || sizedCrop ? 0
     : operation.kind === 'flip-horizontal' ? 1
     : operation.kind === 'flip-vertical' ? 2
     : operation.kind === 'rotate-90-cw' ? 3
@@ -211,7 +212,7 @@ function operationShaderParams(
     nearest: operation.kind === 'scale-image' && operation.sampling === 'nearest' ? 1 : 0,
     offset,
     turn: [Math.cos(angle), Math.sin(angle)],
-    window: operation.kind === 'crop' && (sizedCrop || angle) ? [operation.x, before.height - operation.y - operation.height, operation.width, operation.height]
+    window: operation.kind === 'crop' && (sizedCrop || turned) ? [operation.x, before.height - operation.y - operation.height, operation.width, operation.height]
       : [0, 0, before.width, before.height],
   };
 }
@@ -549,7 +550,7 @@ export class BoundedDocumentGeometry {
               if (work.operation.kind === 'scale-image' && before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
                 this.resampleSmallComponentCpu(before, after, work.operation, input, output, isMask);
               } else {
-                this.drawStripIntoOutput(pass, input, output, before, after, work.operation, 0, after.height);
+                this.drawStripIntoOutput(pass, input, output, before, after, isMask && work.movedMaskCrops?.get(before.layerId) || work.operation, 0, after.height);
               }
             }
           });
@@ -603,7 +604,7 @@ export class BoundedDocumentGeometry {
               const height = Math.min(GEOMETRY_TRANSFORM_STRIP_ROWS, after.height - y);
               // Restore framebuffer and texture state before yielding: the compositor shares this context.
               withDrawState(gl, () => {
-                this.drawStripIntoOutput(pass, input, output, before, after, work.operation, y, height);
+                this.drawStripIntoOutput(pass, input, output, before, after, isMask && work.movedMaskCrops?.get(before.layerId) || work.operation, y, height);
               });
               this.assertDrawsClean();
             }

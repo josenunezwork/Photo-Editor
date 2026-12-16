@@ -9,7 +9,7 @@ import {
   validateRawSnapshotByteLimit,
   type RawTextureSnapshot,
 } from './gl/rawTextureSnapshot';
-import type { DocumentGeometryOperation, DocumentGeometryPlan, DocumentGeometryResourceEntry } from '@/lib/document/documentGeometry';
+import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan, DocumentGeometryResourceEntry } from '@/lib/document/documentGeometry';
 
 /**
  * UI-neutral resource work for a manually initiated whole-document geometry
@@ -20,6 +20,8 @@ export interface DocumentGeometryResourceWork {
   readonly beforePlan: readonly AgentDocumentGeometryResourcePlanEntry[];
   readonly afterPlan: readonly AgentDocumentGeometryResourcePlanEntry[];
   readonly operation: DocumentGeometryOperation;
+  /** For the masks that were moved, by layer: the crop that cuts them instead of `operation`. */
+  readonly movedMaskCrops?: ReadonlyMap<string, CropOperation>;
 }
 
 export type InvertibleDocumentGeometryOperation = Extract<
@@ -65,6 +67,7 @@ export function sliceDocumentGeometryResourceWork(
     beforePlan: work.beforePlan.slice(start, end),
     afterPlan: work.afterPlan.slice(start, end),
     operation: work.operation,
+    movedMaskCrops: work.movedMaskCrops,
   });
 }
 
@@ -118,6 +121,7 @@ export function planDocumentGeometryResources(plan: DocumentGeometryPlan): Docum
     beforePlan: normalizeAgentDocumentGeometryResourcePlan(beforePlan),
     afterPlan: normalizeAgentDocumentGeometryResourcePlan(afterPlan),
     operation: plan.operation,
+    movedMaskCrops: new Map(plan.resourceEntries.flatMap(entry => entry.movedMaskCrop ? [[entry.layerId, entry.movedMaskCrop] as const] : [])),
   });
 }
 
@@ -238,8 +242,15 @@ function scaleSnapshot(snapshot: RawTextureSnapshot, width: number, height: numb
   return copyMetadata(snapshot, width, height, output);
 }
 
+/** Whether a crop reads between pixels or past the edges, which a copy or a scaled copy of whole pixels cannot do. */
+export function cropResamples(crop: CropOperation, before: { readonly width: number; readonly height: number }): boolean {
+  const scaled = crop.outputSquarePixels !== undefined && crop.outputSquarePixels !== crop.width;
+  return Boolean(crop.angle) || !Number.isInteger(crop.x) || !Number.isInteger(crop.y)
+    || scaled && (crop.x < 0 || crop.y < 0 || crop.x + crop.width > before.width || crop.y + crop.height > before.height);
+}
+
 /** Turns the snapshot about its middle and crops it. Between pixels and outside the old edges it reads as a photo layer's own mask does when drawn. */
-function turnedCropSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, crop: Extract<DocumentGeometryOperation, { readonly kind: 'crop' }>): RawTextureSnapshot {
+function turnedCropSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, crop: CropOperation): RawTextureSnapshot {
   const output = outputData(snapshot, width, height);
   const float = output instanceof Float32Array;
   const cosine = Math.cos(crop.angle ?? 0), sine = Math.sin(crop.angle ?? 0);
@@ -311,7 +322,7 @@ function resizeOffset(operation: Extract<DocumentGeometryOperation, { readonly k
 function transformSnapshot(snapshot: RawTextureSnapshot, operation: DocumentGeometryOperation, width: number, height: number): RawTextureSnapshot {
   if (operation.kind === 'scale-image') return scaleSnapshot(snapshot, width, height, operation.sampling ?? 'bilinear');
   if (operation.kind === 'crop') {
-    if (operation.angle) return turnedCropSnapshot(snapshot, width, height, operation);
+    if (cropResamples(operation, snapshot)) return turnedCropSnapshot(snapshot, width, height, operation);
     if (operation.outputSquarePixels === undefined || operation.outputSquarePixels === operation.width) {
       return translatedSnapshot(snapshot, width, height, -operation.x, -operation.y);
     }
@@ -329,6 +340,7 @@ function transformSnapshot(snapshot: RawTextureSnapshot, operation: DocumentGeom
 function transformedEntry(
   entry: ResourceSnapshotEntry,
   operation: DocumentGeometryOperation,
+  maskOperation: DocumentGeometryOperation,
   after: AgentDocumentGeometryResourcePlanEntry,
   transform: (snapshot: RawTextureSnapshot, operation: DocumentGeometryOperation, width: number, height: number) => RawTextureSnapshot,
 ): ResourceSnapshotEntry {
@@ -336,7 +348,7 @@ function transformedEntry(
   let mask: RawTextureSnapshot | null = null;
   try {
     source = entry.source ? transform(entry.source, operation, after.width, after.height) : null;
-    mask = entry.mask ? transform(entry.mask, operation, after.width, after.height) : null;
+    mask = entry.mask ? transform(entry.mask, maskOperation, after.width, after.height) : null;
     return Object.freeze({ layerId: entry.layerId, source, mask });
   } catch (error) {
     source?.data.fill(0);
@@ -371,7 +383,7 @@ export function transformDocumentGeometryResourceBundle(
   const entries: ResourceSnapshotEntry[] = [];
   try {
     for (let index = 0; index < before.entries.length; index += 1) {
-      entries.push(transformedEntry(before.entries[index]!, work.operation, work.afterPlan[index]!, transformSnapshot));
+      entries.push(transformedEntry(before.entries[index]!, work.operation, work.movedMaskCrops?.get(before.entries[index]!.layerId) ?? work.operation, work.afterPlan[index]!, transformSnapshot));
     }
     return normalizeAgentDocumentGeometryResourceBundle(work.afterPlan, { entries, byteLength: expectedAfterBytes }, limit);
   } catch (error) {

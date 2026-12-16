@@ -161,7 +161,6 @@ import {
 } from '@/lib/document/documentTabs';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
-import { maskTurnsWithCrop } from '@/lib/document/documentReorientation';
 import { useCropSession } from '@/tools/cropSession';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { selectionRetainedBytes } from '@/model/Selection';
@@ -10516,7 +10515,6 @@ export function CanvasView() {
         angle={cropPreview?.angle}
         constrain={cropPreview ? cropPreview.constrain !== false : useCropSession.getState().constrain}
         drawing={cropPreview?.drawHorizon}
-        straightenDisabled={!document.layers.every(maskTurnsWithCrop)}
         onAngleChange={(angle) => {
           if (!cropPreviewEntry.current()) return;
           setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
