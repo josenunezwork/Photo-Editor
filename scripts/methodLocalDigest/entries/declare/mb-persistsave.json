@@ -1,6 +1,0 @@
-{
-  "lane": "mb-persistsave",
-  "files": ["src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts"],
-  "kind": "equivalent",
-  "reason": "Keep asks the browser to protect stored projects after the result is already saved. No decode, render, encode or parameter path changed, so no result can change."
-}
