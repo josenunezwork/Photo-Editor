@@ -302,9 +302,9 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
         {eyedropperAvailable ? (
           <button
             aria-label={colorPickerCopy.eyedropper}
-            className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-[var(--motion-fast)] hover:text-primary disabled:opacity-40"
+            className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-[var(--motion-fast)] hover:text-primary aria-disabled:opacity-40"
             data-color-picker-eyedropper=""
-            disabled={eyedropping}
+            aria-disabled={eyedropping ? 'true' : undefined}
             onClick={() => void runEyedropper()}
             type="button"
           >
