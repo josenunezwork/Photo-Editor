@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { minify } from 'terser';
 import type { Plugin } from 'vite';
+import { checkBuiltIsolationHeaders } from './check-isolation-headers';
 
 /** Upstream loaders stay readable and byte-identical to @litertjs/core@2.5.3 in public/. */
 export const LITERT_LOADER_SOURCE_SHA256 = {
@@ -23,12 +24,16 @@ export async function minifyLiteRtLoader(source: string, name: keyof typeof LITE
 }
 
 /**
- * The threaded build needs a cross-origin isolated page, which `public/_headers` asks for. A hosted build must not be
- * one: its sign-in step is a frame from another site that does not opt in. The line is therefore dropped there, and
- * hosted models use one thread. `inspectHostedDist` fails a hosted build that still has it.
+ * The threaded build needs a cross-origin isolated page, which `public/_headers` prepares for (see
+ * scripts/check-isolation-headers.ts). A hosted build must never be one: its sign-in step is a frame from another site
+ * that does not opt in. Every such line is therefore dropped there, with any rule left empty, and hosted models use one
+ * thread. `inspectHostedDist` fails a hosted build that still has one.
  */
-export const withoutIsolation = (headers: string): string => headers.replace(/^[ \t]*Cross-Origin-Embedder-Policy:.*\n/gim, '');
+export const withoutIsolation = (headers: string): string => headers
+  .replace(/^[ \t]*Cross-Origin-Embedder-Policy:.*\n/gim, '')
+  .replace(/^[^\s#][^\n]*\n(?:[ \t]*\n|(?![\s\S]))/gm, '');
 const isHostedBuild = () => process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true';
+const isAgenticBuild = () => process.env.VITE_AGENTIC_BUILD?.trim().toLowerCase() === 'true';
 
 /**
  * Minify copied loaders after Vite writes public assets; dev and upstream files stay untouched.
@@ -58,7 +63,12 @@ export function minifyLiteRtRuntime(outDir?: string): Plugin {
         }
         await writeFile(path, await minifyLiteRtLoader(source, name), 'utf8');
       }
-      if (!isHostedBuild()) return;
+      if (!isHostedBuild()) {
+        // The desktop shell loads the agentic build from app://, where no host reads `_headers`.
+        const errors = isAgenticBuild() ? [] : checkBuiltIsolationHeaders(directory);
+        if (errors.length) throw new Error(errors.join('\n'));
+        return;
+      }
       const headers = resolve(directory, '_headers');
       await writeFile(headers, withoutIsolation(await readFile(headers, 'utf8')), 'utf8');
     },

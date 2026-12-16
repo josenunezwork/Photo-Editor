@@ -2,7 +2,7 @@
 
 Decided by the wasmthreads lane (Claude Opus 5.5), 2026-12-16, under the delegated product decisions. This is the
 separate decision that [ADR 0011](0011-raw-ingest-wasm.md) asked for under "Threads". Raises the LiteRT byte limits in
-`scripts/check-bundle-budget.ts`.
+`scripts/check-bundle-budget.ts`. Amended the same day after review: isolation is turned on in two deploys.
 
 ## Context
 
@@ -13,9 +13,20 @@ cross-origin isolated page.
 
 ## Decision
 
-- **Headers.** `public/_headers` sends `Cross-Origin-Embedder-Policy: require-corp` beside the existing
-  `Cross-Origin-Opener-Policy: same-origin`. The hosted build does not: its sign-in frame comes from another site and
-  would be refused. The build removes the line there, and `scripts/inspect-hosted-dist.ts` fails if it returns.
+- **Two deploys.** A tab keeps the build it opened on. An isolated page refuses a worker script that arrives without
+  `Cross-Origin-Embedder-Policy`, so a tab opened on an isolated build and left open across a rollback to a build that
+  does not send the header on its scripts cannot start workers: autosave and Save to Projects fail. Isolation is
+  therefore turned on in two steps, and the second may only be published once the first is live:
+  1. `public/_headers` sends `Cross-Origin-Embedder-Policy: require-corp` on every folder the build emits (`/assets/*`,
+     `/worker-lazy/*`, `/segmentation-lazy/*`, `/agent-lazy/*` and the rest), and not on the page. The page is not
+     isolated, so models stay on one thread, with the same results and speed as before.
+     `scripts/check-isolation-headers.ts` lists the folders from the build itself and fails the build when one has no
+     rule, or when the page has the header too early.
+  2. A later deploy sends the header once, on `/*` (`PAGE_ISOLATED` in that file), which isolates the page and turns
+     threads on. A rollback from it to step 1 keeps workers starting; `docs/DEPLOYMENT.md` says how to check that step
+     1 is live first.
+- **Hosted.** The hosted build is never isolated: its sign-in frame comes from another site and would be refused. The
+  build removes every embedder line there, and `scripts/inspect-hosted-dist.ts` fails if one returns.
 - **Files.** The threaded pair comes unchanged from the installed `@litertjs/core` 2.5.3. It is fetched on first use,
   in place of the one-thread pair, and is in no install list.
 - **Who uses threads.** Only the cut-out worker and the upscale worker. One CPU model holds the threads at a time.
@@ -28,13 +39,16 @@ cross-origin isolated page.
 - **No deadlock on a full pool.** LiteRT normally starts another worker when its pool is empty, and then waits for it
   on the thread that has to start it. After start-up that is refused, so it becomes an error instead.
 - **Service worker.** An isolated page refuses a worker script that lacks the header, and stored files may predate it.
-  The new service worker adds the header to worker scripts it serves. It stores a page with the header set aside under
-  another name, so that an older service worker, still in control just after an update, serves it as an ordinary page.
+  From step 1 the service worker adds the header to every worker script it serves, which also covers a tab on a step 2
+  build after a rollback. It stores a page with the header set aside under another name, so that an older service
+  worker, still in control just after an update, serves it as an ordinary page. In step 1 it never puts the header back
+  on a page; only the step 2 worker does.
 
 ## Measurements
 
-The production build in headless Chromium on a 30-core Apple silicon Mac that was also doing other work. "Before" is
-the same build with the header removed. Models were already stored.
+The production build in headless Chromium on a 30-core Apple silicon Mac that was also doing other work, with the page
+isolated as in step 2. "Before" is the same build with the header removed, which is also what step 1 gives. Models were
+already stored.
 
 | What a person waits for | Before | After |
 | --- | --- | --- |
@@ -65,8 +79,16 @@ First load does not grow: the entry and boot figures move by 0.02 kB or less. Th
 ## Consequences
 
 - Anything embedded from another site must be fetched with CORS or sent with `Cross-Origin-Resource-Policy`.
-- A new kind of worker needs nothing: the host sends the header for every file, and the service worker repairs old ones.
-- Republishing a build from before this decision, without the header, stops workers in tabs that are still open until
-  they are reloaded. `docs/DEPLOYMENT.md` says how to roll back without that.
+- A new kind of worker needs nothing. A new output folder needs a rule in `public/_headers` until step 2; the build
+  names it.
+- With step 2 live, republishing a build from before step 1 stops workers in tabs that are still open: autosave and
+  Save to Projects fail there until each tab is reloaded, and unsaved work can be lost. Roll back no further than
+  step 1. `docs/DEPLOYMENT.md` says so beside the rollback steps.
+- A visitor whose service worker is still from before step 1 when step 2 is published, and who arrives on a link with a
+  query string, gets an isolated page while that old worker still serves stored worker scripts without the header,
+  until the new worker takes over. Not fixed here; it affects only visitors who did not open the app while step 1 was
+  live.
+- Cloudflare Pages reads at most 100 rules from `_headers`; step 1 uses 86, and the build check fails above 100.
+  Step 2 drops the folder rules again.
 - `npm run dev`, `vite preview` and hosts that ignore `_headers` stay on one thread.
 - Not measured: Safari, Firefox, Windows, phones, and a device with few cores.

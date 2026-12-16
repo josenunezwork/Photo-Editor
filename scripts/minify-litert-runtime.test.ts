@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 import { APPROVED_LITERT_RUNTIME_ARTIFACTS } from './check-bundle-budget';
+import { parseHeaderRules } from './check-isolation-headers';
 import { LITERT_LOADER_SOURCE_SHA256, minifyLiteRtLoader, minifyLiteRtRuntime, withoutIsolation } from './minify-litert-runtime';
 
 const root = resolve(import.meta.dirname, '..');
@@ -94,10 +95,15 @@ describe('LiteRT production loader formatting', () => {
     }
   });
 
-  it('drops only the isolation line from a hosted build, which an inspection then requires', async () => {
+  it('drops only the isolation lines, and the rules they leave empty, from a hosted build', async () => {
     const headers = await readFile(resolve(root, 'public/_headers'), 'utf8');
-    expect(withoutIsolation(headers)).toBe(headers.replace('  Cross-Origin-Embedder-Policy: require-corp\n', ''));
-    expect(withoutIsolation(headers)).not.toBe(headers);
+    const kept = [...parseHeaderRules(headers)]
+      .map(([path, lines]) => [path, lines.filter((line) => !line.startsWith('Cross-Origin-Embedder-Policy:'))] as const)
+      .filter(([, lines]) => lines.length > 0);
+    expect(kept.length).toBeGreaterThan(5);
+    expect([...parseHeaderRules(withoutIsolation(headers))]).toEqual(kept);
+    expect(withoutIsolation(headers)).not.toMatch(/Embedder|\n\n\n/);
+    expect(withoutIsolation(headers)).toContain('/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/icon.svg\n');
     const outDir = await mkdtemp(resolve(tmpdir(), 'litert-hosted-'));
     const before = process.env.VITE_HOSTED_ACCESS_ENABLED;
     try {
@@ -108,6 +114,22 @@ describe('LiteRT production loader formatting', () => {
         await run(minifyLiteRtRuntime(), outDir);
         expect(await readFile(resolve(outDir, '_headers'), 'utf8')).toBe(expected);
       }
+    } finally {
+      if (before === undefined) delete process.env.VITE_HOSTED_ACCESS_ENABLED; else process.env.VITE_HOSTED_ACCESS_ENABLED = before;
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails a standalone build that emits a folder _headers does not cover', async () => {
+    const outDir = await mkdtemp(resolve(tmpdir(), 'litert-folders-'));
+    const before = process.env.VITE_HOSTED_ACCESS_ENABLED;
+    try {
+      delete process.env.VITE_HOSTED_ACCESS_ENABLED;
+      await stage(outDir);
+      await writeFile(resolve(outDir, '_headers'), await readFile(resolve(root, 'public/_headers'), 'utf8'));
+      await run(minifyLiteRtRuntime(), outDir);
+      await mkdir(resolve(outDir, 'later-lazy'));
+      await expect(run(minifyLiteRtRuntime(), outDir)).rejects.toThrow('on /later-lazy/*, a folder this build emits');
     } finally {
       if (before === undefined) delete process.env.VITE_HOSTED_ACCESS_ENABLED; else process.env.VITE_HOSTED_ACCESS_ENABLED = before;
       await rm(outDir, { recursive: true, force: true });

@@ -1208,8 +1208,6 @@ export function workerOutputFileName(kind: WorkerOutputFileKind): string {
 
 /** Feature-specific workers use their first-use roots; other workers keep the common on-demand root. */
 export function workerEntryFileName(chunk: { readonly name: string }): string {
-  // The cache-only object worker shares the verified model loader, so its pinned URL stays in the segmentation root.
-  if (chunk.name === 'projectPhotoPrepObject.worker') return 'segmentation-lazy/[name]-[hash].js';
   return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker', 'generalImageConnection.worker', 'generalImageStatus.worker'].includes(chunk.name)
     ? 'agent-lazy/[name]-[hash].js'
     : workerOutputFileName('entry');

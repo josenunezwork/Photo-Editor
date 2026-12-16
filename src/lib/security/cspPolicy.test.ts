@@ -183,8 +183,12 @@ describe('public/_headers hardening', () => {
     expect(headerValue('Cross-Origin-Opener-Policy')).toBe('same-origin');
   });
 
-  it('isolates the page, which lets on-device models use several threads', () => {
-    expect(headerValue('Cross-Origin-Embedder-Policy')).toBe('require-corp');
+  it('sends the isolation header on worker folders only, so the page is not isolated yet', () => {
+    const rule = (path: string) => headers.split(/\n\s*\n/).find((block) => block.split('\n')[0] === path) ?? '';
+    for (const folder of ['/assets/*', '/worker-lazy/*', '/segmentation-lazy/*', '/agent-lazy/*', '/litert-wasm/*']) {
+      expect(rule(folder), folder).toContain('\n  Cross-Origin-Embedder-Policy: require-corp');
+    }
+    for (const page of ['/*', '/', '/index.html']) expect(rule(page), page).not.toContain('Cross-Origin-Embedder-Policy');
   });
 
   it('caches non-hashed public assets with bounded revalidation', () => {
