@@ -3712,6 +3712,7 @@ export function CanvasView() {
       return undefined;
     }
 
+    const cloneCursorPreview = cloneCursorPreviewRef.current;
     let viewport = viewportRef.current;
     let boundaryViewport = viewport;
 
@@ -4844,7 +4845,7 @@ export function CanvasView() {
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
-      cloneCursorPreviewRef.current.cancelPending();
+      cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
   }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
