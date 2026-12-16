@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRec
 import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { createAnsweredModelGuard } from './answeredModel';
+import { createAnsweredModelGuard, isAnsweredAsModel } from './answeredModel';
 import { matchesProviderRoutingPolicy } from './policyIdentity';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import {
@@ -199,9 +199,11 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         if (error instanceof GeneralImageModelTurnError) throw error;
         throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold, null, error instanceof SyntaxError ? null : 'provider-unavailable');
       }
+      // A reply from another model is remembered before Stop is honoured, so the next call is refused either way.
+      const redirected = isRecord(payload) && answered.record(selected.model, payload.modelVersion);
       active();
-      if (isRecord(payload) && answered.record(selected.model, payload.modelVersion)) throw replacedModel(hold);
-      if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
+      if (redirected) throw replacedModel(hold);
+      if (!isRecord(payload) || !isAnsweredAsModel(selected.model, payload.modelVersion)) throw new GeneralImageModelTurnError('provider-refused', hold);
       const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens);
       const receipt = { ...hold, usage };
       if (isRecord(payload.promptFeedback) && payload.promptFeedback.blockReason !== undefined && payload.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED') throw new GeneralImageModelTurnError('provider-refused', receipt);
@@ -276,9 +278,10 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         if (error instanceof GeneralImageModelTurnError) throw error;
         throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
       }
+      const redirected = isRecord(payload) && answered.record(selected.model, payload.modelVersion);
       if (!sample) active();
-      if (isRecord(payload) && answered.record(selected.model, payload.modelVersion)) throw replacedModel(hold);
-      if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
+      if (redirected) throw replacedModel(hold);
+      if (!isRecord(payload) || !isAnsweredAsModel(selected.model, payload.modelVersion)) throw new GeneralImageModelTurnError('provider-refused', hold);
       const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens)
         ?? (sample ? usageOverage(payload.usageMetadata, selected.model) : null);
       if (usage === null) throw new GeneralImageModelTurnError('provider-refused', hold);
@@ -356,7 +359,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
       }
       if (isRecord(payload) && answered.record(selected.model, payload.modelVersion)) throw replacedModel(hold);
-      if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
+      if (!isRecord(payload) || !isAnsweredAsModel(selected.model, payload.modelVersion)) throw new GeneralImageModelTurnError('provider-refused', hold);
       const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens) ?? usageOverage(payload.usageMetadata, selected.model);
       if (usage === null) throw new GeneralImageModelTurnError('provider-refused', hold);
       const receipt = { ...hold, usage };

@@ -1,14 +1,15 @@
 {
-  "base": "319b3b33b16799b739d0d83ad2aaf9fa326c8b5047679dfe103e00fd0cf1150e",
-  "accepted": "d026c6f31f6ce2aa218280187e0e62ddb8fd2601bc74d186df4f26f41d281744",
+  "base": "74c7feede92ec81fcd88218033e3522b9ef6e7ff33462e7139474621df709c2d",
+  "accepted": "70e3e0fa2e4d703e627d0f5eaec8191348ebc875974b3a4170193faab983f4ee",
   "declarations": [
     {
-      "lane": "mb-askhandmask2",
+      "lane": "mb-resample2",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+        "src/lib/marketplace/resample.ts",
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the refusal name mask-hides-photo was added to the accepted list. No parser, value range or pixel path changed, so no saved Look can change."
+      "reason": "Clamped linear-light Lanczos-3 applies only to resampleComposite and default resampleSourceOpaque (Prepare Image Sizes, Graphics Pack, Marketplace export); saved-Look paths (resampleAxisWeights, resampleFramingRgba, and frameSubjectOnBackground calling resampleSourceOpaque with 'tent') remain byte-identical."
     }
   ],
   "legacyIdentity": []

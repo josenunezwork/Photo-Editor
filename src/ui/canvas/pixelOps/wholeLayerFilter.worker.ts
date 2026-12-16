@@ -3,8 +3,9 @@ import { linearToSrgbChannel } from '@/lib/color/color';
 import { matchColor } from '@/lib/matchColor';
 import { loadFiltersWasm } from '@/lib/pixelOps/filtersWasm';
 import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
-import { WHOLE_LAYER_FILTERS, type WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
+import { workerFilterSpec } from './wholeLayerFilterRegistry';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
+import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterJobIdentity,
@@ -150,7 +151,7 @@ const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
 
 /** Methods whose kernel asks `filters2Wasm.ts` (`native/filters2-wasm/filters2.wasm`). */
 const WASM2_PRELOAD_METHODS: ReadonlySet<string> = new Set([
-  'dehazeImage', 'cannyEdges',
+  'dehazeImage', 'cannyEdges', PHOTO_NOISE_METHOD,
 ]);
 
 /** The preload key of a request: its method for a registry run/band, its kind for Match Color, else null. */
@@ -282,9 +283,7 @@ function handleBandRun(request: WholeLayerFilterBandRequest): void {
   const fail = (reason: WholeLayerFilterWorkerFailure['reason']): void => {
     scope.postMessage({ kind: 'failed', identity: request.identity, reason }, []);
   };
-  const spec: WholeLayerFilterSpec | undefined = (
-    WHOLE_LAYER_FILTERS as Record<string, WholeLayerFilterSpec | undefined>
-  )[request.method];
+  const spec = workerFilterSpec(request.method);
   if (!spec) {
     fail('unknown-operation');
     return;
@@ -382,9 +381,7 @@ function handleMessage(raw: unknown): void {
     scope.postMessage({ kind: 'failed', identity: request.identity, reason }, []);
   };
 
-  const spec: WholeLayerFilterSpec | undefined = (
-    WHOLE_LAYER_FILTERS as Record<string, WholeLayerFilterSpec | undefined>
-  )[request.method];
+  const spec = workerFilterSpec(request.method);
   if (!spec) {
     fail('unknown-operation');
     return;

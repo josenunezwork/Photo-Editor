@@ -17,7 +17,7 @@ import {
   type PreparedGeminiSelectedReference,
 } from './geminiSelectedReferenceContext';
 import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, focusWindowFrameCutSides, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, geminiPlaneComponentBoxes, GEMINI_AVOID_BISECT_MIN_PIXELS, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiPixelRect, type GeminiFrameMapping } from './geminiFrameMapping';
-import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions, type GenerativeSoftZone } from './composePaidCarrierResult';
+import { capPaidCarrierMeasurements, composePaidCarrierResult, pasteBackArea, softZonePastePlane, type GeminiTaskRegions, type GenerativeSoftZone } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from './paidPatchPrompt';
 import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
@@ -28,7 +28,7 @@ import { attachAdapterSettlementEvidence, carryAdapterSettlementEvidence, type A
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
 import { newerListedModel } from './modelCatalog';
-import { createAnsweredModelGuard } from './answeredModel';
+import { createAnsweredModelGuard, isAnsweredAsModel } from './answeredModel';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -520,7 +520,8 @@ export function focusWindowHasEnoughExteriorAnchors(
 }
 
 /**
- * The request's soft zone as target-grid planes: red nonzero = core, green nonzero = protected; cropped to the focus
+ * The request's soft zone as target-grid planes: red nonzero = core, green nonzero = protected, blue nonzero = where the
+ * reply may be written (read only after the reply: nothing that is sent may depend on it); cropped to the focus
  * window when there is one. A soft zone that does not match the source grid is refused before anything is sent.
  */
 function decodeGeminiSoftZone(pixels: GeneralImagePixels, width: number, height: number): Uint8Array {
@@ -535,9 +536,10 @@ function geminiSoftZonePlanes(rgba: Uint8Array, focus: GeminiFocusWindow | null)
     if (window[i * 4]) core[i] = 255;
     if (window[i * 4 + 1]) protectedPixels[i] = 255;
   }
+  const paste = softZonePastePlane(window);
   if (window !== rgba) window.fill(0);
   rgba.fill(0);
-  return { core, protectedPixels };
+  return { core, protectedPixels, ...(paste ? { paste } : {}) };
 }
 
 /**
@@ -879,7 +881,7 @@ export function summarizeGeminiResponseEnvelope(
   const status = typeof payload.status === 'string'
     ? (KNOWN_INTERACTIONS_STATUSES.has(payload.status) ? payload.status : 'other')
     : payload.status === undefined ? 'missing' : 'other';
-  const modelState = payload.model === expectedModel ? 'match' : payload.model === undefined ? 'missing' : 'mismatch';
+  const modelState = isAnsweredAsModel(expectedModel, payload.model) ? 'match' : payload.model === undefined ? 'missing' : 'mismatch';
   const parts: string[] = [`status=${status}`, `model=${modelState}`];
   if (!Array.isArray(payload.steps)) {
     parts.push('steps=missing');
@@ -973,7 +975,7 @@ function imageBytes(
 ): { bytes: Uint8Array; width: number; height: number; alternateMapping: GeminiFrameMapping | null } {
   const invalid = (reason: GeneralImageResponseFailureReason) =>
     responseFailure(reason, receipt, reason === 'response-envelope' || reason === 'image-count' ? summarizeGeminiResponseEnvelope(payload, model) : undefined);
-  if (!isRecord(payload) || payload.status !== 'completed' || payload.model !== model || !Array.isArray(payload.steps)) throw invalid('response-envelope');
+  if (!isRecord(payload) || payload.status !== 'completed' || !isAnsweredAsModel(model, payload.model) || !Array.isArray(payload.steps)) throw invalid('response-envelope');
   const images: unknown[] = [];
   for (const step of payload.steps) {
     if (!isRecord(step) || typeof step.type !== 'string') throw invalid('response-envelope');
@@ -1470,7 +1472,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             ? (errorPayload.usage ?? (isRecord(errorPayload.error) ? errorPayload.error.usage : undefined))
             : undefined;
           if (isRecord(errorPayload)) answered.record(model, errorPayload.model);
-          const modelMatches = !isRecord(errorPayload) || errorPayload.model === undefined || errorPayload.model === model;
+          const modelMatches = !isRecord(errorPayload) || errorPayload.model === undefined || isAnsweredAsModel(model, errorPayload.model);
           const errorActual = modelMatches ? geminiImageActualCost(model, errorUsage, effectiveImageSize) : null;
           const invalidErrorUsage = errorUsage !== undefined && errorActual === null;
           const baseFailure = imageFailureForStatus(response.status);
@@ -1539,7 +1541,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       }
       const rawPayloadUsage = isRecord(payload) ? payload.usage : undefined;
       const payloadHasImage = geminiPayloadContainsImage(payload);
-      const modelMatches = isRecord(payload) && payload.model === model;
+      const modelMatches = isRecord(payload) && isAnsweredAsModel(model, payload.model);
       const redirected = isRecord(payload) && answered.record(model, payload.model);
       const imageActual = modelMatches ? geminiImageActualCost(model, rawPayloadUsage, effectiveImageSize) : null;
       // HTTP 200 replies without an image are still billed by Google for input + output/thought tokens; settle from
@@ -1646,6 +1648,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             if (target.mask !== null && transportResampled) {
               registrationReference = mapGeminiFullFrame(preparedSource, mapping);
             }
+            const paste = pasteBackArea({ mask, target, focus, width }, softZone?.paste);
             const carrierRegistration = target.mask !== null
               ? registerGeminiCarrierFrame({
                   candidate: decoded,
@@ -1679,7 +1682,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             let composed: ReturnType<typeof composePaidCarrierResult>;
             try {
               composed = composePaidCarrierResult({
-              frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), driftMode: options.driftMode, regionalPatch,
+              frame, source, mask: paste.mask, width, height, target: paste.target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), driftMode: options.driftMode, regionalPatch,
               registrationReference,
               carrierRegistration,
               checkpoint: () => { if (signal.aborted) throw stoppedFailure(); if (!stillBound()) throw bindingFailure(); },

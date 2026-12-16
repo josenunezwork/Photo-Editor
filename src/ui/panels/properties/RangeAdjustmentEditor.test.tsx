@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getOpDefinition, HUE_RANGE_LABELS } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { TooltipProvider } from '@/ui/primitives';
 import { ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
 import { RANGE_ADJUSTMENT_COPY as COPY } from './rangeAdjustmentCopy';
@@ -100,5 +101,50 @@ describe('Hue/Saturation readouts', () => {
     render(<TooltipProvider><RangeAdjustmentEditor admit={() => true} createGesture={() => () => null} histogram={null}
       isComposing={() => false} layout={layoutFor(node)} node={node} setParam={() => {}} /></TooltipProvider>);
     expect(document.querySelector('[data-scrub-readout^="Cyan"]')?.textContent).toBe('0.25');
+  });
+});
+
+describe('Hue ring and Color range select stay in sync', () => {
+  function renderSynced(admit = () => true) {
+    const node = hueSaturationNode();
+    const setParam = vi.fn();
+    render(<TooltipProvider><RangeAdjustmentEditor admit={admit} createGesture={() => () => null} histogram={null}
+      isComposing={() => false} layout={layoutFor(node)} node={node} setParam={setParam} /></TooltipProvider>);
+    return setParam;
+  }
+  const ringNode = (name: string) => screen.getByRole('slider', { name: 'Hue ring ' + name });
+  const selector = () => screen.getByRole('combobox', { name: COPY.colorRange });
+  const selectedNodes = () => [...document.querySelectorAll('[data-hue-node][data-selected="true"]')].map(el => el.getAttribute('aria-label'));
+
+  it('starts on All colors in both places', () => {
+    renderSynced();
+    expect(selectedNodes()).toEqual(['Hue ring ' + HUE_RANGE_LABELS[0]]);
+    expect(screen.getByRole('group', { name: HUE_RANGE_LABELS[0] })).toBeTruthy();
+  });
+
+  it('picking a ring node retargets the select and the rows below', () => {
+    const setParam = renderSynced();
+    fireEvent.focus(ringNode('Greens'));
+    expect(selector().textContent).toContain('Greens');
+    expect(screen.getByRole('group', { name: 'Greens' })).toBeTruthy();
+    expect(selectedNodes()).toEqual(['Hue ring Greens']);
+    expect(setParam).not.toHaveBeenCalled();
+  });
+
+  it('changing the select highlights that node, and picking All colors goes back', () => {
+    renderSynced();
+    chooseSelectOption(selector(), 'Blues');
+    expect(selectedNodes()).toEqual(['Hue ring Blues']);
+    expect(screen.getByRole('group', { name: 'Blues' })).toBeTruthy();
+    fireEvent.focus(ringNode(HUE_RANGE_LABELS[0]!));
+    expect(selector().textContent).toContain(HUE_RANGE_LABELS[0]);
+    expect(selectedNodes()).toEqual(['Hue ring ' + HUE_RANGE_LABELS[0]]);
+  });
+
+  it('keeps the ring and the select together when the change is not admitted', () => {
+    renderSynced(() => false);
+    fireEvent.focus(ringNode('Greens'));
+    expect(selector().textContent).not.toContain('Greens');
+    expect(selectedNodes()).toEqual(['Hue ring ' + HUE_RANGE_LABELS[0]]);
   });
 });

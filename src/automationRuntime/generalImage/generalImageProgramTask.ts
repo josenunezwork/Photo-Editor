@@ -783,9 +783,10 @@ export function regionalCallStepsUpTo2K(input: Readonly<{
   return maxX >= 0 && Math.max(maxX - minX + 1, maxY - minY + 1) > REGIONAL_1K_NATIVE_LONG_EDGE;
 }
 
-/** Projects a crop-local soft zone onto the stage grid as RGBA: red = core, green = protected (null when it does not fit). */
+/** Projects a crop-local soft zone onto the stage grid as RGBA: red = core, green = protected, blue = where the reply
+ * may be written when that is not the mask itself (null when it does not fit). */
 function encodeSoftZonePixels(
-  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array }>,
+  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array }>,
   crop: Readonly<{ width: number; height: number; roi: PixelRect }>,
   stage: Readonly<{ width: number; height: number }>,
 ): GeneralImagePixels | null {
@@ -798,8 +799,28 @@ function encodeSoftZonePixels(
     const from = y * width + x, to = ((roi.y + y) * stage.width + roi.x + x) * 4;
     if (softZone.core[from]) rgba[to] = 255;
     if (softZone.protect[from]) rgba[to + 1] = 255;
+    else if (softZone.paste?.[from]) rgba[to + 2] = 255;
   }
   return encodeGeneralImagePixels(stage.width, stage.height, rgba);
+}
+
+/**
+ * The mask a delivered reply is locked to. A removal may be written over another area than the mask it was sent with
+ * (`paste`, on the `crop` grid); locking to the sent mask would drop the wider part again and keep a left-out part
+ * open. Without the soft zone beside the request (`carried`) the worker wrote the sent mask, so only the overlap holds.
+ */
+export function pasteBackLockMask(
+  mask: GeneralImageAsset, maskRgba: Uint8Array, paste: Uint8Array | undefined, crop: Readonly<{ width: number; roi: PixelRect }>, carried: boolean,
+): { asset: GeneralImageAsset; rgba: Uint8Array } {
+  if (!paste) return { asset: mask, rgba: maskRgba };
+  const rgba = new Uint8Array(maskRgba.length);
+  for (let i = 0; i < paste.length; i++) {
+    const at = ((crop.roi.y + Math.floor(i / crop.width)) * mask.width + crop.roi.x + i % crop.width) * 4;
+    if (paste[i] && (carried || maskRgba[at + 3])) rgba.fill(255, at, at + 4);
+  }
+  const pixels = encodeGeneralImagePixels(mask.width, mask.height, rgba);
+  if (!pixels) throw new Error('Could not encode the paste-back mask.');
+  return { asset: { ...mask, ...pixels }, rgba };
 }
 
 function generativeLayerIds(program: LayerProgram): Set<string> {
@@ -1482,7 +1503,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop;
         alpha: Uint8Array;
         ring: Uint8Array;
-        softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
+        softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array }>;
         graphicPrint?: true;
         nearMiss?: true;
       }>,
@@ -1661,7 +1682,8 @@ export function createGeneralImageProgramTask<RequestToken>(
                 ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data)
                 : (surgicalCheckpoint ?? source);
               if (!stagePixels) throw new Error('Could not encode the framed image.');
-              const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, serviceMask, {
+              const lock = pasteBackLockMask(serviceMask, maskRgba, req.softZone?.paste, crop, softZone !== null);
+              const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, lock.asset, {
                 ...(cropOnly || frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
                 mutate: true,
               });
@@ -1669,7 +1691,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               lastGenerativePixelLock = buildGeneralImagePixelLockSummary(
                 stageSource.data,
                 locked.composite.pixels,
-                maskRgba,
+                lock.rgba,
                 stageSize.width,
                 stageSize.height,
                 locked.composite.inwardFeatherPx,

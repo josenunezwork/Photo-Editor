@@ -9,6 +9,7 @@ import { slicMosaic } from '@/lib/pixelOps/slic';
 import { lowPoly } from '@/lib/pixelOps/lowPoly';
 import { xdog } from '@/lib/pixelOps/xdog';
 import { nonLocalMeans } from '@/lib/pixelOps/nlm';
+import { photoDenoise } from '@/lib/pixelOps/photoDenoise';
 import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
 import { anisotropicDiffusion } from '@/lib/pixelOps/anisotropic';
 import { stipple } from '@/lib/pixelOps/stipple';
@@ -23,6 +24,7 @@ import { pixelArt } from '@/lib/pixelOps/pixelArt';
 import { equalize } from '@/lib/pixelOps/equalize';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { booleanParam, enumParam, numberParam } from './wholeLayerFilterParamReaders';
+import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 
 /**
  * The pure pixel kernels for the 22 whole-layer photo actions. **This module runs inside the
@@ -156,6 +158,8 @@ export const WHOLE_LAYER_FILTERS = {
     }),
   },
   denoiseImage: {
+    // Saved recipes only; the menu and Ask reach `PHOTO_NOISE_FILTER` below (the host decides, see
+    // `wholeLayerFilterWorkerHost.ts`). Changing this changes what a recipe saved earlier produces.
     // The worst offender in the set: 120 search displacements × 3 full-image
     // passes = 360 units/px, over image-proportional scratch. ~2.5e8 at the cap.
     workingEdge: 1024,
@@ -253,3 +257,23 @@ export const WHOLE_LAYER_FILTERS = {
     process: (img) => equalize(img),
   },
 } satisfies Record<string, WholeLayerFilterSpec>;
+
+/**
+ * Noise reduction on the photo's own pixels, for the menu and Ask. No `workingEdge`: cleaning a reduced copy and
+ * enlarging it is what made large photos blurry. The kernel is SIMD and runs in row bands, so full size is affordable.
+ */
+export const PHOTO_NOISE_FILTER: WholeLayerFilterSpec = {
+  process: (img, p) => photoDenoise(img, {
+    patchRadius: numberParam(p, 'patchRadius'),
+    searchRadius: numberParam(p, 'searchRadius'),
+    // The dialog's default, 32, means "as much as the noise measured in this photo".
+    strength: numberParam(p, 'h') / 32,
+    noise: typeof p.noise === 'string' ? p.noise : undefined,
+  }),
+};
+
+/** The kernel behind a worker request, or undefined for a name this worker does not know. */
+export function workerFilterSpec(method: string): WholeLayerFilterSpec | undefined {
+  if (method === PHOTO_NOISE_METHOD) return PHOTO_NOISE_FILTER;
+  return (WHOLE_LAYER_FILTERS as Record<string, WholeLayerFilterSpec | undefined>)[method];
+}
