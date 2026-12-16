@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0a6bf29a601dded8d1902f8b8f7cf1e7081c9fd3",
-  "editorRevision": "0a6bf29a601dded8d1902f8b8f7cf1e7081c9fd3",
+  "qualifiedBase": "496f08b913ed0f83d563746dfd7e1e560212523a",
+  "editorRevision": "496f08b913ed0f83d563746dfd7e1e560212523a",
   "files": [
     {
       "path": "index.html",
@@ -17481,8 +17481,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/SizePairPad.tsx",
-      "sha256": "51638f149436060a50f8079da6358dda2b62a3cc85c5f3bb76b8fa957ab641a2",
-      "bytes": 18332
+      "sha256": "d57e128ac5ef85b33685cf80ed45c7553220c75a508233b92b7fcebe42d40c7d",
+      "bytes": 17997
     },
     {
       "path": "src/ui/panels/properties/custom/WaveScope.tsx",
