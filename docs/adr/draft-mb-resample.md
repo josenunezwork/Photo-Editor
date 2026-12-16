@@ -59,7 +59,9 @@ At the same time, several pinned or saved-version paths read `src/lib/marketplac
   edge sharpness, with zero hidden-RGB colour bleed (`0` max diff on magenta-poisoned transparent pixels) and lower
   overshoot than unclamped Lanczos.
 - A linearized row cache, opaque-region fast path and sparse-alpha row spans keep 12 MP and 24 MP single-photo CPU time
-  at 0.68×–1.22× of the previous tent implementation (well within the 2× budget).
+  at 0.68×–1.22× of the previous tent implementation in the first benchmark. A second,
+  independent measurement on a busy machine found it slower: 2.1–2.6× on whole photos and 1.5–3.1× on cut-outs,
+  under 0.8 s at worst for a 22 MP source. The extra time is accepted for the sharper result.
 - Near sharp cut-out silhouettes at `scale < 1`, Lanczos-3's outer lobe (3 canvas pixels) can reach outside the matte
   into background pixels while the core erosion is 2 pixels, producing up to 1/255 (~0.8 dE00) drift on a few dozen
   silhouette-adjacent pixels against `resampleSourceOpaque` (well under the 2.0 dE00 marketplace drift pass limit).
