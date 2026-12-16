@@ -33,8 +33,10 @@ import {
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
-import { edgeSafeDetailFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
-import { usesEdgeSafeDetail } from './edgeSafeDetail';
+import {
+  edgeSafeDetailFragmentShader, edgeSafeGuideCoefficientsFragmentShader, edgeSafeGuidePackFragmentShader,
+} from '@/engine/shaders/ops/edgeSafeDetail';
+import { clarityGuideSigma, usesEdgeSafeDetail } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, stableParamHash } from './registry';
@@ -1056,7 +1058,7 @@ export class OpExecutor {
         return this.applyShadowsHighlights(node, source, width, height);
       case 'clarity':
         if (usesEdgeSafeDetail(node.type, node.params)) {
-          return this.applyEdgeSafeDetail(source, width, height, Math.max(1, numberParam(node, 'radius', 40)), numberParam(node, 'amount', 0.3), 0, true);
+          return this.applyEdgeSafeDetail(source, width, height, clarityGuideSigma(numberParam(node, 'radius', 40)), numberParam(node, 'amount', 0.3), 0, true);
         }
         return this.applyClarity(node, source, width, height);
       case 'split-toning':
@@ -1552,13 +1554,16 @@ export class OpExecutor {
     );
   }
 
-  /** Sharpen and Clarity nodes with `edgeSafe: 1`: same blur (and blur cache key) as the per-channel shaders. */
+  /**
+   * Sharpen and Clarity nodes with `edgeSafe: 1`. Sharpen reads the same Gaussian blur (and blur cache key) as the
+   * per-channel shader; Clarity reads the blurred coefficients of a guided filter of lightness at `sigma`.
+   */
   private applyEdgeSafeDetail(source: Texture, width: number, height: number, sigma: number, amount: number, threshold: number, clarity: boolean): Framebuffer {
     return this.withIntermediateBlur(
-      `gauss:${String(sigma)}`,
+      `${clarity ? 'guided' : 'gauss'}:${String(sigma)}`,
       width,
       height,
-      () => this.applyGaussianBlur(source, width, height, sigma, sigma),
+      () => clarity ? this.applyGuidedCoefficients(source, width, height, sigma) : this.applyGaussianBlur(source, width, height, sigma, sigma),
       (blurredTexture) => {
         return leasePass(this.pool, width, height, (target) => {
           const program = this.program('edge-safe-detail', edgeSafeDetailFragmentShader);
@@ -1575,6 +1580,42 @@ export class OpExecutor {
         });
       },
     );
+  }
+
+  /** Guided filter of lightness (He, Sun and Tang 2010): blurred (L, L²) → per-window a, b → blurred a, b. */
+  private applyGuidedCoefficients(source: Texture, width: number, height: number, sigma: number): Framebuffer {
+    let packed: Framebuffer | null = null;
+    let moments: Framebuffer | null = null;
+    let coefficients: Framebuffer | null = null;
+    try {
+      packed = leasePass(this.pool, width, height, (target) => {
+        const program = this.program('edge-safe-guide-pack', edgeSafeGuidePackFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        this.quad.drawFullscreen(program);
+      });
+      moments = this.applyGaussianBlur(packed.texture, width, height, sigma, sigma);
+      this.pool.release(packed); packed = null;
+      const momentsTexture = moments.texture;
+      coefficients = leasePass(this.pool, width, height, (target) => {
+        const program = this.program('edge-safe-guide-coefficients', edgeSafeGuideCoefficientsFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        momentsTexture.bind(1);
+        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uMoments', { kind: 'sampler2D', value: 1 });
+        this.quad.drawFullscreen(program);
+      });
+      this.pool.release(moments); moments = null;
+      return this.applyGaussianBlur(coefficients.texture, width, height, sigma, sigma);
+    } finally {
+      if (coefficients) this.pool.release(coefficients);
+      if (moments) this.pool.release(moments);
+      if (packed) this.pool.release(packed);
+    }
   }
 
   private applyPixelize(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {

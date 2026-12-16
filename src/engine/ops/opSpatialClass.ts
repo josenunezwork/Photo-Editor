@@ -4,7 +4,7 @@ import type { Size } from '@/model/types';
 import { gaussianHalf, numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
-import { usesEdgeSafeDetail } from './edgeSafeDetail';
+import { clarityGuideSigma, usesEdgeSafeDetail } from './edgeSafeDetail';
 
 /**
  * Spatial-reach classification for every adjustment op, consumed by the
@@ -180,7 +180,10 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   }),
   'clarity': spatial((node, layerSize) => {
     const radius = Math.max(1, numberParam(node, 'radius', 40));
-    return gaussianPad(radius, radius, layerSize) + (usesEdgeSafeDetail(node.type, node.params) ? 1 : 0);
+    if (!usesEdgeSafeDetail(node.type, node.params)) return gaussianPad(radius, radius, layerSize);
+    // The guided filter blurs twice (moments, then coefficients) and the rule reads the 3x3 neighbours.
+    const sigma = clarityGuideSigma(radius);
+    return 2 * gaussianPad(sigma, sigma, layerSize) + 1;
   }),
 
   // Warp-domain / image-proportional ops.

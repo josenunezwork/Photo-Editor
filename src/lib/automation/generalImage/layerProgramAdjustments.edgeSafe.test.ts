@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { EDGE_SAFE_MARGIN, linearLightness } from '@/engine/ops/edgeSafeDetail';
+import {
+  CLARITY_MARGIN_ABS, CLARITY_MARGIN_REL, EDGE_SAFE_MARGIN_ABS, EDGE_SAFE_MARGIN_CAP, EDGE_SAFE_MARGIN_REL, linearLightness, linearToOklab,
+} from '@/engine/ops/edgeSafeDetail';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, Raster } from './layerProgramTypes';
@@ -71,24 +73,22 @@ describe('edge-safe Sharpen and Clarity (edgeSafe: 1)', () => {
     ['clarity', { type: 'clarity', params: { amount: 0.7, radius: 12, edgeSafe: 1 } }, { type: 'clarity', params: { amount: 0.7, radius: 12 } }],
   ];
 
-  it.each(nodes)('%s keeps hue and colourfulness: channel ratios hold where the old rule moved them', (_name, node, legacy) => {
+  it.each(nodes)('%s keeps hue and colourfulness: Oklab a and b hold where the old rule moved them', (_name, node, legacy) => {
     const source = legacySource();
     const now = applyAdjustmentNodeToRaster(source, whole(source), null, node);
     const old = applyAdjustmentNodeToRaster(source, whole(source), null, legacy);
+    const ab = (raster: Raster, i: number) => { const out = [0, 0, 0]; const [r, g, b] = linearAt(raster, i); linearToOklab(r, g, b, out); return out; };
     let worstNow = 0;
     let worstOld = 0;
     for (let i = 0; i < source.width * source.height; i += 1) {
       if (source.data[i * 4 + 3] === 0) continue;
-      const s = linearAt(source, i);
-      const ratio = (rgb: readonly number[]) => [rgb[0]! / (rgb[0]! + rgb[1]! + rgb[2]!), rgb[2]! / (rgb[0]! + rgb[1]! + rgb[2]!)];
-      const r0 = ratio(s);
-      // A pixel crushed to black has no ratio left: the old rule's dark-print fault, scored as full drift.
-      const drift = (rgb: readonly number[]) => rgb[0]! + rgb[1]! + rgb[2]! < 1e-6 ? 1 : Math.max(...ratio(rgb).map((v, k) => Math.abs(v - r0[k]!)));
-      worstNow = Math.max(worstNow, drift(linearAt(now, i)));
-      worstOld = Math.max(worstOld, drift(linearAt(old, i)));
+      const s0 = ab(source, i);
+      const drift = (raster: Raster) => { const v = ab(raster, i); return Math.hypot(v[1]! - s0[1]!, v[2]! - s0[2]!); };
+      worstNow = Math.max(worstNow, drift(now));
+      worstOld = Math.max(worstOld, drift(old));
     }
-    // 8-bit rounding of a ratio near 0.3 at the darkest ink moves it by under 0.01.
-    expect(worstNow).toBeLessThan(0.012);
+    // 8-bit rounding of the output moves a and b by well under 0.01.
+    expect(worstNow).toBeLessThan(0.01);
     expect(worstOld).toBeGreaterThan(worstNow * 3);
   });
 
@@ -110,10 +110,12 @@ describe('edge-safe Sharpen and Clarity (edgeSafe: 1)', () => {
         }
         if (source.data[(y * source.width + x) * 4 + 3] === 0) continue;
         const l = lightnessAt(now, x, y);
-        worst = Math.max(worst, l - (hi + EDGE_SAFE_MARGIN), lo - EDGE_SAFE_MARGIN - l);
+        const margin = node.type === 'clarity' ? CLARITY_MARGIN_REL * (hi - lo) + CLARITY_MARGIN_ABS
+          : Math.min(EDGE_SAFE_MARGIN_CAP, EDGE_SAFE_MARGIN_REL * (hi - lo) + EDGE_SAFE_MARGIN_ABS);
+        worst = Math.max(worst, l - (hi + margin), lo - margin - l);
       }
     }
-    // One 8-bit step of the output is at most ~0.004 lightness.
+    // One 8-bit step of the output is at most ~0.004 Oklab lightness.
     expect(worst).toBeLessThan(0.005);
   });
 
@@ -134,7 +136,8 @@ describe('edge-safe Sharpen and Clarity (edgeSafe: 1)', () => {
     const params = { stdDev: 0.75, scale: 1.5, threshold: 0 };
     const now = spread(applyAdjustmentNodeToRaster(flat, whole(flat), null, { type: 'sharpen', params: { ...params, edgeSafe: 1 } }));
     const old = spread(applyAdjustmentNodeToRaster(flat, whole(flat), null, { type: 'sharpen', params }));
-    expect(now).toBeLessThan(old * 0.85);
+    // The looser limit lets Sharpen reach a few L* past its neighbours, so less of the old rule's noise is removed.
+    expect(now).toBeLessThan(old * 0.95);
   });
 
   it('still sharpens: a soft edge gets steeper', () => {
@@ -151,5 +154,30 @@ describe('edge-safe Sharpen and Clarity (edgeSafe: 1)', () => {
     const out = applyAdjustmentNodeToRaster(edge, whole(edge), null, { type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0, edgeSafe: 1 } });
     const slope = (raster: Raster) => raster.data[(width + width / 2) * 4]! - raster.data[(width + width / 2 - 1) * 4]!;
     expect(slope(out)).toBeGreaterThan(slope(edge));
+  });
+
+  it('Clarity raises texture and local contrast, and leaves a flat area beside a strong edge flat', () => {
+    // Left half: soft mottled texture (period 12 px, ±6 levels) on mid grey. Right half: flat dark grey, a hard edge between.
+    const width = 96;
+    const height = 48;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const v = x < 48 ? Math.round(150 + 6 * Math.sin(x / 1.9) * Math.cos(y / 2.3)) : 50;
+        data.fill(v, (y * width + x) * 4, (y * width + x) * 4 + 3);
+        data[(y * width + x) * 4 + 3] = 255;
+      }
+    }
+    const photo: Raster = { width, height, data };
+    const out = applyAdjustmentNodeToRaster(photo, whole(photo), null, { type: 'clarity', params: { amount: 0.3, radius: 40, edgeSafe: 1 } });
+    const spread = (raster: Raster, x0: number, x1: number) => {
+      const values: number[] = [];
+      for (let y = 8; y < height - 8; y += 1) for (let x = x0; x < x1; x += 1) values.push(raster.data[(y * width + x) * 4]!);
+      const mean = values.reduce((a, b) => a + b, 0) / values.length;
+      return { mean, sd: Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length) };
+    };
+    expect(spread(out, 8, 40).sd).toBeGreaterThan(spread(photo, 8, 40).sd * 1.25);
+    // The flat side right next to the edge neither darkens nor glows.
+    for (let x = 49; x < 60; x += 1) expect(Math.abs(out.data[(24 * width + x) * 4]! - 50)).toBeLessThanOrEqual(1);
   });
 });

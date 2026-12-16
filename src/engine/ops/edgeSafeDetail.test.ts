@@ -3,7 +3,9 @@ import { parseEffects } from '@/lib/project/gimpshop';
 import { createAdjustmentLayer } from '@/model/Layer';
 import { createDocument } from '@/model/Document';
 import { resetEffectParamsValue } from '@/state/effectStateHelpers';
-import { EDGE_SAFE_DETAIL_PARAM, edgeSafeDetailLinear, linearLightness, usesEdgeSafeDetail } from './edgeSafeDetail';
+import {
+  EDGE_SAFE_DETAIL_PARAM, EDGE_SAFE_MARGIN_CAP, edgeSafeDetailLinear, linearLightness, linearToOklab, usesEdgeSafeDetail,
+} from './edgeSafeDetail';
 import { OP_PRESETS, instantiateOpPresetNodes } from './presets';
 import { programsForNode } from './programPreparation';
 import { createAdjustmentNode, createNewAdjustmentNode } from './registry';
@@ -62,29 +64,68 @@ describe('which Sharpen and Clarity nodes use the edge-safe rule', () => {
 });
 
 describe('edgeSafeDetailLinear', () => {
-  it('moves lightness only: a coloured pixel keeps its channel ratios', () => {
+  const oklab = (rgb: readonly number[]) => { const out = [0, 0, 0]; linearToOklab(rgb[0]!, rgb[1]!, rgb[2]!, out); return out; };
+
+  it('moves lightness only: Oklab a and b of a coloured pixel stay', () => {
     const out = [0, 0, 0];
-    edgeSafeDetailLinear(0.4, 0.1, 0.25, linearLightness(0.3, 0.08, 0.2), 0.3, 0.8, 1, 0, out);
-    expect(out[0]! / out[1]!).toBeCloseTo(4, 6);
-    expect(out[2]! / out[1]!).toBeCloseTo(2.5, 6);
-    expect(linearLightness(out[0]!, out[1]!, out[2]!)).toBeGreaterThan(linearLightness(0.4, 0.1, 0.25));
+    const l = linearLightness(0.4, 0.1, 0.25);
+    edgeSafeDetailLinear(0.4, 0.1, 0.25, l - 0.03, l - 0.05, l + 0.05, 1, 0, false, out);
+    const [l0, a0, b0] = oklab([0.4, 0.1, 0.25]);
+    const [l1, a1, b1] = oklab(out);
+    expect(l1!).toBeGreaterThan(l0! + 0.02);
+    expect(a1!).toBeCloseTo(a0!, 6);
+    expect(b1!).toBeCloseTo(b0!, 6);
   });
 
-  it('is clamped to the neighbours plus the margin, and leaves detail below the noise floor nearly alone', () => {
+  it('Sharpen may pass its neighbours by a few L* (20 % of their range + 0.015, at most 0.04), no more', () => {
     const out = [0, 0, 0];
-    edgeSafeDetailLinear(0.5, 0.5, 0.5, 0.2, 0.7, 0.74, 3, 0, out);
-    const limit = 0.74 + 0.002;
-    expect(linearLightness(out[0]!, out[1]!, out[2]!)).toBeCloseTo(limit, 6);
     const l = linearLightness(0.5, 0.5, 0.5);
-    edgeSafeDetailLinear(0.5, 0.5, 0.5, l - 0.002, l - 0.01, l + 0.01, 1, 0, out);
-    expect(Math.abs(linearLightness(out[0]!, out[1]!, out[2]!) - l)).toBeLessThan(0.0002);
+    edgeSafeDetailLinear(0.5, 0.5, 0.5, l - 0.3, l - 0.02, l + 0.02, 3, 0, false, out);
+    expect(linearLightness(out[0]!, out[1]!, out[2]!)).toBeLessThanOrEqual(l + 0.02 + 0.2 * 0.04 + 0.015 + 1e-9);
+    edgeSafeDetailLinear(0.5, 0.5, 0.5, l - 0.3, l - 0.3, l + 0.3, 3, 0, false, out);
+    expect(linearLightness(out[0]!, out[1]!, out[2]!)).toBeLessThanOrEqual(l + 0.3 + EDGE_SAFE_MARGIN_CAP + 1e-9);
   });
 
-  it('a pixel pushed past white moves towards grey at the same luminance, never towards another hue', () => {
+  it('leaves detail below the noise floor nearly alone', () => {
     const out = [0, 0, 0];
-    edgeSafeDetailLinear(0.95, 0.6, 0.2, 0.5, 0.5, 1, 4, 0, out);
+    const l = linearLightness(0.5, 0.5, 0.5);
+    edgeSafeDetailLinear(0.5, 0.5, 0.5, l - 0.002, l - 0.01, l + 0.01, 1, 0, false, out);
+    expect(Math.abs(linearLightness(out[0]!, out[1]!, out[2]!) - l)).toBeLessThan(0.0005);
+  });
+
+  it('Clarity keeps a flat pixel flat even when the base is far away (no glow or dark band beside an edge)', () => {
+    const out = [0, 0, 0];
+    const l = linearLightness(0.3, 0.3, 0.3);
+    edgeSafeDetailLinear(0.3, 0.3, 0.3, l - 0.2, l, l, 1, 0, true, out);
+    expect(Math.abs(linearLightness(out[0]!, out[1]!, out[2]!) - l)).toBeLessThanOrEqual(0.004 + 1e-9);
+  });
+
+  it('negative Clarity smooths towards the base and never inverts the detail', () => {
+    const out = [0, 0, 0];
+    const l = linearLightness(0.2, 0.2, 0.2);
+    edgeSafeDetailLinear(0.2, 0.2, 0.2, l - 0.03, l - 0.05, l + 0.05, -1, 0, true, out);
+    const now = linearLightness(out[0]!, out[1]!, out[2]!);
+    expect(now).toBeLessThan(l);
+    expect(now).toBeGreaterThanOrEqual(l - 0.03 - 1e-9);
+  });
+
+  it('rolls shadows and highlights off: dark print never reaches black, a bright pixel never clips', () => {
+    const out = [0, 0, 0];
+    const dark = linearLightness(0.01, 0.01, 0.012);
+    edgeSafeDetailLinear(0.01, 0.01, 0.012, dark + 0.3, 0, dark + 0.3, 5, 0, true, out);
+    expect(linearLightness(out[0]!, out[1]!, out[2]!)).toBeGreaterThan(dark * 0.35);
+    const bright = linearLightness(0.9, 0.9, 0.9);
+    edgeSafeDetailLinear(0.9, 0.9, 0.9, bright - 0.3, bright - 0.3, 1, 5, 0, true, out);
+    expect(Math.max(...out)).toBeLessThan(1);
+  });
+
+  it('a pixel pushed past white steps back towards itself: in range, same hue order, still brighter', () => {
+    const out = [0, 0, 0];
+    edgeSafeDetailLinear(0.95, 0.6, 0.2, 0.5, 0.5, 1, 4, 0, false, out);
     expect(Math.max(...out)).toBeLessThanOrEqual(1 + 1e-9);
+    expect(Math.min(...out)).toBeGreaterThanOrEqual(-1e-9);
     expect(out[0]!).toBeGreaterThanOrEqual(out[1]!);
     expect(out[1]!).toBeGreaterThanOrEqual(out[2]!);
+    expect(linearLightness(out[0]!, out[1]!, out[2]!)).toBeGreaterThan(linearLightness(0.95, 0.6, 0.2));
   });
 });

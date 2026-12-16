@@ -71,7 +71,7 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
         }
         errors[label] = worst;
       };
-      const edgeSafe = (gainAt: (i: number) => number, threshold: number) => (i: number, blur: Float32Array, out: number[]) => {
+      const range = (i: number): [number, number] => {
         const x = i % width, y = Math.floor(i / width);
         let lo = lightness(i), hi = lo;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -79,14 +79,58 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
           if (base[n * 4 + 3] === 0) continue;
           lo = Math.min(lo, lightness(n)); hi = Math.max(hi, lightness(n));
         }
-        rule.edgeSafeDetailLinear(base[i * 4]!, base[i * 4 + 1]!, base[i * 4 + 2]!,
-          rule.linearLightness(blur[i * 4]!, blur[i * 4 + 1]!, blur[i * 4 + 2]!), lo, hi, gainAt(i), threshold, out);
+        return [lo, hi];
       };
-      const clarityGainAt = (amount: number) => (i: number) => rule.clarityGain(amount, base[i * 4]!, base[i * 4 + 1]!, base[i * 4 + 2]!);
-      compare('edge-safe sharpen', 1.5, { type: 'sharpen', params: { stdDev: 1.5, scale: 1.2, threshold: 0, edgeSafe: 1 } }, edgeSafe(() => 1.2, 0));
-      compare('edge-safe sharpen threshold', 0.75, { type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0.02, edgeSafe: 1 } }, edgeSafe(() => 0.6, 0.02));
-      compare('edge-safe clarity', 6, { type: 'clarity', params: { amount: 0.5, radius: 6, edgeSafe: 1 } }, edgeSafe(clarityGainAt(0.5), 0));
-      compare('edge-safe clarity negative', 6, { type: 'clarity', params: { amount: -0.5, radius: 6, edgeSafe: 1 } }, edgeSafe(clarityGainAt(-0.5), 0));
+      const sharpen = (amount: number, threshold: number) => (i: number, blur: Float32Array, out: number[]) => {
+        const [lo, hi] = range(i);
+        rule.edgeSafeDetailLinear(base[i * 4]!, base[i * 4 + 1]!, base[i * 4 + 2]!,
+          rule.linearLightness(blur[i * 4]!, blur[i * 4 + 1]!, blur[i * 4 + 2]!), lo, hi, amount, threshold, false, out);
+      };
+      // The guided filter's blurs run on the executor's own Gaussian, so this isolates the shaders' arithmetic.
+      const blurPixels = (values: Float32Array, sigma: number) => {
+        const texture = new Texture(gl, { width, height, ...formats });
+        texture.uploadPixels(values, gl.RGBA, gl.FLOAT);
+        const blurred = executor.blurTexture(texture, width, height, sigma);
+        const out = new Float32Array(width * height * 4);
+        blurred.bind();
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, out);
+        pool.release(blurred);
+        texture.destroy();
+        return out;
+      };
+      const guidedBase = (sigma: number) => {
+        const packed = new Float32Array(width * height * 4);
+        for (let i = 0; i < width * height; i++) packed.set([lightness(i), lightness(i) ** 2, 0, base[i * 4 + 3]!], i * 4);
+        const moments = blurPixels(packed, sigma);
+        const coefficients = new Float32Array(width * height * 4);
+        for (let i = 0; i < width * height; i++) {
+          const mean = moments[i * 4]!, variance = Math.max(0, moments[i * 4 + 1]! - mean * mean);
+          const a = variance / (variance + rule.CLARITY_EPS);
+          coefficients.set([a, mean - a * mean, 0, base[i * 4 + 3]!], i * 4);
+        }
+        const ab = blurPixels(coefficients, sigma);
+        return (i: number) => ab[i * 4]! * lightness(i) + ab[i * 4 + 1]!;
+      };
+      const clarity = (amount: number, radius: number) => {
+        const baseL = guidedBase(rule.clarityGuideSigma(radius));
+        return (i: number, _blur: Float32Array, out: number[]) => {
+          const [lo, hi] = range(i);
+          rule.edgeSafeDetailLinear(base[i * 4]!, base[i * 4 + 1]!, base[i * 4 + 2]!, baseL(i), lo, hi, amount, 0, true, out);
+        };
+      };
+      const clarityGainAt = (amount: number) => (i: number) => {
+        const c = [0, 1, 2].map(k => Math.min(1, Math.max(0, base[i * 4 + k]!)));
+        const encode = (v: number) => v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+        const luma = encode(c[0]!) * 0.2126 + encode(c[1]!) * 0.7152 + encode(c[2]!) * 0.0722;
+        return amount * (0.5 + 0.5 * (1 - Math.abs(luma * 2 - 1))) * 2;
+      };
+      compare('edge-safe sharpen', 1.5, { type: 'sharpen', params: { stdDev: 1.5, scale: 1.2, threshold: 0, edgeSafe: 1 } }, sharpen(1.2, 0));
+      compare('edge-safe sharpen threshold', 0.75, { type: 'sharpen', params: { stdDev: 0.75, scale: 0.6, threshold: 0.02, edgeSafe: 1 } }, sharpen(0.6, 0.02));
+      compare('edge-safe clarity', 6, { type: 'clarity', params: { amount: 0.5, radius: 12, edgeSafe: 1 } }, clarity(0.5, 12));
+      compare('edge-safe clarity negative', 6, { type: 'clarity', params: { amount: -0.5, radius: 12, edgeSafe: 1 } }, clarity(-0.5, 12));
+      // No detail, no change: a sub-pixel blur returns the layer exactly (8-bit exports of tiny documents stay unchanged).
+      compare('edge-safe sharpen at a sub-pixel radius', 0.024, { type: 'sharpen', params: { stdDev: 0.024, scale: 0.9, threshold: 0, edgeSafe: 1 } },
+        (i, _blur, out) => { for (let c = 0; c < 3; c++) out[c] = base[i * 4 + c]!; });
       compare('old sharpen', 1.5, { type: 'sharpen', params: { stdDev: 1.5, scale: 1.2, threshold: 0 } }, (i, blur, out) => {
         for (let c = 0; c < 3; c++) out[c] = base[i * 4 + c]! + 1.2 * (base[i * 4 + c]! - blur[i * 4 + c]!);
       });
@@ -97,8 +141,11 @@ it('renders the edge-safe rule as the CPU twin does, and older nodes with the ol
       return errors;
     });
     console.info('edge-safe GPU vs CPU twin, worst relative error per case:', JSON.stringify(result));
-    // RGBA16F stores about three decimal digits.
-    for (const error of Object.values(result)) expect(error).toBeLessThan(2e-3);
+    // RGBA16F stores about three decimal digits. Clarity's guided coefficients pass through two half-float targets; a
+    // one-unit rounding difference there (GPU write vs upload) is amplified by the gain and by Oklab's cube on saturated
+    // colours, to under 0.6 % of a channel (well under 0.1 L*).
+    for (const [label, error] of Object.entries(result)) expect(error).toBeLessThan(label.startsWith('edge-safe clarity') ? 6e-3 : 2e-3);
+    expect(result['edge-safe sharpen at a sub-pixel radius']).toBe(0);
   } finally {
     await page.close();
   }
