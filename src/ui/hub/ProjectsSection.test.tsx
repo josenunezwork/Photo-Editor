@@ -435,7 +435,7 @@ it('keeps the Start create dialog editable after Strict Mode mount replay', asyn
   const input = await screen.findByRole('textbox', { name: PROJECT_CREATE_COPY.name });
   await userEvent.setup().type(input, 'Campaign');
   expect((input as HTMLInputElement).value).toBe('Campaign');
-  expect((screen.getByRole('button', { name: PROJECT_CREATE_COPY.create, exact: true }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole('button', { name: PROJECT_CREATE_COPY.create }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 describe('status rollup chips, Needs-you sort and folder-first empty state', () => {
