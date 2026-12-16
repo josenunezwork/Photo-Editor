@@ -347,3 +347,44 @@ describe('flat half/float tiles keep compressing on spill', () => {
     expect(Array.from(tile.data as Uint16Array).every((v) => v === 0)).toBe(true);
   });
 });
+
+describe('flat coloured half/float tiles keep compressing on spill', () => {
+  const half = (r: number, g: number, b: number, a: number) => {
+    const d = new Uint16Array(256 * 256 * 4);
+    for (let i = 0; i < d.length; i += 4) { d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a; }
+    return d;
+  };
+  const float = (r: number, g: number, b: number, a: number) => {
+    const d = new Float32Array(256 * 256 * 4);
+    for (let i = 0; i < d.length; i += 4) { d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a; }
+    return d;
+  };
+  const colours: ReadonlyArray<readonly [string, readonly [number, number, number, number], readonly [number, number, number, number]]> = [
+    ['opaque black', [0, 0, 0, 0x3c00], [0, 0, 0, 1]],
+    ['opaque grey', [0x3800, 0x3800, 0x3800, 0x3c00], [0.5, 0.5, 0.5, 1]],
+    ['opaque white', [0x3c00, 0x3c00, 0x3c00, 0x3c00], [1, 1, 1, 1]],
+    ['saturated red', [0x3c00, 0, 0, 0x3c00], [1, 0, 0, 1]],
+    ['transparent', [0, 0, 0, 0], [0, 0, 0, 0]],
+  ];
+  it.each(colours)('spills flat %s compactly in both formats and round-trips', (_name, h, f) => {
+    for (const [storage, data] of [
+      ['rgba16f-half', half(...h)],
+      ['rgba16f-float32', float(...f)],
+    ] as const) {
+      const entry = makeRawEntry(storage, data, 256, 256);
+      const blob = serializeRetainedTilePair([entry], [entry], realCodec);
+      expect(blob.byteLength).toBeLessThan(16384);
+      expect(spillBlobNeedsCodec(blob)).toBe(true);
+      const decoded = deserializeRetainedTilePair(blob, realCodec)!;
+      const tile = (decoded.before[0] as { tile: RawTextureTileSnapshot }).tile;
+      expect(Array.from(tile.data as Uint16Array)).toEqual(Array.from(data as Uint16Array));
+    }
+  });
+
+  it('keeps a tile with one differing pixel raw', () => {
+    const data = half(0, 0, 0, 0x3c00);
+    data[4 * 100 + 1] = 5;
+    const entry = makeRawEntry('rgba16f-half', data, 256, 256);
+    expect(serializeRetainedTilePair([entry], [entry], realCodec).byteLength).toBeGreaterThan(data.byteLength);
+  });
+});

@@ -30,7 +30,7 @@ import {
 import type { CommandSpillController } from '@/state/history';
 
 import { loadRegionTileCodec, regionTileCodecIfLoaded } from './regionTileCodec';
-import { rawTileDataIsUniform } from './regionTileUniform';
+import { rawTileDataIsUniform, rawTilePixelStrideBytes } from './regionTileUniform';
 import {
   createRegionTileSpillId,
   deleteRegionTileSpillRecord,
@@ -347,7 +347,7 @@ function retainedEntriesNeedSpillCodec(
     entry.kind === 'raw'
     && (
       (entry.tile.storage !== 'rgba16f-half' && entry.tile.storage !== 'rgba16f-float32')
-      || rawTileDataIsUniform(entry.tile.data)
+      || rawTileDataIsUniform(entry.tile.data, rawTilePixelStrideBytes(entry.tile.storage))
     )
   );
   return before.some(needs) || after.some(needs);

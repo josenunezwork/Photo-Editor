@@ -1,7 +1,7 @@
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import type { RegionTileCodec } from './regionTileCodec';
 import type { RetainedTileEntry } from './regionTileHistory';
-import { rawTileDataIsUniform } from './regionTileUniform';
+import { rawTileDataIsUniform, rawTilePixelStrideBytes } from './regionTileUniform';
 
 const SPILL_ROLES: readonly RawTextureTileSnapshot['role'][] = [
   'resource-color',
@@ -23,7 +23,7 @@ export function rawSpillStorageSkipsCompression(storage: RawTextureTileSnapshot[
 
 /** Half/float tiles spill raw unless they are flat, where deflate is nearly free and ~1000x smaller. */
 export function rawTileSpillSkipsCompression(tile: RawTextureTileSnapshot): boolean {
-  return rawSpillStorageSkipsCompression(tile.storage) && !rawTileDataIsUniform(tile.data);
+  return rawSpillStorageSkipsCompression(tile.storage) && !rawTileDataIsUniform(tile.data, rawTilePixelStrideBytes(tile.storage));
 }
 
 /**
