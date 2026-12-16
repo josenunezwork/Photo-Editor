@@ -187,10 +187,9 @@ describe('Gemini image service', () => {
     expect(result.measurements).toEqual({ sourceWidth: 3, sourceHeight: 2, carrierWidth: 1264, carrierHeight: 848, carrierSourceX: 630, carrierSourceY: 423, carrierSourceAreaFraction: 6 / (1264 * 848), providerOutputWidth: 1264, providerOutputHeight: 848, transportResampled: 0, ...driftSkipped(1), detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
     expect(Array.from(decodeGeneralImagePixels(result.pixels)!)).toEqual(Array.from({ length: 24 }, (_, index) => index % 4 === 3 ? 99 : 180));
   });
-  it('fails closed on unknown newer models or inadequate cost reservation', async () => {
+  it('stays on the priced default beside a newer preview and fails closed on inadequate cost reservation', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }, { name: 'models/gemini-nano-banana-3' }, { name: 'models/gemini-nano-banana-3.1-preview' }] })));
-    // The default (Nano Banana 3) refuses a newer unreviewed family member; a saved 2.1 configuration names its own model.
-    await expect(createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }).status(signal())).rejects.toThrow('Latest Gemini image model or price');
+    await expect(createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }).status(signal())).resolves.toMatchObject({ model: 'gemini-nano-banana-3' });
     await expect(service(fetcher).status(signal())).resolves.toMatchObject({ model });
     expect(() => createGeminiImageService({ model, apiKey: 'key', maxCostMicrosPerCall: GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS - 1 })).toThrow();
     await expect(service(fetcher).imageEdit({ ...request, maxCostMicros: 795_455 }, signal())).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });

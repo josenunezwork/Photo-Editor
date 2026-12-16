@@ -3,24 +3,43 @@ import { isRecord } from '@/lib/guards';
 import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { GEMINI_LATEST_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { newerListedModel } from './modelCatalog';
 
 export const GEMINI_PLANNER_ADAPTER_REVISION = 'gemini-generate-content-v1' as const;
 export const GEMINI_PLANNER_MAX_INPUT = 64_000;
 export const GEMINI_PLANNER_MAX_OUTPUT = 8192;
-// The Flash rows below double on 2027-01-01, so the reviewed window ends then.
-export const GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT = Date.parse('2027-01-01T00:00:00Z');
-const PRICE_REVIEW_START = Date.parse('2026-11-01T00:00:00Z');
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1/models';
+const CARBON_FAMILY = /^gemini-(\d{1,3})(?:\.(\d{1,3}))?-carbon$/;
+/** One reviewed price, in dollars per million tokens, and the time it holds for. `until: null` means no end is announced. */
+interface GeminiPricePeriod { readonly from: number; readonly until: number | null; readonly input: number; readonly cacheWrite?: number; readonly output: number }
+const REVIEWED_FROM = Date.parse('2026-11-01T00:00:00Z');
+const FLASH_2027 = Date.parse('2027-01-01T00:00:00Z');
+const GEMINI_4_CACHE_WRITES = Date.parse('2027-01-12T00:00:00Z');
 /**
- * Standard Developer API prices, read at aistudio.google.com/docs/pricing on 2026-11-17; output includes thinking.
- * Gemini 4 Carbon and Argon are listed at $2/$10 through 2026-11-30 and $4/$20 from 2026-12-01; the later
- * (higher) rate is used throughout the window so no reservation or receipt understates a charge.
+ * Standard Developer API prices, one list of periods per model, so a price that changes or ends stops that model only.
+ * Output includes thinking. Periods start at midnight UTC, ahead of Google's Pacific date, so a change is never charged late.
+ * - https://aistudio.google.com/docs/pricing (read 2026-12-16): Carbon $4/$20; 3.8 Flash $0.75/$3.75 through 2026 and
+ *   $1.50/$7.50 from 2027-01-01. Carbon was $2/$10 until 2026-12-01; the higher rate covers that time too.
+ * - https://aistudio.google.com/docs/caching (read 2026-12-16): from 2027-01-12 cache writes on every Gemini 4 model cost 1.25x
+ *   the input rate, and eligible input is written unless a request opts out. Gemini 3 models do not change.
+ * - https://aistudio.google.com/docs/deprecations (read 2026-12-16): Argon shut down on 2026-12-15. Its requests now go to
+ *   Carbon and the pricing page no longer lists it, so its price ends there.
  */
-const PRICES: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = Object.freeze({
-  'gemini-3.8-flash': { input: 0.75, output: 3.75 },
-  'gemini-4-argon': { input: 4, output: 20 },
-  [GEMINI_LATEST_MODEL]: { input: 4, output: 20 },
+const PRICES: Readonly<Record<string, readonly GeminiPricePeriod[]>> = Object.freeze({
+  'gemini-3.8-flash': [
+    { from: REVIEWED_FROM, until: FLASH_2027, input: 0.75, output: 3.75 },
+    { from: FLASH_2027, until: null, input: 1.5, output: 7.5 },
+  ],
+  'gemini-4-argon': [{ from: REVIEWED_FROM, until: Date.parse('2026-12-15T00:00:00Z'), input: 4, output: 20 }],
+  [GEMINI_LATEST_MODEL]: [
+    { from: REVIEWED_FROM, until: GEMINI_4_CACHE_WRITES, input: 4, output: 20 },
+    { from: GEMINI_4_CACHE_WRITES, until: null, input: 4, cacheWrite: 5, output: 20 },
+  ],
 });
+function pricePeriods(model: string): readonly GeminiPricePeriod[] { return Object.hasOwn(PRICES, model) ? PRICES[model]! : []; }
+function pricePeriodAt(model: string, now: number): GeminiPricePeriod | undefined {
+  return pricePeriods(model).find(period => now >= period.from && (period.until === null || now < period.until));
+}
 export interface GeminiPlannerRoutingConfiguration {
   readonly model?: string;
   /** Optional per-route overrides; omitted routes keep the reviewed default, the newest Gemini model, on every route. */
@@ -30,31 +49,54 @@ export interface GeminiPlannerRoutingConfiguration {
   readonly maxRepairCallsPerTask?: number;
   readonly maxConcurrentModelCalls?: number;
 }
-export function geminiPlannerPricingReady(now = Date.now()): boolean { return Number.isFinite(now) && now >= PRICE_REVIEW_START && now < GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT; }
+function routeModels(configuration: GeminiPlannerRoutingConfiguration) {
+  const model = (value: string | undefined) => value?.trim() || GEMINI_LATEST_MODEL;
+  return { routine: model(configuration.model), repair: model(configuration.repairModel), critic: model(configuration.criticModel), expertCritic: model(configuration.expertCriticModel) };
+}
+/** Whether every model this configuration names has a reviewed price now. A model it does not name never counts. */
+export function geminiPlannerPricingReady(configuration: GeminiPlannerRoutingConfiguration = {}, now = Date.now()): boolean {
+  return Object.values(routeModels(configuration)).every(model => pricePeriodAt(model, now) !== undefined);
+}
 /**
- * What to tell someone starting a worker with the Gemini planner: the reviewed prices stop being trusted on a fixed date, after
- * which every Gemini planner turn is refused until PRICES and the date are reviewed again. Null while more than 21 days remain.
+ * What to tell someone starting a worker whose Gemini models include one with no price now, or with one that ends within
+ * 21 days: turns on that configuration are then refused until another model is chosen or PRICES is reviewed. Null otherwise.
  */
-export function geminiPlannerPriceReviewNotice(now = Date.now()): string | null {
-  const date = new Date(GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT).toISOString().slice(0, 10);
-  if (!geminiPlannerPricingReady(now)) return `The Gemini planner's reviewed prices are outside their window (it ends ${date}), so Gemini planner and critic turns are refused. Review PRICES and the window in scripts/generalImageWorker/geminiProviderRouting.ts.`;
-  const days = Math.ceil((GEMINI_PLANNER_PRICE_REVIEW_EXPIRES_AT - now) / 86_400_000);
-  return days > 21 ? null : `The Gemini planner's reviewed prices expire on ${date} (${days} day${days === 1 ? '' : 's'}). After that its planner and critic turns are refused until PRICES in scripts/generalImageWorker/geminiProviderRouting.ts is reviewed again.`;
+export function geminiPlannerPriceReviewNotice(configuration: GeminiPlannerRoutingConfiguration = {}, now = Date.now()): string | null {
+  const notices = [...new Set(Object.values(routeModels(configuration)))].flatMap(model => {
+    const fix = 'Choose another Gemini model, or review PRICES in scripts/generalImageWorker/geminiProviderRouting.ts.';
+    if (!pricePeriodAt(model, now)) return [`${model} has no reviewed price for today, so Gemini planner and critic turns that use it are refused. ${fix}`];
+    const until = pricePeriods(model).at(-1)!.until;
+    const days = until === null ? Infinity : Math.ceil((until - now) / 86_400_000);
+    return until === null || days > 21 ? [] : [`The reviewed price of ${model} ends on ${new Date(until).toISOString().slice(0, 10)} (${days} day${days === 1 ? '' : 's'}). After that, turns that use it are refused. ${fix}`];
+  });
+  return notices.length ? notices.join(' ') : null;
 }
 function option(value: number | undefined, fallback: number, max: number): number {
   if (value === undefined) return fallback;
   if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new Error('Invalid Gemini model routing configuration.');
   return value;
 }
+function periodCostMicros(period: GeminiPricePeriod | undefined, inputTokens: number, outputTokens: number): number {
+  if (!period || !Number.isSafeInteger(inputTokens) || inputTokens < 0 || inputTokens > GEMINI_PLANNER_MAX_INPUT || !Number.isSafeInteger(outputTokens) || outputTokens < 0 || outputTokens > GEMINI_PLANNER_MAX_OUTPUT) throw new Error('Gemini model pricing or token limits are unavailable.');
+  // Usage never reports how much input was written to the cache, so all of it is priced as written.
+  return Math.ceil(inputTokens * (period.cacheWrite ?? period.input) + outputTokens * period.output);
+}
+/**
+ * The most a call can cost at any reviewed price of the model, including a later one already announced. A worker pins its
+ * policy, ceilings included, until it restarts: a ceiling that followed the calendar would stop a running worker on the
+ * day a price rises, or hold too little for a call in flight at midnight.
+ */
 export function upperGeminiModelCostMicros(model: string, inputTokens: number, outputTokens: number): number {
-  const price = PRICES[model];
-  if (!price || !Number.isSafeInteger(inputTokens) || inputTokens < 0 || inputTokens > GEMINI_PLANNER_MAX_INPUT || !Number.isSafeInteger(outputTokens) || outputTokens < 0 || outputTokens > GEMINI_PLANNER_MAX_OUTPUT) throw new Error('Gemini model pricing or token limits are unavailable.');
-  return Math.ceil(inputTokens * price.input + outputTokens * price.output);
+  const periods = pricePeriods(model);
+  return Math.max(...(periods.length ? periods : [undefined]).map(period => periodCostMicros(period, inputTokens, outputTokens)));
+}
+/** What a finished call costs at the price in force now. */
+export function geminiModelCostMicros(model: string, inputTokens: number, outputTokens: number, now = Date.now()): number {
+  return periodCostMicros(pricePeriodAt(model, now), inputTokens, outputTokens);
 }
 export function createGeminiRoutingPolicy(configuration: GeminiPlannerRoutingConfiguration = {}, available = true): GeneralImageModelRoutingPolicy {
-  const routine = configuration.model?.trim() || GEMINI_LATEST_MODEL;
-  const repair = configuration.repairModel?.trim() || GEMINI_LATEST_MODEL, critic = configuration.criticModel?.trim() || GEMINI_LATEST_MODEL, expertCritic = configuration.expertCriticModel?.trim() || GEMINI_LATEST_MODEL;
-  if (available && [routine, repair, critic, expertCritic].some(model => !PRICES[model])) throw new Error('Configured Gemini model price is unavailable.');
+  const { routine, repair, critic, expertCritic } = routeModels(configuration);
+  if (available && [routine, repair, critic, expertCritic].some(model => !pricePeriods(model).length)) throw new Error('Configured Gemini model price is unavailable.');
   const route = (model: string, fallback: string) => {
     const priced = available ? model : fallback;
     return { model: available ? model : 'unavailable', maxCostMicrosPerCall: Math.ceil(upperGeminiModelCostMicros(priced, GEMINI_PLANNER_MAX_INPUT, GEMINI_PLANNER_MAX_OUTPUT) / 1000) * 1000 };
@@ -76,32 +118,23 @@ export async function boundedGeminiJson(response: Response, maximum = 512 * 1024
   } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
-export async function resolveGeminiRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeminiPlannerRoutingConfiguration = {}): Promise<GeneralImageModelRoutingPolicy> {
-  if (!key || signal.aborted || !geminiPlannerPricingReady()) throw new Error('Gemini model catalog or pricing unavailable.');
+/** Runs the configured (or default) models while they are listed and priced; `onNewerModel` only hears of a newer Carbon. */
+export async function resolveGeminiRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeminiPlannerRoutingConfiguration = {}, onNewerModel?: (model: string | null) => void): Promise<GeneralImageModelRoutingPolicy> {
+  if (!key || signal.aborted || !geminiPlannerPricingReady(configuration)) throw new Error('Gemini model catalog or pricing unavailable.');
   const response = await fetcher(`${ENDPOINT}?pageSize=1000`, { method: 'GET', headers: { 'x-goog-api-key': key }, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
   if (!response.ok) { await response.body?.cancel(); throw new Error('Gemini model catalog unavailable.'); }
   const value = await boundedGeminiJson(response, 1024 * 1024);
   if (!isRecord(value) || !Array.isArray(value.models) || value.models.length > 1000 || value.nextPageToken) throw new Error('Gemini model catalog is incomplete.');
   const models = value.models;
   if (models.some(model => !isRecord(model) || typeof model.name !== 'string' || model.name.length > 160)) throw new Error('Gemini model catalog invalid.');
-  const latest = (family: 'carbon') => {
-    const candidates = models.flatMap(model => {
-      if (!isRecord(model) || typeof model.name !== 'string') return [];
-      const match = new RegExp(`^models/gemini-(\\d+)(?:\\.(\\d+))?-${family}$`).exec(model.name);
-      return match ? [{ id: model.name.slice(7), major: Number(match[1]), minor: Number(match[2] ?? 0) }] : [];
-    }).sort((a, b) => b.major - a.major || b.minor - a.minor);
-    const id = candidates[0]?.id;
-    if (!id || !PRICES[id]) throw new Error('Latest Gemini model price unavailable.');
-    return id;
-  };
-  // A newer Carbon in the catalog means the reviewed default and its price are stale.
-  if (latest('carbon') !== GEMINI_LATEST_MODEL) throw new Error('Gemini model review required.');
   const policy = createGeminiRoutingPolicy(configuration);
-  for (const id of new Set([policy.routine.model, policy.repair.model, policy.critic.model, policy['expert-critic'].model])) {
+  const used = new Set([policy.routine.model, policy.repair.model, policy.critic.model, policy['expert-critic'].model]);
+  for (const id of used) {
     const model = models.find(item => isRecord(item) && item.name === `models/${id}`);
     if (!isRecord(model) || !Array.isArray(model.supportedGenerationMethods) || !model.supportedGenerationMethods.includes('generateContent') || !model.supportedGenerationMethods.includes('countTokens') || !Number.isSafeInteger(model.inputTokenLimit) || (model.inputTokenLimit as number) < GEMINI_PLANNER_MAX_INPUT || !Number.isSafeInteger(model.outputTokenLimit) || (model.outputTokenLimit as number) < GEMINI_PLANNER_MAX_OUTPUT) throw new Error('Gemini model capabilities unavailable.');
   }
-  if (signal.aborted || !geminiPlannerPricingReady()) throw new Error('Gemini model admission expired.');
+  if (signal.aborted || !geminiPlannerPricingReady(configuration)) throw new Error('Gemini model admission expired.');
+  onNewerModel?.(used.has(GEMINI_LATEST_MODEL) ? newerListedModel(models.map(model => String((model as { name: string }).name).replace(/^models\//, '')), CARBON_FAMILY, GEMINI_LATEST_MODEL) : null);
   return policy;
 }
 /**
@@ -114,12 +147,12 @@ const OMITS_SERVICE_TIER: ReadonlySet<string> = new Set(['gemini-4-argon']);
  * Missing or inconsistent usage retains the entire reservation, including billed thinking. Gemini omits
  * thoughtsTokenCount when no thinking was billed; the exact total check still binds that absence to zero.
  */
-export function parseGeminiProviderUsage(value: unknown, model: string, inputLimit: number, outputLimit: number): GeneralImageModelUsage | null {
-  if (!PRICES[model] || !isRecord(value) || !(value.serviceTier === 'standard' || value.serviceTier === undefined && OMITS_SERVICE_TIER.has(model))) return null;
+export function parseGeminiProviderUsage(value: unknown, model: string, inputLimit: number, outputLimit: number, now = Date.now()): GeneralImageModelUsage | null {
+  if (!pricePeriodAt(model, now) || !isRecord(value) || !(value.serviceTier === 'standard' || value.serviceTier === undefined && OMITS_SERVICE_TIER.has(model))) return null;
   const input = value.promptTokenCount, answer = value.candidatesTokenCount, thoughts = value.thoughtsTokenCount === undefined ? 0 : value.thoughtsTokenCount, total = value.totalTokenCount;
   const cached = value.cachedContentTokenCount ?? 0, tools = value.toolUsePromptTokenCount ?? 0;
   if (![input, answer, thoughts, total, cached, tools].every(item => typeof item === 'number' && Number.isSafeInteger(item) && item >= 0)) return null;
   const inputTokens = input as number, outputTokens = (answer as number) + (thoughts as number);
   if (inputTokens > inputLimit || outputTokens > outputLimit || (cached as number) > inputTokens || tools !== 0 || total !== inputTokens + outputTokens) return null;
-  return { inputTokens, outputTokens, cachedInputTokens: cached as number, cacheWriteTokens: 0, estimatedCostMicros: upperGeminiModelCostMicros(model, inputTokens, outputTokens) };
+  return { inputTokens, outputTokens, cachedInputTokens: cached as number, cacheWriteTokens: 0, estimatedCostMicros: geminiModelCostMicros(model, inputTokens, outputTokens, now) };
 }

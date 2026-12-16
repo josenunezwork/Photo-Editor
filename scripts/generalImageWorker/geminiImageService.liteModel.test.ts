@@ -64,13 +64,24 @@ describe('Gemini image model option', () => {
     expect(selectGeminiFullFramePlan(1000, 1250, null, 'Recolor.', '1K', 'off', DEFAULT_MODEL)?.canvas).toMatchObject({ ratio: '4:5', width: 895, height: 1120 });
   });
 
-  it('resolves the default only while it is the newest listed Nano Banana, and 2.1 only when a configuration names it', async () => {
+  it('resolves the default while it is listed, newer Nano Banana or not, and 2.1 only when a configuration names it', async () => {
     const status = (names: string[], model?: GeminiImageModel) => createExperimentalGeminiFullFrameImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, fetcher: recorder(names).fetcher, ...(model ? { model } : {}) }).status(new AbortController().signal);
-    await expect(status([PREVIOUS_MODEL])).rejects.toThrow('Latest Gemini image model or price is unavailable.');
-    await expect(status([PREVIOUS_MODEL, DEFAULT_MODEL, 'gemini-nano-banana-4'])).rejects.toThrow('Latest Gemini image model or price is unavailable.');
+    await expect(status([PREVIOUS_MODEL])).rejects.toThrow('Gemini image model is unavailable.');
+    await expect(status([PREVIOUS_MODEL, 'gemini-nano-banana-4'])).rejects.toThrow('Gemini image model is unavailable.');
+    await expect(status([PREVIOUS_MODEL, DEFAULT_MODEL, 'gemini-nano-banana-4'])).resolves.toMatchObject({ model: DEFAULT_MODEL });
     await expect(status([PREVIOUS_MODEL, DEFAULT_MODEL])).resolves.toMatchObject({ model: DEFAULT_MODEL });
     await expect(status([PREVIOUS_MODEL, DEFAULT_MODEL, 'gemini-nano-banana-4'], GEMINI_IMAGE_NANO_BANANA_2_1_MODEL)).resolves.toMatchObject({ model: PREVIOUS_MODEL });
     await expect(status([DEFAULT_MODEL], GEMINI_IMAGE_NANO_BANANA_2_1_MODEL)).rejects.toThrow('Gemini image model is unavailable.');
+  });
+
+  it('names a newer listed Nano Banana without calling it', async () => {
+    for (const [names, newer] of [[[DEFAULT_MODEL, 'gemini-nano-banana-3.1', 'gemini-nano-banana-4', 'gemini-nano-banana-5-preview'], 'gemini-nano-banana-4'], [[PREVIOUS_MODEL, DEFAULT_MODEL], null]] as const) {
+      const onNewerModel = vi.fn();
+      const { fetcher } = recorder([...names]);
+      await createGeminiFullFrameImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, fetcher, onNewerModel }).status(new AbortController().signal);
+      expect(onNewerModel.mock.calls).toEqual([[newer]]);
+      expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true);
+    }
   });
 
   it('decodes a Nano Banana 3 reply at its own canvas and settles the reported usage at the reviewed price', async () => {

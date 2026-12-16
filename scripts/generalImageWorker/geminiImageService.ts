@@ -27,6 +27,7 @@ import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } fro
 import { attachAdapterSettlementEvidence, carryAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
+import { newerListedModel } from './modelCatalog';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -163,6 +164,8 @@ export interface GeminiImageServiceOptions {
   /** Omitted = 'gemini-nano-banana-3' (the default); 'gemini-nano-banana-2.1' keeps its bodies for saved configurations; Lite is an explicit opt-in. */
   readonly model?: GeminiImageModel;
   readonly fetcher?: typeof fetch;
+  /** Told once the model list is read: a newer Nano Banana than the default, or null. The call still goes to the default. */
+  readonly onNewerModel?: (model: string | null) => void;
   /**
    * Full-frame only. 'off' (default) keeps the v3 transport whose outbound bytes the lean runner pins; 'auto' selects the
    * v4 revision and sends a magnified window around a small edit mask (see planGeminiFocusWindow).
@@ -1182,10 +1185,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       if (!names.includes(GEMINI_IMAGE_NANO_BANANA_2_1_MODEL)) throw new Error('Gemini image model is unavailable.');
       return GEMINI_IMAGE_NANO_BANANA_2_1_MODEL;
     }
-    const family = names.map(name => ({ name, version: /^gemini-nano-banana-(\d+)(?:\.(\d+))?(?:-.+)?$/.exec(name) }))
-      .filter(item => item.version !== null)
-      .sort((a, b) => Number(b.version![1]) - Number(a.version![1]) || Number(b.version![2] ?? 0) - Number(a.version![2] ?? 0) || Number(a.name !== REVIEWED_MODEL) - Number(b.name !== REVIEWED_MODEL));
-    if (family[0]?.name !== REVIEWED_MODEL) throw new Error('Latest Gemini image model or price is unavailable.');
+    // A newer Nano Banana has no price, canvas table or body here, so it is named to the person and never called.
+    if (!names.includes(REVIEWED_MODEL)) throw new Error('Gemini image model is unavailable.');
+    options.onNewerModel?.(newerListedModel(names, /^gemini-nano-banana-(\d{1,3})(?:\.(\d{1,3}))?$/, REVIEWED_MODEL));
     return REVIEWED_MODEL;
   }
   async function status(signal: AbortSignal) {

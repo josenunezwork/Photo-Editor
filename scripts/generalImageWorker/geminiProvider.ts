@@ -97,14 +97,15 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
   if (!['as-is', 'inline-refs', 'openapi'].includes(responseSchemaMode)) throw new Error('Invalid Gemini response schema mode.');
   const unavailable = createGeminiRoutingPolicy(options, false);
   let admitted: GeneralImageModelRoutingPolicy | null = null;
+  let newerModel = null as string | null;
   // Concurrent catalog requests can admit a policy while routing awaits its own response.
   const currentPolicy=():GeneralImageModelRoutingPolicy|null=>admitted;
   const routing = async (signal: AbortSignal) => {
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-    if (!geminiPlannerPricingReady()) throw new GeneralImageModelTurnError('model-provider-unavailable');
+    if (!geminiPlannerPricingReady(options)) throw new GeneralImageModelTurnError('model-provider-unavailable');
     if (admitted) return admitted;
     // Independent catalog requests avoid allowing one task's cancellation to cancel another task.
-    const value = await resolveGeminiRoutingPolicy(fetcher, key, signal, options);
+    const value = await resolveGeminiRoutingPolicy(fetcher, key, signal, options, newer => { newerModel = newer; });
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
     const current=currentPolicy();
     if (current && current.policyId !== value.policyId) throw new GeneralImageModelTurnError('routing-policy-changed');
@@ -117,12 +118,12 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       try { if (key) { policy = await routing(signal); providerReady = true; } }
       catch (error) { if (signal.aborted) throw error; }
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'gemini', model: policy.routine.model, modelRouting: policy, providerReady, collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: providerReady }, imageService: null };
+      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'gemini', model: policy.routine.model, modelRouting: policy, providerReady, collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: providerReady }, imageService: null, ...(providerReady && newerModel ? { newerModels: [newerModel] } : {}) };
     },
     async propose(request, signal, deadlineAt) {
       const active = () => {
         if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new DOMException('The operation was aborted.', 'AbortError');
-        if (!geminiPlannerPricingReady()) throw new GeneralImageModelTurnError('model-provider-unavailable');
+        if (!geminiPlannerPricingReady(options)) throw new GeneralImageModelTurnError('model-provider-unavailable');
       };
       active();
       if (!key) throw new GeneralImageModelTurnError('model-provider-unavailable');
@@ -211,7 +212,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
     async selectRepresentative(request, signal, deadlineAt?: number) {
       const active = () => {
         if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new DOMException('The operation was aborted.', 'AbortError');
-        if (!geminiPlannerPricingReady()) throw new GeneralImageModelTurnError('model-provider-unavailable');
+        if (!geminiPlannerPricingReady(options)) throw new GeneralImageModelTurnError('model-provider-unavailable');
       };
       active();
       if (!key) throw new GeneralImageModelTurnError('model-provider-unavailable');
@@ -290,7 +291,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
     async proposeCollectionRepair(request, signal, deadlineAt) {
       const active = () => {
         if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new DOMException('The operation was aborted.', 'AbortError');
-        if (!geminiPlannerPricingReady()) throw new GeneralImageModelTurnError('model-provider-unavailable');
+        if (!geminiPlannerPricingReady(options)) throw new GeneralImageModelTurnError('model-provider-unavailable');
       };
       active();
       if (!key) throw new GeneralImageModelTurnError('model-provider-unavailable');

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { parseGeneralImageWorkerStatus } from './protocol';
-import { GENERAL_IMAGE_PROVIDER_STATE_HEADER } from './providerState';
+import { GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER } from './providerState';
 import { readGeneralImageWorkerStatus } from './statusDiscovery';
 import { createGeneralImageStatusRequest } from './statusRequest';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL } from './types';
@@ -14,8 +14,8 @@ const body = {
   localCritic: { version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: true },
   modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
 };
-const read = async (header: string | null) => {
-  const fetcher = vi.fn(async () => new Response(JSON.stringify(body), { headers: header === null ? undefined : { [GENERAL_IMAGE_PROVIDER_STATE_HEADER]: header } }));
+const read = async (header: string | null, name = GENERAL_IMAGE_PROVIDER_STATE_HEADER) => {
+  const fetcher = vi.fn(async () => new Response(JSON.stringify(body), { headers: header === null ? undefined : { [name]: header } }));
   vi.stubGlobal('fetch', fetcher);
   const signal = new AbortController().signal;
   const status = await readGeneralImageWorkerStatus(createGeneralImageStatusRequest(pairing, signal), signal);
@@ -40,4 +40,9 @@ describe('provider state on the status read', () => {
     expect(status.providerReady).toBe(true);
     expect(status).not.toHaveProperty('providerState');
   });
+});
+
+it('carries newer models into the status and reads the status without a malformed list', async () => {
+  expect((await read('gemini-5-carbon,gpt-7-sol', GENERAL_IMAGE_NEWER_MODELS_HEADER)).newerModels).toEqual(['gemini-5-carbon', 'gpt-7-sol']);
+  for (const header of ['', 'a,,b', '<b>', 'a,b,c,d,e', 'x'.repeat(65)]) expect(await read(header, GENERAL_IMAGE_NEWER_MODELS_HEADER)).not.toHaveProperty('newerModels');
 });
