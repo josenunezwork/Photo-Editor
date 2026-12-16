@@ -5,7 +5,7 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { downscaleForBrandMarkLearning, summarizePhotoForBrandMarks, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
+import { downscaleForBrandMarkLearning, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import { measurePhoto } from './photoMeasurements';
 import { photoMeasurementSourceKey } from './photoMeasurementCache';
 import { achievableGridThumbnailEdge } from './projectThumbnailCache';
