@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0df01ce250535f182720fe97ff8266d6d505ec93",
-  "editorRevision": "0df01ce250535f182720fe97ff8266d6d505ec93",
+  "qualifiedBase": "148d8180fb59ce2f155553b0b091a89f76863054",
+  "editorRevision": "148d8180fb59ce2f155553b0b091a89f76863054",
   "files": [
     {
       "path": "index.html",
@@ -14011,8 +14011,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerCandidateAdapter.ts",
-      "sha256": "0a59b4a8c054ec92827cff887d87b2acb7c821a2725e5a66a880ee96cb158681",
-      "bytes": 120318
+      "sha256": "b88f9d4e612057e462a02f27aeb108712486e0842761beb65ff5d9df2eb8dc4d",
+      "bytes": 121396
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts",
