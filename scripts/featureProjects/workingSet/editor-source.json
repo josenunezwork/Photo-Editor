@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e6aba118b848d7eb7cd31053d7a5e3c40d514c15",
-  "editorRevision": "e6aba118b848d7eb7cd31053d7a5e3c40d514c15",
+  "qualifiedBase": "320c23437468f87e9c31b69de05b5dc8cb42e58f",
+  "editorRevision": "320c23437468f87e9c31b69de05b5dc8cb42e58f",
   "files": [
     {
       "path": "index.html",
@@ -10531,8 +10531,8 @@
     },
     {
       "path": "src/lib/selection/featherSelectionFast.ts",
-      "sha256": "57590bc5715138a208a8c35a0d2526bf513415978bc0fae4a8dd253a112c51f7",
-      "bytes": 6758
+      "sha256": "78407a3bef738aa44672d884e87735f5e8ebeedc7bced724cd8b2e95e07428bf",
+      "bytes": 216
     },
     {
       "path": "src/lib/selection/groundedContactShadow.ts",
@@ -10556,8 +10556,8 @@
     },
     {
       "path": "src/lib/selection/refinementMask.ts",
-      "sha256": "8e33516b5428061a926fc933e3e5e8bbc864a261b1e1f583f8de41794c21a45c",
-      "bytes": 4312
+      "sha256": "514e9e03948f4c80a7c9bb5b064db4d227e4dacc769dcebb69b974359bbdc061",
+      "bytes": 4320
     },
     {
       "path": "src/lib/selection/samSelectionEntryCopy.ts",
@@ -10571,8 +10571,8 @@
     },
     {
       "path": "src/lib/selection/selectionAdjust.ts",
-      "sha256": "3f4adc01d30986d3b6cac7dbc25d38e68211a1c49d57bfc0cf4e36c71c31c0e2",
-      "bytes": 6268
+      "sha256": "1897610926fc5d4888bb092aab4e4b2b4228628b91c58f8052120ae80ecb5f56",
+      "bytes": 6343
     },
     {
       "path": "src/lib/selection/selectionGeometry.ts",
@@ -11256,8 +11256,8 @@
     },
     {
       "path": "src/model/Selection.ts",
-      "sha256": "424e7ec904461bdd7b5d6c93a03e1315a8f89df2c878cc516780915ec1eb117c",
-      "bytes": 61280
+      "sha256": "b23bd3c2a66e4c4ee9a7d48ba088f17caa768423de5ec0a25ad7641380714224",
+      "bytes": 72791
     },
     {
       "path": "src/model/ToolValueTypes.ts",
@@ -14401,8 +14401,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "8ae7cc3e48e5052d26795c2a4e5de0ad0e88f4be07ef4535f569cd36b64a277d",
-      "bytes": 14817
+      "sha256": "9b267bda4ea69730b5d8a9b26220d20119fb7e85cf92e148e1bbee7a319f0299",
+      "bytes": 15660
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -14486,8 +14486,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "81fbf94ca1b9bd1717fe31a57937b46a6b97329cbaf79af51dee351b73cdc069",
-      "bytes": 348198
+      "sha256": "f7b2e0553051406cf0230cfbe94186b7d7293d78321da33c491d7d474baadc8c",
+      "bytes": 349742
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -14891,23 +14891,28 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileHistory.ts",
-      "sha256": "36a4887f3d8c353e0a006c5faaf23db094c89c8cb8bb796eb73d165ed9971e2e",
-      "bytes": 23068
+      "sha256": "6340b8356412134cbab853a1e28d6d01072b70f88f05da0c78c062a63d78c7cc",
+      "bytes": 24233
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileSpillSerialization.ts",
-      "sha256": "d67605027e79af785346711ac061a439b528d2bfe803962703efcc635a188edd",
-      "bytes": 5691
+      "sha256": "db3f79b726b4249293d7890de68a01ffaccc464e5a52beb50101e648155dedd7",
+      "bytes": 9352
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileSpillStorage.ts",
-      "sha256": "defc0af89465c65749f40b09524fe9bccb8cdc20882eb31dc3910f153ad2b9c4",
-      "bytes": 10056
+      "sha256": "a9e53bf333a84d0e1d35c8247a184ee2b09bd223767a56ebf5530b32805b6964",
+      "bytes": 10338
     },
     {
       "path": "src/ui/canvas/pixelOps/regionTileSpillStore.ts",
       "sha256": "bd669616c47690d94fda29321368641037125abc996c15414d5187513988d5d1",
       "bytes": 1821
+    },
+    {
+      "path": "src/ui/canvas/pixelOps/regionTileUniform.ts",
+      "sha256": "3f6f6d91e0c0a94ba20d3bc1c7ae484e955539134aee50d3548d693807718611",
+      "bytes": 1797
     },
     {
       "path": "src/ui/canvas/pixelOps/selectionEdit.ts",
@@ -14931,8 +14936,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/strokeSamples.ts",
-      "sha256": "0c68fbe257934825b994029d2b83fdb9feea9491f9d011facb4b3b287f0077d9",
-      "bytes": 22768
+      "sha256": "3a86d1efbffde23b9929290ac479880ee32c079d5b33ec14ca86d0251ab370c8",
+      "bytes": 23693
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",

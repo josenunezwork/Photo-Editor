@@ -1,6 +1,0 @@
-{
-  "lane": "pf-feather",
-  "files": ["src/model/Selection.ts"],
-  "kind": "equivalent",
-  "reason": "Moved fused 3-box featherSelectionFast (L1-row H + ring-buffered in-place V + fused final V output) into Selection.ts and routed interactive applyFeatherRadius and borderSelection(feathered) through it; exact featherSelection is unchanged, no saved-Look / LOCAL_METHOD_IMPLEMENTATION_FILES caller invokes applyFeatherRadius, borderSelection, or featherSelectionFast, and featherSelectionFast matches the prior 6-pass implementation within 1-2 f32 ULPs (<= 1.2e-7)."
-}
