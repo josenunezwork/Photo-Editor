@@ -65,6 +65,28 @@ describe('what separates a plate from a gap, on dark', () => {
     expect(out.backdropAtEdge).toBeUndefined();
   });
 
+  it('takes a lone blank rectangle of a twentieth of the product for a gap, for no plate is that large', () => {
+    const out = render(DARK, white(box(120, 120, 52, 40)));
+    expect(shows(out, 145, 140)).toEqual([...DARK]);
+    expect(out.backdropAtEdge).toBeUndefined();
+  });
+
+  it('leaves a product nearly as pale as the old backdrop whole, though noise makes flecks like small gaps in it', () => {
+    // Dark handles on a pale door, each ringed by a sharpening halo in the backdrop's own colour, with a seam close by.
+    const pale: Rgb = [239, 239, 239];
+    const handle = (x: number, y: number) => x >= 80 && x < 240 && y >= 90 && y < 310 && (x - 80) % 40 < 8 && (y - 90) % 40 < 26;
+    const halo = (x: number, y: number) => handle(x + 1, y) || handle(x - 1, y), seam = (x: number, y: number) => handle(x + 4, y) && !handle(x + 3, y) || handle(x - 4, y) && !handle(x - 3, y);
+    const out = render(DARK, (x, y) => handle(x, y) ? [40, 40, 40] : halo(x, y) ? WHITE : seam(x, y) ? [200, 200, 200] : null, pale);
+    expect(shows(out, 79, 100)).toEqual([...WHITE]);
+    expect(out.backdropAtEdge).toBeUndefined();
+  });
+
+  it('still opens the small gaps of a product with a single such fleck', () => {
+    const handle = box(80, 100, 8, 26), halo = box(79, 100, 1, 26), seam = box(76, 100, 1, 26), panel = box(60, 80, 50, 80), slot = box(150, 200, 24, 4);
+    const out = render(DARK, (x, y) => handle(x, y) ? [40, 40, 40] : halo(x, y) || slot(x, y) ? WHITE : seam(x, y) ? [200, 200, 200] : panel(x, y) ? [239, 239, 239] : null);
+    expect(shows(out, 161, 201)).toEqual([...DARK]);
+  });
+
   it('shows the new background through a large gap with dust in it, the dust included', () => {
     const gap = box(120, 120, 60, 50), dust = (x: number, y: number) => x % 11 === 0 && y % 9 === 0;
     const out = render(DARK, (x, y) => gap(x, y) ? dust(x, y) ? [150, 150, 150] : WHITE : null);

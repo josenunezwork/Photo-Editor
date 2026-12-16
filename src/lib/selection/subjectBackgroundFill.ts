@@ -764,17 +764,10 @@ function clearFloating(blob: readonly number[], width: number, height: number, a
   return true;
 }
 
-/** Linear value of black or white, whichever stands out more from the old backdrop. */
-function starkestAgainst(sweep: StudioSweepField): number {
-  let light = 0;
-  for (let k = 0; k < sweep.grid.length; k += 3) light += srgb8ToLab(sweep.grid[k]!, sweep.grid[k + 1]!, sweep.grid[k + 2]!).l;
-  return light / (sweep.grid.length / 3) < 50 ? 1 : 0;
-}
-
 /**
  * How far old backdrop left at the product's edge stands out on the new background (channel RMS), or 0 when a person
  * would not see it. A leftover pixel counts only where it shows on the new background, so nothing counts on the old
- * backdrop's own colour. How much it counts is read as if drawn on black (white for a dark old backdrop), by the smaller of
+ * backdrop's own colour. How much it counts is read as if drawn on black (a studio sweep is never dark), by the smaller of
  * its CIELAB distances to that and to the product behind it: the same leftovers get the same answer on every background
  * they show on, mid-grey as well as black. Light tones that also occur just behind the edge (ridged trim) are the product's own, and so is a
  * long light line plainly off the old backdrop's colour (a lit metal edge). A blank plate that may be a gap counts whole.
@@ -789,7 +782,7 @@ function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8A
   let outline = 0;
   const weight = new Map<number, number>(), distance = new Map<number, number>(), unseen = new Set<number>();
   const behind = productNear(width, height, rgba, sweep, i => subjectAlpha[i] === 255 && depthSq[i]! > bandSq);
-  const stark = starkestAgainst(sweep), starkLab = linearRgbToLab(stark, stark, stark);
+  const black = linearRgbToLab(0, 0, 0);
   const plates = patches?.includes(PATCH_UNSURE) ? patches : null;
   let unsure = 0, unsureCount = 0, square = 0;
   const out = new Float64Array(3), bPix = new Float64Array(3);
@@ -815,7 +808,7 @@ function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8A
       for (let c = 0; c < 3; c += 1) square += (encodeLinear(out[c]!) - encodeLinear(targetLin[c]!)) ** 2;
       continue;
     }
-    const drawn = linearRgbToLab(drawnOn(0, stark), drawnOn(1, stark), drawnOn(2, stark));
+    const drawn = linearRgbToLab(drawnOn(0, 0), drawnOn(1, 0), drawnOn(2, 0));
     sampleSweepAt(sweep, Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width)),
       Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height)), bPix);
     const old = srgb8ToLab(bPix[0]!, bPix[1]!, bPix[2]!), toOld = apart(drawn, old);
@@ -826,7 +819,7 @@ function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8A
       toProduct = apart(drawn, { l: l / product, a: pa / product, b: pb / product });
       if (toProduct < EDGE_BACKDROP_MIN_VISIBLE || toOld > EDGE_BACKDROP_SHARE * (toOld + toProduct) || toOld > 0.6 * lightest) continue;
     } else if (toOld > EDGE_BACKDROP_ALONE) continue;
-    weight.set(i, Math.min(apart(drawn, starkLab), toProduct) / 100);
+    weight.set(i, Math.min(apart(drawn, black), toProduct) / 100);
     distance.set(i, toOld);
     if (visibleHere() < EDGE_BACKDROP_MIN_VISIBLE) unseen.add(i);
   }
@@ -900,6 +893,8 @@ export function decontaminateSubjectForeground(input: {
   readonly sourceHasStraightAlpha?: boolean;
   readonly preserveOpaqueInterior?: boolean;
   readonly glassBodyOnlyWhenRecognised?: boolean;
+  /** Only `backdropAtEdge` is wanted: the steps after it are left out. */
+  readonly edgeOnly?: boolean;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean; backdropAtEdge?: number } {
   const { width, height, rgba, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
   let subjectAlpha = input.subjectAlpha;
@@ -959,7 +954,9 @@ export function decontaminateSubjectForeground(input: {
   // is made only for the passes that read its value, the refractive rim test (`=== 1`) and the tone-curve blend.
   const glassModified = normalizeGlass ? new Uint8Array(n) : null;
   let glassFactor = normalizeGlass && (toneLuts || refractiveTrimap) ? new Float32Array(n) : null;
-  if (sweep && glassModified) {
+  // For the look runner only recognised gaps can change here, so a product without one is not read at all.
+  const gapsOnly = !!input.glassBodyOnlyWhenRecognised && !refractiveTrimap;
+  if (sweep && glassModified && !(gapsOnly && !enclosedBackdrop)) {
     const sxScale = sweep.width / width, syScale = sweep.height / height;
     const rim = refractiveTrimap ? measureRefractiveRimProfiles(width, height, subjectAlpha) : null;
     const bLin = new Float64Array(3);
@@ -974,7 +971,7 @@ export function decontaminateSubjectForeground(input: {
       for (let x = fast ? subjectBox.x0 : 0, xEnd = fast ? subjectBox.x1 : width - 1; x <= xEnd; x += 1) {
         const i = y * width + x;
         const sa = subjectAlpha[i]!;
-        if (!sa) continue;
+        if (!sa || (gapsOnly && !isGap(enclosedBackdrop![i]))) continue;
         const boundary = rim !== null && withinRefractiveRim(rim, x, y);
         if (sa < 200 && !boundary) continue;
         const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale));
@@ -1019,7 +1016,7 @@ export function decontaminateSubjectForeground(input: {
           }
           if (glassFactor) glassFactor[i] = 1;
           glassModified[i] = 1;
-        } else if ((refractiveTrimap || !input.glassBodyOnlyWhenRecognised || isGap(enclosedBackdrop?.[i])) && sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
+        } else if (sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
           const glassBlend = (1 - smoothstep(sweep.sweepThreshold, sweep.sweepThreshold + 24, srgbDiff))
             * (1 - smoothstep(0.04, 0.075, relChroma));
           if (glassBlend > 0.015) {
@@ -1232,6 +1229,8 @@ export function decontaminateSubjectForeground(input: {
   const backdropAtEdge = measuresEdge
     ? clearAndMeasureEdgeBackdrop(width, height, rgba, subjectAlpha, foreground, alpha, sweep, targetLin, subjectBox, enclosedBackdrop, edgeDepthSq) : 0;
 
+  if (input.edgeOnly) return { foreground, alpha, backdropAtEdge };
+
   if (toneLuts) {
     const [lutR, lutG, lutB] = toneLuts;
     for (let i = 0; i < n; i += 1) {
@@ -1281,6 +1280,15 @@ export function decontaminateSubjectForeground(input: {
     bodyAltered = body > 0 && altered > body * BODY_ALTERED_SHARE;
   }
   return { foreground, alpha, glassModified, ...(bodyAltered ? { bodyAltered: true } : {}), ...(backdropAtEdge ? { backdropAtEdge } : {}) };
+}
+
+/**
+ * The `backdropAtEdge` a full render of these pixels reports, without making the picture. A reduced draft cannot stand in
+ * for it: leftovers a pixel or two wide blend away in the reduction. Costs nothing where old backdrop would not show.
+ */
+export function measureBackdropAtEdge(input: Omit<Parameters<typeof decontaminateSubjectForeground>[0], 'edgeOnly'>): number {
+  if (!input.sweep || !oldBackdropShows(input.sweep, linearBackground(input.background ?? WHITE))) return 0;
+  return decontaminateSubjectForeground({ ...input, edgeOnly: true }).backdropAtEdge ?? 0;
 }
 
 // ── 5. Studio Shadow Filtering and Contact Shadow ───────────────────────────
@@ -1651,6 +1659,12 @@ const PLATE_MAX_NEIGHBOUR = 0.1;
 const PRINT_MIN_PIECE = 0.25, PRINT_MIN_PIECE_PX = 5, PRINT_MIN_AREA = 0.04;
 /** Lettering on a card that noise broke into fragments stands at least this much further from the backdrop than the product. */
 const PRINT_INK_STEP = 40;
+/**
+ * A product nearly as pale as the backdrop breaks into bright flecks that look like small gaps. A fleck still has that
+ * pale product beside it where a gap's soft edge has ended: this share of the pixels just inside its ring. A few are
+ * glints; more than this share of the product means its small gaps cannot be told from itself.
+ */
+const PALE_FLECK_BESIDE = 0.3, PALE_FLECK_MAX_SHARE = 0.001;
 /** Verdicts on a patch of backdrop colour: part of the product, a small gap, a gap to open, or a blank plate that may be a gap. */
 const PATCH_PRODUCT = 0, PATCH_SMALL_GAP = 1, PATCH_GAP = 2, PATCH_UNSURE = 3, GAP_EDGE = 4;
 /** What `readCard` found of a patch; 0 is not read yet. */
@@ -1670,17 +1684,19 @@ interface BackdropPatches {
 /**
  * Decides what each ringed patch is. Colour cannot: a white plate matches a white backdrop as closely as a gap does.
  * Lettering makes it a printed surface, also where noise broke the surface into fragments. A lone blank rectangle stays
- * unsure. Everything else is a gap, dust in it included.
+ * unsure. Everything else is a gap, dust in it included, except the small ones of a product as pale as the backdrop.
  */
 function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
   const { w, h, threshold, productArea, reach, diff, label, dist, queue, tail, ring, open, product, size } = p;
   const count = size.length, verdict = new Uint8Array(count), ringed = new Uint8Array(count);
-  const tone = new Float64Array(count), cards = new Uint8Array(count);
+  const beside = new Uint32Array(count), pale = new Uint32Array(count);
+  const tone = new Float64Array(count), cards = new Uint8Array(count), inCard = new Uint8Array(w * h);
   const x0 = new Int32Array(count).fill(w), x1 = new Int32Array(count), y0 = new Int32Array(count).fill(h), y1 = new Int32Array(count);
   for (let k = 0; k < tail; k += 1) {
     const i = queue[k]!, l = label[i]!, x = i % w, y = (i - x) / w;
     if (dist[i] === 0) { x0[l] = Math.min(x0[l]!, x); x1[l] = Math.max(x1[l]!, x); y0[l] = Math.min(y0[l]!, y); y1[l] = Math.max(y1[l]!, y); }
     else if (dist[i] === reach && diff[i] !== 255) tone[l] = tone[l]! + diff[i]!;
+    else if (dist[i] === reach - 1 && diff[i] !== 255) { beside[l] = beside[l]! + 1; if (diff[i]! <= threshold + 12) pale[l] = pale[l]! + 1; }
   }
   for (let l = 1; l < count; l += 1) {
     const inside = ring[l]! - open[l]!;
@@ -1693,7 +1709,7 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
     const box = { x0: x0[l]!, x1: x1[l]!, y0: y0[l]!, y1: y1[l]! };
     const thickness = Math.min(box.x1 - box.x0, box.y1 - box.y0) + 1, small = size[l]! < productArea * PLATE_MAX_SHARE;
     if (ringed[l] === 1 && (!small || thickness < PLATE_MIN_THICKNESS)) continue;
-    if (small && !cards[l] && readCard(p, l, (y0[l]! * w) + x0[l]!, tone[l]!, cards)) continue;
+    if (small && !cards[l] && readCard(p, l, (y0[l]! * w) + x0[l]!, tone[l]!, cards, inCard)) continue;
     const { pixels, largest } = islandsWithin(w, box, i => label[i] === l && dist[i] === 0);
     if (largest >= Math.max(PRINT_MIN_PIECE_PX, thickness * PRINT_MIN_PIECE) && pixels.length >= (size[l]! + pixels.length) * PRINT_MIN_AREA) continue;
     for (const i of pixels) { label[i] = l; dist[i] = 0; }
@@ -1701,33 +1717,41 @@ function judgeBackdropPatches(p: BackdropPatches): Uint8Array {
       : ringed[l] === 2 ? (small ? PATCH_SMALL_GAP : PATCH_GAP) : PATCH_PRODUCT;
   }
   for (let l = 1; l < count; l += 1) if (cards[l] === CARD_PRINTED) verdict[l] = PATCH_PRODUCT;
+  let flecks = 0;
+  for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP && pale[l]! >= beside[l]! * PALE_FLECK_BESIDE) flecks += size[l]!;
+  if (flecks > productArea * PALE_FLECK_MAX_SHARE) for (let l = 1; l < count; l += 1) if (verdict[l] === PATCH_SMALL_GAP) verdict[l] = PATCH_PRODUCT;
   return verdict;
 }
 
 /**
  * Reads a patch together with everything paler than halfway to the product around it: JPEG noise breaks a small card
  * into fragments, and this joins them again. True, and its patches marked, when ink darker than the product lies inside.
- * Every patch it reaches is marked as read, so a noisy surface of thousands of fragments is read once.
+ * Every patch it reaches is marked as read, so a noisy surface of thousands of fragments is read once. `inCard` is an
+ * all-zero plane lent for the walk and handed back so.
  */
-function readCard({ w, h, productArea, diff, label, dist }: BackdropPatches, l: number, seed: number, tone: number, cards: Uint8Array): boolean {
+function readCard({ w, h, productArea, diff, label, dist }: BackdropPatches, l: number, seed: number, tone: number, cards: Uint8Array, inCard: Uint8Array): boolean {
   let start = seed;
   while (label[start] !== l || dist[start]) start += 1;
-  const limit = productArea * PLATE_MAX_SHARE, card = new Set([start]), box = { x0: w, x1: 0, y0: h, y1: 0 };
-  const mark = (verdict: number) => { for (const i of card) if (label[i] && dist[i] === 0) cards[label[i]!] = Math.max(cards[label[i]!]!, verdict); return verdict === CARD_PRINTED; };
-  for (const i of card) {
-    const x = i % w, y = (i - x) / w;
+  const limit = productArea * PLATE_MAX_SHARE, card = [start], box = { x0: w, x1: 0, y0: h, y1: 0 };
+  inCard[start] = 1;
+  const mark = (verdict: number) => {
+    for (const i of card) { inCard[i] = 0; if (label[i] && dist[i] === 0) cards[label[i]!] = Math.max(cards[label[i]!]!, verdict); }
+    return verdict === CARD_PRINTED;
+  };
+  for (let head = 0; head < card.length; head += 1) {
+    const i = card[head]!, x = i % w, y = (i - x) / w;
     box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y);
-    if (card.size > limit) return mark(CARD_READ);
-    for (const [dx, dy] of COMPASS_DIRS) {
-      const j = i + dx + dy * w;
-      if (x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h && diff[j]! <= tone / 2) card.add(j);
+    if (card.length > limit) return mark(CARD_READ);
+    for (let d = 0; d < COMPASS_DIRS.length; d += 1) {
+      const dx = COMPASS_DIRS[d]![0], dy = COMPASS_DIRS[d]![1], j = i + dx + dy * w;
+      if (x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h && !inCard[j] && diff[j]! <= tone / 2) { inCard[j] = 1; card.push(j); }
     }
   }
   if (Math.min(box.x1 - box.x0, box.y1 - box.y0) + 1 < 2 * PRINT_MIN_PIECE_PX) return mark(CARD_READ);
-  const { pixels, largest } = islandsWithin(w, box, i => card.has(i));
+  const { pixels, largest } = islandsWithin(w, box, i => inCard[i] === 1);
   let ink = 0;
   for (const i of pixels) if (diff[i]! >= tone + PRINT_INK_STEP) ink += 1;
-  return mark(largest < PRINT_MIN_PIECE_PX || ink < (card.size + pixels.length) * PRINT_MIN_AREA ? CARD_READ : CARD_PRINTED);
+  return mark(largest < PRINT_MIN_PIECE_PX || ink < (card.length + pixels.length) * PRINT_MIN_AREA ? CARD_READ : CARD_PRINTED);
 }
 
 /** Whether a patch fills its rectangle (skewed ones too) and has no other opening within its own thickness. */

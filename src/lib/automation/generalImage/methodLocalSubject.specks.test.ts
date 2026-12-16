@@ -2,6 +2,8 @@ import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE } from '@/lib/library/projectPhotoPrepSubject';
+import { readLocalPhotoFrameFacts } from './localFrameRunner';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { runLocalMethod } from './methodLocalRunner';
 import { resolveMethodSubject } from './methodLocalSam';
@@ -34,14 +36,22 @@ describe.each([['white', grey(255), -1], ['grey', grey(200), -1], ['dark', grey(
   const off = (levels: number): Rgb => grey(backdrop[0] + sign * levels);
   const scene = () => { const p = photo(320, 320, backdrop); rect(p, 90, 30, 130, 250, off(150)); return p; };
 
-  it('leaves compression noise and a hairline out of the outline, wherever they lie', () => {
+  it('leaves the ringing beside the product out of the outline and counts it', () => {
     const clean = bounds(scene());
     const p = scene();
-    rect(p, 300, 300, 2, 4, off(14)); // ringing beside an erased logo
-    rect(p, 318, 309, 2, 1, off(17)); // the same at the frame's edge
-    rect(p, 40, 20, 4, 2, off(16)); // far from any logo
-    rect(p, 20, 290, 4, 1, off(40)); // the last row of erased lettering
+    rect(p, 224, 100, 2, 4, off(14));
+    rect(p, 120, 24, 4, 2, off(17));
     expect(bounds(p)).toEqual(clean);
+    expect([deriveClassicalSubject(scene()).evidence.noiseCleared, deriveClassicalSubject(p).evidence.noiseCleared]).toEqual([undefined, 2]);
+  });
+
+  it.each([
+    ['as faint as ringing but far from any ink', 300, 200, 2, 4, 14],
+    ['beside the product but too strong for ringing', 224, 100, 2, 1, 40],
+  ])('keeps a tiny piece %s', (_why, x, y, w, h, levels) => {
+    const p = scene();
+    rect(p, x, y, w, h, off(levels));
+    expect(opaque(p, x, y)).toBe(true);
   });
 
   it.each([
@@ -67,6 +77,18 @@ describe.each([['white', grey(255), -1], ['grey', grey(200), -1], ['dark', grey(
     for (let i = 0; i < 14; i++) rect(p, 226 + i * 5, 150, 2, 2, off(40));
     expect(opaque(p, 226 + 13 * 5, 150)).toBe(true);
   });
+});
+
+it('keeps a 2x1 rivet head too strong for ringing beside an almost black product', async () => {
+  const p = photo(320, 320, grey(255));
+  rect(p, 90, 30, 130, 250, grey(15));
+  rect(p, 224, 100, 2, 1, grey(215));
+  expect(opaque(p, 224, 100)).toBe(true);
+  // The same place in ringing's own tone is cleared, and the record of the run says so.
+  rect(p, 224, 100, 2, 1, grey(240));
+  const { record } = await resolveMethodSubject((await studioLook('#ffffff')).artifact as never,
+    { ...p, identity: 'rivet', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const }, {});
+  expect([opaque(p, 224, 100), record.noiseCleared]).toEqual([false, 1]);
 });
 
 /** A product and a corner logo saved as JPEG, then the logo's ink and 2 px round it filled, as the runner erases it. */
@@ -166,6 +188,11 @@ describe('tiny name plates the cut-out punched out', () => {
     expect([judged.reason, judged.alpha]).toEqual(['not-separated', null]);
   });
 
+  it('are not enough where the new background is not known: a local frame and the sample picker', () => {
+    expect(readLocalPhotoFrameFacts({ width: p.width, height: p.height, data: p.rgba })).toBeNull();
+    expect(assessProjectSampleSubject(p)).toBe(UNASSESSED_PROJECT_SAMPLE);
+  });
+
   it('leave an outline alone that never needed them', () => {
     const plain = { ...evidence, platesGivenBack: undefined };
     expect(judgeGivenBackPlates(plain, working, '#000000')).toBe(plain);
@@ -191,7 +218,7 @@ it('finishes a Look with the product where it would be without the specks', asyn
   const run = async (specks: boolean) => {
     const p = photo(320, 320, grey(255));
     rect(p, 90, 30, 130, 250, [40, 70, 120]);
-    if (specks) { rect(p, 301, 316, 5, 2, grey(241)); rect(p, 310, 316, 4, 2, grey(239)); }
+    if (specks) { rect(p, 224, 100, 2, 5, grey(241)); rect(p, 226, 120, 2, 4, grey(239)); }
     const pixelDigest = await sha256Bytes(p.rgba);
     const result = await runLocalMethod(look, { ...p, identity: `specks-${specks}`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
       markEvidence: { width: 320, height: 320, pixelDigest, setLearnedLogos: true } });

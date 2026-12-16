@@ -78,6 +78,8 @@ export interface LocalSubjectEvidence {
   readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
   /** Detached corner pieces left out of the matte as logo or badge evidence (see `CORNER_MARK_PIECE`); absent when none. */
   readonly cornerMarksSetAside?: number;
+  /** Specks of compression noise cleared from the outline (see `clearBackdropNoise`); absent when none. */
+  readonly noiseCleared?: number;
   /** A source-alpha cut-out trimmed to its own outline (matte on all four frame edges): framed whole, never as source-clipped. */
   readonly trimmedCutout?: true;
   /** The outline reads as one product only because punched-out plates were given back to it (see `judgeGivenBackPlates`). */
@@ -216,24 +218,27 @@ const NOISE_INK_SHARE = 0.00003;
 const NOISE_MAX_PIECES = 256;
 /** JPEG codes 8x8 px blocks one by one, so an edge rings only inside its own block, at under a fifth of full contrast. */
 const JPEG_BLOCK = 8, RINGING_CONTRAST = 48;
+/** Outside those blocks ringing is fainter, and lies within a block's width of ink standing out this many times more than it. */
+const RINGING_FAINT = 24, RINGING_SOURCE = 5;
 /** A product part has at least one 3x3 block that differs from the backdrop; compression noise and hairlines do not. */
 const PART_CORE = 1;
 
 /**
  * Clears compression noise from a plain-backdrop outline. The flood keeps any pixel about 12 levels off the backdrop, so
  * JPEG ringing round print, an erased logo or the product itself stays as detached opaque specks, and one of them at the
- * frame's edge sets the framing box. Judged by what is visible, never by distance from a logo: a dark 2x1 px rivet has
- * more ink than a whole block of ringing. Pieces within `NOISE_REACH` of one another are judged together, so a chain of
- * faint links stays. Strong compression can ring harder than that, but only in the blocks the erased logo's ink touched:
- * there a faint piece is ringing at any size.
+ * frame's edge sets the framing box. A lost part is worse than a speck, so a piece goes only when its colour and place
+ * both say ringing: nearly the backdrop's colour, right beside ink strong enough to have caused it, and too little of it
+ * to be a part. Anything else stays, and the later checks hold the photo if it matters. Pieces within `NOISE_REACH` of one
+ * another are judged together, so a chain of faint links stays. Strong compression can ring harder than that, but only in
+ * the blocks the erased logo's ink touched: there a faint piece is ringing at any size. Returns how many pieces went.
  */
 function clearBackdropNoise(alpha: Uint8Array, { width, height, data }: ReturnType<typeof localMethodWorkingSource>,
-  source: { width: number; height: number }, erased?: ValidatedLocalMethodMark | null): void {
+  source: { width: number; height: number }, erased?: ValidatedLocalMethodMark | null): number {
   const onMatte = new Uint8Array(alpha.length);
   for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= MARK_MATTE_CONTACT_ALPHA) onMatte[i] = 1;
   const { components, labels } = labelComponents(onMatte, width, height, 8);
   // Hundreds of pieces are a torn outline, which the later checks judge whole.
-  if (components.length < 2 || components.length > NOISE_MAX_PIECES) return;
+  if (components.length < 2 || components.length > NOISE_MAX_PIECES) return 0;
   const main = components.reduce((a, b) => (b.pixels > a.pixels ? b : a));
   const limit = NOISE_INK_SHARE * main.pixels;
   const inked = new Set<number>(), blocks = Math.ceil(source.width / JPEG_BLOCK);
@@ -247,6 +252,18 @@ function clearBackdropNoise(alpha: Uint8Array, { width, height, data }: ReturnTy
     x0: Math.max(0, box.x - reach), x1: Math.min(width - 1, box.x + box.width - 1 + reach),
     y0: Math.max(0, box.y - reach), y1: Math.min(height - 1, box.y + box.height - 1 + reach),
   });
+  /** Whether ink that could ring this hard, or the erased logo, lies within a JPEG block of the piece. */
+  const besideInk = (part: MaskComponent, local: readonly number[], strongest: number) => {
+    const { x0, x1, y0, y1 } = window(part, Math.max(1, Math.round(JPEG_BLOCK * width / source.width)));
+    const kx = source.width / width, ky = source.height / height;
+    if (erased && x1 * kx >= erased.box.x && x0 * kx < erased.box.x + erased.box.width
+      && y1 * ky >= erased.box.y && y0 * ky < erased.box.y + erased.box.height) return true;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const p = (y * width + x) * 4;
+      if (local.some((value, c) => Math.abs(data[p + c]! - value) >= RINGING_SOURCE * strongest)) return true;
+    }
+    return false;
+  };
   const visibleInk = (part: MaskComponent): number => {
     const { x0, x1, y0, y1 } = window(part, NOISE_REACH), w = x1 - x0 + 1;
     const backdrop: [number[], number[], number[]] = [[], [], []];
@@ -261,12 +278,13 @@ function clearBackdropNoise(alpha: Uint8Array, { width, height, data }: ReturnTy
       const p = ((y0 + Math.floor(i / w)) * width + x0 + i % w) * 4;
       contrast[i] = Math.max(...local.map((value, c) => Math.abs(data[p + c]! - value)));
     }
-    let ink = 0, partCore = false, ringing = inked.size > 0;
+    let ink = 0, strongest = 0, partCore = false, ringing = inked.size > 0;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       if (labels[y * width + x] !== part.id) continue;
       const i = (y - y0) * w + x - x0;
       // The feather reaches a pixel past the block; only the piece itself has to lie inside.
       if (contrast[i]! > RINGING_CONTRAST || alpha[y * width + x]! >= 128 && !rings(x, y)) ringing = false;
+      strongest = Math.max(strongest, contrast[i]!);
       ink += alpha[y * width + x]! / 255 * Math.max(VISIBLE_INK_FLOOR, contrast[i]!) / 255;
       let core = x - PART_CORE >= x0 && x + PART_CORE <= x1 && y - PART_CORE >= y0 && y + PART_CORE <= y1;
       for (let dy = -PART_CORE; core && dy <= PART_CORE; dy++) for (let dx = -PART_CORE; dx <= PART_CORE; dx++) {
@@ -274,7 +292,7 @@ function clearBackdropNoise(alpha: Uint8Array, { width, height, data }: ReturnTy
       }
       if (core) partCore = true;
     }
-    return ringing ? 0 : partCore ? Infinity : ink;
+    return ringing ? 0 : partCore || strongest > RINGING_FAINT || !besideInk(part, local, strongest) ? Infinity : ink;
   };
   const groups = components.filter(part => part !== main).map(part => ({ parts: [part], ink: part.pixels > 0.02 * main.pixels ? Infinity : visibleInk(part) }));
   const near = (a: MaskComponent, b: MaskComponent) => {
@@ -288,13 +306,16 @@ function clearBackdropNoise(alpha: Uint8Array, { width, height, data }: ReturnTy
     groups[i]!.ink += joined!.ink;
     j = i;
   }
+  let cleared = 0;
   for (const { parts, ink } of groups) {
     if (ink > limit) continue;
     for (const part of parts) {
+      cleared += 1;
       const { x0, x1, y0, y1 } = window(part, 0);
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (labels[y * width + x] === part.id) alpha[y * width + x] = 0;
     }
   }
+  return cleared;
 }
 
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
@@ -348,7 +369,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
     }
   }
   if (!alpha) return result({ alpha: null, confidence: 0, reason: 'no-subject', route, borderContact: 1 });
-  if (route === 'plain-background') clearBackdropNoise(alpha, working, source, clearedMark);
+  const noiseCleared = route !== 'plain-background' ? 0 : clearBackdropNoise(alpha, working, source, clearedMark);
   let sanity = maskSanity(alpha, { width, height });
   const cutout = hasAlpha && sourceHasTransparentExterior(source.rgba);
   // A real cut-out whose matte reaches all four frame edges was trimmed to its own outline by the vendor: there the
@@ -387,6 +408,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   return result({ alpha: full,
     confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact,
     ...(markAside && !reason ? { cornerMarksSetAside: markAside.pieces } : {}),
+    ...(noiseCleared ? { noiseCleared } : {}),
     ...(trimmedCutout && !reason ? { trimmedCutout: true as const } : {}),
     ...(platesGivenBack && !reason ? { platesGivenBack: true as const } : {}) });
 }

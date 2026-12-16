@@ -67,6 +67,8 @@ export interface SubjectAdmissionRecord {
   readonly failedCapability?: LocalMethodFailedCapability;
   /** Corner logo or badge pieces the classical matte left out before counting products. */
   readonly cornerMarksSetAside?: number;
+  /** Specks of compression noise the classical matte left out, whichever way it was then answered. */
+  readonly noiseCleared?: number;
 }
 
 const PRODUCT_NOUNS = ['product', 'footwear', 'bottle', 'container', 'bag', 'item'] as const;
@@ -377,6 +379,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
         attempts,
         ...(result.failedCapability ? { failedCapability: result.failedCapability } : {}),
         ...(alpha && initial.cornerMarksSetAside ? { cornerMarksSetAside: initial.cornerMarksSetAside } : {}),
+        ...(initial.noiseCleared ? { noiseCleared: initial.noiseCleared } : {}),
       },
     };
   };

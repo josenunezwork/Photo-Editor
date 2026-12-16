@@ -6,7 +6,7 @@ import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 
 // A cabinet on white with one white patch on its door, drawn pixel by pixel; no photo.
 const S = 900, BODY = [40, 92, 132] as const, INK = [24, 24, 24] as const;
-type Patch = 'none' | 'blank plate' | 'printed plate' | 'dusty gap';
+type Patch = 'none' | 'blank plate' | 'thin plate' | 'printed plate' | 'dusty gap';
 const inside = (x: number, y: number, x0: number, y0: number, w: number, h: number) => x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
 /** The outline is supplied and covers the whole cabinet, so the render alone decides what each patch is. */
 async function source(patch: Patch): Promise<LocalMethodSource> {
@@ -14,7 +14,7 @@ async function source(patch: Patch): Promise<LocalMethodSource> {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     if (!inside(x, y, 250, 150, 400, 600)) continue;
     alpha[y * S + x] = 255;
-    const plate = patch !== 'none' && (patch === 'dusty gap' ? inside(x, y, 350, 300, 200, 200) : inside(x, y, 400, 300, 60, 24));
+    const plate = patch !== 'none' && (patch === 'dusty gap' ? inside(x, y, 350, 300, 200, 200) : inside(x, y, 400, 300, 60, patch === 'thin plate' ? 5 : 24));
     const ink = patch === 'printed plate' && inside(x, y, 408, 306, 44, 12) && x % 9 < 3 || patch === 'dusty gap' && plate && x % 37 === 0 && y % 41 === 0;
     if (!plate || ink) rgba.set(ink ? INK : BODY, (y * S + x) * 4);
   }
@@ -46,6 +46,12 @@ describe('old backdrop that would show on the new background', () => {
     const method = await look('#2f4858', 900), photo = await source('blank plate');
     const run = output ? await runLocalMethod(method, photo, {}, undefined, undefined, output) : await runLocalMethod(method, photo);
     expect([run.status, run.receipt.failures]).toEqual(['needs-check', HOLD]);
+  });
+
+  it('holds in review what shows only at full size, so Keep never finds it first', async () => {
+    const method = await look('#2f4858', 900), photo = await source('thin plate');
+    const full = await runLocalMethod(method, photo), draft = await runLocalMethod(method, photo, {}, undefined, undefined, 'review');
+    expect([full.status, full.receipt.failures, draft.status, draft.receipt.failures]).toEqual(['needs-check', HOLD, 'needs-check', HOLD]);
   });
 
   it.each([

@@ -10,7 +10,7 @@ import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
-import { frameSubjectOnBackground, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { frameSubjectOnBackground, measureBackdropAtEdge, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { extractGroundedContactShadowAlpha8 } from '@/lib/selection/subjectMattePreparation';
 import { measureProductToneSample, toneAdjustmentToShaderControls } from '@/lib/marketplace/toneMatch';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
@@ -1878,9 +1878,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (inspection?.failure) return refuse(inspection.failure);
 
     const values = inspection?.values ?? new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
-    // Backdrop left at the edge shows in a review draft too. The render Keep will use confirms it, so review holds what Keep would and nothing else.
-    const leftover = deferred && raster.backdropAtEdge
-      ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap).backdropAtEdge : undefined;
+    // Leftover backdrop is measured on the pixels Keep will use, whatever the reduced draft shows: thin leftovers blend away in it.
+    const leftover = deferred ? measureBackdropAtEdge({ ...cleanSource, subjectAlpha: mask, background, sweep, toneLuts, refractiveTrimap, ...LOCAL_METHOD_PIXEL_OPTIONS }) : 0;
     if (leftover) values.set('background-residual', leftover);
     let newlyClipped = 0, subjectChannels = 0;
     if (artifact.checks.some(check => check.metric === 'tone-clipping')) {
