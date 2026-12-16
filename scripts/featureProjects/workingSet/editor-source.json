@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d54f8240bebb6c772203cc670eeeb1fadef0c49b",
-  "editorRevision": "d54f8240bebb6c772203cc670eeeb1fadef0c49b",
+  "qualifiedBase": "021cc0216e402f5803f46b2116928e0789318d60",
+  "editorRevision": "021cc0216e402f5803f46b2116928e0789318d60",
   "files": [
     {
       "path": "index.html",
@@ -17371,8 +17371,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/HueRangeRing.tsx",
-      "sha256": "4c08c2983fa48242230722b4538ff4e2cce996f4ceba0028dab2f1954bc20618",
-      "bytes": 12836
+      "sha256": "ac41341c8c7016f4b87ad0a0c81473ee513487d0081271ab9b36b794fa8a83a2",
+      "bytes": 13260
     },
     {
       "path": "src/ui/panels/properties/custom/SeedControl.tsx",
