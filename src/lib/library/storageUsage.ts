@@ -15,6 +15,8 @@
 import { formatBytes } from '@/lib/document/documentStats';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 
+export { browserStoragePersisted, requestBrowserStoragePersistence } from './storagePersistence';
+
 /**
  * True in the desktop app, where projects live in the app's local storage on this Mac rather than
  * in a web browser origin that may evict them. Tests the capability (a host offering any desktop
@@ -58,55 +60,9 @@ export async function estimateBrowserStorage(): Promise<BrowserStorageEstimate |
 }
 
 /**
- * Whether this origin's storage is persistent (`navigator.storage.persisted()`),
- * or `null` when the API is unavailable — the same never-throwing, feature-
- * detected shape as {@link estimateBrowserStorage}. `false` means the browser may
- * evict the Library to reclaim space, which is what the surfaces must say.
- */
-export async function browserStoragePersisted(): Promise<boolean | null> {
-  if (typeof navigator === 'undefined') {
-    return null;
-  }
-
-  const storage = navigator.storage;
-  if (!storage || typeof storage.persisted !== 'function') {
-    return null;
-  }
-
-  try {
-    return await storage.persisted();
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Asks the browser to keep this origin's storage. MUST be called only from an
- * explicit user gesture: Firefox raises a permission prompt, and a prompt on hub
- * load would be worse than the sentence this fixes. Returns `false` (never
- * throws) when unsupported or refused.
- */
-export async function requestBrowserStoragePersistence(): Promise<boolean> {
-  if (typeof navigator === 'undefined') {
-    return false;
-  }
-
-  const storage = navigator.storage;
-  if (!storage || typeof storage.persist !== 'function') {
-    return false;
-  }
-
-  try {
-    return await storage.persist();
-  } catch {
-    return false;
-  }
-}
-
-/**
  * What the product may truthfully say about Library storage. "Durable" was a
  * guarantee the app never requested (H8-3); on the web these sentences reflect
- * the two states {@link browserStoragePersisted} can actually report, and the
+ * the two states `browserStoragePersisted` can actually report, and the
  * honest register is "your browser can clear this", never "your work is at
  * risk". In the desktop app, projects are stored on this Mac, so every getter
  * checks the installed platform host per read.

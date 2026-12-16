@@ -15,6 +15,7 @@ import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/li
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotHeaders, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
+import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { readLinkedFile } from '@/lib/library/linkedSource';
@@ -380,6 +381,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
       const ref = project.documents.find(item => item.id === refId);
       if (document && ref) recordProjectDocumentCommit(document, project, ref, kind);
       (queueProjectView ?? showCommittedProject)(project);
+      askToKeepProjectsAfterSave();
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { histogramFromPixels } from '@/engine/histogram';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import type { HistogramData } from '@/model/Histogram';
+import { opUsesThresholdTrack } from './custom/customControlRegistry';
 import { useEditorStore } from '@/state/editorStore';
 
 /** Adjustment layers own no pixels; tone controls explicitly sample the displayed composite. */
@@ -14,10 +15,12 @@ export function useAdjustmentHistogram(active: boolean, layerId: string, type: s
   const capturedOwner = useRef<string | null>(null);
   const owner = JSON.stringify([documentId, replacementEpoch, layerId]);
   const composite = adjustment && (type === 'levels' || type === 'curves');
-  // Only a composite sample follows the revision; elsewhere a drag tick must not re-render the node editor.
-  const revision = useEditorStore(state => composite ? state.document?.revision : undefined);
+  // The threshold track draws the photo's tones too, so those ops sample the composite the same way.
+  const sampled = composite || (adjustment && opUsesThresholdTrack(type));
+  // Only a sampled composite follows the revision; elsewhere a drag tick must not re-render the node editor.
+  const revision = useEditorStore(state => sampled ? state.document?.revision : undefined);
   useEffect(() => {
-    if (!active || !composite || !bridge) return;
+    if (!active || !sampled || !bridge) return;
     if (capturedOwner.current === owner && revision !== undefined && isTransientRenderRevision(revision)) return;
     const frame = requestAnimationFrame(() => {
       const pixels = bridge.captureCompositeSample(192);
@@ -25,6 +28,6 @@ export function useAdjustmentHistogram(active: boolean, layerId: string, type: s
       setSample({ owner, histogram: pixels ? histogramFromPixels(pixels.data, 256) : null });
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, bridge, composite, owner, revision]);
-  return { composite, histogram: composite ? bridge && sample?.owner === owner ? sample.histogram : null : fallback };
+  }, [active, bridge, sampled, owner, revision]);
+  return { composite, histogram: sampled ? bridge && sample?.owner === owner ? sample.histogram : null : fallback };
 }
