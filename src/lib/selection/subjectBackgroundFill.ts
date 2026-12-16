@@ -2360,7 +2360,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     }
     sourceForResample = toned;
   }
-  const resampledSource = resampleSourceOpaque({ width: sw, height: sh, data: sourceForResample }, transform, 'tent');
+  const resampledSource = resampleSourceOpaque({ width: sw, height: sh, data: sourceForResample }, transform);
   return { ...result, resampledSource };
 }
 

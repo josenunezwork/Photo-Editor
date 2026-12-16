@@ -1,3 +1,7 @@
+import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
+import { mergeInsideSelection } from './wholeLayerFilterMerge';
+import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
+import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterBandSuccess,
@@ -47,6 +51,8 @@ export interface WholeLayerFilterWorkerRunInput {
   readonly height: number;
   /** A dedicated copy. Its buffer may be transferred and detached when this returns. */
   readonly pixels: Uint8ClampedArray;
+  /** The part of the layer to change; absent or `whole` for all of it. */
+  readonly coverage?: WholeLayerFilterCoverage;
 }
 
 export interface WholeLayerMatchColorWorkerRunInput {
@@ -97,6 +103,24 @@ function finiteNumberParam(
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+function matchWindowHalo(params: Readonly<Record<string, boolean | number | string>>): number {
+  const patchRadius = Math.max(1, Math.floor(finiteNumberParam(params, 'patchRadius', 2)));
+  const searchRadius = Math.max(1, Math.floor(finiteNumberParam(params, 'searchRadius', 5)));
+  return patchRadius + searchRadius;
+}
+
+/**
+ * Sends `denoiseImage` to the full-size kernel, with the noise of the whole photo measured here: a band cannot measure
+ * it, and bands cleaned to different strengths would show as stripes. A saved recipe carries `savedKernel` (see
+ * `savedDefaults` in wholeLayerFilterParams.ts) and keeps the kernel it was saved with.
+ */
+function resolveDenoiseKernel(input: WholeLayerFilterWorkerRunInput): WholeLayerFilterWorkerRunInput {
+  if (input.method !== 'denoiseImage' || input.params.savedKernel !== undefined) return input;
+  if (input.pixels.byteLength !== input.width * input.height * 4) return input;
+  const noise = encodeNoiseProfile(measurePhotoNoise({ width: input.width, height: input.height, data: input.pixels }));
+  return { ...input, method: PHOTO_NOISE_METHOD, params: { ...input.params, noise } };
+}
+
 /**
  * Closed allowlist of strictly local whole-layer filters whose output at row `y` depends only on
  * input rows `[y - halo, y + halo]` (after optional `workingEdge` downsampling).
@@ -120,11 +144,10 @@ export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> =
   },
   denoiseImage: {
     workingEdge: 1024,
-    halo: (params) => {
-      const patchRadius = Math.max(1, Math.floor(finiteNumberParam(params, 'patchRadius', 2)));
-      const searchRadius = Math.max(1, Math.floor(finiteNumberParam(params, 'searchRadius', 5)));
-      return patchRadius + searchRadius;
-    },
+    halo: matchWindowHalo,
+  },
+  [PHOTO_NOISE_METHOD]: {
+    halo: matchWindowHalo,
   },
   inkSketch: {
     halo: (params) => {
@@ -389,10 +412,25 @@ export class WholeLayerFilterWorkerHost {
    * fences are written against one in-flight readback, and a queue would mean a job admitted
    * against document state that had already moved.
    */
-  run(
-    input: WholeLayerFilterWorkerRunInput,
+  async run(
+    request: WholeLayerFilterWorkerRunInput,
     signal?: AbortSignal,
   ): Promise<WholeLayerFilterWorkerOutcome> {
+    const { coverage } = request;
+    if (!coverage || coverage === 'whole') return this.#runWholeLayer(request, signal);
+    if (coverage === 'none') return { kind: 'failed', reason: 'The selection does not overlap the active layer.' };
+    const original = request.pixels.slice();
+    const outcome = await this.#runWholeLayer(request, signal);
+    if (outcome.kind !== 'ok' || outcome.data.byteLength !== original.byteLength) return outcome;
+    return { ...outcome, data: mergeInsideSelection(original, outcome.data, request.width, coverage) };
+  }
+
+  #runWholeLayer(
+    request: WholeLayerFilterWorkerRunInput,
+    signal?: AbortSignal,
+  ): Promise<WholeLayerFilterWorkerOutcome> {
+    // A job about to be refused is not worth measuring.
+    const input = this.#checkAdmission(request.identity, signal) ? request : resolveDenoiseKernel(request);
     const bandPlan = this.#planBandDispatch(input);
     if (bandPlan) {
       return this.#admitAndPostBands(input, bandPlan, signal);
