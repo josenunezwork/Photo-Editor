@@ -1,4 +1,4 @@
-# Draft ADR — Prepare Image Sizes and Marketplace export use clamped linear-light Lanczos-3
+# ADR 0283 — Draft ADR — Prepare Image Sizes and Marketplace export use clamped linear-light Lanczos-3
 
 ## Status
 

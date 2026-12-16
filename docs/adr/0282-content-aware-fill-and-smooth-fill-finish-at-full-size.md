@@ -1,4 +1,4 @@
-# ADR draft: Content-Aware Fill and Smooth Fill finish at full size
+# ADR 0282 — Content-Aware Fill and Smooth Fill finish at full size
 
 ## Status
 
