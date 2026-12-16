@@ -1,15 +1,15 @@
 {
-  "base": "04ac1d67deef4e5c4acbf546612b4902297e77eda6fff136894a40d79a3b9deb",
-  "accepted": "d2da435b81cb1951fc57a214d98e0e4bc5d25a85e35b3fba70db61612f4f6eb1",
+  "base": "74c7feede92ec81fcd88218033e3522b9ef6e7ff33462e7139474621df709c2d",
+  "accepted": "70e3e0fa2e4d703e627d0f5eaec8191348ebc875974b3a4170193faab983f4ee",
   "declarations": [
     {
-      "lane": "revert-61856b902",
+      "lane": "mb-resample2",
       "files": [
         "src/lib/marketplace/resample.ts",
         "src/lib/selection/subjectBackgroundFill.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of 61856b902 (Merge branch cx/mb-resample) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "Clamped linear-light Lanczos-3 applies only to resampleComposite and default resampleSourceOpaque (Prepare Image Sizes, Graphics Pack, Marketplace export); saved-Look paths (resampleAxisWeights, resampleFramingRgba, and frameSubjectOnBackground calling resampleSourceOpaque with 'tent') remain byte-identical."
     }
   ],
   "legacyIdentity": []

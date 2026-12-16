@@ -6,8 +6,10 @@ import type { HistogramData } from '@/model/Histogram';
 import { Select } from '@/ui/primitives';
 
 import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
-import { ArraySliderEntryControl, HueRangeRingControl, ParamControl, type ArrayEntryDisplayScale } from './ParamControl';
+import { ArraySliderEntryControl, ParamControl, type ArrayEntryDisplayScale } from './ParamControl';
 import { BALANCE_RANGE_LABELS, RANGE_ADJUSTMENT_COPY as COPY } from './rangeAdjustmentCopy';
+import { HueRangeRing } from './custom/HueRangeRing';
+import { isHueRangeSpec } from './custom/customControlRegistry';
 import type { EffectGestureFactory } from './useEffectDraftGesture';
 
 interface RangeConfiguration {
@@ -103,10 +105,19 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
   const rangeLabel = configuration.labels[rangeIndex]!;
   const options = rangeSelectorOptions(layout);
 
-  const ring = node.type === 'hue-saturation' ? parameters.find(({ spec }) => spec.name === 'hue')?.spec : undefined;
+  const ring = node.type === 'hue-saturation' ? parameters.find(({ spec }) => spec.name === 'hue') : undefined;
+  /** One selection for the ring and the select: the ring's node order is the select's range order. View state only. */
+  const chooseRange = (nextIndex: number): boolean => {
+    if (nextIndex < 0 || nextIndex >= options.length || nextIndex === rangeIndex || isComposing() || !admit()) return false;
+    setRangeIndex(nextIndex);
+    return true;
+  };
 
   return <div className="space-y-3">
-    {ring ? <HueRangeRingControl createGesture={createGesture} node={node} setParam={setParam} spec={ring} /> : null}
+    {ring && isHueRangeSpec(ring.spec) && ring.value.length === 7
+      ? <HueRangeRing createGesture={createGesture(ring.spec.name) as EffectGestureFactory<number[]>} defaultValue={ring.spec.defaultValue as number[]}
+        label="Hue ring" max={ring.spec.max} min={ring.spec.min} onSelect={chooseRange} selected={rangeIndex} step={1} value={ring.value} />
+      : null}
     <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2"
       onPointerDownCapture={event => {
         if (!isComposing()) return;
@@ -127,8 +138,7 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
       <Select className="w-full" label={configuration.selectorLabel} options={options}
         triggerRef={selectorRef} value={String(rangeIndex)} onChange={next => {
           const nextIndex = options.findIndex(option => option.value === next);
-          if (nextIndex < 0 || nextIndex === rangeIndex || isComposing() || !admit()) return;
-          setRangeIndex(nextIndex);
+          if (!chooseRange(nextIndex)) return;
           selectorRef.current?.focus({ preventScroll: true });
         }} />
     </div>

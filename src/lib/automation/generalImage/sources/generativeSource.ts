@@ -1,6 +1,7 @@
 import {
   paidMarkSourceScope,
   paidRemovalZone,
+  paidRequestMask,
   type PaidRemovalZone,
 } from '@/lib/automation/generalImage/paidMarkFootprint';
 import {
@@ -70,8 +71,12 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
     }
     // The soft zone travels to the carrier composition, which weights it before its seam blend and pixel lock (a cut
     // here, after the lock, could only see a zero ring residual and would stamp a hard edge over the blended seam).
+    // `alpha` is what the reply may be written over. A removal zone may send a narrower mask than that; the difference
+    // goes to the local composition as the soft zone's `paste`.
+    const asked = removalZone && paidRequestMask(source);
+    const sent = asked && asked.length === alpha.length && asked.some((value, i) => value !== alpha[i]) ? asked : alpha;
     const softZone = removalZone && sameCropGrid(removalZone, rgbCrop)
-      ? { core: removalZone.core, protect: removalZone.protect } : null;
+      ? { core: removalZone.core, protect: removalZone.protect, ...(sent === alpha ? {} : { paste: alpha }) } : null;
     return ctx.runGenerative({
       ...(cropOnly ? { cropOnly: true as const } : {}),
       ...(isNearMissSecondPaidSource(source) ? { nearMiss: true as const } : {}),
@@ -79,7 +84,7 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       prompt,
       refs: source.generative.refs,
       rgbCrop,
-      alpha,
+      alpha: sent,
       ring,
       ...(softZone ? { softZone } : {}),
     });

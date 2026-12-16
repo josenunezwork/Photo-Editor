@@ -31,6 +31,7 @@ function renderDialog(method: string, values: EditorCommandParameters, onValuesC
 describe('PhotoActionDialog', () => {
   it('labels every control in plain words for every filter, never with the camelCase name', () => {
     let sliders = 0;
+    let seeds = 0;
     for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
       if (table.params.length === 0) continue;
       renderDialog(method, table.defaults);
@@ -38,13 +39,15 @@ describe('PhotoActionDialog', () => {
         if (spec.kind !== 'number') continue;
         const label = photoActionParamLabel(method, spec.name);
         expect(label, `${method}.${spec.name}`).not.toBe(spec.name);
-        expect(screen.getByRole('slider', { name: label })).toBeTruthy();
+        // A seed is a typeable figure with a dice and a lock; every other number has a slider axis.
+        if (spec.name === 'seed') seeds += 1;
+        else { expect(screen.getByRole('slider', { name: label })).toBeTruthy(); sliders += 1; }
         expect(screen.getByRole('spinbutton', { name: `${label} value` })).toBeTruthy();
-        sliders += 1;
       }
       cleanup();
     }
-    expect(sliders).toBe(51);
+    expect(sliders).toBe(49);
+    expect(seeds).toBe(2);
   });
 
   it('shows enum options capitalised', () => {
@@ -97,9 +100,11 @@ describe('PhotoActionDialog', () => {
 
   it('names the unit after the number field', () => {
     renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
-    expect(screen.getByTestId('photo-action-unit-radius').textContent).toBe('px');
     expect(screen.getByRole('slider', { name: 'Radius' }).getAttribute('aria-valuetext')).toBe('4 px');
     expect(screen.queryByTestId('photo-action-unit-rangeSigma')).toBeNull();
+    cleanup();
+    renderDialog('halftoneImage', { cellSize: 6 });
+    expect(screen.getByTestId('photo-action-unit-cellSize').textContent).toBe('px');
     cleanup();
     renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
     expect(screen.getByTestId('photo-action-unit-omega').textContent).toBe('%');
@@ -170,5 +175,50 @@ describe('PhotoActionDialog', () => {
     const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
     fireEvent.doubleClick(screen.getByRole('slider', { name: 'Radius' }));
     expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
+  });
+
+  it('draws a radius with the shared radius glyph and a seed with the seed control', () => {
+    renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    expect(screen.getByRole('slider', { name: 'Radius' }).closest('[data-radius-glyph]')).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Edge threshold' }).closest('[data-radius-glyph]')).toBeNull();
+    cleanup();
+    renderDialog('lowPolyImage', WHOLE_LAYER_FILTER_PARAMS.lowPolyImage.defaults);
+    expect(screen.getByRole('group', { name: 'Seed' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Roll a new seed' })).toBeTruthy();
+  });
+
+  it('previews a radius key press through the dialog values and keeps the other values', () => {
+    const onValuesChange = renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    const radius = screen.getByRole('slider', { name: 'Radius' });
+    fireEvent.keyDown(radius, { key: 'ArrowUp' });
+    expect(onValuesChange).toHaveBeenLastCalledWith({ radius: 5, rangeSigma: 30 });
+  });
+
+  it('puts a radius back when its gesture is cancelled with Escape', () => {
+    const onValuesChange = renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    const radius = screen.getByRole('slider', { name: 'Radius' });
+    fireEvent.keyDown(radius, { key: 'ArrowUp' });
+    fireEvent.keyDown(radius, { key: 'Escape' });
+    expect(onValuesChange).toHaveBeenLastCalledWith({ radius: 4, rangeSigma: 30 });
+  });
+
+  it('sets a typed seed and rolls a new one through the dialog values', () => {
+    const onValuesChange = renderDialog('lowPolyImage', { cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 });
+    const field = screen.getByRole('spinbutton', { name: 'Seed value' });
+    fireEvent.change(field, { target: { value: '77' } });
+    fireEvent.blur(field);
+    expect(onValuesChange).toHaveBeenLastCalledWith({ cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 77 });
+    onValuesChange.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Roll a new seed' }));
+    const rolled = onValuesChange.mock.calls.at(-1)?.[0] as EditorCommandParameters;
+    expect(rolled.seed).not.toBe(1);
+    expect(rolled.cellSize).toBe(40);
+  });
+
+  it('keeps a locked seed through Reset to defaults', () => {
+    const onValuesChange = renderDialog('stippleImage', { density: 0.1, iterations: 3, dotRadius: 2, seed: 42 });
+    fireEvent.click(screen.getByRole('button', { name: 'Lock seed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect(onValuesChange).toHaveBeenLastCalledWith({ density: 0.05, iterations: 6, dotRadius: 1.4, seed: 42 });
   });
 });

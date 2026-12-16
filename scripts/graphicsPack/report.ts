@@ -15,7 +15,7 @@ export interface Report {
   sourcePreviews: (string | null)[]; rows: Row[];
   method: string;
 }
-export const METHOD = 'Full-frame uniform contain; original to each target; premultiplied linear-light antialiased tent; explicit opaque white; lossless RGBA8 PNG. Technical pass only; no creative, subject, channel or ad-policy approval.';
+export const METHOD = 'Full-frame uniform contain; original to each target; premultiplied linear-light clamped Lanczos-3; explicit opaque white; lossless RGBA8 PNG. Technical pass only; no creative, subject, channel or ad-policy approval.';
 
 function escape(value: string): string {
   return value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;').replace(/'/gu, '&#39;');
