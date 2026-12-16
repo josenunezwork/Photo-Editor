@@ -33,6 +33,27 @@ named model has a price here. The first reply that names another model keeps its
 then sends nothing more to that model until the worker restarts. The person reads why. This covers the Gemini planner,
 critic, sample choice and image calls. A redirected image is never shown, and no other provider takes its place.
 
+**One rule decides which model a reply names** (amended 2026-12-16). Providers answer with a resource path or a pinned
+snapshot of the model asked for, and only the exact name passed before, so a reply from our own model, already paid for,
+was refused with its whole hold. Every place that compares a reply's model now asks one function: the exact name, with or
+without `models/`, optionally followed by a date (`-YYYY-MM-DD` or `-YYYYMMDD`, a real calendar day) or a three-digit
+version (`-001`), is that model at its price. Anything else is another model: preview, latest, lite, flash in place of
+pro, a different number, or a longer name that only starts with ours. The callers are the planner, critic, repair turn,
+sample choice and collection repair for both providers, the OpenAI variant selector, the OpenAI method and capability
+authors, and Gemini images.
+
+| Reply names | Asked for `gpt-6.2-sol` |
+| --- | --- |
+| `gpt-6.2-sol`, `models/gpt-6.2-sol`, `gpt-6.2-sol-2026-11-17`, `gpt-6.2-sol-20261117`, `gpt-6.2-sol-001` | ours, priced as `gpt-6.2-sol` |
+| `gpt-6.2-sol-preview`, `gpt-6.2-sol-latest`, `gpt-6.2-sol-mini`, `gpt-6.3-sol`, `gpt-6.2-sol-2026-11-17-preview`, `gpt-6.2-solx` | another model |
+
+OpenAI follows Gemini: after a reply from another model, that worker run sends nothing more to the model, token counts
+included, and the person reads the same reason. The planner, its routes and the variant selector share one memory; each
+author keeps its own, so an author may make one paid call before it learns what the planner already knows. A mismatch is
+remembered before Stop is honoured, so Stop pressed as the reply arrives no longer lets one more call out. Receipts keep
+the priced name, which every later check binds to; the authors' ledgers record the name the provider sent, without
+`models/` and reduced to a plain id. The names sent, recipients, prices and holds do not change, and no other check is loosened.
+
 | Model | Price per million tokens (input / output) | Holds |
 | --- | --- | --- |
 | `gemini-4-carbon` | $4 / $20 | through 2027-01-11 |
