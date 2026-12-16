@@ -2512,6 +2512,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (outcome.code === 'committed') {
           const { historyCommand, ...publication } = outcome;
           provider.recordCommitted(outcome.anchor.currentSource);
+          // A Keep that replaced the photo's pixels or frame ends the product mask measured on the old ones.
+          if (view.currentDraft?.graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise'
+            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow')) { lightBackgroundRegion = null; lightBackgroundMask = null; }
           const live = read();
           if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
             bound = live; boundModel = creativePartnerDocumentModelV1(live.document);

@@ -1177,6 +1177,23 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(ask.h.maskStore.get(look.id)).toBeTruthy();
   });
 
+  it.each([['brighten it', 'reduce noise'], ['brighten it', 'crop to square'], ['crop to square', null], ['rotate it 3 degrees', null]])('draws the next look after keeping "%s" then "%s"', async (first, second) => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [244, 244, 244, 255], (y * 400 + x) * 4);
+    }
+    const ask = await conversing(pixels);
+    await ask.say(first);
+    if (second) await ask.say(second);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    for (const next of ['warmer', 'cinematic']) {
+      await ask.say(next);
+      expect(ask.view().refusal).toBeNull();
+    }
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+  });
+
   it.each(['add a soft floor shadow', 'centre the product with an even margin'])('keeps a whole-photo look with "%s"', async framing => {
     const pixels = new Uint8Array(100 * 100 * 4), alpha = new Uint8Array(100 * 100);
     for (let y = 0; y < 100; y++) for (let x = 0; x < 100; x++) {

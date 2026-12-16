@@ -335,7 +335,7 @@ export function installOrderedFrameEffectsV1(
   const size = { w: after.width, h: after.height };
   for (const layer of compiled.layers.slice(after.layers.length)) {
     const effects = beforeOnly(layer.effects);
-    if (effects.length) layers.push({ ...layer, effects, size, sourceSize: size });
+    if (effects.length) layers.push({ ...layer, effects, size: { ...size }, sourceSize: { ...size } });
   }
   // The frame's own look layer ignores a marquee drawn after Keep, as every other owned Ask layer does.
   if (trailing.length) layers.push(createAdjustmentLayer({

@@ -291,7 +291,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
     && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
 
-  const tier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0';
+  const admittedTier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0';
+  // What the photo is now. A Keep that replaces its pixels can leave a look, or a layer larger than the canvas, where there was one plain photo.
+  let tier: CreativeAssignmentSourceV1['sourceTier'] = admittedTier;
   // The immutable source is the photo without the selection; `sourceModel` still binds the live one.
   let sourceDocument = structuredClone(shape);
   let sourceModel = creativePartnerDocumentModelV1(original);
@@ -812,8 +814,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     committedCaptureFrameId = null;
     anchor = { ...environment, document: published, history };
     anchorModel = sourceModel;
+    const keptTopology = creativeInitialSourceShapeIsEligibleV1(sourceDocument) ? null : classifyCreativePartnerExistingGraphV1(sourceDocument);
+    if (!keptTopology) tier = 'S0';
+    else if (keptTopology.code === 'topology-supported') {
+      tier = keptTopology.tier === 'S2' && published.width * published.height > CREATIVE_MAX_SOURCE_PIXELS_V1
+        && keptTopology.existingEffectCount === 0 && keptTopology.requiredMaskLayerIds.length === 0 && published.layers.length === 1 ? 'S1' : keptTopology.tier;
+    }
     source = Object.freeze({
       ...source,
+      sourceTier: tier,
       width: published.width,
       height: published.height,
       revision: published.revision,
@@ -989,7 +998,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const subjectFrameContext = hasSubjectFrame ? ports.resolveSubjectFrameContext?.(draft.graph) ?? null : null;
         // A new layer from the area reads only the bottom photo layer, so a layered source (a kept transparent
         // background) may lift from it; every other destructive edit still refuses S4.
-        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || tier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
+        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
           || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
           || (hasSubjectFrame && !subjectFrameContext)
           || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
@@ -1296,7 +1305,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (split.markRemoval && (!resolveMarkPatch(split.markRemoval) || draft.graph.operations.length !== 1)) return refused('unsupported');
       if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
-      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || tier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
+      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
         || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
         || (hasSubjectFrame && !ports.resolveSubjectFrameContext?.(draft.graph))
         || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
