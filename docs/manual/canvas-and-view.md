@@ -93,6 +93,11 @@ If you pan while typing, the entered percentage uses the new canvas center when 
 The fields and step controls need a measured, open canvas; they leave the view unchanged when that
 geometry is unavailable. Fit, Actual Size and framing actions keep their own positioning behavior.
 
+### Zoomed out below 100%
+
+Below 100%, each screen pixel averages the document pixels beneath it, so fine lines and small
+lettering stay clean instead of turning into moiré. At 100% and above, pixels are drawn as they are.
+
 ### The zoom bar
 
 The zoom bar sits at the bottom-right corner of the canvas, with the notification bell stacked
