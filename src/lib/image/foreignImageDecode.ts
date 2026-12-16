@@ -108,8 +108,13 @@ async function convertProfiledPixelsInPlace(file: File, image: DecodedHeic, iccP
     return await transformIccRgba8Wasm(iccProfile, image.data);
   } catch (error) {
     // Part of the raster was converted and cannot be restored: decode the photo again so the fallback sees originals.
+    // If that fails too, no caller may use the half-converted pixels, so the open fails like any undecodable photo.
     if ((error as Error | null)?.name === 'IccPartialConversionError') {
-      try { Object.assign(image, await decodeForeignFile(file)); } catch { /* the fallback route decodes again itself */ }
+      try {
+        Object.assign(image, await decodeForeignFile(file));
+      } catch (redecodeError) {
+        throw new ForeignImageDecodeError(CANNOT_DECODE, { cause: redecodeError });
+      }
     }
     // A failed lazy chunk load (offline, post-deploy 404) falls back to the stand-in PNG route.
     return false;
@@ -165,9 +170,11 @@ export async function decodeForeignImageToSrgbPixels(
     if (converted) return converted;
   }
   const image = await decodeForeignFile(file);
+  if (!image.iccProfile) return { width: image.width, height: image.height, data: image.data };
+  const converted = await convertProfiledPixelsInPlace(file, image, image.iccProfile);
+  // Read only now: a partial conversion replaces `image.data` with a fresh decode.
   const plain = { width: image.width, height: image.height, data: image.data };
-  if (!image.iccProfile) return plain;
-  if (await convertProfiledPixelsInPlace(file, image, image.iccProfile)) return plain;
+  if (converted) return plain;
   if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return plain;
   try {
     return await srgbPixelsOfTaggedPng(await heicPngFile(image, file), image) ?? plain;

@@ -202,3 +202,54 @@ describe('opening a HEIC on the page', () => {
     }
   });
 });
+
+describe('a profiled photo whose conversion fails part way', () => {
+  const partialIccMock = () => {
+    vi.resetModules();
+    vi.doMock('./iccTransformWasm', () => ({
+      transformIccRgba8Wasm: async (_profile: Uint8Array, rgba: Uint8Array) => {
+        rgba.fill(0, 0, rgba.length >> 1);
+        throw Object.assign(new Error('partial'), { name: 'IccPartialConversionError' });
+      },
+    }));
+  };
+
+  it('returns the original pixels, not the half-converted raster, from decodeForeignImageToSrgbPixels', async () => {
+    const bytes = await bytesOf(heic('heic-display-p3.heic'));
+    const clean = await decodeHeic(bytes);
+    partialIccMock();
+    try {
+      const { decodeForeignImageToSrgbPixels } = await import('./foreignImageDecode');
+      const result = await decodeForeignImageToSrgbPixels(new File([bytes], 'a.heic'));
+      expect(result.width).toBe(clean.width);
+      expect(Buffer.compare(Buffer.from(result.data), Buffer.from(clean.data))).toBe(0);
+    } finally {
+      vi.doUnmock('./iccTransformWasm');
+    }
+  });
+
+  it('rejects, and returns or encodes no pixels, when the re-decode also fails', async () => {
+    const bytes = await bytesOf(heic('heic-display-p3.heic'));
+    let reads = 0;
+    const file = new File([bytes], 'a.heic');
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: async () => {
+        reads += 1;
+        if (reads > 1) throw new Error('disk gone');
+        return bytes.slice().buffer;
+      },
+    });
+    partialIccMock();
+    try {
+      const { decodeForeignImageToSrgbPixels, decodeForeignImageForOpen: open, ForeignImageDecodeError } = await import('./foreignImageDecode');
+      await expect(decodeForeignImageToSrgbPixels(file)).rejects.toBeInstanceOf(ForeignImageDecodeError);
+      reads = 0;
+      await expect(open({ foreign: 'png', file })).resolves.toMatchObject({ png: expect.anything() });
+      reads = 0;
+      await expect(open({ foreign: 'surface', file })).rejects.toBeInstanceOf(ForeignImageDecodeError);
+      expect(surfaceRequests).toHaveLength(0);
+    } finally {
+      vi.doUnmock('./iccTransformWasm');
+    }
+  });
+});
