@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "359771eedb10a678cfcef6a111aeadebf2fca28a",
-  "editorRevision": "359771eedb10a678cfcef6a111aeadebf2fca28a",
+  "qualifiedBase": "c8d82f3cf2f1f3d0d8440be0097f1f35cbed2647",
+  "editorRevision": "c8d82f3cf2f1f3d0d8440be0097f1f35cbed2647",
   "files": [
     {
       "path": "index.html",
@@ -17381,8 +17381,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/FillBar.tsx",
-      "sha256": "61a176781207822063d4bcd040949d66903490656e4e53ccf816542e1c600d80",
-      "bytes": 11620
+      "sha256": "45c1395c9b69d789bdb1f9ac9e17b669f8f92b319e3abd3407ee55d177bb1878",
+      "bytes": 12363
     },
     {
       "path": "src/ui/panels/properties/custom/HistogramThresholdTrack.tsx",
@@ -17418,6 +17418,11 @@
       "path": "src/ui/panels/properties/custom/SizePairPad.tsx",
       "sha256": "78aad01fcdddc605c1f11a7846b68a18814d0c282e7981728bf19d4c246a99ee",
       "bytes": 16909
+    },
+    {
+      "path": "src/ui/panels/properties/custom/WhiteBalancePad.tsx",
+      "sha256": "e50d1272468fe206e3284d261a48212695289c605079bf4fa327ede45ce87773",
+      "bytes": 17102
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewCopy.ts",
