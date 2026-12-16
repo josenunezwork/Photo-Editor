@@ -283,8 +283,8 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
     layers: compiledDocument.layers.map((layer, index) => (
       index === 0 && layer.id === baseLayer.id
         ? { ...layer, id: previewLayerId, sourceSize: { w: sample.width, h: sample.height },
-        // The sample is the canvas as it shows; a kept crop leaves a larger layer, placed partly outside it.
-        offset: { x: 0, y: 0 }, size: { w: sourceDocument.width, h: sourceDocument.height } }
+        // The sample is the canvas as it shows; a kept crop or rotation leaves a larger or turned layer behind it.
+        offset: { x: 0, y: 0 }, size: { w: sourceDocument.width, h: sourceDocument.height }, rotation: 0, quad: undefined }
         : layer
     )),
   };
