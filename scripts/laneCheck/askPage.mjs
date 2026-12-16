@@ -137,7 +137,7 @@ export class AskPage {
 
   /**
    * A masked layer, as Ask itself makes one (a look on the product only), then a reload so History starts empty.
-   * Ask refuses most requests on a photo whose masks were made by hand, which would leave little to check.
+   * `Mask add` makes one by hand instead. Ask refuses a photo whose own mask hides part of it, which would leave little to check.
    */
   async addMask() {
     await this.send('brighten it');
@@ -204,12 +204,38 @@ export class AskPage {
   edit(kind, value) {
     return this.page.evaluate(([what, amount]) => {
       const store = __laneCheck.store.getState(), { width, height, layers } = store.document;
-      if (what === 'Mask') store.toggleLayerMaskEnabled(layers.find((layer) => layer.hasMask).id);
+      const masked = layers.find((layer) => layer.hasMask);
+      if (what === 'Mask add') { store.setActiveLayer(layers[0].id); store.addLayerMask('white'); }
+      if (what === 'Mask off') store.toggleLayerMaskEnabled(masked.id);
+      if (what === 'Mask invert') store.setLayerMaskProperties(masked.id, { inverted: !masked.maskProperties?.inverted });
+      if (what === 'Mask feather') store.setLayerMaskProperties(masked.id, { feather: amount });
+      if (what === 'Mask density') store.setLayerMaskProperties(masked.id, { density: amount / 100 });
       if (what === 'Opacity') store.setLayerOpacity(layers[0].id, amount / 100);
       if (what === 'Rotate') store.rotateDocument(true);
       if (what === 'Flip') store.flipDocument('horizontal');
       if (what === 'Crop') store.resourceBridge.executeManualDocumentGeometry({ kind: 'crop', x: Math.round(width * 0.1), y: Math.round(height * 0.05), width: Math.round(width * 0.8), height: Math.round(height * 0.9) });
     }, [kind, value]);
+  }
+
+  /** One brush stroke across the middle of the photo, on its mask. */
+  async paintMask() {
+    const tool = await this.page.evaluate(() => {
+      const store = __laneCheck.store.getState(), masked = store.document.layers.find((layer) => layer.hasMask), was = store.activeTool;
+      store.setActiveLayer(masked.id);
+      store.setActiveEditTarget({ kind: 'mask', layerId: masked.id });
+      store.setForegroundColor('#000000');
+      store.setActiveTool('brush');
+      return was;
+    });
+    const box = await this.page.locator('#canvas-workspace').boundingBox(), depth = (await this.look()).depth;
+    const at = (x, y) => this.page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 });
+    await at(0.4, 0.45);
+    await this.page.mouse.down();
+    await at(0.55, 0.55);
+    await this.page.mouse.up();
+    const painted = await this.wait((before) => __laneCheck.look().depth > before, depth);
+    await this.page.evaluate((was) => __laneCheck.store.getState().setActiveTool(was), tool);
+    if (!painted) throw new Error('The brush did not paint the mask.');
   }
 
   async strength(percent) {

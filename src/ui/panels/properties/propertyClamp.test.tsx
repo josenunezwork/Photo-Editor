@@ -94,7 +94,7 @@ describe('vector stroke width', () => {
       return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.vector!.shapes[0]!.stroke.width;
     };
     const user = userEvent.setup();
-    const field = screen.getByLabelText<HTMLInputElement>(COPY.strokeWidth, { selector: 'input' });
+    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: COPY.strokeWidth });
 
     await typeAndBlur(user, field, '900');
     expect(width()).toBe(512);
