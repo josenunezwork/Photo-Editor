@@ -28,12 +28,20 @@ One smooth surface is fitted to the clear backdrop and carried on behind the pro
 - **Shadow to keep.** The light a product takes from its floor is laid on the new colour as a share, so no grey comes
   along. It fades to nothing before the frame. A product without a shadow gets none.
 
+The mask holds product and shadow as one share, and the fill must treat them differently: product keeps its own colour,
+shadow only darkens the new one. The fill therefore carries a small map of where the shadow lies, about 128 cells on
+the short side. Guessing it from the mask around each pixel left pale streaks at full size and spoiled loose hair. A
+fill without a map, or with one that cannot be read, draws as fills always have: faces, brushed areas, photos without a
+floor shadow, and older files. Crop, rotate, flip and resize move the map with its mask.
+
 Along the outline, a few pixels of lit backdrop are trimmed where the product right behind them is clearly different.
 
 ## Limits
 
-- A patch of exactly the backdrop's colour that is neither rectangular, marked nor evenly rimmed is opened. No evidence
-  in the picture separates it from a gap.
+- A patch within the backdrop's noise of its colour, at most 1.5 % of its light away, is opened when it is neither
+  rectangular, marked nor evenly rimmed. On a JPEG that takes in product whose colour is about 1 % off, one step of 256:
+  a padlock's filled loop, or the cream in a jug. A mug's real gap can be as far off, so a closer limit would shut it.
 - A gap shaded by more than the backdrop's noise keeps the old colour, and so does a shadow beside a product of the same
   hue as its floor.
+- The slab of floor beside a vase stays in about a third of re-saved copies, as it did before this change.
 - Batch, saved Looks and Ask's several-photo path still use the shared shadow helper.

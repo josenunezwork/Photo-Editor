@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { createSubjectBackgroundPreparation } from './subjectBackgroundPreparation';
 import { fitBackdrop } from './replacementBackdropSurface';
 import { findBackdropInMatte } from './replacementSubjectMatte';
@@ -8,6 +9,9 @@ import { findBackdropInMatte } from './replacementSubjectMatte';
 
 type RGB = readonly [number, number, number];
 type Shape = (x: number, y: number) => boolean;
+/** These tests compute without a pause; unless the event loop turns between them, the runner takes the worker for hung. */
+afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
+
 const SIZE = 512;
 const CREAM: RGB = [228, 220, 207];
 const oval = (cx: number, cy: number, rx: number, ry: number): Shape => (x, y) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
@@ -403,13 +407,13 @@ describe('the backdrop as one surface', () => {
 describe('what Ask asks of the correction', () => {
   const signal = new AbortController().signal;
   /** Ask's draft on a photo twice the working size. */
-  function preparing(options: { face?: boolean; preview?: () => Uint8Array; revision?: () => number } = {}) {
-    const work = draw(mug), identity = {};
+  function preparing(options: { picture?: Picture; face?: boolean; preview?: () => Uint8Array; revision?: () => number } = {}) {
+    const picture = options.picture ?? mug, work = draw(picture), identity = {};
     return createSubjectBackgroundPreparation({
       read: () => ({ identity, width: SIZE * 2, height: SIZE * 2, revision: options.revision?.() ?? 1, sourceTier: 'S1' }),
       capture: () => null,
       capturePreview: () => ({ width: SIZE, height: SIZE, data: options.preview?.() ?? work.rgba }),
-      cutout: async () => ({ alpha: heldMatte(mug), method: options.face ? 'portrait' : 'plain-background', faceGrid: options.face ? { grid: new Float32Array(256 * 256), portraitEvidence: true,
+      cutout: async () => ({ alpha: heldMatte(picture), method: options.face ? 'portrait' : 'plain-background', faceGrid: options.face ? { grid: new Float32Array(256 * 256), portraitEvidence: true,
         preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: SIZE, sourceHeight: SIZE, resizedWidth: 256, resizedHeight: 256, padLeft: 0, padTop: 0 } } : null }),
     });
   }
@@ -428,6 +432,17 @@ describe('what Ask asks of the correction', () => {
     expect(meanOver(mask, SIZE, box(480, 100, 500, 200))).toBe(255);
     const full = (await preparation.getReplacementBackground(signal))!, spotAtFull = box(690, 768, 720, 784);
     expect(Math.abs(meanOver(full, SIZE * 2, spotAtFull) - meanOver(mask, SIZE, spot))).toBeLessThan(4);
+  });
+
+  it('says where that shadow lies, for the fill, and says nothing of hair, a face or a product without one', async () => {
+    const draft = (await preparing().getReplacementBackgroundDraft(signal))!, grid = readFloorShadow({ ...draft.floorShadow })!;
+    expect(Math.max(...grid.strength)).toBeGreaterThan(0.45 * 255);
+    expect((await preparing({ face: true }).getReplacementBackgroundDraft(signal))!.floorShadow).toBeNull();
+    expect((await preparing({ picture: unshadowedMug }).getReplacementBackgroundDraft(signal))!.floorShadow).toBeNull();
+    // The helper that also answers for soft edges finds a shadow here; no floor was fitted, so it is not passed on.
+    const alpha = heldMatte(mug), { rgba } = draw({ ...mug, mottle: 0.4 }), source = { identity: {}, width: SIZE, height: SIZE, revision: 1, sourceTier: 'S0' as const };
+    const uneven = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba, cutout: async () => ({ alpha, method: 'plain-background' }) });
+    expect((await uneven.getReplacementBackgroundDraft(signal))!.floorShadow).toBeNull();
   });
 
   it('looks once per photo, so a second colour costs no second search', async () => {
