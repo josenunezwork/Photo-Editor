@@ -231,6 +231,15 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 64 * KB,
   },
   {
+    // Image pyramid, focus stack and exposure fusion SIMD kernels (pf-pyramid; pf-dehaze and pf-canny add to this
+    // crate next): 33,879 B raw / 14,073 B gzip, under the precache ceiling.
+    feature: 'filters2',
+    sourcePath: 'native/filters2-wasm/filters2.wasm',
+    sha256: '778b6451af0291d9c5b476ecf85d68683c746c57fc78a73d63099739ed4184f7',
+    rawBudgetBytes: 128 * KB,
+    gzipBudgetBytes: 64 * KB,
+  },
+  {
     // Full-quality (q >= 0.90) 4:4:4 JPEG export (w-jpegexportwasm), the same binary the CLI exports use:
     // jpeg-encoder 0.7.1, 52,889 B raw / ~19.7 kB gzip. Under the precache ceiling, so offline export keeps it.
     feature: 'jpeg-export',
