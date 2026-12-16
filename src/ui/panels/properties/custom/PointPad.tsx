@@ -4,8 +4,8 @@ import { clsx } from 'clsx';
 
 import { isScrubGesture } from '@/lib/shell/scrub';
 
-import { EffectNumberInput, formatNumber } from '../ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '../useEffectDraftGesture';
+import { EffectNumberInput, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
 export interface PointPadValue { x: number; y: number }
 
