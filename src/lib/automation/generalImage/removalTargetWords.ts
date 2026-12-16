@@ -66,7 +66,7 @@ const TARGET_END_RE = new RegExp([
 /** Words that point without naming: sent alone they tell an image model nothing about what to take away. */
 const NOT_A_NAME_RE = new RegExp(`^(?:it|them|these|those|this|that|here|there|everything.*|anything.*|something|stuff|${PHOTO}|(?:marked |selected |small |little )?(?:things?|objects?|items?|ones?|bits?|parts?|areas?|marks?|defects?))$`, 'iu');
 
-/** What a removal request in the person's own words asks to take away, or null when the words only point at it. */
+/** What a removal sentence asks to take away, or null when its words only point at it. */
 export function removalTargetFromWords(words: string): string | null {
   const name = cleanRemovalTarget(outsideQuotes(words, bare => {
     const verb = REMOVE_RE.exec(bare);
@@ -75,4 +75,22 @@ export function removalTargetFromWords(words: string): string | null {
     return end ? rest.slice(0, end.index) : rest;
   }));
   return name && !NOT_A_NAME_RE.test(name) ? shortenRemovalTarget(name) : null;
+}
+
+/** More than one thing, or everything but one: the words do not say which of them this layer covers. */
+const SEVERAL_RE = /,|[&+/]|\b(?:and|or)\b/iu;
+const ALL_BUT_RE = /\b(?:all|both|every|everything|each|except|excluding|besides|others?|apart\s+from)\b/iu;
+/** Digits, contact signs, lettering or a proper name: personal details a name for an object never needs. */
+const PERSONAL_RE = /[\p{N}@#"“”‘’]|(?:^|\s)'|\p{Lu}/u;
+const plainWords = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+
+/**
+ * The single object a layer's own stated intent takes away, or null. `typed` is what the person wrote: an intent that
+ * repeats it is their text, not a description of this layer's target, and their text is never sent to an image service.
+ */
+export function removalTargetFromIntent(say: string, typed: readonly string[]): string | null {
+  const verbs = say.match(new RegExp(REMOVE_RE.source, 'giu'))?.length ?? 0;
+  const name = verbs === 1 && !ALL_BUT_RE.test(say) ? removalTargetFromWords(say) : null;
+  if (!name || SEVERAL_RE.test(name) || PERSONAL_RE.test(name)) return null;
+  return typed.some(text => plainWords(text).includes(plainWords(name))) ? null : name;
 }

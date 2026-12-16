@@ -1,4 +1,4 @@
-import { cleanRemovalTarget, removalTargetFromWords, shortenRemovalTarget } from './removalTargetWords';
+import { cleanRemovalTarget, shortenRemovalTarget } from './removalTargetWords';
 
 export const PAID_PATCH_PROMPT_LIMIT = 480;
 
@@ -402,7 +402,8 @@ function removalParts(detail: string): RemovalParts {
   }
   const named = REMOVAL_BRIEF_RE.exec(namedTargetHint(detail) ?? '');
   const surface = named ? named[1]! : surfaceHint(detail);
-  const words = named ? cleanRemovalTarget(named[2]!) : removalTargetFromWords(detail);
+  // Free text never gives a name: it can be a copy of what the person typed, or be about another object.
+  const words = named ? cleanRemovalTarget(named[2]!) : null;
   return { target: words && !OWN_WORK_RE.test(words) ? words : null, keep: [],
     surface: !surface || UNNAMED_SURFACE_RE.test(surface) ? null : surface };
 }

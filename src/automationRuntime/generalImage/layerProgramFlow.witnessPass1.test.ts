@@ -103,15 +103,44 @@ it('the witness call carries the grounded target and protected neighbours, not r
   expect(paidPatchPrompt(prompt, { kind: 'remove' })).toContain(NOUN);
 });
 
-it('the witness call takes the name from the request when the target was found by its strokes', async () => {
-  const picked = { ...plan, intent: [{ id: 'i-s1', layerId: 's1', say: 'Clean this up.' }],
-    queries: [{ id: 's1', query: { kind: 'mark-stroke' as const, near: { left: 3000, top: 3000, right: 7000, bottom: 4400 } } }, plan.queries[1]!] };
-  const { input, calls } = setup('flat', { goal: 'Erase the red caption, keep the bowl.',
-    groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
-    propose: async () => picked });
-  await runLayerProgramFlow(input);
-  expect(calls.paid).toHaveLength(1);
-  expect(promptOf(calls.paid[0])).toContain('where the red caption was');
+describe('what the person typed never reaches the image request', () => {
+  const marked = (say = 'Clean this up.') => ({ ...plan, intent: [{ id: 'i-s1', layerId: 's1', say }],
+    queries: [{ id: 's1', query: { kind: 'mark-stroke' as const, near: { left: 3000, top: 3000, right: 7000, bottom: 4400 } } }, plan.queries[1]!] });
+  /** The prompts sent for a layer over the cable, which no text find names; `label` is the part's label. */
+  async function sent(goal: string, options: { say?: string; label?: string; steerDirection?: string } = {}) {
+    const { input, calls } = setup('flat', { goal, steerDirection: options.steerDirection,
+      groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
+      propose: async () => marked(options.say) });
+    const parts = input.scene.parts.map(part => part.id === 's1' ? { ...part, label: options.label ?? part.label } : part);
+    await runLayerProgramFlow({ ...input, scene: { ...input.scene, parts } });
+    expect(calls.paid).toHaveLength(1);
+    return paidPatchPrompt(promptOf(calls.paid[0]), { kind: 'remove', width: 512, height: 512 });
+  }
+
+  it.each([
+    ['Remove the lamp. Remove the cable too.', undefined],
+    ['Previous request: Remove the cable.\nFollow-up: Also remove the lamp', 'Also remove the lamp'],
+    ['Remove the lamp and the cable', undefined],
+    ['Remove all objects except the watch', undefined],
+  ])('names the part, not the first thing typed: %s', async (goal, steerDirection) => {
+    const prompt = await sent(goal, { steerDirection });
+    expect(prompt).toContain('remove the cable, together with any shadow');
+    expect(prompt).not.toMatch(/lamp|objects except/u);
+  });
+
+  it.each([
+    ['only device labels', 'Clean this up.'],
+    ['an intent that copies the request', 'Remove the note for Ana Example 555-0134.'],
+    ['an intent that rephrases it', 'Erase Ana Example\u2019s note (555-0134) from the wall.'],
+  ])('sends no name or phone number with %s', async (_, say) => {
+    const prompt = await sent('Remove the note for Ana Example 555-0134.', { say, label: 'mark-stroke (s1)' });
+    expect(prompt).toContain('remove what is marked');
+    expect(prompt).not.toMatch(/Ana|Example|555|0134|note/iu);
+  });
+
+  it('uses the stated intent when it describes the one object itself', async () => {
+    expect(await sent('Tidy this photo.', { say: 'Remove the coiled grey hose.', label: 'mark-stroke (s1)' })).toContain('remove the coiled grey hose,');
+  });
 });
 
 it('a pass-1 draft the witness calls clean never escalates (clean-sham guard)', async () => {
@@ -171,11 +200,11 @@ describe('the witness brief names the target', () => {
   const labelled = (label: string) => ({ ...scene, parts: [{ id: 'x', kind: 'mark' as const, label, reliable: true, box }] });
   const where = (name: string) => `the surrounding surface continuing where the ${name} was`;
 
-  it('takes the name from the person, then the stated intent, then the part label', () => {
+  it('takes the name from the part label, then the stated intent', () => {
     const intended = { ...program, intent: [{ id: 'i', layerId: 'x', say: 'Remove the stacked red words.' }] } as LayerProgram;
-    expect(regionalRemovalBrief(intended, 'x', labelled('price tag'), ['', 'Erase the red caption, keep the door.'])).toBe(where('red caption'));
-    expect(regionalRemovalBrief(intended, 'x', labelled('price tag'), ['', 'Clean up this photo'])).toBe(where('stacked red words'));
-    expect(regionalRemovalBrief(program, 'x', labelled('price "tag". Remove it'), ['Remove this'])).toBe(where('price tag Remove it'));
+    expect(regionalRemovalBrief(intended, 'x', labelled('price tag'), ['Erase the red caption, keep the door.'])).toBe(where('price tag'));
+    expect(regionalRemovalBrief(intended, 'x', labelled('mark'), ['Clean up this photo'])).toBe(where('stacked red words'));
+    expect(regionalRemovalBrief(program, 'x', labelled('price "tag". Remove it'), [])).toBe(where('price tag Remove it'));
   });
 
   it('sends no stand-in noun when nobody named the target', () => {

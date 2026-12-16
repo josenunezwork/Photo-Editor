@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanRemovalTarget, REMOVAL_TARGET_MAX_CHARS, removalTargetFromWords, shortenRemovalTarget } from './removalTargetWords';
+import { cleanRemovalTarget, REMOVAL_TARGET_MAX_CHARS, removalTargetFromIntent, removalTargetFromWords, shortenRemovalTarget } from './removalTargetWords';
 
 describe('shortenRemovalTarget', () => {
   it.each([
@@ -50,4 +50,20 @@ describe('removalTargetFromWords', () => {
 
   it.each(['Remove it', 'Remove this thing.', 'Clean up the photo', 'Make it brighter', 'remove the object', 'Keep the cup', 'Do not remove the label', ''])(
     'has no name in "%s"', words => { expect(removalTargetFromWords(words)).toBeNull(); });
+});
+
+describe('removalTargetFromIntent', () => {
+  it('names one object the layer describes in its own words', () => {
+    expect(removalTargetFromIntent('Remove the coiled grey hose.', ['Tidy this photo.'])).toBe('coiled grey hose');
+  });
+
+  it.each([
+    'Remove the hose and the bucket.', 'Remove the hose, the bucket.', 'Remove the hose. Remove the bucket.', 'Remove all hoses.',
+    'Remove every object except the watch.', 'Remove everything apart from the watch.', 'Remove the note 555-0134.', 'Remove the note for Ana.',
+    "Remove the 'call me' note.", 'Remove a@b.example.', 'Remove this.', 'Keep the hose.',
+  ])('refuses "%s"', say => { expect(removalTargetFromIntent(say, [])).toBeNull(); });
+
+  it('refuses words the person typed, however the sentence around them changes', () => {
+    expect(removalTargetFromIntent('Erase the old ana note from the wall.', ['', 'remove the OLD  ana note, keep the wall'])).toBeNull();
+  });
 });
