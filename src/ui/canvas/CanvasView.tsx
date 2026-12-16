@@ -273,6 +273,7 @@ import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
+import { wholeLayerFilterCoverage } from './pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -8006,6 +8007,7 @@ export function CanvasView() {
         }
 
         const outcome = await workerHost.run({
+          coverage: wholeLayerFilterCoverage(method, params, layer, sourcePixels, currentDocument.selection),
           height: sourcePixels.height,
           identity,
           method,
