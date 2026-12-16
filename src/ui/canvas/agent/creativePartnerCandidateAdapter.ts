@@ -1039,8 +1039,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
         const subjectFrameContext = hasSubjectFrame ? ports.resolveSubjectFrameContext?.(draft.graph) ?? null : null;
         // A new layer from the area reads only the bottom photo layer, so a layered source (a kept transparent
-        // background) may lift from it; every other destructive edit still refuses S4.
-        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
+        // background) may lift from it. A crop or a straighten is the editor's own document geometry, which carries every
+        // layer and mask along or refuses (`geometryKeepPlan`). Every other destructive edit still refuses S4.
+        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
           || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
           || (hasSubjectFrame && (!subjectFrameContext || !photoFillsCanvas()))
           || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
@@ -1349,7 +1350,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (split.markRemoval && (!resolveMarkPatch(split.markRemoval) || draft.graph.operations.length !== 1)) return refused('unsupported');
       if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
-      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
+      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
         || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
         || (hasSubjectFrame && (!photoFillsCanvas() || !ports.resolveSubjectFrameContext?.(draft.graph)))
         || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
