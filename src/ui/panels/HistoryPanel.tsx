@@ -280,6 +280,26 @@ export interface HistoryRowAnnotationV1 {
 /** Pure and side-effect free: it must never mint an identity while rendering. */
 export type HistoryRowAnnotationSourceV1 = (command: Command) => HistoryRowAnnotationV1 | null;
 
+/**
+ * When this panel first saw each command. A command carries no clock of its own, so the hover tooltip
+ * says when the step showed up in this session. Keyed weakly: a trimmed command takes its stamp with it.
+ */
+const historyCommandSeenAt = new WeakMap<Command, number>();
+
+/** Idempotent: a command keeps the first stamp it was given. */
+export function stampHistoryCommands(entries: readonly { command: Command | null }[], now: number): void {
+  for (const entry of entries) {
+    if (entry.command && !historyCommandSeenAt.has(entry.command)) historyCommandSeenAt.set(entry.command, now);
+  }
+}
+
+/** The clock reading shown for a step, or null when the step was never stamped (the opening state). */
+export function historyStepTimeLabel(command: Command | null): string | null {
+  const at = command ? historyCommandSeenAt.get(command) : undefined;
+  if (at === undefined) return null;
+  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+}
+
 let historyRowAnnotationSource: HistoryRowAnnotationSourceV1 | null = null;
 let historyRowAnnotationVersion = 0;
 const historyRowAnnotationListeners = new Set<() => void>();
@@ -425,7 +445,11 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   // The panel re-renders on every document revision — including every coalesced
   // drag-preview frame — so the timeline walks below are memoized on the state
   // they actually read rather than rebuilt per render.
-  const entries = useMemo(() => (hasDocument ? historyTimelineEntries(history) : []), [
+  const entries = useMemo(() => {
+    const next = hasDocument ? historyTimelineEntries(history) : [];
+    stampHistoryCommands(next, Date.now());
+    return next;
+  }, [
     // Timeline content reads only document presence plus history; using the
     // boolean keeps same-document revision objects from reminting the array.
     hasDocument,
@@ -1526,6 +1550,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                 thumbnail={documentId !== null ? thumbnailCache.thumbnail(thumbnailKey) : null}
                 thumbnailKey={thumbnailKey}
                 thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
+                timeLabel={historyStepTimeLabel(entry.command)}
               />;
             })}
           </>
@@ -2168,6 +2193,8 @@ interface HistoryRowProps {
   thumbnail: { dataUrl: string } | null;
   thumbnailKey: string;
   thumbnailStatus: HistoryThumbnailStatus;
+  /** When the step first showed up in this session; null for the opening state. */
+  timeLabel: string | null;
 }
 
 function HistoryRowBase({
@@ -2186,6 +2213,7 @@ function HistoryRowBase({
   thumbnail,
   thumbnailKey,
   thumbnailStatus,
+  timeLabel,
 }: HistoryRowProps) {
   const Icon = iconComponentForHistoryIcon(historyIconForCommand(command));
   const phase = historyEntryPhase(index, currentIndex);
@@ -2207,18 +2235,24 @@ function HistoryRowBase({
   };
 
   return (
-    <Tooltip content={historyTimelineRowTooltip(index, (command && historyCommandTitle(command)) ?? label, actionLabel)} side="left">
+    <Tooltip
+      content={historyTimelineRowTooltip(index, (command && historyCommandTitle(command)) ?? label, actionLabel)
+        + (timeLabel ? ' · ' + timeLabel : '')}
+      side="left"
+    >
       <button
         aria-current={current ? 'step' : undefined}
         aria-label={actionLabel + ': ' + label + (annotation ? '. ' + annotation.accessibleSuffix : '')}
         aria-selected={current}
         className={clsx(
-          'focus-ring flex h-10 w-full items-center gap-2 border-b border-hairline px-2 text-left last:border-b-0',
-          'transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
-          current ? 'bg-accent-surface text-primary shadow-[inset_2px_0_0_var(--accent)]' : 'text-secondary',
-          phase === 'future' && 'opacity-65',
+          'focus-ring relative flex min-h-10 w-full items-center gap-2 px-2.5 text-left [@media(pointer:coarse)]:min-h-11',
+          'transition-[background-color,color,opacity] duration-150 ease-pro motion-reduce:transition-none hover:bg-control-fill-hover hover:text-primary',
+          current ? 'bg-accent-surface text-primary' : 'text-secondary',
+          // Undone steps recede; hover or focus brings one back to full strength so it stays readable.
+          phase === 'future' && 'opacity-55 hover:opacity-100 focus-visible:opacity-100',
         )}
         data-history-index={index}
+        data-history-phase={phase}
         data-history-key={thumbnailKey}
         onBlur={() => {
           keyboardPreviewRef.current = false;
@@ -2255,6 +2289,13 @@ function HistoryRowBase({
         tabIndex={focusable ? 0 : -1}
         type="button"
       >
+        {current ? (
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-1 left-0 w-[3px] rounded-r-full bg-accent"
+            data-history-current-bar=""
+          />
+        ) : null}
         {/* The step number belongs to the row it numbers. On the current row it stays `text-primary`
             so it always clears AA contrast on `bg-accent-surface` (and never uses muted prose on
             elevated/active surfaces). */}
@@ -2290,6 +2331,7 @@ export function historyRowPropsAreEqual(previous: HistoryRowProps, next: History
     && previous.thumbnail === next.thumbnail
     && previous.thumbnailKey === next.thumbnailKey
     && previous.thumbnailStatus === next.thumbnailStatus
+    && previous.timeLabel === next.timeLabel
     && previous.onJump === next.onJump
     && previous.onFocus === next.onFocus
     && previous.onKeyDown === next.onKeyDown
@@ -2306,7 +2348,7 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
       <img
         alt=""
         aria-hidden="true"
-        className="h-7 w-9 shrink-0 rounded border border-hairline bg-canvas object-cover"
+        className="h-7 w-9 shrink-0 rounded-md bg-canvas object-cover"
         src={thumbnail.dataUrl}
       />
     );
@@ -2315,7 +2357,7 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
   return (
     <span
       aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
-      className="flex h-7 w-9 shrink-0 items-center justify-center rounded border border-hairline bg-panel-raised text-[11px] text-secondary"
+      className="flex h-7 w-9 shrink-0 items-center justify-center rounded-md bg-panel-raised text-[11px] text-secondary"
       role="img"
     >
       {status === 'pending' ? '…' : '—'}

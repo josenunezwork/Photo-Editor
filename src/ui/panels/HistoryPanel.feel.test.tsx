@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { HistoryPanel, historyStepTimeLabel, stampHistoryCommands } from './HistoryPanel';
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  useEditorStore.getState().setDocument(null);
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function seed(): HTMLElement {
+  useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Feel'));
+  for (const name of ['Paint 0', 'Paint 1', 'Paint 2']) {
+    useEditorStore.getState().commitCompletedResourceCommand(name, () => undefined, () => undefined);
+  }
+  act(() => useEditorStore.getState().undo());
+  return render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>).container;
+}
+
+describe('History row feel', () => {
+  it('marks only the current step with an accent bar', () => {
+    const container = seed();
+    const bars = container.querySelectorAll('[data-history-current-bar]');
+    expect(bars).toHaveLength(1);
+    const row = bars[0]!.closest<HTMLElement>('[data-history-index]');
+    expect(row?.getAttribute('aria-current')).toBe('step');
+    expect(row?.dataset.historyPhase).toBe('current');
+  });
+
+  it('fades undone steps and restores them on hover or focus', () => {
+    const container = seed();
+    const future = container.querySelector<HTMLElement>('[data-history-phase="future"]');
+    expect(future).not.toBeNull();
+    expect(future!.className).toContain('opacity-55');
+    expect(future!.className).toContain('hover:opacity-100');
+    expect(future!.className).toContain('motion-reduce:transition-none');
+    const past = container.querySelector<HTMLElement>('[data-history-phase="past"]');
+    expect(past!.className).not.toContain('opacity-55');
+  });
+
+  it('stamps a command once and reads the same time back', () => {
+    const command = { label: 'x', do: () => undefined, undo: () => undefined };
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 15, 14, 5, 9));
+    stampHistoryCommands([{ command }, { command: null }], Date.now());
+    const first = historyStepTimeLabel(command);
+    expect(first).toMatch(/2:05:09/);
+    vi.setSystemTime(new Date(2026, 11, 15, 16, 0, 0));
+    stampHistoryCommands([{ command }], Date.now());
+    expect(historyStepTimeLabel(command)).toBe(first);
+    expect(historyStepTimeLabel(null)).toBeNull();
+  });
+
+  it('shows the step time in the row tooltip on hover', async () => {
+    const container = seed();
+    const row = [...container.querySelectorAll<HTMLElement>('[data-history-phase]')]
+      .find((node) => node.getAttribute('aria-label')?.includes('Paint 0'))!;
+    const expected = historyStepTimeLabel(useEditorStore.getState().history.undoStack[0]!)!;
+    expect(expected).toBeTruthy();
+    act(() => row.focus());
+    const hit = await screen.findByRole('tooltip');
+    expect(hit.textContent).toContain(expected);
+    expect(hit.textContent).toContain('Paint 0');
+  });
+});
