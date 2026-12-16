@@ -3,7 +3,8 @@
 // outOfBounds: ring-referenced Lab shift or residual exceeded the low-frequency exposure/white-balance envelope.
 // localShift: uniform boundary ring exceeded the global envelope, so a bounded per-channel linear-light offset matched it.
 // uniformBoundaryRefused: uniform boundary ring shifted too far or non-uniformly to blend without a visible rectangle.
-export const DRIFT_SKIP_CODE = Object.freeze({ applied: 0, noMask: 1, tooFewPixels: 2, noGain: 3, measuredOnly: 4, outOfBounds: 5, localShift: 6, uniformBoundaryRefused: 7 });
+// zoneWorse: the fit passed on the ring but moved zone pixels that already matched the photo (composePaidCarrierResult).
+export const DRIFT_SKIP_CODE = Object.freeze({ applied: 0, noMask: 1, tooFewPixels: 2, noGain: 3, measuredOnly: 4, outOfBounds: 5, localShift: 6, uniformBoundaryRefused: 7, zoneWorse: 8 });
 /** Low-frequency ring-referenced exposure/white-balance drift envelope admitted for automatic carrier correction. */
 export const GENERATIVE_DRIFT_RING_LIMITS = Object.freeze({ maxDeltaL: 4.0, maxDeltaChroma: 3.0, maxAfterDeltaE: 2.5 });
 /** Uniform-background fallback bounds: raw source ring p90 Lab spread, bounded local shift, and minimum edit area. */

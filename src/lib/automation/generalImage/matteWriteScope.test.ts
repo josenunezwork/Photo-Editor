@@ -3,6 +3,7 @@ import type {
   Layer,
   LayerProgram,
   MatteExpr,
+  MatteWriteScope,
   PartAtlas,
   PartAtlasPartMeta,
   PartRef,
@@ -11,7 +12,7 @@ import type {
 } from './layerProgramTypes';
 import { markCollarProtectedParts } from './markCollarRepair';
 import { projectWriteScope } from './matteExpr';
-import { excludeBevelPerson, admitsDonorBevelRim, admitBevelRim, projectBevelRimToNative, layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope, reliableEdgeProtectedMask } from './matteWriteScope';
+import { excludeBevelPerson, admitsDonorBevelRim, admitBevelRim, projectBevelRimToNative, layerWriteScope, paidMarkWriteScope, paidZoneWriteScope, protectedMarkWriteScope, reliableEdgeProtectedMask, withContainmentFence } from './matteWriteScope';
 
 interface SyntheticPart {
   readonly id: string;
@@ -505,4 +506,80 @@ it('admits only worker donor pre-frame exclusions', () => {
   expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', {}, true, context)).toBe(false);
   expect(admitsDonorBevelRim({ fill: 'match-ring' }, 'pre', null, true, context)).toBe(false);
   expect(admitsDonorBevelRim({ inpaint: 'lama' }, 'pre', null, true, context)).toBe(false);
+});
+
+describe('walls of a combined target', () => {
+  const size = { width: 64, height: 64 };
+  const full: PixelRect = { x: 0, y: 0, ...size };
+  const cable: PixelRect = { x: 8, y: 8, width: 8, height: 8 }, plug: PixelRect = { x: 40, y: 40, width: 8, height: 8 };
+  const shirt: PixelRect = { x: 36, y: 36, width: 16, height: 16 };
+  const boxScope = (rect: PixelRect): MatteWriteScope => (_grid, roi, output) => projectWriteScope(rectMask(64, 64, rect), size, output ?? size, roi);
+  /** A find with a `near` box: all hint. With `within`, that part is its wall. */
+  const found = (near: PixelRect, within?: PixelRect) => withContainmentFence(boxScope(near), within ? boxScope(within) : null);
+  const setup = (scopes: Record<string, MatteWriteScope>, extent?: 'paste-back' | 'request') => {
+    const atlas = { ...makeSyntheticAtlas(size, [{ id: 'cable', kind: 'custom', rect: cable }, { id: 'plug', kind: 'custom', rect: plug },
+      { id: 'mug', kind: 'custom', rect: { x: 18, y: 8, width: 8, height: 8 } }]),
+      getWriteScope: (ref: PartRef) => 'part' in ref ? scopes[ref.part] : undefined };
+    return (where: MatteExpr) => {
+      const layer = { ...makeProgram({ generative: { prompt: 'Remove it.', refs: [] } }).layer, where };
+      const allowed = paidZoneWriteScope(layer, atlas, [], extent)('working', full);
+      return (x: number, y: number) => pixelAt(allowed, full, x, y);
+    };
+  };
+  const where: MatteExpr = { union: [{ part: 'cable' }, { part: 'plug' }] };
+
+  it('search boxes of the parts are no wall, alone or nested', () => {
+    const at = setup({ cable: found(cable), plug: found(plug) });
+    for (const expr of [where, { union: [where, { part: 'cable' }] }, { intersect: [{ part: 'cable' }, { part: 'plug' }] }] as MatteExpr[]) {
+      const open = at(expr);
+      expect([open(12, 12), open(20, 12), open(30, 30), open(63, 0)], JSON.stringify(expr)).toEqual([255, 255, 255, 255]);
+    }
+  });
+
+  it('a part that must stay inside another keeps that wall, and only for itself', () => {
+    const at = setup({ cable: found(cable), plug: found(plug, shirt) })(where);
+    expect([at(44, 44), at(37, 50)], 'inside the wall, past the box').toEqual([255, 255]);
+    expect([at(34, 44), at(44, 54), at(60, 60)], 'past the wall, beside the walled part').toEqual([0, 0, 0]);
+    expect([at(2, 2), at(20, 14)], 'beside the free part').toEqual([255, 255]);
+  });
+
+  it('every wall of an intersection holds, and so does a part it names to stay out of', () => {
+    const both = setup({ cable: found(cable, { x: 0, y: 0, width: 32, height: 64 }), plug: found(plug, { x: 0, y: 0, width: 64, height: 20 }) })({ intersect: [{ part: 'cable' }, { part: 'plug' }] });
+    expect([both(20, 12), both(40, 12), both(20, 30)]).toEqual([255, 0, 0]);
+    const kept = setup({ cable: found(cable) })({ intersect: [{ part: 'cable' }, { not: { part: 'mug' } }] });
+    expect([kept(17, 12), kept(20, 12), kept(30, 12)]).toEqual([255, 0, 255]);
+  });
+
+  it('a part the target leaves out is a wall, with or without search boxes, unless another part covers it', () => {
+    const mug: MatteExpr = { part: 'mug' };
+    for (const scopes of [{ cable: found(cable), plug: found(plug) }, { cable: found(cable) }, {}] as Record<string, MatteWriteScope>[]) {
+      for (const expr of [{ minus: [where, mug] }, { union: [{ minus: [{ part: 'cable' }, mug] }, { part: 'plug' }] }, { intersect: [where, { not: mug }] },
+        { minus: [{ part: 'cable' }, mug] }] as MatteExpr[]) {
+        const at = setup(scopes)(expr);
+        expect([at(18, 8), at(25, 15), at(17, 12), at(26, 12), at(20, 18)], JSON.stringify([Object.keys(scopes), expr])).toEqual([0, 0, 255, 255, 255]);
+      }
+    }
+    expect(setup({ cable: found(cable) })({ union: [{ minus: [where, mug] }, mug] })(20, 12), 'another part takes it back').toBe(255);
+  });
+
+  it('a limit to another part holds beside a boxed part, though neither of its sides has a box', () => {
+    const limited: MatteExpr = { intersect: [{ part: 'plug' }, { part: 'mug' }] };
+    const at = setup({ cable: found(cable) })({ union: [{ part: 'cable' }, { intersect: [{ part: 'plug' }, { rect: { left: 6250, top: 6250, right: 7000, bottom: 7000 } }] }] });
+    expect([at(42, 42), at(46, 46), at(52, 52), at(20, 12)]).toEqual([255, 0, 0, 255]);
+    const parts = setup({ cable: found(cable) })({ union: [{ part: 'cable' }, { intersect: [{ part: 'plug' }, { part: 'plug' }] }] });
+    expect([parts(44, 44), parts(50, 44), parts(60, 60), parts(20, 12)]).toEqual([255, 0, 0, 255]);
+    expect(setup({})(limited)(60, 60), 'on its own it never had a bound').toBe(255);
+  });
+
+  it('the request keeps every search box, so what is sent does not grow with the paste-back', () => {
+    const boxes = { cable: found(cable), plug: found(plug) };
+    const at = setup(boxes, 'request')(where);
+    expect([at(12, 12), at(44, 44), at(20, 12), at(30, 30)]).toEqual([255, 255, 0, 0]);
+    expect(setup(boxes, 'request')({ part: 'cable' })(30, 30), 'a single part was already sent past its box').toBe(255);
+  });
+
+  it('an authored rectangle stays a wall for its own side of a combination', () => {
+    const at = setup({ cable: found(cable) })({ union: [{ part: 'cable' }, { rect: { left: 6250, top: 6250, right: 7500, bottom: 7500 } }] });
+    expect([at(44, 44), at(52, 44), at(20, 12)]).toEqual([255, 0, 255]);
+  });
 });
