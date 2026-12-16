@@ -5,6 +5,8 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 interface TooltipProps {
   children: ReactNode;
   content: ReactNode;
+  /** Optional keyboard shortcut, shown as a chip after the text (for example "Ctrl+Z"). */
+  shortcut?: string;
   side?: 'top' | 'right' | 'bottom' | 'left';
   /** Controlled state, for a caller that must veto an open (see Dialog's close button). */
   open?: boolean;
@@ -17,8 +19,11 @@ const ProviderPresent = createContext(false);
  * The app mounts one of these at its root (src/App.tsx). A Tooltip rendered with no provider above it (a test, a
  * lazily mounted surface) wraps itself in a local one rather than throwing, so no caller has to carry its own.
  */
+/** After one tooltip has shown, its neighbours open with no delay for this long (delay grouping). */
+export const TOOLTIP_GROUP_WINDOW_MS = 600;
+
 export function TooltipProvider(props: ComponentProps<typeof TooltipPrimitive.Provider>) {
-  return <ProviderPresent.Provider value><TooltipPrimitive.Provider {...props} /></ProviderPresent.Provider>;
+  return <ProviderPresent.Provider value><TooltipPrimitive.Provider skipDelayDuration={TOOLTIP_GROUP_WINDOW_MS} {...props} /></ProviderPresent.Provider>;
 }
 
 function hasExpandedMenu(trigger: HTMLElement | null): boolean {
@@ -29,7 +34,7 @@ export function Tooltip(props: TooltipProps) {
   return useContext(ProviderPresent) ? <TooltipRoot {...props} /> : <TooltipProvider><TooltipRoot {...props} /></TooltipProvider>;
 }
 
-function TooltipRoot({ children, content, onOpenChange, open, side = 'right' }: TooltipProps) {
+function TooltipRoot({ children, content, onOpenChange, open, shortcut, side = 'right' }: TooltipProps) {
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
   const [menuExpanded, setMenuExpanded] = useState(false);
@@ -69,7 +74,12 @@ function TooltipRoot({ children, content, onOpenChange, open, side = 'right' }: 
           // Radix gives content an inline pointer-events value inside a modal menu.
           style={{ pointerEvents: 'none' }}
         >
-          {content}
+          {shortcut ? (
+            <span className="flex items-center gap-2">
+              <span>{content}</span>
+              <kbd className="rounded border border-border px-1 font-sans text-[10px] leading-4 text-muted" data-tooltip-shortcut="true">{shortcut}</kbd>
+            </span>
+          ) : content}
           <TooltipPrimitive.Arrow className="fill-panel-raised" />
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>

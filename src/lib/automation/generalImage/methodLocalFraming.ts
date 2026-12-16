@@ -415,8 +415,70 @@ function axisPositionError(start: number, end: number, flushStart: boolean, flus
   return Math.max(flushStart ? Math.abs(start) : 0, flushEnd ? Math.abs(end) : 0);
 }
 
-/** Check the rendered gutters against the method's margins and flush edges without trusting its transform. */
-export function measureLocalMethodPlacement(bounds: Rect, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
+/** Least contrast (0..255) an outline pixel is counted with, so a white product on white still has visible ink. */
+export const VISIBLE_INK_FLOOR = 8;
+/** Most visible ink, as a share of the outline's area, that may sit alone beyond a gap without counting as product. */
+const STRAY_INK_SHARE = 0.0001;
+
+/** The framed outline in its source, as the runner's raster candidate carries it. */
+interface FramedOutline {
+  readonly source: Size & { readonly rgba: Uint8Array };
+  readonly mask: Uint8Array;
+  readonly transform: { readonly scale: number };
+}
+
+/**
+ * How far (source px) the outline reaches past the last visible part of the product on each side: the empty gap and the
+ * near-invisible pieces beyond it. Zero when the outermost piece is joined to the rest in projection, so thin straps and
+ * aerials are never trimmed.
+ */
+function strayOutlineReach({ source, mask }: FramedOutline) {
+  const { width, height, rgba } = source;
+  const backdrop = mask.length === width * height ? cutoutBorderStatistics({ width, height, data: rgba }) : null;
+  if (!backdrop) return null;
+  const columns = new Float64Array(width), rows = new Float64Array(height);
+  let area = 0;
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) {
+    if (mask[i]! < 31) continue;
+    const p = i * 4, cover = mask[i]! / 255;
+    const ink = cover * Math.max(VISIBLE_INK_FLOOR, Math.abs(rgba[p]! - backdrop.mean[0]!), Math.abs(rgba[p + 1]! - backdrop.mean[1]!),
+      Math.abs(rgba[p + 2]! - backdrop.mean[2]!)) / 255;
+    area += cover; columns[x] = columns[x]! + ink; rows[y] = rows[y]! + ink;
+  }
+  const limit = area * STRAY_INK_SHARE;
+  const reach = (line: Float64Array, from: number, step: 1 | -1): number => {
+    let at = from;
+    while (at >= 0 && at < line.length && !line[at]) at += step;
+    const start = at;
+    let trimmed = 0, ink = 0;
+    for (; at >= 0 && at < line.length; at += step) {
+      if (line[at]) { ink += line[at]!; if (ink > limit) return trimmed; continue; }
+      while (at + step >= 0 && at + step < line.length && !line[at + step]) at += step;
+      trimmed = Math.abs(at + step - start);
+    }
+    return 0;
+  };
+  return { left: reach(columns, 0, 1), right: reach(columns, width - 1, -1), top: reach(rows, 0, 1), bottom: reach(rows, height - 1, -1) };
+}
+
+/**
+ * Check the rendered gutters against the method's margins and flush edges without trusting its transform. Given the
+ * framed outline, the visible product is held to the same gutters: specks that widened the framing box also widened
+ * `bounds`, so the outline alone cannot show that the product landed off centre.
+ */
+export function measureLocalMethodPlacement(bounds: Rect, canvas: Size & Partial<FramedOutline>, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
+  const outline = measureOutlinePlacement(bounds, canvas, margin, clipped, options);
+  const { source, mask, transform } = canvas;
+  const stray = !clipped && source && mask && transform ? strayOutlineReach({ source, mask, transform }) : null;
+  if (!stray || !transform || !(stray.left || stray.right || stray.top || stray.bottom)) return outline;
+  const visible = measureOutlinePlacement({
+    x: bounds.x + stray.left * transform.scale, y: bounds.y + stray.top * transform.scale,
+    width: bounds.width - (stray.left + stray.right) * transform.scale, height: bounds.height - (stray.top + stray.bottom) * transform.scale,
+  }, canvas, margin, clipped, options);
+  return { positionError: Math.max(outline.positionError, visible.positionError), fillError: Math.max(outline.fillError, visible.fillError) };
+}
+
+function measureOutlinePlacement(bounds: Rect, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
   const width = bounds.width / canvas.width, height = bounds.height / canvas.height;
   if (!options?.baseline && !options?.reservedMark && options?.whenTooSmall !== 'keep-size') {
     if (!clipped) return {
