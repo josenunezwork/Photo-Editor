@@ -172,4 +172,18 @@ describe('HueRangeRing', () => {
     expect(still.view.container.querySelector('[data-motion]')!.getAttribute('data-motion')).toBe('still');
     expect(node('Reds').className).not.toContain('ease-pro');
   });
+
+  it('reports a picked node and follows a controlled selection', () => {
+    const picks: number[] = [];
+    const { view, ui } = harness(ZERO, { selected: 0, onSelect: index => picks.push(index) });
+    fireEvent.focus(node('Greens'));
+    expect(picks).toEqual([3]);
+    // Controlled: the ring does not move its own highlight until the parent says so.
+    expect(node('Greens').getAttribute('data-selected')).toBeNull();
+    expect(node('All colors').getAttribute('data-selected')).toBe('true');
+    view.rerender(<TooltipProvider><HueRangeRing {...(ui.props.children.props as HueRangeRingProps)} selected={5} /></TooltipProvider>);
+    expect(node('Blues').getAttribute('data-selected')).toBe('true');
+    expect(node('All colors').getAttribute('data-selected')).toBeNull();
+    expect(screen.getByRole('spinbutton', { name: 'Hue shift Blues value' })).toBeTruthy();
+  });
 });
