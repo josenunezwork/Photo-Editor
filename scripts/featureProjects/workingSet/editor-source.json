@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "52d274b690eaf5990b30d83b488b6f1a8f0cc774",
-  "editorRevision": "52d274b690eaf5990b30d83b488b6f1a8f0cc774",
+  "qualifiedBase": "56e01d044e5926a35ca4bf263ef0fb17c51c5095",
+  "editorRevision": "56e01d044e5926a35ca4bf263ef0fb17c51c5095",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "9638c69eb603ecf5f3dde5d91bd699d10e784118b3a7eae840c0da2b738d821e",
-      "bytes": 210560
+      "sha256": "950031bb80d871f4a9003dc4f299224da309fb084a6bc00b36a9d4aed09ed7cd",
+      "bytes": 210605
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -8661,8 +8661,8 @@
     },
     {
       "path": "src/lib/export/encoding.ts",
-      "sha256": "7e9169f6dea5f5f0ab3aeab3c39760029ef7cc4f55106ca56bed0928c247f3c1",
-      "bytes": 20070
+      "sha256": "974b2e57a79bfd7980bd396a1cd6ef5830a2d191441511f08bfc92b81c65bc50",
+      "bytes": 20382
     },
     {
       "path": "src/lib/export/exportCodecCopy.ts",
@@ -8686,8 +8686,8 @@
     },
     {
       "path": "src/lib/export/exportEncode.worker.ts",
-      "sha256": "d6d2d3b767d5dc91cf047f29b5bb2117362f46a212fb548ba6d4343b728b7403",
-      "bytes": 3120
+      "sha256": "044d2cfbf26b5a86b25d4b5f2489c0668f412c851c1644bae69a957e82781e52",
+      "bytes": 3362
     },
     {
       "path": "src/lib/export/exportEncodeOptions.ts",
@@ -8826,8 +8826,8 @@
     },
     {
       "path": "src/lib/export/resize.ts",
-      "sha256": "43f9f52c87429fbfa498fa4d3ffab812165f2c18a93e34588da1348c4411c9f9",
-      "bytes": 9482
+      "sha256": "6c8db96212b804f4b584a0b1e92b462613e5e8ab872c2f698e34ec4e2cb5021c",
+      "bytes": 10084
     },
     {
       "path": "src/lib/export/resolution.ts",
@@ -9871,8 +9871,8 @@
     },
     {
       "path": "src/lib/medianCut.ts",
-      "sha256": "aee355e53999b2f7a42917a0bed2785060e0b2349b7a16414e17fec1b72d2ec9",
-      "bytes": 5955
+      "sha256": "5e43e8194fe64839a1bc30ba3f1dd34423f7e21b5b080dd0576987f6debab1b0",
+      "bytes": 7054
     },
     {
       "path": "src/lib/multiLayerMerge.ts",
@@ -9931,13 +9931,13 @@
     },
     {
       "path": "src/lib/pixelOps/filtersWasm.ts",
-      "sha256": "b88d862f5e17c27fd9234d4c528419b91a628c7a45a409429bbd6419072615fc",
-      "bytes": 26639
+      "sha256": "16b7a2e3a57a4b2035e2ef78341da9399fff621df8740c2626b01e4b00740d7b",
+      "bytes": 32152
     },
     {
       "path": "src/lib/pixelOps/floydSteinberg.ts",
-      "sha256": "50f5792626ce2502309d88691b3554ac922c0249740d659e8bdecc5b61cea5db",
-      "bytes": 9011
+      "sha256": "ab350a8a4df96b2b57e36c03846c8b3f76e84a77143c9c11c32b02cd866cab33",
+      "bytes": 9017
     },
     {
       "path": "src/lib/pixelOps/focusStack.ts",
@@ -10001,8 +10001,8 @@
     },
     {
       "path": "src/lib/pixelOps/pixelSort.ts",
-      "sha256": "911eaf4a0d47c5dd71c495875392097e0563b84687f70ba77801c9a35c16e3ec",
-      "bytes": 3617
+      "sha256": "6eb734832600650eee9c2c61794e25339925395bd759f24c3f6a96d1ca8e76fc",
+      "bytes": 6612
     },
     {
       "path": "src/lib/pixelOps/retinex.ts",
