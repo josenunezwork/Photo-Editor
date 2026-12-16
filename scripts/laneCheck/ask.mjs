@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { buildApp, refuseHeldOut, serve } from './app.mjs';
 import { runSequence } from './askCheck.mjs';
+import { AskPage } from './askPage.mjs';
 import { KNOWN } from './askKnown.mjs';
 import { formatSequence, parseSequence, randomSequence, shrink, signature, verdict } from './askSequence.ts';
 
@@ -42,10 +43,11 @@ const has = (failures, wanted) => failures.some((failure) => signature(failure) 
 async function explain(browser, sequence, failures) {
   const onBase = await runOn(browser, base, sequence), explained = new Set();
   for (const failure of failures) {
-    const wanted = signature(failure), cut = { ...sequence, steps: sequence.steps.slice(0, failure.step) };
+    const wanted = signature(failure), cut = { ...sequence, steps: sequence.steps.slice(0, Math.max(1, failure.step)) };
     if (has(onBase, wanted)) { report({ kind: 'OLDER', failure, sequence: cut }); continue; }
     if (explained.has(wanted) || (settled.get(wanted) ?? 0) >= 2) continue;
     settled.set(wanted, 2);
+    say(`only the branch fails: ${failure.rule} (${failure.about}); shortening "${formatSequence(cut)}"`);
     const inTime = () => Date.now() < deadline;
     const onBranch = async (candidate) => inTime() && has(await runOn(browser, head, candidate), wanted);
     const onlyBranch = async (candidate) => await onBranch(candidate) && !has(await runOn(browser, base, candidate), wanted);
@@ -105,6 +107,16 @@ try {
     for (const failure of results[0]) console.log(`${worse.includes(failure) ? 'WORSE' : 'OLDER'}  ${failure.rule} (${failure.about}): ${failure.detail}`);
     console.log(`${results[0].length === 0 ? 'The branch did this without a fault.' : `Pictures: ${relative(root, out)}/`} Time ${clock()}.`);
   } else {
+    // A build that cannot open a photo fails every sequence the same slow way, so it is asked once first.
+    const browser = await chromium.launch(headlessLaunchOptions());
+    for (const [name, server] of [['base', base], ['branch', head]]) {
+      try { await (await AskPage.open(browser, server.url, { photoName: 'plain' })).close(); } catch (error) {
+        console.log(`\n${name === 'branch' ? 'WORSE' : 'STOPPED'}  the ${name} ${(name === 'branch' ? headBuild : baseBuild).name} is broken: ${error.message}\nNothing else was checked. Time ${clock()}.`);
+        await browser.close(); head.stop(); base.stop();
+        process.exit(name === 'branch' ? 1 : 2);
+      }
+    }
+    await browser.close();
     await Promise.all(Array.from({ length: workers }, worker));
     worse = findings.filter((finding) => finding.kind === 'WORSE');
     const older = findings.filter((finding) => finding.kind === 'OLDER');
@@ -116,6 +128,7 @@ try {
       if (kind === 'WORSE' && baseSaid.length > 0) console.log(`   The base also fails here, in another way: ${baseSaid[0].rule} (${baseSaid[0].about})`);
     }
     const tally = (kind) => findings.filter((finding) => finding.kind === kind).length;
+    if (older.length > 0) console.log('\nTo watch one of these: --replay "<sequence>"');
     console.log(`\n${count.known} known and ${count.run} random sequences (seed ${seed}), ${count.base} runs on the base. WORSE ${tally('WORSE')}, OLDER ${tally('OLDER')}, UNSTEADY ${tally('UNSTEADY')}. Time ${clock()}.`);
   }
 } finally {

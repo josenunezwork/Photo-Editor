@@ -90,18 +90,28 @@ export class AskPage {
     const self = new AskPage();
     self.browser = browser; self.url = url;
     self.context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', acceptDownloads: true });
-    await self.context.addInitScript(installReaders, BAR);
-    // Nothing leaves this machine: no model, no provider, no other port.
-    await self.context.route('**/*', (route) => (route.request().url().startsWith(url) || /^(blob|data):/u.test(route.request().url()) ? route.continue() : route.abort()));
-    const page = self.page = await self.context.newPage();
-    page.setDefaultTimeout(SETTLE_LIMIT_MS);
-    page.on('pageerror', (error) => self.errors.push(String(error.message).split('\n')[0].slice(0, 200)));
-    page.on('dialog', (dialog) => void dialog.accept().catch(() => undefined));
-    await page.goto(url);
-    await page.locator('input[type="file"]').first().setInputFiles(file ? refuseHeldOut(file) : { name: 'photo.png', mimeType: 'image/png', buffer: photo(photoName) });
-    await self.ready();
-    if (photoName === 'masked') await self.addMask();
+    try {
+      await self.start({ photoName, file });
+    } catch (error) {
+      const why = self.errors[0] ?? String(error.message).split('\n')[0];
+      await self.close();
+      throw new Error(`the app did not open the photo: ${why}`);
+    }
     return self;
+  }
+
+  async start({ photoName, file }) {
+    await this.context.addInitScript(installReaders, BAR);
+    // Nothing leaves this machine: no model, no provider, no other port.
+    await this.context.route('**/*', (route) => (route.request().url().startsWith(this.url) || /^(blob|data):/u.test(route.request().url()) ? route.continue() : route.abort()));
+    const page = this.page = await this.context.newPage();
+    page.setDefaultTimeout(SETTLE_LIMIT_MS);
+    page.on('pageerror', (error) => this.errors.push(String(error.message).split('\n')[0].slice(0, 200)));
+    page.on('dialog', (dialog) => void dialog.accept().catch(() => undefined));
+    await page.goto(this.url);
+    await page.locator('input[type="file"]').first().setInputFiles(file ? refuseHeldOut(file) : { name: 'photo.png', mimeType: 'image/png', buffer: photo(photoName) });
+    await this.ready();
+    if (photoName === 'masked') await this.addMask();
   }
 
   async ready() {
