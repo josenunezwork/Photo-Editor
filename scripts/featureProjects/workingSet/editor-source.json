@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "811a65f6f5992e5d5b8cad2534998c867388720c",
-  "editorRevision": "811a65f6f5992e5d5b8cad2534998c867388720c",
+  "qualifiedBase": "06f839a11d031cc55a72c418efc498e2c5c60717",
+  "editorRevision": "06f839a11d031cc55a72c418efc498e2c5c60717",
   "files": [
     {
       "path": "index.html",
@@ -9705,9 +9705,14 @@
       "bytes": 3926
     },
     {
+      "path": "src/lib/library/storagePersistence.ts",
+      "sha256": "fe5c99a6d413d777ede6ec9aa49c8aae35a5e5fe2ab1a23bb64734557a149d93",
+      "bytes": 3664
+    },
+    {
       "path": "src/lib/library/storageUsage.ts",
-      "sha256": "b74bc9b8e32c76544f139afc0f73f332b74537079df0b63b5f53afb0795fcc1c",
-      "bytes": 7678
+      "sha256": "b32fa54d6bb59a286021b3907b4d2d424513c8a8151fb5443fa49b9119fd198d",
+      "bytes": 6475
     },
     {
       "path": "src/lib/library/syncArchive.ts",
@@ -11421,8 +11426,8 @@
     },
     {
       "path": "src/state/libraryStore.ts",
-      "sha256": "0aed95d3aa0d0b225659899c859072ad25facb6d225bc4eb8d7fa13d3d759495",
-      "bytes": 74961
+      "sha256": "898f4af773cd473f06da44d36f396412276a315a6d65cbe5968fdecbc6428774",
+      "bytes": 75347
     },
     {
       "path": "src/state/projectChangeOrder.ts",
@@ -16131,8 +16136,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "78d3559a566ab2f5bf8e8fec5bcbd8e7e97d59c34ddfa869f092aac488c56f26",
-      "bytes": 90747
+      "sha256": "2e250a66490b1adb7d8de8eb32e923aca66b5a2d316b1420c866509700e60513",
+      "bytes": 90919
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -19071,8 +19076,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts",
-      "sha256": "f8dcc253f6c7ebfd7513decb75a431d344a9bdfa2666e658c474d3ddc00bf2c8",
-      "bytes": 24575
+      "sha256": "5527c4e4991b37453ccbbec1d22da51d3f6a1b416fb0fd88e0ccefd025d2e8b9",
+      "bytes": 24690
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepMyEditCopy.ts",
@@ -19736,8 +19741,8 @@
     },
     {
       "path": "src/ui/projects/saveProjectEdit.ts",
-      "sha256": "eff8791ce4928be73776263b4f25019a50ca0bad4110fc20e41257f027063fa5",
-      "bytes": 8504
+      "sha256": "8ede86e5b11eac076c42cbc43cac8d75a83d0b525b4240f2784d312eeafbe12e",
+      "bytes": 8615
     },
     {
       "path": "src/ui/projects/scheduleRunCopy.ts",

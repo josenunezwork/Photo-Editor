@@ -73,7 +73,8 @@ function installReaders(barSelector) {
     return most;
   };
   lane.compare = (a, b) => {
-    let [x, y] = [shots[a], shots[b]];
+    let x = shots[a];
+    const y = shots[b];
     // The draft of a turned photo fills the frame; the kept one is smaller, with the same shape. They are compared at the kept size.
     // With a crop as well, the draft does not say where the kept frame lies.
     if (x.whole && x.w > y.w && Math.abs(x.w / x.h - y.w / y.h) < 0.01) {
