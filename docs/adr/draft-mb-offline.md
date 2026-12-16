@@ -73,10 +73,15 @@ for files a deploy changed; under data saver or a 2G connection it is not fetche
 
 Everything in install and background works offline from the first use, once the background download has finished.
 For the online-once features the existing first-use download copy applies (Point: "Preparing Point (once)"; HEIC
-"needs an internet connection the first time" now applies only before the background download has run).
+"needs an internet connection the first time" now applies only before the background download has run). Select
+Subject and the other subject cutouts do not: offline, before their model is stored, they wait on "Selecting subject…"
+until cancelled, because the LiteRT worker bootstrap (createLiteRtWorker.ts) drops a failed module import instead of
+reporting it, so the request never settles.
 
 ## Not decided here
 
 - One notice, shown when the browser goes offline, naming the online-once features not yet stored. Today each feature
-  says it in its own words when it fails.
+  says it in its own words when it fails, except the subject cutouts above.
+- The subject cutouts refusing offline: the bootstrap reports a failed import to the page, the client rejects, and
+  Select Subject says it needs a connection once.
 - A size cap per background file. Today the bundle check's first-use closure ceiling (1,500 kB) bounds it.
