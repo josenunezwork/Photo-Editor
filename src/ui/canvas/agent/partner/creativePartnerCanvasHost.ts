@@ -2036,10 +2036,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (isAdmittedSubjectSource()) {
           const source = native!.getSource();
           const plain = creativePartnerDocumentWithoutSelectionV1(bound!.document);
+          // A crop leaves one photo layer larger than the canvas. The product is found on the canvas, so that is still a single photo.
+          const sourceTier = source.sourceTier === 'S4' && plain.layers.length === 1 ? 'S2' as const : source.sourceTier;
           const versionKey = typeof bound!.renderer.getSourceRevision === 'function' && typeof bound!.renderer.resources?.getMaskGeneration === 'function'
             ? askStarterPhotoContentKey(plain, bound!.renderer)
             : `${plain.revision}#${askStarterModelKey(plain)}`;
-          return { identity: bound!.document, width: source.width, height: source.height, revision: source.revision, sourceTier: source.sourceTier, versionKey, cacheScope: bound!.renderer };
+          return { identity: bound!.document, width: source.width, height: source.height, revision: source.revision, sourceTier, versionKey, cacheScope: bound!.renderer };
         }
         if (disposed || recovering || publishing) return null;
         const live = read();

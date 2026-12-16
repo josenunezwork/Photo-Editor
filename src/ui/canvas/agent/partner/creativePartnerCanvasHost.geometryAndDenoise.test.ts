@@ -22,6 +22,12 @@ import {
 const subjectCutout = vi.hoisted(() => ({ compute: vi.fn() }));
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({ computeSubjectCutout: subjectCutout.compute }));
 
+const maskDigest = vi.hoisted(() => ({ failing: false }));
+vi.mock(import('@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan'), async original => {
+  const real = await original();
+  return { ...real, reviewedSelectionAlpha8DigestAsyncV1: async (...args) => maskDigest.failing ? null : real.reviewedSelectionAlpha8DigestAsyncV1(...args) };
+});
+
 const sessions: CreativePartnerCanvasSessionWithProgressiveV1[] = [];
 
 afterEach(() => {
@@ -116,10 +122,17 @@ function createRealSessionHarness(options: {
   let live: DisplayedTransientFrameV1 | null = null;
   let shownPreviewDocument: Document | null = null;
   const captures = new Set<object>();
-  /** `redraws`: how many of the next photo reads a redraw ends. `intact`: the stored pixels are still the ones first read. */
-  const reading = { redraws: 0, opened: 0, intact: true, onRedraw: () => {} };
+  /** `onKeepRead` runs once, when Keep next reads the photo. `redraws`: how many of the next photo reads a redraw ends. `intact`: the stored pixels are still the ones first read. */
+  const reading = { redraws: 0, opened: 0, intact: true, onRedraw: () => {}, onKeepRead: null as (() => void) | null };
+  const keepReads = () => { const changed = reading.onKeepRead; reading.onKeepRead = null; changed?.(); };
 
   const currentBase = () => layerStore.get('base')!;
+  /** The bottom layer as the canvas shows it: a crop leaves that layer larger than the canvas, and offset. */
+  const onCanvas = (doc: Document) => {
+    const layer = doc.layers[0], base = layerStore.get(layer?.id ?? 'base') ?? currentBase();
+    return base.width === doc.width && base.height === doc.height ? base : { width: doc.width, height: doc.height,
+      data: cropTopLeftRgba8(base.data, base.width, base.height, Math.max(0, -(layer?.offset.x ?? 0)), Math.max(0, -(layer?.offset.y ?? 0)), doc.width, doc.height) };
+  };
   const uploadPixels = (id: string, w: number, h: number, data: Uint8Array) => {
     layerStore.set(id, { width: w, height: h, data: new Uint8Array(data) });
   };
@@ -138,12 +151,13 @@ function createRealSessionHarness(options: {
     isContextLost: () => false,
     invalidate: vi.fn(),
     captureCompositeSample: (doc: Document, maxEdge: number) => {
-      const base = layerStore.get(doc.layers[0]?.id ?? 'base') ?? currentBase();
+      const base = onCanvas(doc);
       return downsampleRgba8(base.data, base.width, base.height, maxEdge);
     },
     readLayerPixelsSrgb: (layer: { id: string }) => {
       const entry = layerStore.get(layer.id);
       if (!entry) return null;
+      keepReads();
       return { width: entry.width, height: entry.height, data: new Uint8Array(entry.data) };
     },
     uploadPixelsToLayer: vi.fn(uploadPixels),
@@ -157,10 +171,8 @@ function createRealSessionHarness(options: {
       maskStore.delete(layerId);
     }),
     openCreativeNativeCapture: async (doc: Document) => {
-      reading.opened++;
-      const base = layerStore.get(doc.layers[0]?.id ?? 'base') ?? currentBase();
-      const raster = base.width !== doc.width || base.height !== doc.height
-        ? { width: doc.width, height: doc.height, data: cropTopLeftRgba8(base.data, base.width, base.height, 0, 0, doc.width, doc.height) } : base;
+      reading.opened++; keepReads();
+      const raster = onCanvas(doc);
       const glBytes = flipTopLeftToGlLowerLeft(raster.data, raster.width, raster.height);
       const ticket = {
         token: Object.freeze({}),
@@ -250,6 +262,8 @@ function createRealSessionHarness(options: {
     const state = useEditorStore.getState();
     const before = state.document;
     if (!before || operation.kind !== 'crop') return;
+    keepReads(); await Promise.resolve();
+    if (useEditorStore.getState().document !== before) return;
     const plan = planDocumentGeometry(before, operation);
     if (plan.kind !== 'planned') return;
     const rawAfter = materializeDocumentGeometryPlan(plan, before);
@@ -268,12 +282,22 @@ function createRealSessionHarness(options: {
     const prevSnapshot = { width: prevBase.width, height: prevBase.height, data: new Uint8Array(prevBase.data) };
     const nextSnapshot = { width: after.width, height: after.height, data: nextPixels };
     layerStore.set('base', nextSnapshot);
+    // As on the graphics card, a crop puts every mask in a new texture.
+    const masksBefore = before.layers.filter(layer => layer.hasMask).map(layer => [layer.id, maskStore.get(layer.id)!] as const);
+    const uncropMasks = () => { for (const [id, mask] of masksBefore) maskStore.set(id, { ...mask }); };
+    const cropMasks = () => { for (const [id, mask] of masksBefore) {
+      const size = rawAfter.layers.find(layer => layer.id === id)!.sourceSize;
+      const bottom = mask.height - operation.y - size.h;
+      maskStore.set(id, { width: size.w, height: size.h, storageMutationGeneration: 1, data: Float32Array.from({ length: size.w * size.h },
+        (_, i) => mask.data[(bottom + Math.floor(i / size.w)) * mask.width + operation.x + i % size.w]!) });
+    } };
+    cropMasks();
     const witness = state.commitCompletedDocumentResourceCommand(
       historyLabel ?? (operation.angle ? 'Straighten' : 'Crop Image'),
       before,
       after,
-      () => { layerStore.set('base', nextSnapshot); },
-      () => { layerStore.set('base', prevSnapshot); },
+      () => { layerStore.set('base', nextSnapshot); cropMasks(); },
+      () => { layerStore.set('base', prevSnapshot); uncropMasks(); },
     );
     return witness ?? undefined;
   });
@@ -366,6 +390,16 @@ function createRealSessionHarness(options: {
     denoiseCalls,
     shownPreview: () => shownPreviewDocument,
   };
+}
+
+function productPhoto(width = 100, height = 80) {
+  const pixels = new Uint8Array(width * height * 4), alpha = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const inside = x >= 10 && x < 46 && y >= 15 && y < 60;
+    pixels.set(inside ? [60, 65, 75, 255] : [255, 255, 255, 255], (y * width + x) * 4);
+    if (inside) alpha[y * width + x] = 255;
+  }
+  return { width, height, pixels, alpha };
 }
 
 function createTiltedHorizonPixels(width: number, height: number, tiltDegrees: number): Uint8Array {
@@ -1278,20 +1312,23 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
   });
 
-  it.each(['crop to square', 'crop to square and brighten it', 'crop to square and make it cinematic', 'reduce noise'])('undoes and redoes "brighten it" and then "%s", both kept', async second => {
+  it.each([
+    ['brighten it', 'crop to square'], ['brighten it', 'crop to square and brighten it'], ['brighten it', 'crop to square and make it cinematic'],
+    ['brighten it', 'reduce noise'], ['reduce noise', 'make it warmer'],
+  ])('undoes and redoes "%s" and then "%s", both kept', async (first, second) => {
     const pixels = new Uint8Array(400 * 300 * 4);
     for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
       pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [244, 244, 244, 255], (y * 400 + x) * 4);
     }
     const ask = await conversing(pixels);
     const before = useEditorStore.getState().document!;
-    for (const request of ['brighten it', second]) {
+    for (const request of [first, second]) {
       await ask.say(request);
       expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     }
     const after = useEditorStore.getState().document!;
     const kinds = after.layers.flatMap(layer => layer.effects).map(effect => effect.type);
-    expect(kinds).toContain('brightness-contrast');
+    expect(kinds.length).toBeGreaterThan(0);
     expect(kinds).toHaveLength(new Set(kinds).size);
     for (let round = 0; round < 2; round++) {
       useEditorStore.getState().undo(); useEditorStore.getState().undo();
@@ -1299,6 +1336,94 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       useEditorStore.getState().redo(); useEditorStore.getState().redo();
       expect(useEditorStore.getState().document!.layers).toEqual(after.layers);
     }
+  });
+
+  it.each(([
+    ['reduce noise'], ['brighten it', 'reduce noise'], ['add a soft floor shadow'], ['cinematic', 'add a soft floor shadow'],
+    ['centre the product with an even margin'], ['extend to square'], ['crop to square'], ['brighten it', 'crop to square'], ['warmer'],
+  ] as string[][]).flatMap(requests => (['opacity', 'stored pixels'] as const)
+    // A crop alone carries whatever pixels are stored into its result, so there is nothing to lose.
+    .filter(change => change === 'opacity' || requests[0] !== 'crop to square').map(change => ({ requests, change }))))(
+    'refuses to keep $requests when the $change changed meanwhile, and leaves that change alone', async ({ requests, change }) => {
+      const { width, height, pixels, alpha } = productPhoto();
+      subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+      const h = createRealSessionHarness({ width, height, pixels });
+      expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+      const view = () => h.session.client.getView();
+      for (const text of requests) {
+        expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext! }).code).toBe('accepted');
+        await vi.waitFor(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
+      }
+      const before = useEditorStore.getState(), stored = h.layerStore.get('base')!.data.slice();
+      let changed = false;
+      h.reading.onKeepRead = () => {
+        changed = true;
+        if (change === 'opacity') useEditorStore.getState().setLayerOpacity('base', 0.5);
+        else h.reading.intact = false;
+      };
+      expect(await h.session.keep(view().publicationReview!)).toMatchObject({ code: 'refused' });
+      expect(changed).toBe(true);
+      const live = useEditorStore.getState();
+      expect(live.document!.layers).toHaveLength(1);
+      expect(live.document!.layers[0]!.opacity).toBe(change === 'opacity' ? 0.5 : 1);
+      expect(live.history.undoStack).toHaveLength(before.history.undoStack.length + (change === 'opacity' ? 1 : 0));
+      expect(live.document!.layers[0]!.effects).toEqual([]);
+      expect(h.layerStore.get('base')!.data).toEqual(stored);
+      expect(h.maskStore.size).toBe(0);
+      expect([...h.layerStore.keys()]).toEqual(['base']);
+    });
+
+  it('accepts the next request after a crop rebuilt the mask of a look kept earlier', async () => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    const keep = async (...requests: string[]) => {
+      for (const text of requests) await ask.say(text);
+      expect(ask.view().refusal).toBeNull();
+      expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    };
+    await keep('brighten it', 'reduce noise');
+    expect(ask.h.maskStore.size).toBe(1);
+    await keep('crop to square and make it cinematic');
+    await keep('warmer');
+  });
+
+  it('refuses to keep over a mask that changed after an earlier Keep made it', async () => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    for (const text of ['brighten it', 'reduce noise']) await ask.say(text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    await ask.say('warmer');
+    const document = useEditorStore.getState().document;
+    [...ask.h.maskStore.values()][0]!.storageMutationGeneration++;
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'refused' });
+    expect(useEditorStore.getState().document).toBe(document);
+  });
+
+  it.each(['add a soft floor shadow', 'centre the product with an even margin'])('refuses "%s" while the photo layer is larger than the canvas, as a kept crop leaves it', async text => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [60, 65, 75, 255] : [255, 255, 255, 255], (y * 400 + x) * 4);
+    }
+    subjectCutout.compute.mockImplementation(async (image: { width: number; height: number; rgba: Uint8Array }) => ({
+      alpha: Uint8Array.from({ length: image.width * image.height }, (_, i) => image.rgba[i * 4]! < 128 ? 255 : 0), method: 'plain-background' }));
+    const ask = await conversing(pixels);
+    await ask.say('crop to square');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const document = useEditorStore.getState().document!;
+    expect(document).toMatchObject({ width: 300, height: 300, layers: [{ size: { w: 400, h: 300 } }] });
+    expect(ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
+    expect([ask.h.shownPreview(), useEditorStore.getState().document]).toEqual([null, document]);
+  });
+
+  it('offers Keep again when it was refused with the draft still on the photo', async () => {
+    const { pixels } = productPhoto(400, 300);
+    const ask = await conversing(pixels);
+    await ask.say('brighten it');
+    maskDigest.failing = true;
+    try { expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'refused', reason: 'stale-region' }); }
+    finally { maskDigest.failing = false; }
+    expect(ask.h.shownPreview()).not.toBeNull();
+    await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: true }));
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
   });
 
   it.each(['add a soft floor shadow', 'centre the product with an even margin'])('keeps a whole-photo look with "%s"', async framing => {

@@ -462,6 +462,12 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     && (c.lease === null || c.resourceWitnesses.every(witness => renderer.layerResourceWitnessMatches(witness)))
     && c.masks.every(m => masks.get(m.region.acceptanceId) === m);
   const absent = (c: Candidate) => c.compiled.resourcePlan.every(r => renderer.layerResourceAbsent(r.targetLayerId));
+  /** A shadow or a re-framing rewrites the photo layer pixel for pixel; after a crop that layer is larger than the canvas and offset. */
+  const photoFillsCanvas = () => {
+    const { width, height, layers: [photo] } = sourceDocument;
+    return !!photo && photo.offset.x === 0 && photo.offset.y === 0
+      && [photo.size, photo.sourceSize].every(size => size.w === width && size.h === height);
+  };
   function localMaskedCrop(split: SplitCreativeAssignmentGraphV1) {
     if (!split.crop || split.straighten || split.denoise || split.frameSubject || split.floorShadow
       || !split.mappedGraph.regions.length
@@ -1023,7 +1029,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         // background) may lift from it; every other destructive edit still refuses S4.
         if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
           || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
-          || (hasSubjectFrame && !subjectFrameContext)
+          || (hasSubjectFrame && (!subjectFrameContext || !photoFillsCanvas()))
           || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
           || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
           return refused('unsupported');
@@ -1332,7 +1338,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
       if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
         || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
-        || (hasSubjectFrame && !ports.resolveSubjectFrameContext?.(draft.graph))
+        || (hasSubjectFrame && (!photoFillsCanvas() || !ports.resolveSubjectFrameContext?.(draft.graph)))
         || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
         || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
         return refused('unsupported');
