@@ -67,7 +67,6 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
   const span = max - min;
   const origin = min < 0 && max > 0 ? 0 : min;
   const originFraction = span > 0 ? (origin - min) / span : 0;
-  const safeSpan = span > 0 ? span : 1;
   const formatted = formatNumber(value, step) + suffix;
   const positive = origin < max ? clampFinite((value - origin) / (max - origin), 0, 1) : 0;
   const negative = origin > min ? clampFinite((origin - value) / (origin - min), 0, 1) : 0;
