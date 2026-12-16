@@ -1,8 +1,11 @@
 import { expect, it } from 'vitest';
-import type { Layer, Raster, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, Raster, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { withContainmentFence } from '@/lib/automation/generalImage/matteWriteScope';
+import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
+import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
+import type { GenerativeSourceRequest } from '@/lib/automation/generalImage/sources/types';
 import { runLayerProgramFlow, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
 import { createFixture, rect, size } from './layerProgramFlow.unionPaid.fixture';
 
@@ -101,5 +104,63 @@ it('pixels outside the zone, and a pixel the person did not permit, keep the sou
     const x = i % size.width, y = Math.floor(i / size.width);
     if (inZone(paid[0]!, x, y)) continue;
     expect(pixel(raster, x, y), `(${x},${y}) outside the zone`).toEqual(pixel(source, x, y));
+  }
+});
+
+// A combined target (a cable and its plug) whose parts were each found inside a search box. Main read the whole
+// combination as one wall, so the paid zone was cut at both boxes (ADR 0228).
+function combined(reply: (request: GenerativeSourceRequest) => RgbCrop) {
+  const base = setup();
+  const boxes: Record<string, readonly [number, number, number, number]> = { s1: [28, 26, 68, 42], s2: [28, 40, 68, 54] };
+  const label = rect(44, 80, 10, 12);
+  const mask = Uint8Array.from(rect(32, 30, 32, 10), (value, i) => value || rect(32, 42, 32, 10)[i]!);
+  for (let i = 0; i < mask.length; i++) if (mask[i]) base.source.data.set([18, 28, 28, 255], i * 4);
+  const where = { union: [{ part: 's1' }, { part: 's2' }] };
+  const masks: Record<string, Uint8Array> = { s1: rect(32, 30, 32, 10), s2: rect(32, 42, 32, 10), label };
+  const read = (ref: Parameters<NonNullable<typeof base.input.atlas.getMask>>[0]) => 'part' in ref ? masks[ref.part] : undefined;
+  const input: LayerProgramFlowInput = { ...base.input, sceneModel: undefined,
+    atlas: { ...base.input.atlas, listParts: () => Object.keys(masks), listEdgeProtectedParts: () => ['label'],
+      getMask: (ref, _grid, roi) => { const m = read(ref); return m ? roi ? projectWriteScope(m, size, size, roi) : m : null; },
+      getWriteScope: ref => {
+        const box = 'part' in ref ? boxes[ref.part] : undefined;
+        return box && withContainmentFence((_grid, roi) => Uint8Array.from({ length: roi.width * roi.height }, (_, i) => {
+          const x = roi.x + i % roi.width, y = roi.y + Math.floor(i / roi.width);
+          return x >= box[0] && x < box[2] && y >= box[1] && y < box[3] ? 255 : 0;
+        }), null);
+      } },
+    propose: async context => context.mode === 'plan' ? { ...plan, pre: [{ ...removal, where }], queries: [...plan.queries, { ...plan.queries[0]!, id: 's2' }] }
+      : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' },
+    runSource: (operation, crop, alpha, ring) => {
+      if ('generative' in operation) {
+        base.paid.push(operation);
+        return runSourceWithContext(operation, crop, alpha, ring, { runGenerative: async request => reply(request) });
+      }
+      const data = crop.data.slice();
+      for (let i = 0; i < alpha.length; i++) {
+        if (mask[(Math.floor(i / crop.width) + crop.roi.y) * size.width + i % crop.width + crop.roi.x]) data.set([92, 70, 50, 255], i * 4);
+      }
+      return { ...crop, data };
+    } };
+  return { input, paid: base.paid, source: base.source, label };
+}
+const clean = (at: number) => { const t = 120 + (at * 7) % 31; return [t + RELIT, t + 3 + RELIT, t - 5 + RELIT, 255]; };
+/** A worker that answers inside the mask it was sent. */
+const worker = (seen: GenerativeSourceRequest[]) => (request: GenerativeSourceRequest): RgbCrop => {
+  seen.push(request);
+  const { rgbCrop: crop, alpha } = request, data = crop.data.slice();
+  for (let i = 0; i < alpha.length; i++) {
+    const at = (Math.floor(i / crop.width) + crop.roi.y) * size.width + i % crop.width + crop.roi.x;
+    if (alpha[i]) data.set(clean(at), i * 4);
+  }
+  return { ...crop, data };
+};
+
+it('a combined target is written past the search boxes of its parts', async () => {
+  const seen: GenerativeSourceRequest[] = [];
+  const { input } = combined(worker(seen));
+  const raster = finalRaster(await runLayerProgramFlow(input))!;
+  expect(seen).toHaveLength(1);
+  for (const [x, y] of [[48, 35], [22, 40], [74, 46], [48, 60]] as const) {
+    expect(pixel(raster, x, y), `(${x},${y})`).toEqual(clean(y * size.width + x));
   }
 });
