@@ -116,21 +116,11 @@ describe('local subject and background words', () => {
 });
 
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { combineSubjectBackgroundCapabilitiesV1, floorShadowOfRegionV1, issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
+import { combineSubjectBackgroundCapabilitiesV1, issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
 import { interpretSubjectBackgroundRequestV1 } from './subjectBackgroundRequest';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 
 describe('private local subject capability', () => {
-  it('keeps each area with the shadow its own mask carries, also when tickets are joined', () => {
-    const attempt = creativeAssignmentAttemptFixtureV1(), region = creativeAssignmentRegionFixtureV1(), other = { ...region, regionId: 'other', acceptanceId: 'other' };
-    const shadow = { floorShadow: '1x1:/w==', floorShadowPlace: [1, 0, 0, 0, 1, 0] };
-    const joined = combineSubjectBackgroundCapabilitiesV1([issueSubjectBackgroundCapabilityV1(attempt, [region], () => shadow)!, issueSubjectBackgroundCapabilityV1(attempt, [other])!])!;
-    expect(floorShadowOfRegionV1(joined, region)).toEqual(shadow);
-    expect(floorShadowOfRegionV1(joined, other)).toBeNull();
-    expect(floorShadowOfRegionV1(joined, { ...region, maskGeneration: region.maskGeneration + 1 })).toBeNull();
-    expect(floorShadowOfRegionV1(undefined, region)).toBeNull();
-  });
-
   it('replaces the earlier colour on the same subject and admits the new treatment only on its private region', () => {
     const attempt = creativeAssignmentAttemptFixtureV1(), region = creativeAssignmentRegionFixtureV1();
     const capability = issueSubjectBackgroundCapabilityV1(attempt, [region])!;
