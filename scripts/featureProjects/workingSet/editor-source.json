@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8bd0a49e14d84e1f9cfa31993278dee519ddbf7c",
-  "editorRevision": "8bd0a49e14d84e1f9cfa31993278dee519ddbf7c",
+  "qualifiedBase": "964723300bf4a07b8ab9f237e5922599a58ed3b3",
+  "editorRevision": "964723300bf4a07b8ab9f237e5922599a58ed3b3",
   "files": [
     {
       "path": "index.html",
@@ -16276,8 +16276,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "0ca6d82d306d5028b9b7b76cee507f08fb06d78276d50209b47c611aebd80981",
-      "bytes": 115208
+      "sha256": "8ca5bf374da3674e97de7fe3051ec686850e1e1f54fab81be25101cec3d6eeec",
+      "bytes": 115145
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -17156,13 +17156,13 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "5ec31fe213b567335916f716c263ea2912695d954c87f53881df40fcb8e039e5",
-      "bytes": 11501
+      "sha256": "c11821483ceb9792ff4acb6905dfad330d5dc1e7d778249582a5a903736aa423",
+      "bytes": 11538
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "0b912d08e0f109d7632afe706be92817af5b95910709d96e01f6987bb7226f8f",
-      "bytes": 13854
+      "sha256": "916f1f31cf43a9e6d169eb53b4c0d058619196354dadadee66be685848b0b4fa",
+      "bytes": 18541
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
