@@ -1,0 +1,9 @@
+{
+  "lane": "pf-prepdecode",
+  "files": [
+    "src/lib/library/projectPhotoBrandRaster.ts",
+    "src/lib/library/projectPhotoPrep.worker.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Single-decode in-memory derivation of the 768 px working raster (byte-identical to localMethodWorkingSource), plain-background measurements, brand-mark summary, and 320 px thumbnail; no saved-Look pixel, matte, tone or hold output changes (verified by worker parity tests and methodLocalCatalog.test.ts)."
+}
