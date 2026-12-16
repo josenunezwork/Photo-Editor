@@ -1461,7 +1461,7 @@ function GradientRampEditor({
       <Popover.Trigger asChild>
         <button
           aria-label={`Edit custom gradient with ${countNoun(normalized.length, 'color stop')}`}
-          className="focus-ring flex h-7 w-28 items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring flex h-7 w-28 items-center gap-2 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
           type="button"
         >
           <span className="h-3 flex-1 rounded-sm border border-white/10" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
@@ -1667,7 +1667,7 @@ function textToolControls({
       <label className="flex w-[220px] items-center gap-2 text-[11px] text-secondary">
         <span className="shrink-0 text-secondary">{textPlacementCopy.newTextDefaults}</span>
         <input
-          className="focus-ring h-7 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+          className="focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           onChange={(event) => onContentChange(event.currentTarget.value)}
           spellCheck={false}
           value={content}
@@ -1709,7 +1709,7 @@ function textToolControls({
         step={0.5}
         value={letterSpacing}
       />)}
-      {group('text-emphasis', <div className="flex overflow-hidden rounded border border-border bg-input">
+      {group('text-emphasis', <div className="flex overflow-hidden rounded bg-control-fill">
         <TextStyleButton
           active={bold}
           ariaLabel={boldMeta.ariaLabel}
@@ -1761,7 +1761,7 @@ function TextStyleButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring grid h-7 w-7 place-items-center border-r border-border text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary',
+          'focus-ring grid h-7 w-7 place-items-center text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
           active && 'bg-active text-primary',
         )}
         onClick={onClick}
@@ -1967,7 +1967,7 @@ function BrushTipPicker({
     <>
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="focus-ring flex h-7 w-[124px] items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" type="button">
+          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="focus-ring flex h-7 w-[124px] items-center gap-2 rounded bg-control-fill px-2 text-[11px] text-secondary hover:bg-control-fill-hover hover:text-primary" type="button">
             <Image aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{activeName}</span>
           </button>
@@ -2036,7 +2036,7 @@ function BrushTipPicker({
 function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
   return (
     <Tooltip content={behavior.tooltip} side="bottom">
-      <div className="rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
+      <div className="rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
         <span aria-hidden="true">{behavior.label}</span>
         <span className="sr-only">{behavior.tooltip}</span>
       </div>
@@ -2047,7 +2047,7 @@ function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: s
 function PickerIntentPill({ meta }: { meta: ReturnType<typeof pickerIntentMeta> }) {
   return (
     <Tooltip content={meta.tooltip} side="bottom">
-      <div className="relative flex h-7 items-center overflow-hidden rounded border border-border bg-input text-[11px] text-secondary">
+      <div className="relative flex h-7 items-center overflow-hidden rounded bg-control-fill text-[11px] text-secondary">
         <span aria-hidden="true" className="flex h-full items-center">
           <PickerIntentSegment item={meta.primary} />
           <span className="h-full w-px bg-border" />
@@ -2087,7 +2087,7 @@ function PickerLastPickPill({
   return (
     <div className="flex h-7 max-w-[372px] items-center gap-1">
       <Tooltip content={meta.tooltip} side="bottom">
-        <div className="relative flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded border border-border bg-input px-2 text-[11px] text-secondary">
+        <div className="relative flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded bg-control-fill px-2 text-[11px] text-secondary">
           <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: meta.color }} />
           <span aria-hidden="true" className="shrink-0 font-medium text-primary">{meta.label}</span>
           <span aria-hidden="true" className="min-w-0 truncate text-muted">{meta.detail}</span>
@@ -2095,7 +2095,7 @@ function PickerLastPickPill({
         </div>
       </Tooltip>
       <TooltipIconButton
-        className="border-border bg-input hover:bg-hover"
+        className="border-transparent bg-control-fill hover:bg-control-fill-hover"
         label={meta.copyAriaLabel}
         onClick={onCopy}
         side="bottom"
@@ -2105,7 +2105,7 @@ function PickerLastPickPill({
         <Copy aria-hidden="true" size={14} />
       </TooltipIconButton>
       <TooltipIconButton
-        className="border-border bg-input hover:bg-hover"
+        className="border-transparent bg-control-fill hover:bg-control-fill-hover"
         label={meta.oppositeAriaLabel}
         onClick={onSendOpposite}
         side="bottom"
@@ -2115,7 +2115,7 @@ function PickerLastPickPill({
         <ArrowRightLeft aria-hidden="true" size={14} />
       </TooltipIconButton>
       <TooltipIconButton
-        className="border-border bg-input hover:bg-hover"
+        className="border-transparent bg-control-fill hover:bg-control-fill-hover"
         label={meta.saveAriaLabel}
         onClick={onSave}
         side="bottom"
@@ -2140,7 +2140,7 @@ function PickerLayerSampleWarningPill({
   }
 
   return (
-    <div className="relative flex h-7 max-w-[248px] items-center overflow-hidden rounded border border-border bg-input text-[11px]">
+    <div className="relative flex h-7 max-w-[248px] items-center overflow-hidden rounded bg-control-fill text-[11px]">
       <Tooltip content={meta.tooltip} side="bottom">
         <span aria-hidden="true" className="min-w-0 truncate px-2 text-secondary">{meta.label}</span>
       </Tooltip>
@@ -2148,7 +2148,7 @@ function PickerLayerSampleWarningPill({
       <Tooltip content={meta.actionTooltip} side="bottom">
         <button
           aria-label={meta.actionAriaLabel}
-          className="focus-ring h-full shrink-0 border-l border-border px-2 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover active:bg-active"
+          className="focus-ring h-full shrink-0 px-2 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-active"
           onClick={onUseMerged}
           type="button"
         >
@@ -2202,8 +2202,8 @@ function CloneSourceArmToggle({
       aria-describedby={descriptionId}
       aria-pressed={armed}
       className={clsx(
-        'focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
-        armed ? 'bg-active text-primary' : 'bg-input text-secondary',
+        'focus-ring h-7 shrink-0 rounded px-2 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
+        armed ? 'bg-active text-primary' : 'bg-control-fill text-secondary',
       )}
       disabled={disabled}
       onClick={onToggle}
@@ -2241,7 +2241,7 @@ function CloneSourceStatus({ armed, editingMask, id, sampleMerged }: { armed: bo
 function ToolGuidePill({ content, text }: { content: string; text: string }) {
   return (
     <Tooltip content={content} side="bottom">
-      <div className="max-w-[360px] truncate rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
+      <div className="max-w-[360px] truncate rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
         {text}
       </div>
     </Tooltip>
@@ -2292,7 +2292,7 @@ function VectorColorPill({
 
   return (
     <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Inspector.'} side="bottom">
-      <div className="flex items-center gap-2 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
+      <div className="flex items-center gap-2 rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
         {fillEnabled ? (
           <span
             aria-hidden="true"
