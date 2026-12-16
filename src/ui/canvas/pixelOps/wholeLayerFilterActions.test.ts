@@ -1,10 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CanvasMutationOptions } from '@/lib/automation/agent/canvasPort';
+import { createRasterLayer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
 
 import { createWholeLayerFilterActions } from './wholeLayerFilterActions';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { WHOLE_LAYER_FILTER_CATALOG } from './wholeLayerFilterCatalog';
+import { wholeLayerFilterCoverage } from './wholeLayerFilterSelection';
+
+function partialSelection(width: number, height: number): Selection {
+  const data = new Float32Array(width * height);
+  for (let y = 2; y < height - 2; y += 1) {
+    for (let x = 2; x < width - 2; x += 1) data[y * width + x] = 1;
+  }
+  return { id: 'sel', width, height, data, bounds: { x: 2, y: 2, w: width - 4, h: height - 4 } } as Selection;
+}
 
 describe('createWholeLayerFilterActions', () => {
   it('binds every declarative filter through the shared transaction runner', async () => {
@@ -72,17 +83,29 @@ describe('createWholeLayerFilterActions', () => {
     );
   });
 
-  it('passes explicit parameters through when a human dialog supplies them', async () => {
+  it('passes explicit parameters through and binds the required selectionScope', async () => {
     const run = vi.fn().mockResolvedValue({ documentRevisionAfter: 2, documentRevisionBefore: 1, sideEffect: 'document', status: 'applied' });
     const actions = createWholeLayerFilterActions(run);
+    const layer = createRasterLayer({ name: 'Photo', width: 12, height: 12 });
+    const sel = partialSelection(12, 12);
 
-    await actions.denoiseImage(undefined, { patchRadius: 2, searchRadius: 5, h: 48 });
-
-    expect(run).toHaveBeenCalledWith(
+    await actions.denoiseImage(undefined, { patchRadius: 2, searchRadius: 5, h: 48 }, 'selection');
+    expect(run).toHaveBeenLastCalledWith(
       WHOLE_LAYER_FILTER_CATALOG.denoiseImage,
       'denoiseImage',
       { patchRadius: 2, searchRadius: 5, h: 48 },
       undefined,
     );
+    const dialogParams = run.mock.calls[0]![2];
+    expect(wholeLayerFilterCoverage('denoiseImage', dialogParams, layer, { width: 12, height: 12 }, sel))
+      .toMatchObject({ rect: { x: 2, y: 2, w: 8, h: 8 } });
+
+    await actions.oilPaintImage(undefined, WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.defaults, 'whole');
+    const headlessParams = run.mock.calls[1]![2];
+    expect(wholeLayerFilterCoverage('oilPaintImage', headlessParams, layer, { width: 12, height: 12 }, sel)).toBe('whole');
+
+    await actions.oilPaintImage({ assertActive: () => {} });
+    const recipeParams = run.mock.calls[2]![2];
+    expect(wholeLayerFilterCoverage('oilPaintImage', recipeParams, layer, { width: 12, height: 12 }, sel)).toBe('whole');
   });
 });

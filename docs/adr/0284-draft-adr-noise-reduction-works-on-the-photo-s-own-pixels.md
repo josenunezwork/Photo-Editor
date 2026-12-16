@@ -37,6 +37,11 @@ The same whole-layer runner ignored the active selection, while the dialog said 
      spans across the entire row or column, so clipping the whole-layer output drags unrelated pixels from far outside
      the selection into it.
    - Every filter's dialog claim (`selectionClippable`) now matches its actual clipping behaviour (`clipsToSelection`).
+   - **Scope belongs to the filter window.** Only the person at the filter window (`PhotoActionDialog` Apply and live
+     preview in `PhotoActionPreviewHost`) passes `selectionScope = 'selection'` and clips to the active selection (using
+     the same `mergeInsideSelection` blend in both Apply and preview). Parameterized callers of `WholeLayerFilterActions`
+     and `wholeLayerFilterCoverageForScope` must supply their selection scope explicitly (`'selection' | 'whole'`), and
+     untagged or parameterless calls fail closed to `'whole'`.
 
 ## Consequences
 
@@ -46,8 +51,8 @@ The same whole-layer runner ignored the active selection, while the dialog said 
   averaged most of the noise away there, so the preview shows less of the benefit than the full-size result.
 - Fine lightness noise on strong texture (leather, weave) is kept rather than risk the texture.
 - `filters2.wasm` grows from 94.5 to 108.7 kB (40.6 kB gzip). No limit was raised.
-- Saved recipes and agent `apply-photo-action` steps with no active selection (including CLI/batch runs) produce the
-  exact same pixels as before. When run through the editor while a selection is active, `denoise` keeps the old
-  whole-layer behaviour via `savedDefaults.savedKernel`, whereas the 11 newly enabled filters clip to that selection
-  (or refuse with "The selection does not overlap the active layer." when the selection misses the active layer).
-- Editor commands that pass parameters for any clipped filter while a selection is active change only the selection.
+- Recipes, project batches (including reopened saved project snapshots that carry a leftover selection), and agent
+  `apply-photo-action` steps always run with `selectionScope = 'whole'` for Denoise and all 11 newly clipped filters,
+  producing exact whole-layer pixels regardless of any active or saved selection.
+- Headless parameterized `run-editor-command` calls (`menuPhotoActionCommand`) name no selection of their own and pass
+  `selectionScope = 'whole'`; only the filter window (Apply and live preview) clips to the active selection.

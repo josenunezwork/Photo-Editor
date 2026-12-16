@@ -1,11 +1,24 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { executeProjectBatchTarget, prepareProjectBatchExecution } from '@/lib/automation/project/jobs/projectBatchExecutor';
+import { buildProjectBatchSubmission } from '@/lib/automation/project/jobs/projectBatchPlan';
+import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { runAutomationRecipe, type AutomationRuntime } from '@/lib/automation/recipe/runtime';
+import type { LibraryProject } from '@/lib/library/types';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
-import { createRasterLayer } from '@/model/Layer';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
+import { menuPhotoActionCommand } from '@/ui/layout/menuPhotoActionCommand';
+import { createWholeLayerFilterActions } from './wholeLayerFilterActions';
+import type { WholeLayerFilterMethod } from './wholeLayerFilterCatalog';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
 import { resolveWholeLayerFilterParams } from './wholeLayerFilterResolvedParams';
-import { wholeLayerFilterCoverage } from './wholeLayerFilterSelection';
+import {
+  wholeLayerFilterCoverage,
+  wholeLayerFilterCoverageForScope,
+  withWholeLayerFilterSelectionScope,
+} from './wholeLayerFilterSelection';
 
 const W = 12, H = 8;
 const PARAMS = { patchRadius: 2, searchRadius: 5, h: 32 };
@@ -52,8 +65,8 @@ function structuredFixture(width = 36, height = 28): Uint8ClampedArray {
   return data;
 }
 
-/** Filters switched on to clip to the active selection (11 added here + denoiseImage from mb-denoise). */
-const CLIPPED_FILTERS = [
+/** The 11 filters enabled by mb-filterselect (excludes denoiseImage, which already had savedDefaults). */
+const ELEVEN_CLIPPED_FILTERS = [
   'surfaceBlur',
   'anisotropicSmooth',
   'tvDenoise',
@@ -65,8 +78,45 @@ const CLIPPED_FILTERS = [
   'generateNormalMap',
   'superpixelMosaic',
   'lowPolyImage',
-  'denoiseImage',
-] as const;
+] as const satisfies readonly WholeLayerFilterMethod[];
+
+/** All 12 filters switched on to clip to the active selection (11 here + denoiseImage from mb-denoise). */
+const CLIPPED_FILTERS = [...ELEVEN_CLIPPED_FILTERS, 'denoiseImage'] as const satisfies readonly WholeLayerFilterMethod[];
+
+function photoActionIdFor(method: WholeLayerFilterMethod): AutomationPhotoActionId {
+  const entry = AUTOMATION_PHOTO_ACTIONS.find((item) => item.method === method);
+  if (!entry) throw new Error(`Missing AUTOMATION_PHOTO_ACTIONS entry for ${method}`);
+  return entry.id;
+}
+
+/**
+ * Mirrors CanvasView's `runWholeLayerPixelOp` + `createWholeLayerFilterActions` wiring over a
+ * real in-memory raster layer and active selection, returning the exact pixels written back.
+ */
+function createLivePixelFilterHarness(initial: Uint8ClampedArray, width: number, height: number, layer: Layer, selection: Selection | null) {
+  let pixels: Uint8ClampedArray = initial.slice();
+  let revision = 1;
+  const actions = createWholeLayerFilterActions(async (_entry, method, params) => {
+    const coverage = wholeLayerFilterCoverage(method, params, layer, { width, height }, selection);
+    if (coverage === 'none') {
+      return { documentRevisionAfter: revision, documentRevisionBefore: revision, reason: 'The selection does not overlap the active layer.', sideEffect: 'document', status: 'no-op' };
+    }
+    const resolved = resolveWholeLayerFilterParams(method, params);
+    const filtered = WHOLE_LAYER_FILTERS[method].process({ width, height, data: pixels.slice() }, resolved);
+    pixels = coverage === 'whole'
+      ? new Uint8ClampedArray(filtered.data)
+      : mergeInsideSelection(pixels.slice(), filtered.data, width, coverage);
+    const before = revision;
+    revision += 1;
+    return { documentRevisionAfter: revision, documentRevisionBefore: before, sideEffect: 'document', status: 'applied' };
+  });
+  return { actions, getPixels: () => pixels };
+}
+
+const TEST_MUTATION_AUTHORITY = Object.freeze({
+  assertActive: () => undefined,
+  isolationToken: Object.freeze({}) as never,
+});
 
 const UNCLIPPED_FILTERS = [
   'adaptiveEqualize',
@@ -83,7 +133,7 @@ const UNCLIPPED_FILTERS = [
 
 describe('keeping a whole-layer filter inside the selection', () => {
   it('changes nothing outside, everything inside, and half of a half-selected pixel', () => {
-    const coverage = wholeLayerFilterCoverage('denoiseImage', PARAMS, layerAt(0, 0), { width: W, height: H }, feathered());
+    const coverage = wholeLayerFilterCoverageForScope('denoiseImage', 'selection', layerAt(0, 0), { width: W, height: H }, feathered());
     if (typeof coverage === 'string') throw new Error(coverage);
     const out = mergeInsideSelection(solid(100), solid(200), W, coverage);
     const row = Array.from({ length: W }, (_, x) => out[(3 * W + x) * 4]);
@@ -91,52 +141,53 @@ describe('keeping a whole-layer filter inside the selection', () => {
   });
 
   it('follows a moved or smaller layer, ignores layer mask presence, and reports a selection that misses it', () => {
-    const coverage = wholeLayerFilterCoverage('surfaceBlur', WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults, layerAt(3, 0), { width: W, height: H }, feathered());
+    const coverage = wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', layerAt(3, 0), { width: W, height: H }, feathered());
     expect(coverage).toMatchObject({ rect: { x: 0, w: 6 } });
     // Smaller layer inside a larger document
     const small = layerAt(8, 6, 10, 8);
     const docSel = rectSelection(30, 24, 10, 8, 4, 4);
-    expect(wholeLayerFilterCoverage('surfaceBlur', WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults, small, { width: 10, height: 8 }, docSel))
+    expect(wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', small, { width: 10, height: 8 }, docSel))
       .toMatchObject({ rect: { x: 2, y: 2, w: 4, h: 4 } });
     // Masked layer clips to the active selection identically
     const masked = createRasterLayer({ name: 'Masked', width: W, height: H, hasMask: true, maskEnabled: true });
-    expect(wholeLayerFilterCoverage('surfaceBlur', WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults, masked, { width: W, height: H }, feathered()))
+    expect(wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', masked, { width: W, height: H }, feathered()))
       .toMatchObject({ rect: { x: 3, w: 6 } });
     // Selection missing the layer
-    expect(wholeLayerFilterCoverage('surfaceBlur', WHOLE_LAYER_FILTER_PARAMS.surfaceBlur.defaults, layerAt(20, 0), { width: W, height: H }, feathered())).toBe('none');
+    expect(wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', layerAt(20, 0), { width: W, height: H }, feathered())).toBe('none');
   });
 
-  it('covers the whole layer with no selection, for a saved denoise recipe, and for whole-layer filters', () => {
+  it('covers the whole layer with no selection, for whole scope, untagged params, saved recipes, and whole-layer filters', () => {
     const size = { width: W, height: H };
-    expect(wholeLayerFilterCoverage('denoiseImage', PARAMS, layerAt(0, 0), size, null)).toBe('whole');
-    expect(wholeLayerFilterCoverage('denoiseImage', { ...PARAMS, savedKernel: 1 }, layerAt(0, 0), size, feathered())).toBe('whole');
+    expect(wholeLayerFilterCoverageForScope('denoiseImage', 'selection', layerAt(0, 0), size, null)).toBe('whole');
+    expect(wholeLayerFilterCoverageForScope('oilPaintImage', 'whole', layerAt(0, 0), size, feathered())).toBe('whole');
+    expect(wholeLayerFilterCoverageForScope('oilPaintImage', 'whole', layerAt(20, 0), size, feathered())).toBe('whole');
+    // Untagged params fail closed to whole-layer coverage.
+    expect(wholeLayerFilterCoverage('oilPaintImage', WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.defaults, layerAt(0, 0), size, feathered())).toBe('whole');
+    // Even if tagged selection, savedKernel stays whole-layer.
+    expect(wholeLayerFilterCoverage('denoiseImage', withWholeLayerFilterSelectionScope({ ...PARAMS, savedKernel: 1 }, 'selection'), layerAt(0, 0), size, feathered())).toBe('whole');
     for (const method of UNCLIPPED_FILTERS) {
-      expect(wholeLayerFilterCoverage(method, WHOLE_LAYER_FILTER_PARAMS[method].defaults, layerAt(0, 0), size, feathered()), method).toBe('whole');
+      expect(wholeLayerFilterCoverageForScope(method, 'selection', layerAt(0, 0), size, feathered()), method).toBe('whole');
     }
   });
 
   it('does not let the colour of a transparent pixel into a feathered blend', () => {
-    const coverage = wholeLayerFilterCoverage('denoiseImage', PARAMS, layerAt(0, 0), { width: W, height: H }, feathered());
+    const coverage = wholeLayerFilterCoverageForScope('denoiseImage', 'selection', layerAt(0, 0), { width: W, height: H }, feathered());
     if (typeof coverage === 'string') throw new Error(coverage);
     const out = mergeInsideSelection(solid(0, 0), solid(200, 255), W, coverage);
-    expect([...out.slice(3 * 4, 4 * 4)]).toEqual([200, 200, 200, 128]);
+    expect(Array.from(out.subarray(3 * 4, 4 * 4))).toEqual([200, 200, 200, 128]);
   });
 
-  it.each(CLIPPED_FILTERS)('%s: clips output to the selection and leaves every exterior channel byte-identical', (method) => {
+  it.each(CLIPPED_FILTERS)('%s: filter window Apply clips output to the selection and leaves every exterior channel byte-identical', async (method) => {
     const width = 36, height = 28;
     const src = structuredFixture(width, height);
     const layer = layerAt(0, 0, width, height);
     const selection = rectSelection(width, height, 10, 6, 16, 14);
     const defaults = WHOLE_LAYER_FILTER_PARAMS[method].defaults;
-    const coverage = wholeLayerFilterCoverage(method, defaults, layer, { width, height }, selection);
-    expect(typeof coverage, `${method} must clip to selection`).toBe('object');
-    if (typeof coverage === 'string') return;
+    const harness = createLivePixelFilterHarness(src, width, height, layer, selection);
 
-    const filtered = WHOLE_LAYER_FILTERS[method].process(
-      { width, height, data: src.slice() },
-      resolveWholeLayerFilterParams(method, defaults),
-    );
-    const merged = mergeInsideSelection(src.slice(), filtered.data, width, coverage);
+    const outcome = await harness.actions[method](undefined, defaults, 'selection');
+    expect(outcome.status).toBe('applied');
+    const merged = harness.getPixels();
 
     let changedOutside = 0;
     let changedInside = 0;
@@ -156,6 +207,148 @@ describe('keeping a whole-layer filter inside the selection', () => {
     expect(changedInside, `${method} must still change pixels inside selection`).toBeGreaterThan(0);
   });
 
+  it.each(ELEVEN_CLIPPED_FILTERS)('%s: project batch over a saved snapshot with a leftover selection gives main whole-layer pixels', async (method) => {
+    const width = 36, height = 28;
+    const src = structuredFixture(width, height);
+    const mainPixels = WHOLE_LAYER_FILTERS[method].process(
+      { width, height, data: src.slice() },
+      resolveWholeLayerFilterParams(method, WHOLE_LAYER_FILTER_PARAMS[method].defaults),
+    ).data;
+
+    // Test both a partial overlapping selection and a disjoint selection that misses the active layer.
+    const cases = [
+      { label: 'partial', layer: layerAt(0, 0, width, height), selection: rectSelection(width, height, 10, 6, 16, 14) },
+      { label: 'disjoint', layer: layerAt(40, 0, width, height), selection: rectSelection(80, 40, 0, 0, 12, 12) },
+    ] as const;
+
+    for (const { label, layer, selection } of cases) {
+      let reopenedSelection: Selection | null = null;
+      const harness = createLivePixelFilterHarness(src, width, height, layer, selection);
+      const recipe: AutomationRecipe = {
+        id: `batch-${method}-${label}`,
+        name: `Batch ${method}`,
+        description: 'Replay photo action on saved project version.',
+        loop: 'product-cleanup',
+        tags: ['test'],
+        steps: [
+          { type: 'apply-photo-action', action: photoActionIdFor(method) },
+          { type: 'export', export: { format: 'png', fileSuffix: 'filtered' } },
+        ],
+      };
+      const project: LibraryProject = {
+        id: 'project-1',
+        name: 'Saved Versions',
+        createdAt: 1,
+        updatedAt: 42,
+        documents: [{
+          id: 'doc-a',
+          title: 'photo.png',
+          width,
+          height,
+          layerCount: 1,
+          thumbnail: null,
+          addedAt: 1,
+          source: { kind: 'snapshot', tileDocumentId: 'tile-a' },
+        }],
+      };
+      const submission = buildProjectBatchSubmission({
+        dedupeKey: `leftover-${method}-${label}`,
+        projectId: project.id,
+        projectUpdatedAt: project.updatedAt,
+        documentRefIds: ['doc-a'],
+        recipe,
+      }, project);
+      const runtime = {
+        retainProjectResult: async () => ({ tileDocumentId: 'tile-out', projectUpdatedAt: 43 }),
+        actions: {
+          ...harness.actions,
+          exportComposite: vi.fn(async () => undefined),
+          fitToWindow: vi.fn(),
+          resizeCanvas: vi.fn(),
+          withTransientImageDocument: vi.fn(),
+          // Reopens the saved snapshot WITH its leftover active selection intact.
+          withTransientLibrarySnapshotDocument: async (_req: { tileDocumentId: string; title: string }, callback: (lease: import('@/lib/automation/agent/canvasPort').AutomationTransientDocumentLease) => Promise<unknown>) => {
+            reopenedSelection = selection;
+            return callback({
+              assertActive: () => undefined,
+              documentId: 'reopened-snapshot',
+              leaseId: 'lease-1',
+              mutationAuthority: TEST_MUTATION_AUTHORITY,
+              sourceDocumentId: null,
+              sourceTabId: 'tab-0',
+              tabId: 'tab-1',
+            });
+          },
+        },
+        editor: { getDocumentName: () => 'photo.png', hasDocument: () => true },
+      } as unknown as AutomationRuntime;
+
+      const result = await executeProjectBatchTarget(
+        prepareProjectBatchExecution(submission.plan, project),
+        'doc-a',
+        { runtime, materialization: { loadSnapshotFile: async () => new File(['saved'], 'photo.png') } },
+      );
+
+      expect(reopenedSelection, `${method} (${label}) reopened with leftover selection`).toBe(selection);
+      expect(result.run.result.files[0]?.result.steps[0]?.status, `${method} (${label}) must apply`).toBe('ran');
+      expect(harness.getPixels(), `${method} (${label}) must match main whole-layer pixels byte-for-byte`).toEqual(mainPixels);
+    }
+  });
+
+  it.each(ELEVEN_CLIPPED_FILTERS)('%s: recipe on an open photo with an active selection gives main whole-layer pixels', async (method) => {
+    const width = 36, height = 28;
+    const src = structuredFixture(width, height);
+    const layer = layerAt(0, 0, width, height);
+    const selection = rectSelection(width, height, 10, 6, 16, 14);
+    const mainPixels = WHOLE_LAYER_FILTERS[method].process(
+      { width, height, data: src.slice() },
+      resolveWholeLayerFilterParams(method, WHOLE_LAYER_FILTER_PARAMS[method].defaults),
+    ).data;
+
+    const harness = createLivePixelFilterHarness(src, width, height, layer, selection);
+    const recipe: AutomationRecipe = {
+      id: `open-recipe-${method}`,
+      name: `Open photo ${method}`,
+      description: 'Run photo action recipe on open document with active selection.',
+      loop: 'product-cleanup',
+      tags: ['test'],
+      steps: [{ type: 'apply-photo-action', action: photoActionIdFor(method) }],
+    };
+    const runtime = {
+      actions: {
+        ...harness.actions,
+        exportComposite: vi.fn(async () => undefined),
+        fitToWindow: vi.fn(),
+        resizeCanvas: vi.fn(),
+      },
+      editor: { getDocumentName: () => 'open-photo.png', hasDocument: () => true },
+    } as unknown as AutomationRuntime;
+
+    const result = await runAutomationRecipe(recipe, runtime);
+    expect(result.steps[0]?.status).toBe('ran');
+    expect(harness.getPixels(), `${method} open-photo recipe must match main pixels byte-for-byte`).toEqual(mainPixels);
+  });
+
+  it('runs headless parameterized run-editor-command on the whole layer even when a selection is active', async () => {
+    const width = 36, height = 28;
+    const src = structuredFixture(width, height);
+    const layer = layerAt(0, 0, width, height);
+    const selection = rectSelection(width, height, 10, 6, 16, 14);
+    const defaults = WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.defaults;
+    const mainPixels = WHOLE_LAYER_FILTERS.oilPaintImage.process(
+      { width, height, data: src.slice() },
+      resolveWholeLayerFilterParams('oilPaintImage', defaults),
+    ).data;
+
+    const parsed = parseEditorCommandParameters(WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.params, defaults);
+    if (!parsed.ok) throw new Error('Invalid fixture.');
+    const harness = createLivePixelFilterHarness(src, width, height, layer, selection);
+    const command = menuPhotoActionCommand(harness.actions, vi.fn(), 'oilPaintImage', 'Painterly');
+
+    await command(parsed.value);
+    expect(harness.getPixels()).toEqual(mainPixels);
+  });
+
   it('still reads real exterior neighbours across the selection edge for spatial filters', () => {
     const width = 20, height = 12;
     const makeWithRightHalf = (rightValue: number) => {
@@ -172,7 +365,7 @@ describe('keeping a whole-layer filter inside the selection', () => {
     const selection = rectSelection(width, height, 0, 0, 10, height);
     const layer = layerAt(0, 0, width, height);
     const params = resolveWholeLayerFilterParams('surfaceBlur', { radius: 4, rangeSigma: 60 });
-    const coverage = wholeLayerFilterCoverage('surfaceBlur', params, layer, { width, height }, selection);
+    const coverage = wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', layer, { width, height }, selection);
     if (typeof coverage === 'string') throw new Error(`expected coverage object, got ${coverage}`);
 
     const a = makeWithRightHalf(100);

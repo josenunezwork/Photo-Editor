@@ -3,7 +3,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { activeLayerOf } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import {
+  wholeLayerFilterCoverageForScope,
+  type WholeLayerFilterCoverage,
+} from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
 import {
@@ -27,6 +33,8 @@ interface SampleTierBuffers {
   readonly sourceLongEdge: number;
   readonly draft: { readonly width: number; readonly height: number; readonly data: Uint8Array };
   readonly refined: { readonly width: number; readonly height: number; readonly data: Uint8Array };
+  readonly draftCoverage: WholeLayerFilterCoverage;
+  readonly refinedCoverage: WholeLayerFilterCoverage;
 }
 
 interface QueuedPreviewJob {
@@ -167,6 +175,7 @@ export function PhotoActionPreviewHost({
         return;
       }
       const source = nextJob.tier === 'refined' ? latestBuffers.refined : latestBuffers.draft;
+      const coverage = nextJob.tier === 'refined' ? latestBuffers.refinedCoverage : latestBuffers.draftCoverage;
       const previewEdge = Math.max(source.width, source.height);
       const scaledParams = scalePhotoActionPreviewParams(
         nextJob.method,
@@ -180,6 +189,7 @@ export function PhotoActionPreviewHost({
         source.data.byteOffset + source.data.byteLength,
       ));
       const outcome = await host.run({
+        coverage,
         identity,
         method: nextJob.method,
         params: scaledParams,
@@ -234,10 +244,26 @@ export function PhotoActionPreviewHost({
       data: sampled.pixels.data,
     };
     const draft = downsamplePreviewRgba(refined, DRAFT_MAX_EDGE);
+    const currentDocument = useEditorStore.getState().document;
+    const activeLayer = activeLayerOf(currentDocument);
+    const selection = currentDocument?.selection ?? null;
+    const coverageForTier = (tier: { readonly width: number; readonly height: number }): WholeLayerFilterCoverage => (
+      activeLayer && activeLayer.type === 'raster'
+        ? wholeLayerFilterCoverageForScope(
+            method,
+            'selection',
+            { ...activeLayer, sourceSize: { w: tier.width, h: tier.height } },
+            tier,
+            selection,
+          )
+        : 'whole'
+    );
     buffersRef.current = {
       sourceLongEdge: Math.max(sampled.sourceWidth, sampled.sourceHeight),
       draft,
       refined,
+      draftCoverage: coverageForTier(draft),
+      refinedCoverage: coverageForTier(refined),
     };
     setHasSample(true);
     setPreviewState({ ready: false, seq: 0, tier: 'pending' });
