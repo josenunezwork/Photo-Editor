@@ -258,11 +258,15 @@ Practical consequences:
 
 - **It bakes pixels.** Unlike an effect node, the result is stored in the layer. `Cmd/Ctrl+Z` is
   the only way back.
-- **A whole-layer photo action ignores an ordinary active selection, except Denoise.** **Denoise**
-  reads the whole layer but changes only the selected pixels, blended by the selection's soft edge;
-  the other 22 of those 23 actions process the whole active layer. A recipe step always runs Denoise
-  on the whole layer. **Content-Aware Fill** goes further: it *requires*
-  a selection and operates only inside it. The related **Smooth Fill** and **Remove Red-eye** Edit
+- **Twelve photo actions stay inside an ordinary active selection.** **Surface Blur**, **Denoise**,
+  **Edge-Preserving Smooth**, **Flatten Noise**, **Remove Specks**, **Cell Mosaic**, **Low Poly**,
+  **Ink Sketch**, **Painterly**, **CMYK Halftone**, **Crosshatch Sketch** and **Normal Map** read the
+  whole layer but change only the selected pixels, blended by the selection's soft edge, in the dialog
+  preview too. The others work from the whole photo (a histogram, a palette, haze or dot density
+  measured across it, or whole rows for **Pixel Sort**), so they process the whole active layer and
+  their dialog says **Runs on full layer**. Recipes, project batches and automation always run a
+  photo action on the whole layer. **Content-Aware Fill** goes further: it *requires* a selection and
+  operates only inside it. The related **Smooth Fill** and **Remove Red-eye** Edit
   commands also require a selection, but neither is one of the 25 photo actions. **Extract palette
   from image** reads the composite and writes no pixels.
 - **It needs an unlocked raster layer.** Photo-action menu items are disabled when the selected

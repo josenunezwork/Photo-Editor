@@ -44,8 +44,8 @@ offline.
   Background and (experimental) Sky selection.
 - **Adjustments and filters**: each adjustment and Filter-menu effect is a node in a per-layer effect
   stack that you can reorder, hide, fade or remove at any time. The photo filters in the Image menu,
-  such as **Denoise…**, change the layer's pixels in one undo step; Denoise works on the full-size
-  photo and stays inside a selection.
+  such as **Denoise…**, change the layer's pixels in one undo step. Most of them stay inside a
+  selection, and Denoise works on the full-size photo.
 - **Painting and retouching**: brush, pencil, eraser, bucket, gradient, clone, healing brush, smudge,
   dodge and burn, Liquify, Content-Aware Fill and Smooth Fill at full size, and Content-Aware Scale.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
