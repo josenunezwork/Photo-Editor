@@ -1,5 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentBriefV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1 } from './assignmentTypes';
 
 export interface LightBackgroundSample {

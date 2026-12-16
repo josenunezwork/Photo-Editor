@@ -1,7 +1,8 @@
 import { toneAdjustmentToShaderControls, type ImageToneAdjustment } from '@/lib/marketplace/toneMatch';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, creativeAssignmentFollowUpV1, interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
+import { creativeAssignmentFollowUpV1, interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import {
   safeNegativeExposureMilliEv,
