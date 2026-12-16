@@ -1316,15 +1316,15 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
 
   it.each([
     ['brighten it', 'crop to square'], ['brighten it', 'crop to square and brighten it'], ['brighten it', 'crop to square and make it cinematic'],
-    ['brighten it', 'reduce noise'], ['reduce noise', 'make it warmer'],
-  ])('undoes and redoes "%s" and then "%s", both kept', async (first, second) => {
+    ['brighten it', 'reduce noise'], ['reduce noise', 'make it warmer'], ['brighten it', 'crop to square', 'reduce noise'],
+  ].map(requests => ({ requests })))('undoes and redoes $requests, each kept', async ({ requests }) => {
     const pixels = new Uint8Array(400 * 300 * 4);
     for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
       pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [244, 244, 244, 255], (y * 400 + x) * 4);
     }
     const ask = await conversing(pixels);
     const before = useEditorStore.getState().document!;
-    for (const request of [first, second]) {
+    for (const request of requests) {
       await ask.say(request);
       expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     }
@@ -1333,9 +1333,9 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(kinds.length).toBeGreaterThan(0);
     expect(kinds).toHaveLength(new Set(kinds).size);
     for (let round = 0; round < 2; round++) {
-      useEditorStore.getState().undo(); useEditorStore.getState().undo();
+      for (const _ of requests) useEditorStore.getState().undo();
       expect(useEditorStore.getState().document!.layers).toEqual(before.layers);
-      useEditorStore.getState().redo(); useEditorStore.getState().redo();
+      for (const _ of requests) useEditorStore.getState().redo();
       expect(useEditorStore.getState().document!.layers).toEqual(after.layers);
     }
   });
