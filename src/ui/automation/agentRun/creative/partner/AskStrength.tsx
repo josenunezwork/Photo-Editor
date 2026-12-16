@@ -4,6 +4,7 @@ import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { Slider } from '@/ui/primitives/Slider';
 import { ASK_COPY } from './askCopy';
+import { askLookLabel } from './askDraftBarCopy';
 import { AskTip } from './AskTip';
 
 /** MAGIC1 A2: the coordinator's admitted range for `set-strength` (whole percent of the request's own values). */
@@ -24,6 +25,8 @@ export interface AskStrengthControl {
   /** A value the person chose has not landed yet (sent and rendering, or waiting for the next frame). Keep waits. */
   readonly pending: boolean;
   readonly enabled: boolean;
+  /** The look this scales, when a later request (a straighten) is what the bar and words are about. */
+  readonly look?: string;
   /** `final` sends at once (release, a key, a button); otherwise at most once per animation frame. */
   readonly set: (percent: number, final: boolean) => void;
 }
@@ -98,7 +101,8 @@ export function useAskStrength(view: CreativeAssignmentViewV1, dispatch: AskStre
 
   if (settled === null) return null;
   const value = local ?? settled;
-  return { value, pending: local !== null, enabled: view.actions['set-strength'].enabled, set };
+  return { value, pending: local !== null, enabled: view.actions['set-strength'].enabled, set,
+    ...(view.strength?.earlierLook ? { look: askLookLabel(view.strength.earlierLook) } : {}) };
 }
 
 /** Quiet 24 px ghost steps beside the slider (44 px on a coarse pointer); the slider is the control people see. */
@@ -109,7 +113,8 @@ const STEP_BUTTON_CLASS = 'focus-ring inline-flex h-6 w-6 shrink-0 items-center 
  * Arrow keys step by 5, Page Up/Down by 25, Home/End go to 0 and 200; each key sends at once. The slider (the app's own primitive) carries the percent for assistive technology.
  */
 export function AskStrengthControlView({ control }: Readonly<{ control: AskStrengthControl }>) {
-  const { value, enabled, set } = control;
+  const { value, enabled, set, look } = control;
+  const label = look ? ASK_COPY.strengthOf(look) : ASK_COPY.strength;
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const next = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? value + ASK_STRENGTH_KEY_STEP
       : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? value - ASK_STRENGTH_KEY_STEP
@@ -122,11 +127,11 @@ export function AskStrengthControlView({ control }: Readonly<{ control: AskStren
   };
   const down = Math.ceil(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP - ASK_STRENGTH_STEP;
   const up = Math.floor(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP + ASK_STRENGTH_STEP;
-  return <div role="group" aria-label={ASK_COPY.strength} data-ask-strength="true" className="flex shrink-0 items-center gap-1">
+  return <div role="group" aria-label={label} data-ask-strength="true" className="flex shrink-0 items-center gap-1">
     <AskTip content={ASK_COPY.strengthDown}><button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthDown}
       disabled={!enabled || value <= ASK_STRENGTH_MIN} onClick={() => set(down, true)}>−</button></AskTip>
     <div style={{ width: 'var(--ask-strength-slider-width, 96px)' }} onKeyDownCapture={keyDown}>
-      <Slider value={value} min={ASK_STRENGTH_MIN} max={ASK_STRENGTH_MAX} step={1} label={ASK_COPY.strength}
+      <Slider value={value} min={ASK_STRENGTH_MIN} max={ASK_STRENGTH_MAX} step={1} label={label}
         valueText={ASK_COPY.strengthValue(value)} disabled={!enabled} deferKeyboardCommit
         onChange={next => set(next, false)} onCommit={next => set(next, true)} />
     </div>

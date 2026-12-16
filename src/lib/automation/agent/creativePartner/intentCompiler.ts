@@ -755,8 +755,11 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   const keepColourFocus = kind !== 'undo' && wordings.length === 1
     && rawChanges.some(c => c.kind === 'temperature' || c.kind === 'vibrance')
     && !/\b(?:bright|dark|light|dim|exposure|contrast|flat|pop|punch|vintage|retro|cinematic|filmic|moody|moodier|golden|sunset|winter|pastel|noir|key|soft|softer|natural|matte|fade)\b/iu.test(wordings[0]!);
+  // "A bit less" is the Strength slider in words: on a change with a look it leaves the crop, level and framing alone.
+  const looks = kind !== 'undo' && !target && rawChanges.some(isStrengthChange);
   const changes = rawChanges.filter(change => {
     if (kind === 'undo') return true;
+    if (looks && GEOMETRY_KINDS.has(change.kind)) return false;
     if (change.kind === 'color-fill') return change.field === 'opacityPermille';
     if (change.kind === 'recolor') return change.field === 'amountPermille';
     return !(keepColourFocus && change.kind === 'brightness-contrast' && change.from === 0 && change.to <= 0);
@@ -2710,9 +2713,10 @@ function applyProgramValues(
 
 /** Where the photo's edges fall and how it is turned: exactly what was asked for, or not at all. */
 const GEOMETRY_KINDS: ReadonlySet<OperationKind> = new Set(['crop', 'straighten', 'frame-subject']);
+const isStrengthChange = (change: CreativeAssignmentFieldChangeV1): boolean => change.kind !== 'invert' && !GEOMETRY_KINDS.has(change.kind);
 /** The part of a request that has a strength: its look. A toggle and a change of geometry have none. */
 export const creativeAssignmentStrengthChangesV1 = (before: PlanSnapshot, reference: PlanSnapshot): readonly CreativeAssignmentFieldChangeV1[] =>
-  creativeAssignmentFieldChangesV1(before, reference).filter(change => change.kind !== 'invert' && !GEOMETRY_KINDS.has(change.kind));
+  creativeAssignmentFieldChangesV1(before, reference).filter(isStrengthChange);
 /** MAGIC1 L2: the strength a draft may be set to, as a percentage of what its request asked. */
 export const CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1 = Object.freeze({ min: 0, max: 200, default: 100 });
 /**

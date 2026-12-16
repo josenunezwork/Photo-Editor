@@ -71,6 +71,11 @@ export function askDraftPercent(percent: number): string {
   return `${percent > 0 ? '+' : percent < 0 ? '−' : ''}${String(Math.abs(percent))}%`;
 }
 
+/** A look as a short label: "Brighter, +0.35 EV." reads "Brighter", since the amount is what the slider beside it changes. */
+export function askLookLabel(description: string): string {
+  return description.trim().replace(/\.$/u, '').replace(/\s*\(“[^)]*”\)$/u, '').replace(/,\s*[+−-]?\d[\d.,]*\s*(?:%|EV)$/u, '');
+}
+
 /** The bar's per-cents carry no space ("Warmer, +26 %" reads "Warmer, +26%"). */
 export function askDraftBarTightPercents(name: string): string {
   return name.replace(/(\d)\s+%/gu, '$1%');
