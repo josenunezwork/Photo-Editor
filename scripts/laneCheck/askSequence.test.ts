@@ -15,6 +15,8 @@ describe('sequences', () => {
   });
   it('refuses a mistyped action instead of typing it into Ask', () => {
     expect(() => parseSequence('plain: brighten it > Kept')).toThrow('Unknown action "Kept"');
+    expect(() => parseSequence('plain: Mask blur')).toThrow('Unknown action "Mask blur"');
+    expect(parseSequence('plain: Mask add > Mask density 60 > Mask paint').steps).toHaveLength(3);
     expect(() => parseSequence('brighten it > Keep')).toThrow('Not a sequence');
   });
 });

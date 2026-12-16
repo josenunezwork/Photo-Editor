@@ -341,6 +341,9 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     env: {
       ...gateFreeEnv(),
       GATE_NODE_REEXECED: '',
+      // The gate skips the desktop step on a CI runner. These fixtures stand for a developer's Mac unless a case says CI.
+      CI: '',
+      GITHUB_ACTIONS: '',
       ...(options.shardingHost ? { NODE_OPTIONS: `--import=${hostPreload}` } : {}),
       ...options.env,
       ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}),
@@ -1349,6 +1352,8 @@ describe('the desktop step', () => {
     expect(quiet.stdout).toContain('SKIP desktop: no desktop or host file changed');
     const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/lib/platform/host/desktopBridgeContract.ts' });
     expect(touched.stdout).toContain('SELECT desktop: changed: src/lib/platform/host/desktopBridgeContract.ts');
+    const onCi = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/lib/platform/host/desktopBridgeContract.ts', env: { CI: 'true' } });
+    expect(onCi.stdout).toContain('SKIP desktop (ci)');
   });
 
   it('reaches the gate exit code: green when the checks pass, red naming the failing check when one fails', () => {
