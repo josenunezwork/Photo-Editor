@@ -12,7 +12,7 @@ function harness(ownership?: 'transfer') {
   const fixture = creativeAssignmentRegionFixtureV1();
   const alpha8 = Uint8Array.from({ length: 45 }, (_, i) => [0, 255, 32, 170, 0, 85, 255][i % 7]!);
   const region = { ...fixture, maskDigest: reviewedSelectionAlpha8DigestV1(9, 5, alpha8)! };
-  const layer = createRasterLayer({ id: 'mask-only', name: 'Area', width: 9, height: 5, effects: [] }); layer.hasMask = true;
+  const layer = createRasterLayer({ id: 'mask-only', name: 'Area', width: 9, height: 5 }); layer.hasMask = true;
   const reference: RawTextureSnapshot = { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 9, height: 5, storage: 'rgba8',
     data: Uint8Array.from({ length: 180 }, (_, index) => index % 4 === 3 ? 255 : index % 231) };
   let present = false; let generation = 0; let uploaded: Float32Array | null = null;
