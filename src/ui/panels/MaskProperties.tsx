@@ -79,6 +79,7 @@ function MaskNumber({
             aria-label={label}
             className="selection:bg-action selection:text-white"
             label=""
+            math
             max={max}
             min={0}
             onClamp={(typed, committed) => {
@@ -87,10 +88,10 @@ function MaskNumber({
             }}
             onCommit={(next) => { setNotice(null); onCommit(next); }}
             step={1}
+            unit={unit}
             value={shown}
             variant="inline"
           />
-          <span aria-hidden="true" className="text-[12px] tabular-nums text-secondary">{unit}</span>
         </div>
       </div>
       <div

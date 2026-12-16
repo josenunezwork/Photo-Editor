@@ -562,13 +562,13 @@ describe('NavigatorPanel', () => {
     expect(screen.queryByRole('button', { name: 'Remember View' })).toBeNull();
   });
 
-  it('has no copy-summary or step-zoom buttons, keeping the slider, Fit and 100%', () => {
+  it('has no copy-summary button, and keeps the slider, step buttons, Fit and 100%', () => {
     installDocument();
     render(<NavigatorPanel />);
 
     expect(screen.queryByRole('button', { name: 'Copy Navigator view summary' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Zoom out' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Zoom out' })).toBeTruthy();
     expect(screen.getByRole('slider', { name: 'Canvas zoom' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Fit on screen' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Actual size, 100%' })).toBeTruthy();
@@ -622,5 +622,140 @@ describe('NavigatorPanel', () => {
     useEditorStore.setState({ document: { ...document, revision: -5 } });
     render(<NavigatorPanel />);
     expect(captureCompositeSample).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('NavigatorPanel direct manipulation', () => {
+  const BOX = { bottom: 150, height: 150, left: 0, right: 240, toJSON: () => ({}), top: 0, width: 240, x: 0, y: 0 };
+
+  // Doc 1000x1000, canvas 500x500, zoom 2: the view is 250 doc px, thumb scale 0.15, so the
+  // rectangle is 37.5 px square. Pan -500 puts its left/top at doc 250 = minimap (82.5, 37.5).
+  function mountZoomedIn() {
+    installDocument({ canvasHeight: 500, canvasWidth: 500, documentHeight: 1000, documentWidth: 1000, panX: -500, panY: -500, zoom: 2 });
+    render(<NavigatorPanel />);
+    const minimap = screen.getByRole('application') as HTMLCanvasElement;
+    vi.spyOn(minimap, 'getBoundingClientRect').mockReturnValue(BOX);
+    minimap.setPointerCapture = vi.fn();
+    minimap.hasPointerCapture = vi.fn(() => true);
+    return minimap;
+  }
+
+  it('drags the view rectangle by where it was grabbed, without jumping its centre to the pointer', () => {
+    const minimap = mountZoomedIn();
+    // Grab near the rectangle's top-left corner (centre is at 101.25, 56.25).
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 85, clientY: 40, isPrimary: true, pointerId: 1 });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -500, panY: -500, zoom: 2 });
+    expect(minimap.style.cursor).toBe('grabbing');
+
+    // 15 minimap px right = 100 doc px = 200 screen px of pan.
+    fireEvent.pointerMove(minimap, { clientX: 100, clientY: 40, pointerId: 1 });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -700, panY: -500, zoom: 2 });
+
+    fireEvent.pointerUp(minimap, { pointerId: 1 });
+    expect(minimap.style.cursor).toBe('');
+  });
+
+  it('centres the view on a click outside the rectangle, then keeps dragging from there', () => {
+    const minimap = mountZoomedIn();
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 45, clientY: 75, isPrimary: true, pointerId: 1 });
+    // Minimap (45, 75) is document (0, 500): the view centres there.
+    expect(useEditorStore.getState().viewport).toEqual({ panX: 250 - 0, panY: 250 - 1000, zoom: 2 });
+    fireEvent.pointerMove(minimap, { clientX: 60, clientY: 75, pointerId: 1 });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: 250 - 200, panY: 250 - 1000, zoom: 2 });
+  });
+
+  it('shows an open hand over the rectangle and nothing elsewhere or after the drag ends', () => {
+    const minimap = mountZoomedIn();
+    fireEvent.pointerMove(minimap, { clientX: 100, clientY: 56, pointerId: 1 });
+    expect(minimap.style.cursor).toBe('grab');
+    fireEvent.pointerMove(minimap, { clientX: 50, clientY: 10, pointerId: 1 });
+    expect(minimap.style.cursor).toBe('');
+
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 100, clientY: 56, isPrimary: true, pointerId: 1 });
+    expect(minimap.style.cursor).toBe('grabbing');
+    fireEvent.pointerCancel(minimap, { pointerId: 1 });
+    expect(minimap.style.cursor).toBe('');
+  });
+
+  it('fits the view on a double-click of the thumbnail', () => {
+    const minimap = mountZoomedIn();
+    fireEvent.doubleClick(minimap);
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.388, 3);
+  });
+
+  it('steps the zoom with the Zoom in and Zoom out buttons and goes inert at the limits', async () => {
+    installDocument({ canvasHeight: 500, canvasWidth: 500, documentHeight: 1000, documentWidth: 1000, panX: 0, panY: 0, zoom: 1 });
+    const user = userEvent.setup();
+    render(<NavigatorPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(useEditorStore.getState().viewport.zoom).toBeLessThan(1);
+
+    act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 64 } }));
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+    expect(zoomIn.getAttribute('aria-disabled')).toBe('true');
+    await user.click(zoomIn);
+    expect(useEditorStore.getState().viewport.zoom).toBe(64);
+    expect(screen.getByRole('button', { name: 'Zoom out' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('types a zoom percentage and commits once on Enter, not per keystroke', async () => {
+    installDocument({ canvasHeight: 500, canvasWidth: 500, documentHeight: 1000, documentWidth: 1000, panX: 0, panY: 0, zoom: 1 });
+    const user = userEvent.setup();
+    render(<NavigatorPanel />);
+    const field = screen.getByRole('textbox', { name: 'Zoom percentage' }) as HTMLInputElement;
+    expect(field.value).toBe('100');
+
+    let publications = 0;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => { if (state.viewport !== previous.viewport) publications += 1; });
+    await user.click(field);
+    await user.keyboard('250');
+    expect(publications).toBe(0);
+    await user.keyboard('{Enter}');
+    unsubscribe();
+
+    expect(publications).toBe(1);
+    expect(useEditorStore.getState().viewport.zoom).toBe(2.5);
+    expect((screen.getByRole('textbox', { name: 'Zoom percentage' }) as HTMLInputElement).value).toBe('250');
+  });
+
+  it('steps the zoom from the field with ArrowUp and drops a typed draft with Escape', async () => {
+    installDocument({ canvasHeight: 500, canvasWidth: 500, documentHeight: 1000, documentWidth: 1000, panX: 0, panY: 0, zoom: 1 });
+    const user = userEvent.setup();
+    render(<NavigatorPanel />);
+    const field = screen.getByRole('textbox', { name: 'Zoom percentage' }) as HTMLInputElement;
+    await user.click(field);
+    await user.keyboard('{ArrowUp}');
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
+    await user.keyboard('9{Escape}');
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
+  });
+
+  it('draws the view rectangle in the accent colour with a soft shadow', () => {
+    installDocument();
+    render(<NavigatorPanel />);
+    const context = canvasContext as unknown as { strokeStyle: string; shadowBlur: number; shadowColor: string };
+    expect(context.strokeStyle).toBe('#0a84ff');
+    // The shadow is set for the stroke and cleared after it, so nothing else is blurred.
+    expect(context.shadowBlur).toBe(0);
+    expect(context.shadowColor).toBe('rgba(0, 0, 0, 0)');
+  });
+
+  it('keeps every control at the kit sizes: 32 px, 44 px on a coarse pointer', () => {
+    installDocument();
+    render(<NavigatorPanel />);
+    for (const name of ['Zoom in', 'Zoom out', 'Fit on screen', 'Forget View']) {
+      const className = screen.getByRole('button', { name }).className;
+      expect(className, name).toContain('h-8');
+      expect(className, name).toContain('[@media(pointer:coarse)]:h-11');
+    }
+    for (const name of ['Remember View', 'Return to View']) {
+      const className = screen.getByRole('button', { name }).className;
+      expect(className, name).toContain('min-h-8');
+      expect(className, name).toContain('[@media(pointer:coarse)]:min-h-11');
+    }
   });
 });

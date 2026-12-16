@@ -1,4 +1,4 @@
-import { useCallback, useRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { useCallback, useRef, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 
 import { Search, X } from 'lucide-react';
 
@@ -86,6 +86,23 @@ export function SearchInput({
     onClear?.();
   }, [onClear]);
 
+  // Escape clears first and blurs on the second press, like a pro editor's filter field. A caller that
+  // already claimed the key (`preventDefault` or `stopPropagation`) keeps it, and an IME candidate
+  // window's Escape belongs to the IME.
+  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>) => {
+    onKeyDown?.(event);
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isPropagationStopped()
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.currentTarget.value && onClear) {
+      event.preventDefault();
+      event.stopPropagation();
+      onClear();
+    } else {
+      event.currentTarget.blur();
+    }
+  }, [onClear, onKeyDown]);
+
   if (disabled && disabledTooltip) {
     return (
       <Tooltip content={disabledTooltip} side={tooltipSide}>
@@ -122,7 +139,7 @@ export function SearchInput({
         onChange={(event) => onChange(event.currentTarget.value)}
         onCompositionEnd={onCompositionEnd}
         onCompositionStart={onCompositionStart}
-        onKeyDown={onKeyDown}
+        onKeyDown={handleKeyDown}
         placeholder={placeholder}
         ref={setInputRef}
         role={role}
