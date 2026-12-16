@@ -1570,6 +1570,17 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(ask.view().currentDraft).toBeNull();
   });
 
+  it.each([['dissolve', true], ['legacy-dissolve', true], ['dissolve', false]] as const)('does not crop a reopened photo with a Dissolve layer, whose speckle the crop would lay out again, unless it is hidden (%s, visible: %s)', async (blendMode, visible) => {
+    const ask = await conversing(undefined, () => {
+      const document = useEditorStore.getState().document!;
+      const look = createAdjustmentLayer({ id: 'look', name: 'Look', width: 400, height: 300, visible, effects: [{ id: 'look-effect', type: 'exposure', enabled: true, params: { exposure: 0.2 } }] });
+      useEditorStore.getState().setDocument({ ...document, layers: [...document.layers, { ...look, blendMode }] });
+    });
+    ask.h.session.client.dispatch({ type: 'submit', text: 'crop to square', context: ask.view().inputContext });
+    await vi.waitFor(() => expect(visible ? ask.view().refusal : ask.view().publicationReview).not.toBeNull());
+    expect(ask.view().currentDraft === null).toBe(visible);
+  });
+
   it.each([null, new Float32Array(400 * 300).fill(1)])('turns a reopened photo with a look on it, with or without a mask, in one Undo step', async mask => {
     const ask = await reopenedWithLook(mask);
     await ask.say('rotate it 3 degrees');
