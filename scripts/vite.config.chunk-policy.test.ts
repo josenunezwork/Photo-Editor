@@ -1310,6 +1310,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/qualityEvidenceTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/recolorMaterial.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/recolorNamedSwatches.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/removalTargetWords.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/recolorResidue.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/regionProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/regionTypes.ts': ['project-method-contracts', 'agent-image-task'],
