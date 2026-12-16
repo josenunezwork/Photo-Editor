@@ -1,0 +1,1 @@
+{"lane":"pf-intakegate","files":["src/lib/automation/project/jobs/projectMethodBatchPool.ts"],"kind":"equivalent","reason":"Only worker count, window byte estimates and pool reuse change in the witness and brand-summary intake passes; each photo still goes through the same worker task, and ordered output is identical (projectMethodBatchPool.intake.test.ts)."}
