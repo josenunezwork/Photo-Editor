@@ -74,12 +74,13 @@ describe('coverageFromSelection allocation guard', () => {
     const region = noisySelection(64, 48, 3);
     const Native = Float32Array;
     let planes = 0;
-    vi.stubGlobal('Float32Array', class extends Native {
-      constructor(...args: unknown[]) {
-        super(...(args as [number]));
-        if (this.length >= 64 * 48) planes += 1;
-      }
-    });
+    vi.stubGlobal('Float32Array', new Proxy(Native, {
+      construct(ctor, args, newTarget) {
+        const made = Reflect.construct(ctor, args, newTarget) as Float32Array;
+        if (made.length >= 64 * 48) planes += 1;
+        return made;
+      },
+    }));
     const bytes = coverageFromSelection(target, region, null, false);
     expect(bytes.length).toBe(64 * 48 * 4);
     expect(planes).toBe(0);
