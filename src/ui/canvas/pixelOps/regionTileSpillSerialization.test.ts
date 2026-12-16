@@ -330,3 +330,20 @@ describe('regionTileSpillSerialization', () => {
     expect(deserializeRetainedTilePair(oddLen, realCodec)).toBeNull();
   });
 });
+
+describe('flat half/float tiles keep compressing on spill', () => {
+  it.each([
+    ['rgba16f-half', () => new Uint16Array(256 * 256 * 4)],
+    ['rgba16f-float32', () => new Float32Array(256 * 256 * 4)],
+  ] as const)('spills a zero %s tile compactly and round-trips it', (storage, make) => {
+    const data = make();
+    const entry = makeRawEntry(storage, data, 256, 256);
+    const blob = serializeRetainedTilePair([entry], [entry], realCodec);
+    expect(blob.byteLength).toBeLessThan(8192);
+    expect(spillBlobNeedsCodec(blob)).toBe(true);
+    const decoded = deserializeRetainedTilePair(blob, realCodec)!;
+    const tile = (decoded.before[0] as { tile: RawTextureTileSnapshot }).tile;
+    expect(tile.data.byteLength).toBe(data.byteLength);
+    expect(Array.from(tile.data as Uint16Array).every((v) => v === 0)).toBe(true);
+  });
+});

@@ -336,3 +336,28 @@ it('keeps exact native tile words and both History stacks through a full tab pag
   expect(redone.history.undoStack).toEqual([command]);
   parts.dispose();
 });
+
+describe('region tile history — flat half-float tiles', () => {
+  it('loads the codec and writes a small record for an all-zero half tile', async () => {
+    resetRegionTileCodecForTests();
+    records.clear();
+    const flat = (): RawTextureTileSnapshot => ({
+      role: 'resource-color', storage: 'rgba16f-half', x: 0, y: 0, width: 256, height: 256, glY: 0,
+      data: new Uint16Array(256 * 256 * 4),
+    });
+    const loadSpy = vi.spyOn(regionTileCodec, 'loadRegionTileCodec');
+    try {
+      const parts = createCompatibleRegionTileDiffCommandParts(
+        { layerId: 'layer', kind: 'layer' },
+        { before: [flat()], after: [flat()], bytes: 2 * 256 * 256 * 8 },
+        () => ({ restoreDrawableTilesChecked: vi.fn() }),
+      );
+      expect(await parts.spill.beginSpill()).toBe(true);
+      expect(records.get('spill-1')!.byteLength).toBeLessThan(8192);
+      expect(loadSpy).toHaveBeenCalled();
+      parts.dispose();
+    } finally {
+      loadSpy.mockRestore();
+    }
+  });
+});

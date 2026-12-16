@@ -1,6 +1,7 @@
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import type { RegionTileCodec } from './regionTileCodec';
 import type { RetainedTileEntry } from './regionTileHistory';
+import { rawTileDataIsUniform } from './regionTileUniform';
 
 const SPILL_ROLES: readonly RawTextureTileSnapshot['role'][] = [
   'resource-color',
@@ -18,6 +19,11 @@ const SPILL_STORAGES: readonly RawTextureTileSnapshot['storage'][] = [
 
 export function rawSpillStorageSkipsCompression(storage: RawTextureTileSnapshot['storage']): boolean {
   return storage === 'rgba16f-half' || storage === 'rgba16f-float32';
+}
+
+/** Half/float tiles spill raw unless they are flat, where deflate is nearly free and ~1000x smaller. */
+export function rawTileSpillSkipsCompression(tile: RawTextureTileSnapshot): boolean {
+  return rawSpillStorageSkipsCompression(tile.storage) && !rawTileDataIsUniform(tile.data);
 }
 
 /**
@@ -112,7 +118,7 @@ export function serializeRetainedTilePair(
         entry.tile.data.byteOffset,
         entry.tile.data.byteLength,
       );
-      const compressed = rawSpillStorageSkipsCompression(entry.tile.storage) || !codec
+      const compressed = rawTileSpillSkipsCompression(entry.tile) || !codec
         ? null
         : codec.deflateSync(rawView, { level: 1 });
       const useCompressed = compressed !== null && compressed.byteLength < rawView.byteLength;
