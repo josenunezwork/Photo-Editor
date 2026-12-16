@@ -8,7 +8,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { WaveScope, waveScopeGeometry, type WaveScopeAxis } from './WaveScope';
 
 function gestureSpy() {
-  const handle = { preview: vi.fn(() => true), commit: vi.fn(() => true), cancel: vi.fn(() => true) };
+  const handle = { preview: vi.fn((_value: number) => true), commit: vi.fn(() => true), cancel: vi.fn(() => true) };
   const factory = vi.fn(() => handle);
   return { handle, factory };
 }
