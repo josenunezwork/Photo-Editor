@@ -8,7 +8,8 @@ export const LINEAR: Float64Array = Float64Array.from({ length: 256 }, (_, code)
 const DEGREE = 4;
 /** Powers of x and y: light falls off in a curve, and once more where a wall meets the floor. */
 const TERMS: readonly (readonly [number, number])[] = Array.from({ length: (DEGREE + 1) ** 2 }, (_, n) => [Math.floor(n / (DEGREE + 1)), n % (DEGREE + 1)] as const).filter(([a, b]) => a + b <= DEGREE);
-const CELL = 8;
+/** Pixels between the points the surface is kept at. */
+export const CELL = 8;
 
 /** The clear backdrop in linear light, and how far clear backdrop strays from it, as a share of its light. */
 export interface BackdropSurface {

@@ -1,5 +1,5 @@
 import { labelComponents, squaredDistanceTransform } from '@/lib/marketplace/morphology';
-import { LINEAR, type BackdropSurface } from './replacementBackdropSurface';
+import { CELL, LINEAR, type BackdropSurface } from './replacementBackdropSurface';
 
 // The shadow a product throws on its floor, as the share of light it takes away. Laid on another background, that share
 // darkens the new colour; the old floor's own colour is not part of it.
@@ -16,17 +16,23 @@ interface Photo { readonly width: number; readonly height: number; readonly rgba
 /** Light lost, and the tint of what is left (how far apart the channels are for their brightness), read over 3x3 pixels, for the rows the floor covers. */
 function measure({ width, height, rgba }: Photo, floor: BackdropSurface, floorTop: number, left: number, top: number): { lost: Float32Array; tint: Float32Array; first: number } {
   const lost = new Float32Array(width * height), tint = new Float32Array(width * height), first = Math.max(1, floorTop - top);
-  for (let y = first; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) {
-    let most = -1, least = 9;
+  // This runs on every pixel of the floor while the page waits: columns are summed once a row, and the surface, straight
+  // between the points of its grid, is read once a cell.
+  const column = new Float64Array(width), most = new Float64Array(width), least = new Float64Array(width);
+  for (let y = first; y < height - 1; y += 1) {
+    most.fill(-1); least.fill(9);
     for (let c = 0; c < 3; c += 1) {
-      let sum = 0;
-      for (let dy = -width; dy <= width; dy += width) for (let dx = -1; dx <= 1; dx += 1) sum += LINEAR[rgba[(y * width + x + dy + dx) * 4 + c]!]!;
-      const share = sum / 9 / floor.at(left + x, top + y, c);
-      if (share > most) most = share;
-      if (share < least) least = share;
+      for (let x = 0, o = y * width * 4 + c; x < width; x += 1, o += 4) column[x] = LINEAR[rgba[o - width * 4]!]! + LINEAR[rgba[o]!]! + LINEAR[rgba[o + width * 4]!]!;
+      for (let x = 1; x < width - 1;) {
+        const end = Math.min(width - 1, x + CELL - (left + x) % CELL), light = floor.at(left + x, top + y, c), slope = (floor.at(left + end, top + y, c) - light) / (end - x);
+        for (let n = 0; x < end; n += 1, x += 1) {
+          const share = (column[x - 1]! + column[x]! + column[x + 1]!) / 9 / (light + slope * n);
+          if (share > most[x]!) most[x] = share;
+          if (share < least[x]!) least[x] = share;
+        }
+      }
     }
-    const i = y * width + x;
-    lost[i] = 1 - most; tint[i] = (most - least) / Math.max(0.02, most);
+    for (let x = 1, i = y * width + 1; x < width - 1; x += 1, i += 1) { lost[i] = 1 - most[x]!; tint[i] = (most[x]! - least[x]!) / Math.max(0.02, most[x]!); }
   }
   return { lost, tint, first };
 }
