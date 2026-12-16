@@ -3186,8 +3186,8 @@ export function CanvasView() {
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
-        applySelectionCoverage: (layerId, kind, backupId, width, height, rect, coverage, color, erase) =>
-          compositor.applySelectionCoverageToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, erase),
+        applySelectionCoverage: (layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity) =>
+          compositor.applySelectionCoverageToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity),
         beginSelectionEditDifference: (layerId, kind, backupId, rect) =>
           compositor.beginSelectionEditDifference(layerId, kind, backupId, rect),
         stageCloneMergedSource: (targetDoc) => compositor.stageCloneMergedSource(targetDoc),

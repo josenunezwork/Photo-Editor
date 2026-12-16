@@ -194,7 +194,7 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
-import { bucketFillCoverage, bucketFillCoverageToFullBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
+import { applyBucketFillToLayer, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
 import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 import {
   eraseCoverageForTarget,
@@ -3917,18 +3917,35 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const backupId = createId('bucket-backup');
       copyTarget(target, backupId);
-      // A layer composites only the filled rectangle from the backup. A mask
-      // keeps the whole-drawable pass: its region pass skips one rounding step
-      // and would not give the same mask bytes.
+      // A layer composites only the filled rectangle from the backup, sampling
+      // one coverage byte per pixel. A mask keeps the whole-drawable pass: its
+      // region pass skips one rounding step and would not give the same mask bytes.
+      let appliedAsRegion = false;
       if (target.kind === 'layer') {
-        applyCoverageRegion(target, backupId, coverage.rect, coverage.bytes, false, 'normal', toolOptions.fillOpacity / 100);
+        appliedAsRegion = applyBucketFillToLayer(
+          useEditorStore.getState().resourceBridge, target, backupId, coverage,
+          rgbaToLinearTuple(hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
+        );
+        if (appliedAsRegion) dirtyRef.current = true;
+        else applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
       } else {
         applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
       }
       // The coverage composite is a float pass over the live RGBA16F drawable,
       // so texels the fill did not cover keep their exact values and the filled
       // region's tile pair fully describes the edit.
-      const plan = planTileHistory(target, backupId, regionTileRects(coverage.dirtyRect, target.width, target.height));
+      const tileRects = regionTileRects(coverage.dirtyRect, target.width, target.height);
+      // A large layer captures its tile pair off the main thread.
+      if (
+        target.kind === 'layer'
+        && tryScheduleAsyncLayerTileCommit(
+          pendingAsyncCommitRef, target, backupId, tileRects, 'Bucket fill', commitRegionTileCommand,
+          { consumesFreshCanvas: true }, true,
+        )
+      ) {
+        return;
+      }
+      const plan = planTileHistory(target, backupId, tileRects);
 
       if (plan.status === 'no-op') {
         useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
@@ -3953,7 +3970,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, applyCoverageRegion, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, planTileHistory, restoreTarget, toolOptions.fillOpacity],
+    [applyCoverage, applyCoverageRegion, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, foregroundColor, pendingAsyncCommitRef, planTileHistory, restoreTarget, toolOptions.fillOpacity],
   );
 
   // One fill at a time, in click order: a click made while an earlier fill is
