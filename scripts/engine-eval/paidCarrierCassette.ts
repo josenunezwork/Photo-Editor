@@ -4,7 +4,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { isRecord } from '@/lib/guards';
 import type { ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { measureRemovalDraftDefects } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
-import { composePaidCarrierResult, type GenerativeSoftZone, type PaidCarrierComposition } from '../generalImageWorker/composePaidCarrierResult';
+import { composePaidCarrierResult, pasteBackArea, softZonePastePlane, type GenerativeSoftZone, type PaidCarrierComposition } from '../generalImageWorker/composePaidCarrierResult';
 import { createGeminiFrameMapping, cropGeminiFocusWindow, type GeminiFocusWindow } from '../generalImageWorker/geminiFrameMapping';
 import type { PaidPatchKind } from '../generalImageWorker/paidPatchPrompt';
 import { PAID_REPLAY_REQUEST_FILE } from '../generalImageWorker/paidResponseArchive';
@@ -106,7 +106,8 @@ function softZoneFor(rgba: Uint8Array, focus: GeminiFocusWindow | null): Generat
     if (window[i * 4]) core[i] = 255;
     if (window[i * 4 + 1]) protectedPixels[i] = 255;
   }
-  return { core, protectedPixels };
+  const paste = softZonePastePlane(window);
+  return { core, protectedPixels, ...(paste ? { paste } : {}) };
 }
 const samePixels = (a: Uint8Array, b: Uint8Array | null) => b !== null && a.length === b.length && a.every((value, i) => value === b[i]);
 

@@ -1,6 +1,12 @@
 {
   "lane": "mb-pasteback",
-  "files": ["src/lib/automation/generalImage/matteExpr.ts", "src/lib/automation/generalImage/matteWriteScope.ts"],
+  "files": [
+    "src/lib/automation/generalImage/layerProgramRunner.ts",
+    "src/lib/automation/generalImage/matteExpr.ts",
+    "src/lib/automation/generalImage/matteWriteScope.ts",
+    "src/lib/automation/generalImage/paidMarkFootprint.ts",
+    "src/lib/automation/generalImage/sources/types.ts"
+  ],
   "kind": "equivalent",
-  "reason": "The write scope a union or intersection returns is computed by the same code and gives the same pixels; only the containment-fence record beside it changed, and that record is read only by paidZoneWriteScope for paid removal zones, never by a local method. withContainmentFence and containmentFenceOf moved files unchanged."
+  "reason": "Every changed line runs only for a paid removal zone (paidRemovalZone(layer.source)), which a saved Look never has: matteExpr.ts only exports evaluateExpr, matteWriteScope.ts adds targetWalls behind paidZoneWriteScope, layerProgramRunner.ts records the request mask inside `if (paidZone)`, paidMarkFootprint.ts adds a WeakMap it reads for that, and sources/types.ts adds one optional field. matteWriteScope and every local write scope are the same code as before."
 }

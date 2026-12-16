@@ -299,7 +299,7 @@ interface ProtectionMode {
  * Evaluates a `MatteExpr` on the requested grid (full working grid or a bounded native ROI).
  * Leaves are grounded `PartRef`s and, only from a saved role method's fixed place, a hard `{ rect }`.
  */
-function evaluateExpr(
+export function evaluateExpr(
   expr: MatteExpr,
   atlas: PartAtlas,
   grid: MatteGrid,
@@ -440,85 +440,6 @@ export function projectWriteScope(alpha: Uint8Array, source: Size, target: Size,
   return result;
 }
 
-const containmentFences = new WeakMap<MatteWriteScope, MatteWriteScope | null>();
-
-/**
- * Records which part of a write scope is a containment fence (stay inside this part, this permission) as opposed to a
- * box hint (where to look). `null` means the scope has no containment fence: all of it is a hint.
- */
-export function withContainmentFence(scope: MatteWriteScope, containment: MatteWriteScope | null): MatteWriteScope {
-  containmentFences.set(scope, containment);
-  return scope;
-}
-
-/**
- * The containment fence of a write scope: what a paid removal zone may not leave. A scope with no record is all fence,
- * so an unmarked bound (an authored rectangle, an older scope) keeps clipping as before.
- */
-export function containmentFenceOf(scope: MatteWriteScope): MatteWriteScope | null {
-  return containmentFences.has(scope) ? containmentFences.get(scope)! : scope;
-}
-
-/** 255 where a working pixel is nearer (chamfer 3-4) to `free` than to `held`; a tie stays with `held`. */
-function nearerTo(free: Uint8Array, held: Uint8Array, width: number, height: number): Uint8Array {
-  const distance = (mask: Uint8Array) => {
-    const d = Float32Array.from(mask, value => value ? 0 : 1e9);
-    const read = (x: number, y: number, cost: number) => x < 0 || y < 0 || x >= width || y >= height ? 1e9 : d[y * width + x]! + cost;
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const i = y * width + x;
-      if (d[i]) d[i] = Math.min(d[i]!, read(x - 1, y, 3), read(x, y - 1, 3), read(x - 1, y - 1, 4), read(x + 1, y - 1, 4));
-    }
-    for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) {
-      const i = y * width + x;
-      if (d[i]) d[i] = Math.min(d[i]!, read(x + 1, y, 3), read(x, y + 1, 3), read(x + 1, y + 1, 4), read(x - 1, y + 1, 4));
-    }
-    return d;
-  };
-  const toFree = distance(free), toHeld = distance(held);
-  return Uint8Array.from(toFree, (value, i) => value < toHeld[i]! ? 255 : 0);
-}
-
-/**
- * The walls of a combined target, from the walls of its parts; a part's search box is never one of them. Recording no
- * fence here would turn every box back into a wall, because an unmarked scope is all fence.
- * - union: each part keeps its own wall. When only some parts have one, the pixels nearer to a part without a wall are
- *   open and the rest stay behind the walls, so a free part never opens its neighbour's wall.
- * - intersect: every wall holds, and so does the coverage of a branch with no scope (`not` a kept part).
- */
-function compoundContainmentFence(
-  union: boolean, children: readonly MatteExpr[], scopes: readonly (MatteWriteScope | undefined)[], atlas: PartAtlas,
-): MatteWriteScope | null {
-  const { workingSize } = atlas;
-  const coverage = (child: MatteExpr) => evaluateExpr(child, atlas, 'working', workingSize.width, workingSize.height).alpha;
-  const sizeOf = (grid: 'working' | 'native-roi', size?: Size) => size ?? (grid === 'working' ? workingSize : atlas.nativeSize);
-  const walls = children.map((child, index): MatteWriteScope | null => {
-    const scope = scopes[index];
-    if (scope) return containmentFenceOf(scope);
-    if (union) return null;
-    let mask: Uint8Array | null = null;
-    return (grid, roi, size) => projectWriteScope(
-      mask ??= coverage(child).map(value => value >= 128 ? 255 : 0), workingSize, sizeOf(grid, size), roi);
-  });
-  const fences = walls.filter((wall): wall is MatteWriteScope => wall !== null);
-  if (!fences.length) return null;
-  let open: Uint8Array | null = null;
-  const openPixels = () => {
-    if (open) return open;
-    const free = new Uint8Array(workingSize.width * workingSize.height), held = new Uint8Array(free.length);
-    for (const [index, child] of children.entries()) {
-      const into = walls[index] ? held : free;
-      const alpha = coverage(child);
-      for (let i = 0; i < into.length; i++) if (alpha[i]) into[i] = 255;
-    }
-    return open = nearerTo(free, held, workingSize.width, workingSize.height);
-  };
-  return (grid, roi, size, softEdges) => {
-    const bounds = fences.map(fence => fence(grid, roi, size, softEdges));
-    if (union && fences.length < children.length) bounds.push(projectWriteScope(openPixels(), workingSize, sizeOf(grid, size), roi));
-    return bounds.reduce((all, bound) => all.map((value, i) => union ? Math.max(value, bound[i]!) : Math.min(value, bound[i]!)));
-  };
-}
-
 /**
  * Positive bounds intersect or unite with their branches. A branch without a bound contributes its
  * own coverage when combined with a bounded branch. Subtraction keeps the left ceiling and
@@ -538,7 +459,7 @@ export function matteWriteScope(expr: MatteExpr, atlas: PartAtlas): MatteWriteSc
   const children = union ? expr.union : expr.intersect;
   const scopes = children.map(child => matteWriteScope(child, atlas));
   if (!scopes.some(Boolean)) return undefined;
-  const bounded: MatteWriteScope = (grid, roi, gridSize, softEdges) => {
+  return (grid, roi, gridSize, softEdges) => {
     const allowed = new Uint8Array(roi.width * roi.height).fill(union ? 0 : 255);
     const working = atlas.workingSize;
     const native = atlas.nativeSize;
@@ -562,7 +483,6 @@ export function matteWriteScope(expr: MatteExpr, atlas: PartAtlas): MatteWriteSc
     }
     return allowed;
   };
-  return withContainmentFence(bounded, compoundContainmentFence(union, children, scopes, atlas));
 }
 
 function combineWhereProtect(

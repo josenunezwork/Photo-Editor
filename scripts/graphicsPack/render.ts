@@ -44,25 +44,75 @@ export interface PixelCheck {
   oracleSamples: number; oracleMaxError: number;
 }
 
-/** A direct two-dimensional oracle, independent of the production separable loops. */
+/** A direct two-dimensional clamped Lanczos-3 oracle, independent of the production loops. */
 export function oraclePixel(source: Raster, transform: LayoutTransform, x: number, y: number): number[] {
   const ux = (x + 0.5 - transform.translateX) / transform.scale - 0.5;
   const uy = (y + 0.5 - transform.translateY) / transform.scale - 0.5;
   if (ux < -0.5 || ux >= source.width - 0.5 || uy < -0.5 || uy >= source.height - 0.5) return [255, 255, 255];
-  const radius = Math.max(1, 1 / transform.scale);
-  let total = 0, alpha = 0, red = 0, green = 0, blue = 0;
+  const reducing = transform.scale < 1, ratio = 1 / transform.scale, radius = reducing ? 3 * ratio : 1;
+  const sinc = (v: number): number => v === 0 ? 1 : Math.sin(Math.PI * v) / (Math.PI * v);
+  const clamp = (v: number, lo: number, hi: number): number => v < lo ? lo : v > hi ? hi : v;
+  const axis = (u: number, limit: number) => {
+    const first = Math.max(0, Math.ceil(u - radius)), last = Math.min(limit - 1, Math.floor(u + radius));
+    const taps: { index: number; weight: number }[] = [];
+    let total = 0;
+    for (let i = first; i <= last; i++) {
+      const dist = Math.abs(i - u);
+      const w = reducing ? (dist * transform.scale < 3 ? sinc(dist * transform.scale) * sinc(dist * transform.scale / 3) : 0) : Math.max(0, 1 - dist);
+      if (!reducing && w <= 0) continue;
+      taps.push({ index: i, weight: w }); total += w;
+    }
+    for (const tap of taps) tap.weight /= total;
+    let coreStart = Math.max(first, Math.floor(u - ratio) + 1), coreEnd = Math.min(last + 1, Math.ceil(u + ratio));
+    if (coreEnd <= coreStart) { coreStart = Math.min(last, Math.max(first, Math.round(u))); coreEnd = coreStart + 1; }
+    return { taps, coreStart, coreEnd };
+  };
   const linear = (byte: number): number => byte / 255 <= 0.04045 ? byte / 255 / 12.92 : ((byte / 255 + 0.055) / 1.055) ** 2.4;
-  for (let sy = Math.max(0, Math.ceil(uy - radius)); sy <= Math.min(source.height - 1, Math.floor(uy + radius)); sy++) {
-    const wy = Math.max(0, 1 - Math.abs(sy - uy) / radius);
-    for (let sx = Math.max(0, Math.ceil(ux - radius)); sx <= Math.min(source.width - 1, Math.floor(ux + radius)); sx++) {
-      const w = wy * Math.max(0, 1 - Math.abs(sx - ux) / radius), i = (sy * source.width + sx) * 4;
-      const a = source.data[i + 3]! / 255;
-      total += w; alpha += w * a;
-      red += w * a * linear(source.data[i]!); green += w * a * linear(source.data[i + 1]!); blue += w * a * linear(source.data[i + 2]!);
+  const xAxis = axis(ux, source.width), yAxis = axis(uy, source.height);
+  const cols = xAxis.taps.map(({ index: sx }) => {
+    let a = 0, r = 0, g = 0, b = 0;
+    let loA = 1, hiA = 0, loR = 1, hiR = 0, loG = 1, hiG = 0, loB = 1, hiB = 0;
+    for (const { index: sy, weight: wy } of yAxis.taps) {
+      const i = (sy * source.width + sx) * 4, sa = source.data[i + 3]! / 255;
+      const pr = sa * linear(source.data[i]!), pg = sa * linear(source.data[i + 1]!), pb = sa * linear(source.data[i + 2]!);
+      a += wy * sa; r += wy * pr; g += wy * pg; b += wy * pb;
+      if (reducing && sy >= yAxis.coreStart && sy < yAxis.coreEnd) {
+        loA = Math.min(loA, sa); hiA = Math.max(hiA, sa);
+        loR = Math.min(loR, pr); hiR = Math.max(hiR, pr);
+        loG = Math.min(loG, pg); hiG = Math.max(hiG, pg);
+        loB = Math.min(loB, pb); hiB = Math.max(hiB, pb);
+      }
+    }
+    if (reducing) {
+      const rawA = a;
+      a = clamp(rawA, loA, hiA);
+      if (a <= 0) return { sx, a: 0, r: 0, g: 0, b: 0 };
+      if (rawA > 0 && a !== rawA) { const s = a / rawA; r *= s; g *= s; b *= s; }
+      r = Math.min(a, clamp(r, loR, hiR)); g = Math.min(a, clamp(g, loG, hiG)); b = Math.min(a, clamp(b, loB, hiB));
+    }
+    return { sx, a, r, g, b };
+  });
+  let a = 0, r = 0, g = 0, b = 0;
+  let loA = 1, hiA = 0, loR = 1, hiR = 0, loG = 1, hiG = 0, loB = 1, hiB = 0;
+  for (let k = 0; k < xAxis.taps.length; k++) {
+    const wx = xAxis.taps[k]!.weight, col = cols[k]!;
+    a += wx * col.a; r += wx * col.r; g += wx * col.g; b += wx * col.b;
+    if (reducing && col.sx >= xAxis.coreStart && col.sx < xAxis.coreEnd) {
+      loA = Math.min(loA, col.a); hiA = Math.max(hiA, col.a);
+      loR = Math.min(loR, col.r); hiR = Math.max(hiR, col.r);
+      loG = Math.min(loG, col.g); hiG = Math.max(hiG, col.g);
+      loB = Math.min(loB, col.b); hiB = Math.max(hiB, col.b);
     }
   }
+  if (reducing) {
+    const rawA = a;
+    a = clamp(rawA, loA, hiA);
+    if (a <= 0) return [255, 255, 255];
+    if (rawA > 0 && a !== rawA) { const s = a / rawA; r *= s; g *= s; b *= s; }
+    r = Math.min(a, clamp(r, loR, hiR)); g = Math.min(a, clamp(g, loG, hiG)); b = Math.min(a, clamp(b, loB, hiB));
+  }
   const encode = (v: number): number => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)));
-  return [red, green, blue].map(c => encode(c / total + 1 - alpha / total));
+  return [r, g, b].map(c => encode(c + 1 - a));
 }
 
 export function decodedOutput(bytes: Buffer, target: Target): Buffer {
