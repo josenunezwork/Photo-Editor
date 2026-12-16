@@ -4,8 +4,13 @@ Status — Accepted. This was decided by the planning session under the owner's 
 
 An imported cutout can already carry a better subject boundary than a fresh segmentation. Ask
 admits a single unlocked, unmasked raster layer at full opacity with normal blending, valid
-straight alpha and at least one alpha sample of 16/255 or greater. Empty and near-empty rasters
-and translucent multilayer sources remain outside this admission. For subject and background work
+straight alpha and at least one alpha sample of 16/255 or greater. Ask also admits a single
+unlocked raster layer at full opacity with normal blending whose own enabled mask hides part of it,
+if at least one sample stays at 16/255 or more; the look is added above it, and the layer's pixels
+and mask are kept as they are. Adjustment layers may already sit above that photo. Looks, cropping
+and turning are drafted on it; noise reduction, mark removal and subject or background work are
+refused with the mask given as the reason. Empty and near-empty rasters and other translucent
+multilayer sources remain outside this admission. For subject and background work
 on an admitted cutout, Ask reuses the source alpha on the preview and full-size grids. This
 extends the on-device rules in [ADR 0104](0104-on-device-ask-subject-and-background.md) and
 [ADR 0129](0129-working-cutout-cache-and-edge-upsampling.md).

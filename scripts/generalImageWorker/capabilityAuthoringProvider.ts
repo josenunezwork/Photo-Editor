@@ -9,6 +9,7 @@
 import { Buffer } from 'node:buffer';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isRecord } from '@/lib/guards';
+import { ANSWERED_AS_ANOTHER_MODEL_MESSAGE, answeredModelName, createAnsweredModelGuard, recordableModelName } from './answeredModel';
 import {
   parseProjectCapabilityAuthoringTurnRequest,
   PROJECT_CAPABILITY_AUTHORING,
@@ -169,6 +170,7 @@ export function createOpenAICapabilityAuthor(options: {
   const fetcher = options.fetcher ?? fetch;
   const { reserveMicros } = PROJECT_CAPABILITY_AUTHORING;
   let resolved: string | undefined;
+  const answered = createAnsweredModelGuard();
 
   return {
     recipient: 'openai',
@@ -191,6 +193,7 @@ export function createOpenAICapabilityAuthor(options: {
         const { input: maxInputTokens, output: maxOutputTokens } = OPENAI_MODEL_TOKEN_LIMITS;
         const upperCostMicros = (inputTokens: number) => upperModelCostMicros(model, inputTokens, maxOutputTokens);
         resolved ??= model;
+        if (answered.replaced(model)) throw new CapabilityAuthoringBeforePaidDispatch(ANSWERED_AS_ANOTHER_MODEL_MESSAGE);
 
         const instructions = buildCapabilityAuthoringInstructions(turn);
         const metadataText = buildCapabilityAuthoringMetadataText(turn);
@@ -259,12 +262,11 @@ export function createOpenAICapabilityAuthor(options: {
           throw new CapabilityAuthoringBeforePaidDispatch('Capability author input exceeds its token or cost limit.', true);
         }
 
+        if (answered.replaced(model)) throw new CapabilityAuthoringBeforePaidDispatch(ANSWERED_AS_ANOTHER_MODEL_MESSAGE);
         const raw = await post('https://api.openai.com/v1/responses', body);
-        const responseModel = isRecord(raw)
-          && typeof raw.model === 'string'
-          && (raw.model === model || (raw.model.startsWith(`${model}-`) && /^\d{4}-\d{2}-\d{2}$/.test(raw.model.slice(model.length + 1))))
-          ? raw.model
-          : null;
+        const sentModel = isRecord(raw) ? raw.model : undefined;
+        const responseModel = answeredModelName(model, sentModel);
+        const redirected = answered.record(model, sentModel);
 
         let actualMicros: number | null = null;
         let exceededTokenLimits = false;
@@ -315,7 +317,8 @@ export function createOpenAICapabilityAuthor(options: {
         return {
           proposal,
           actualMicros,
-          model: responseModel ?? model,
+          // The call records the name the provider sent; a reply from another model keeps the whole reservation.
+          model: recordableModelName(responseModel ?? (redirected ? sentModel : null)) ?? model,
           exceededTokenLimits,
           ...(usage ? { usage } : {}),
         };

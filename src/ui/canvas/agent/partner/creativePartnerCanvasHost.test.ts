@@ -54,7 +54,7 @@ function fixture(width = 9, height = 5, deferPreparation = false) {
     captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     getSource: () => source, isFrameCurrent: candidate => candidate === frame,
-    getSubjectBackgroundCapability: () => undefined,
+    maskHidesPhoto: false, getSubjectBackgroundCapability: () => undefined,
     adoptLocalSubjectBackground: vi.fn<CreativePartnerCandidateAdapterV1['adoptLocalSubjectBackground']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     adoptRegion: vi.fn<CreativePartnerCandidateAdapterV1['adoptRegion']>(async () => ({ code: 'refused', reason: 'unsupported' })), releaseRegion: vi.fn(),
     freezeProtection: vi.fn<CreativePartnerCandidateAdapterV1['freezeProtection']>(async () => ({ code: 'refused', reason: 'unsupported' })),
@@ -295,6 +295,14 @@ describe('source-bound subject proposals through the canvas host', () => {
     await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
     if (layers === 1) await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
     else expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+  });
+
+  it.each(['make the background white', 'remove the background', 'make the product red', 'remove the logo'])('refuses "%s" on a photo whose mask hides part of it, without looking for a subject', async text => {
+    const f = fixture(64, 64); Object.assign(f.adapter, { maskHidesPhoto: true });
+    await f.session.admitSource(f.environment.document!);
+    f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('mask-hides-photo'));
+    expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
   });
 
   it('puts the object a brush stroke points at on white, and records that the edit used the object', async () => {

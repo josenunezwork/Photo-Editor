@@ -72,6 +72,7 @@ import {
   LIBRARY_STORAGE_COPY,
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
+import { askToKeepProjectsAfterSave, resetKeepProjectsAskForTests } from '@/lib/library/storagePersistence';
 
 import { ProjectCard } from '@/ui/projects/ProjectCard';
 
@@ -323,6 +324,24 @@ describe('what the Library says about its own storage', () => {
     expect(requestMock).toHaveBeenCalledTimes(1);
   });
 
+  it('takes the button away once a save has had the browser agree', async () => {
+    resetKeepProjectsAskForTests();
+    vi.stubGlobal('navigator', Object.create(navigator, {
+      userAgent: { value: 'AppleWebKit/537.36' },
+      userActivation: { value: { hasBeenActive: true } },
+      storage: { value: { persisted: async () => false, persist: async () => true } },
+    }));
+    try {
+      renderSection();
+      seed([project({ id: 'p1', name: 'Yosemite' })]);
+      await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+      askToKeepProjectsAfterSave();
+      await waitFor(() => { expect(screen.queryByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel })).toBeNull(); });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('mounts the storage live region empty and fills it only on the outcome', async () => {
     seed([project({ id: 'p1', name: 'Yosemite' })]);
     persistedMock.mockResolvedValue(false);
@@ -435,7 +454,7 @@ it('keeps the Start create dialog editable after Strict Mode mount replay', asyn
   const input = await screen.findByRole('textbox', { name: PROJECT_CREATE_COPY.name });
   await userEvent.setup().type(input, 'Campaign');
   expect((input as HTMLInputElement).value).toBe('Campaign');
-  expect((screen.getByRole('button', { name: PROJECT_CREATE_COPY.create, exact: true }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole('button', { name: PROJECT_CREATE_COPY.create }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 describe('status rollup chips, Needs-you sort and folder-first empty state', () => {

@@ -852,6 +852,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       // dust” with a selection repairs inside it rather than asking for each spot to be clicked.
       const repairArea = activeAskArea?.hasArea === true;
       const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text, { markedArea: repairArea }) : null;
+      // Said before a subject is looked for: what the mask hides would be read as background.
+      if ((targets || markRemoval) && native?.maskHidesPhoto) return refused('mask-hides-photo');
       if (markRemoval) {
         // A repair proof owns a single raster change. One unsupported step still leaves the other drafts available.
         if (stepOffset !== undefined || !markRemoval.supported || request.scope.kind !== 'whole-photo'
