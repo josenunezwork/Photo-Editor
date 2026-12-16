@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSequence, geometryOf, keptAsDrafted, lookTwice, parseSequence, randomSequence, sameAfterSaving, shrink, signature, verdict } from './askSequence';
+import { apart, failsToo, formatSequence, geometryOf, keptAsDrafted, lookTwice, parseSequence, randomSequence, sameAfterSaving, shrink, signature, verdict } from './askSequence';
 
 describe('sequences', () => {
   it('reads back what it writes, random ones included', () => {
@@ -49,6 +49,28 @@ describe('verdict', () => {
     const failure = { rule: 'request refused', about: 'crop to square', detail: '', step: 1 };
     expect(signature(failure)).not.toBe(signature({ ...failure, about: 'brighten it' }));
     expect(signature(failure)).toBe(signature({ ...failure, detail: 'other words', step: 4 }));
+  });
+});
+
+describe('blame', () => {
+  const sequence = parseSequence('plain: brighten it > crop to square > Keep');
+  const refused = { rule: 'request refused', about: 'crop to square', detail: '', step: 2 };
+  const lost = { rule: 'autosave fails', about: 'after Keep: crop to square', detail: '', step: 3 };
+  it('blames the branch only for a step the base gets right', () => {
+    expect(failsToo([refused], lost, sequence)).toBe(false);
+    expect(failsToo([{ ...refused, rule: 'Ask is locked', about: '' }], refused, sequence)).toBe(true);
+    expect(failsToo([{ ...refused, step: 1 }], refused, sequence)).toBe(true);
+    expect(failsToo([], refused, sequence)).toBe(false);
+  });
+  it('tells Undo from Redo in the walk at the end', () => {
+    const redo = { rule: 'Redo is blocked', about: 'Rotate', detail: '', step: 4 };
+    expect(failsToo([{ ...redo, rule: 'Undo is blocked' }], redo, sequence)).toBe(false);
+    expect(failsToo([{ ...redo, about: 'Flip' }], redo, sequence)).toBe(true);
+  });
+  it('counts a page error once with the fault it came with', () => {
+    const error = { rule: 'page error', about: 'x', detail: '', step: 3 };
+    expect(apart([lost, error])).toEqual([lost]);
+    expect(apart([refused, error])).toEqual([refused, error]);
   });
 });
 

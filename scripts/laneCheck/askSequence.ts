@@ -80,6 +80,20 @@ export async function shrink(sequence: Sequence, fails: (candidate: Sequence) =>
   return best;
 }
 
+/**
+ * Does the base fail where the branch did? The same fault anywhere counts, and so does any fault at the same step: the
+ * branch is only to blame for a step the base gets right. The walk at the end is one step for every Undo and Redo, so
+ * there the rule must match as well.
+ */
+export function failsToo(base: readonly Failure[], failure: Failure, sequence: Sequence): boolean {
+  return base.some((other) => signature(other) === signature(failure)
+    || (other.step === failure.step && (failure.step <= sequence.steps.length || other.rule === failure.rule)));
+}
+
+/** A page error beside another fault of the same step is part of that fault, not one more. */
+export const apart = (failures: readonly Failure[]): Failure[] =>
+  failures.filter((failure) => failure.rule !== 'page error' || !failures.some((other) => other.rule !== 'page error' && other.step === failure.step));
+
 export type Verdict = 'WORSE' | 'OLDER' | 'UNSTEADY';
 /**
  * WORSE only when the branch failed every time and the base never did. Anything less certain is UNSTEADY: it is shown,

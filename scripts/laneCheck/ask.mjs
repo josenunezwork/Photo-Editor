@@ -8,7 +8,7 @@ import { buildApp, refuseHeldOut, serve } from './app.mjs';
 import { runSequence } from './askCheck.mjs';
 import { AskPage } from './askPage.mjs';
 import { KNOWN } from './askKnown.mjs';
-import { formatSequence, parseSequence, randomSequence, shrink, signature, verdict } from './askSequence.ts';
+import { apart, failsToo, formatSequence, parseSequence, randomSequence, shrink, signature, verdict } from './askSequence.ts';
 
 const { values: options } = parseArgs({ options: {
   base: { type: 'string', default: 'main' }, head: { type: 'string' }, minutes: { type: 'string', default: '8' }, seed: { type: 'string', default: '1' },
@@ -37,37 +37,40 @@ const knownLeft = options.known ? KNOWN.map(parseSequence) : [];
 let nextRandom = 1, pictures = 0;
 
 const runOn = async (browser, server, sequence, shot) => { if (server === base) count.base += 1; return (await runSequence(browser, server.url, sequence, { shot })).failures; };
-const has = (failures, wanted) => failures.some((failure) => signature(failure) === wanted);
 
 /** A sequence failed on the branch: is it the branch's doing, and what is the shortest way to it? */
 async function explain(browser, sequence, failures) {
   const onBase = await runOn(browser, base, sequence), explained = new Set();
-  for (const failure of failures) {
+  for (const failure of apart(failures)) {
     const wanted = signature(failure), cut = { ...sequence, steps: sequence.steps.slice(0, Math.max(1, failure.step)) };
-    if (has(onBase, wanted)) { report({ kind: 'OLDER', failure, sequence: cut }); continue; }
+    if (failsToo(onBase, failure, sequence)) { report({ kind: 'OLDER', failure, sequence: cut }); continue; }
     if (explained.has(wanted) || (settled.get(wanted) ?? 0) >= 2) continue;
+    if (Date.now() > deadline) { report({ kind: 'UNSTEADY', failure, sequence: cut, times: 'seen once; no time was left to repeat it' }); continue; }
     settled.set(wanted, 2);
     say(`only the branch fails: ${failure.rule} (${failure.about}); shortening "${formatSequence(cut)}"`);
-    const inTime = () => Date.now() < deadline;
-    const onBranch = async (candidate) => inTime() && has(await runOn(browser, head, candidate), wanted);
-    const onlyBranch = async (candidate) => await onBranch(candidate) && !has(await runOn(browser, base, candidate), wanted);
+    const found = (list) => list.find((other) => signature(other) === wanted);
+    const onBranch = async (candidate) => Date.now() < deadline && found(await runOn(browser, head, candidate)) !== undefined;
+    const onlyBranch = async (candidate) => {
+      const again = Date.now() < deadline ? found(await runOn(browser, head, candidate)) : undefined;
+      return again !== undefined && !failsToo(await runOn(browser, base, candidate), again, candidate);
+    };
     let short = await shrink(await onBranch(cut) ? cut : sequence, onBranch);
     // Shortening can slide from the branch's fault to an older one of the same name; then both builds are asked each time.
-    if (short !== sequence && has(await runOn(browser, base, short), wanted)) short = await shrink(sequence, onlyBranch);
+    if (short !== sequence && failsToo(await runOn(browser, base, short), found(await runOn(browser, head, short)) ?? failure, short)) short = await shrink(sequence, onlyBranch);
     const branch = [], older = [], shot = join(out, `${String(++pictures).padStart(2, '0')}-${failure.rule.replace(/\W+/gu, '-')}.png`);
     let baseSaid = [], also = [];
     for (let time = 0; time < 3; time++) {
-      const again = await runOn(browser, head, short, shot);
+      const again = await runOn(browser, head, short, shot), hit = found(again);
       also = again.filter((other) => signature(other) !== wanted);
       for (const other of also) explained.add(signature(other));
-      branch.push(has(again, wanted));
+      branch.push(hit !== undefined);
       baseSaid = await runOn(browser, base, short);
-      older.push(has(baseSaid, wanted));
+      older.push(failsToo(baseSaid, hit ?? failure, short));
     }
     const kind = verdict(branch, older);
     if (kind !== 'WORSE') settled.set(wanted, unsure.has(wanted) ? 2 : 1);
     unsure.add(wanted);
-    report({ kind, failure, sequence: short, shot, also: also.filter((other) => !has(baseSaid, signature(other))), times: `branch ${branch.filter(Boolean).length} of 3, base ${older.filter(Boolean).length} of 3`, baseSaid });
+    report({ kind, failure, sequence: short, shot, also: also.filter((other) => !failsToo(baseSaid, other, short)), times: `branch ${branch.filter(Boolean).length} of 3, base ${older.filter(Boolean).length} of 3`, baseSaid });
   }
 }
 
@@ -103,7 +106,7 @@ try {
       results.push((await runSequence(browser, server.url, sequence, { shot: join(out, `${name}.png`), log: console.log })).failures);
     }
     await browser.close();
-    worse = results[0].filter((failure) => !has(results[1], signature(failure)));
+    worse = results[0].filter((failure) => !failsToo(results[1], failure, sequence));
     for (const failure of results[0]) console.log(`${worse.includes(failure) ? 'WORSE' : 'OLDER'}  ${failure.rule} (${failure.about}): ${failure.detail}`);
     console.log(`${results[0].length === 0 ? 'The branch did this without a fault.' : `Pictures: ${relative(root, out)}/`} Time ${clock()}.`);
   } else {
@@ -121,11 +124,11 @@ try {
     worse = findings.filter((finding) => finding.kind === 'WORSE');
     const older = findings.filter((finding) => finding.kind === 'OLDER');
     if (older.length > 0) console.log(`\nOLDER (the base does this too)\n${older.map(({ failure, sequence }) => `   ${failure.rule} (${failure.about}): "${formatSequence(sequence)}"`).join('\n')}`);
-    for (const kind of ['UNSTEADY', 'WORSE']) for (const { failure, sequence, shot, times, also, baseSaid, at } of findings.filter((finding) => finding.kind === kind)) {
+    for (const kind of ['UNSTEADY', 'WORSE']) for (const { failure, sequence, shot, times, also = [], baseSaid, at } of findings.filter((finding) => finding.kind === kind)) {
       console.log(`\n${kind}  ${failure.rule} (${failure.about}), found at ${at}\n   ${failure.detail}\n   ${replayLine(sequence)}`);
-      console.log(`   ${times}; picture ${relative(root, shot)}`);
+      console.log(`   ${times}${shot ? `; picture ${relative(root, shot)}` : ''}`);
       for (const other of also) console.log(`   Then also: ${other.rule} (${other.about}): ${other.detail}`);
-      if (kind === 'WORSE' && baseSaid.length > 0) console.log(`   The base also fails here, in another way: ${baseSaid[0].rule} (${baseSaid[0].about})`);
+      if (kind === 'WORSE' && baseSaid.length > 0) console.log(`   The base fails at another step: ${baseSaid[0].rule} (${baseSaid[0].about})`);
     }
     const tally = (kind) => findings.filter((finding) => finding.kind === kind).length;
     if (older.length > 0) console.log('\nTo watch one of these: --replay "<sequence>"');

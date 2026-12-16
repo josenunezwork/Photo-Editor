@@ -99,7 +99,9 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
     await untouched(look, before.depth, words);
     const refused = !look.bar || REFUSED.test(look.reply);
     if (look.bar && !refused) asked = words;
-    if (refused && PLAIN_REQUESTS.includes(words) && !HONEST.test(look.reply)) await fail('request refused', words, `"${look.reply}"`);
+    // Ask rightly refuses a photo made see-through by hand, so that refusal says nothing about either build.
+    const seeThrough = before.layers.some((layer) => layer.includes('@'));
+    if (refused && !seeThrough && PLAIN_REQUESTS.includes(words) && !HONEST.test(look.reply)) await fail('request refused', words, `"${look.reply}"`);
   };
 
   const stored = async (step) => {
