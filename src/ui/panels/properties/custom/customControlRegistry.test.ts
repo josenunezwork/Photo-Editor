@@ -4,7 +4,7 @@ import { OP_DEFINITIONS, getOpDefinition, type ParamSpec } from '@/engine/ops/re
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
 
-import { itemSpecs, planCustomControls, type CustomControlItem } from './customControlRegistry';
+import { itemSpecs, opUsesThresholdTrack, planCustomControls, type CustomControlItem } from './customControlRegistry';
 
 const planFor = (type: AdjustmentOpType): CustomControlItem[] =>
   planCustomControls(type, getOpDefinition(type).params.map(spec => effectParamDisplaySpec(type, spec)));
@@ -41,9 +41,24 @@ describe('planCustomControls', () => {
     expect(controls('threshold')).toEqual(['plain:low', 'plain:high']);
   });
 
-  it('gives small whole-number ranges the notch stepper (Posterize, Kaleidoscope segments)', () => {
-    expect(controls('posterize')).toEqual(['notch:levels']);
+  it('gives small whole-number ranges the notch stepper (Comic levels, Kaleidoscope segments)', () => {
+    expect(controls('comic')).toEqual(['notch:levels', 'plain:edge']);
     expect(controls('kaleidoscope')).toEqual(['notch:segments', 'angle:angle']);
+  });
+
+  it('keeps the slider when the range is not whole numbers or has more than 32 notches', () => {
+    const levels = (min: number, max: number, step: number): ParamSpec => ({ name: 'levels', label: 'Levels', kind: 'slider', min, max, step, defaultValue: min });
+    expect(planCustomControls('custom', [levels(1, 10.5, 1)])[0]!.control).toBe('plain');
+    expect(planCustomControls('custom', [levels(1.5, 9, 1)])[0]!.control).toBe('plain');
+    expect(planCustomControls('custom', [levels(1, 9, 0.5)])[0]!.control).toBe('plain');
+    expect(planCustomControls('custom', [levels(1, 64, 1)])[0]!.control).toBe('plain');
+    expect(planCustomControls('custom', [levels(1, 32, 1)])[0]!.control).toBe('notch');
+    expect(controls('posterize')).toEqual(['plain:levels']);
+  });
+
+  it('names the ops whose plan uses the histogram threshold track', () => {
+    for (const type of ['solarize', 'glow', 'unsharp-mask', 'sharpen'] as const) expect(opUsesThresholdTrack(type), type).toBe(true);
+    for (const type of ['threshold', 'motion-blur', 'posterize'] as const) expect(opUsesThresholdTrack(type), type).toBe(false);
   });
 
   it('groups a size pair and keeps the direction wording (Gaussian Blur)', () => {

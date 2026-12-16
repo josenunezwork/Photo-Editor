@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
+import { findLayerEffect } from '@/state/effectStateHelpers';
 import type { EffectDraftKind, EffectDraftResult } from '@/state/effectDraft';
 
 export interface EffectGesture<Value> {
@@ -41,16 +42,36 @@ export function useEffectDraftGesture(layerId: string, nodeId: string) {
   // One native token for several parameters (a point's X and Y, a white-balance pair): the previews accumulate on the
   // token's draft, so a drag is one History entry and the automation recorder sees the same parameter writes.
   const beginGroup = useCallback((): EffectGesture<Record<string, AdjustmentParamValue>> | null => {
+    const paramsNow = () => {
+      const document = useEditorStore.getState().document;
+      return document ? findLayerEffect(document, layerId, nodeId)?.params ?? null : null;
+    };
     const result = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'param');
     if (result.status !== 'started') return null;
     const token = result.token;
+    const start = { ...paramsNow() };
+    const touched = new Set<string>();
     return {
       preview: values => {
         const entries = Object.entries(values);
         if (entries.length === 0) return false;
-        return entries.every(([name, value]) => useEditorStore.getState().previewEffectParam(token, name, value).status === 'previewed');
+        // A value that is already current writes nothing, so a gesture that never changes a parameter never
+        // replaces the node and has nothing to commit.
+        return entries.every(([name, value]) => {
+          if (Object.is(paramsNow()?.[name], value)) return true;
+          touched.add(name);
+          return useEditorStore.getState().previewEffectParam(token, name, value).status === 'previewed';
+        });
       },
-      commit: () => settled(useEditorStore.getState().commitEffectParamChange(token)),
+      commit: () => {
+        // Ending where it began (a drag returned to its start, a clamped typed entry) is not an edit: no entry.
+        const now = paramsNow();
+        if ([...touched].every(name => Object.is(now?.[name], start[name]))) {
+          useEditorStore.getState().cancelEffectParamChange(token);
+          return true;
+        }
+        return settled(useEditorStore.getState().commitEffectParamChange(token));
+      },
       cancel: () => settled(useEditorStore.getState().cancelEffectParamChange(token)),
     };
   }, [layerId, nodeId]);

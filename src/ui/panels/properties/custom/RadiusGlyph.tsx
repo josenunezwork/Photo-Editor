@@ -55,7 +55,8 @@ function useStill(): boolean {
  * as the value rises and the dot grows from a third of the box instead of a fifth.
  */
 export function blurDotShape(t: number): { scale: number; core: number } {
-  const clamped = Math.min(1, Math.max(0, t));
+  // A value that is not a number reads as the minimum rather than poisoning the gradient stops with NaN.
+  const clamped = Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : 0;
   return { scale: 0.35 + 0.65 * clamped, core: 0.8 * (1 - Math.sqrt(clamped)) };
 }
 

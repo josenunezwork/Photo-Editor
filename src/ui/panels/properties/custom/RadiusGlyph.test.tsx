@@ -218,4 +218,8 @@ describe('RadiusGlyph', () => {
     expect(stops()).not.toEqual(atThirty);
     expect(view.view.container.querySelector<SVGElement>('[data-glyph-body]')!.style.transform).toBe('scale(' + blurDotShape(0.5).scale.toFixed(3) + ')');
   });
+
+  it('treats a non-finite value as the minimum instead of returning NaN', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) expect(blurDotShape(bad)).toEqual(blurDotShape(0));
+  });
 });

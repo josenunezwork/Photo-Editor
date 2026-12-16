@@ -7,6 +7,7 @@ import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { isSeedLocked, setSeedLocked } from '@/lib/effect/seedLock';
 import { ParamControlList } from './ParamControl';
 import { useEffectDraftGesture } from './useEffectDraftGesture';
 
@@ -42,7 +43,7 @@ function mount(type: AdjustmentOpType, withGroup = true) {
       node={node} setParam={(name, value) => useEditorStore.getState().setEffectParam(layerId, nodeId, name, value)} specs={getOpDefinition(type).params} />;
   }
   render(<TooltipProvider><List /></TooltipProvider>);
-  return { params, group: () => group!() };
+  return { params, nodeId, group: () => group!() };
 }
 const historySize = () => useEditorStore.getState().history.undoStack.length;
 
@@ -104,7 +105,7 @@ describe('custom controls in the parameter list', () => {
     mount('color-temperature');
     expect(screen.getByRole('group', { name: 'White balance' })).toBeTruthy();
     cleanup();
-    mount('posterize');
+    mount('comic');
     expect(document.querySelector('[data-notch-stepper="Levels"]')).not.toBeNull();
     cleanup();
     mount('glow');
@@ -116,5 +117,12 @@ describe('custom controls in the parameter list', () => {
     mount('waves');
     expect(screen.getByRole('group', { name: 'Wave preview' })).toBeTruthy();
     expect(screen.getByRole('slider', { name: 'Phase' })).toBeTruthy();
+  });
+
+  it('holds the seed lock per node in the session store, so Reset can honour it', () => {
+    const { nodeId } = mount('noise-rgb');
+    fireEvent.click(screen.getByRole('button', { name: 'Lock seed' }));
+    expect(isSeedLocked(nodeId)).toBe(true);
+    setSeedLocked(nodeId, false);
   });
 });

@@ -1,4 +1,4 @@
-import type { ParamSpec, SliderParamSpec } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, type ParamSpec, type SliderParamSpec } from '@/engine/ops/registry';
 
 import { CHANNEL_MIXER_CELLS, type ChannelMixerCell } from './ChannelMixerMatrix';
 import type { RadiusGlyphVariant } from './RadiusGlyph';
@@ -52,8 +52,8 @@ const NOTCH_NAMES = new Set(['levels', 'segments']);
 const FILL_NAMES = new Set(['amount', 'intensity', 'strength']);
 const GLYPH_VARIANTS: Readonly<Record<string, RadiusGlyphVariant>> = { radius: 'radius', stdDev: 'radius', blur: 'blur', size: 'size' };
 
-/** The most notches the stepper draws without crowding past what it was built for (it clamps at 64 bands). */
-const MAX_NOTCHES = 64;
+/** The most notches the stepper is built for; a longer or fractional range keeps the slider. */
+const MAX_NOTCHES = 32;
 
 /** The shared text of "Center X" / "Center Y", or null when the two labels do not read as one pair. */
 function pairLabel(x: ScalarSlider, y: ScalarSlider): string | null {
@@ -80,7 +80,7 @@ function singleControl(spec: ParamSpec): CustomControlItem | null {
   if (spec.name === 'seed') return { id, control: 'seed', spec };
   if ((spec.kind === 'angle' || spec.name === 'angle') && spec.max - spec.min <= 360) return { id, control: 'angle', spec };
   if (spec.name === 'threshold' && spec.min === 0 && spec.max === 1) return { id, control: 'threshold', spec };
-  if (NOTCH_NAMES.has(spec.name) && Number.isInteger(spec.step) && Number.isInteger(spec.min)
+  if (NOTCH_NAMES.has(spec.name) && Number.isInteger(spec.min) && Number.isInteger(spec.max) && Number.isInteger(spec.step)
     && (spec.max - spec.min) / spec.step + 1 <= MAX_NOTCHES) return { id, control: 'notch', spec };
   if (FILL_NAMES.has(spec.name) && spec.min === 0) return { id, control: 'fill', spec };
   const variant = Object.hasOwn(GLYPH_VARIANTS, spec.name) ? GLYPH_VARIANTS[spec.name] : undefined;
@@ -155,4 +155,16 @@ export function planCustomControls(_opType: string, params: readonly ParamSpec[]
     plan.push(singleControl(spec) ?? { id: spec.name, control: 'plain', spec });
   }
   return plan;
+}
+
+const thresholdTrackOps = new Map<string, boolean>();
+
+/** Whether the op's plan draws a histogram threshold track, so the inspector knows to sample the photo for it. */
+export function opUsesThresholdTrack(type: string): boolean {
+  let uses = thresholdTrackOps.get(type);
+  if (uses === undefined) {
+    uses = hasOp(type) && planCustomControls(type, getOpDefinition(type).params).some(item => item.control === 'threshold');
+    thresholdTrackOps.set(type, uses);
+  }
+  return uses;
 }

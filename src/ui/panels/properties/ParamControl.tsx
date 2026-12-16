@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import './colorBalanceTrack.css';
 import {
   HUE_RANGE_LABELS,
@@ -25,6 +25,7 @@ import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
 import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
 import { effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
+import { isSeedLocked, setSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import { AngleDial } from './custom/AngleDial';
 import { CHANNEL_MIXER_CELLS, ChannelMixerMatrix, type ChannelMixerCell } from './custom/ChannelMixerMatrix';
 import { FillBar } from './custom/FillBar';
@@ -337,7 +338,7 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
       return <AngleDial createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
         max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} value={num(spec)} />;
     }
-    case 'seed': return <SeedItem createGesture={createGesture(item.spec.name)} spec={item.spec} value={num(item.spec)} />;
+    case 'seed': return <SeedItem createGesture={createGesture(item.spec.name)} nodeId={node.id} spec={item.spec} value={num(item.spec)} />;
     case 'notch': {
       const { spec } = item;
       return <NotchStepper createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
@@ -401,11 +402,11 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
   }
 }
 
-/** The dice control needs a lock the registry does not store, so it is held here for as long as the control is shown. */
-function SeedItem({ createGesture, spec, value }: { createGesture: EffectGestureFactory<number>; spec: Scalar; value: number }) {
-  const [locked, setLocked] = useState(false);
+/** The seed lock is held per node for the session (see seedLock), so Reset can keep a locked seed. */
+function SeedItem({ createGesture, nodeId, spec, value }: { createGesture: EffectGestureFactory<number>; nodeId: string; spec: Scalar; value: number }) {
+  const locked = useSyncExternalStore(subscribeSeedLock, () => isSeedLocked(nodeId));
   return <SeedControl createGesture={createGesture} defaultValue={spec.defaultValue as number} label={spec.label} locked={locked}
-    max={spec.max} min={spec.min} onLockedChange={setLocked} step={spec.step} value={value} />;
+    max={spec.max} min={spec.min} onLockedChange={next => setSeedLocked(nodeId, next)} step={spec.step} value={value} />;
 }
 
 /** The hue ring for Hue/Saturation's seven ranges, drawn above the per-range rows. Nothing when the node is not that shape. */
