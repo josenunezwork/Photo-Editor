@@ -382,7 +382,7 @@ describe('filters.wasm session determinism for catmullRom and detailTransfer', (
       resetFiltersWasmForTests(browserLikeSource);
       WebAssembly.instantiate = (async (modOrBytes: BufferSource | WebAssembly.Module, imports?: WebAssembly.Imports) => {
         const res = await origInstantiate(modOrBytes as WebAssembly.Module, imports);
-        const inst = 'instance' in res ? res.instance : res;
+        const inst = ('instance' in res ? res.instance : res) as WebAssembly.Instance;
         return {
           exports: {
             ...inst.exports,
