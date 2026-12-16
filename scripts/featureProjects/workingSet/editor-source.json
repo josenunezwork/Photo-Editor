@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8a8fca45d0e35ac5a531d60d5f143452976afb26",
-  "editorRevision": "8a8fca45d0e35ac5a531d60d5f143452976afb26",
+  "qualifiedBase": "f4cee3bed2934fa65a40a02813ba796ef2f92596",
+  "editorRevision": "f4cee3bed2934fa65a40a02813ba796ef2f92596",
   "files": [
     {
       "path": "index.html",
@@ -9566,8 +9566,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoPrep.worker.ts",
-      "sha256": "d345b5903b7a20026bb3278557910ad09f02059800afc69822ed6a0aa37ba81c",
-      "bytes": 6104
+      "sha256": "b695e866852b57009a2db36d8deb76fab7b45eaf72cb7fdd2f133c583ccc06c9",
+      "bytes": 10445
     },
     {
       "path": "src/lib/library/projectPhotoPrepClassical.ts",
@@ -9576,8 +9576,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoPrepScheduler.ts",
-      "sha256": "159e1863d8a87f9d17e0363b1b3d6e1ae2e7a30ce74a902a647c037e04a43a22",
-      "bytes": 13014
+      "sha256": "fb5a90c85af514ae8c778459c4c4aa85d03abc81aa5fbfa994f69d007d3bbb7b",
+      "bytes": 18111
     },
     {
       "path": "src/lib/library/projectPhotoPrepStore.ts",
@@ -16526,8 +16526,8 @@
     },
     {
       "path": "src/ui/panels/ChannelsPanel.tsx",
-      "sha256": "b972efc8fc532c3dcad1e8b3c980d1ab80a9432ac107912eddeca50086c09476",
-      "bytes": 6413
+      "sha256": "5ac6c2869506ed102d5ac9b29b485919acfe516bd0eadaf7e15df17147bad784",
+      "bytes": 8156
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
@@ -16541,8 +16541,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "2f5fde9e3cf3e823d1947554dd5c531782d3d95f84fedbf3819174a87878bf81",
-      "bytes": 106351
+      "sha256": "0764bf60bf1b5c6c1d5d8b6cc14a8e02372063769ba27d42221c3633c6ecd709",
+      "bytes": 108506
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",

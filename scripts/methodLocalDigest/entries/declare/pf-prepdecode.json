@@ -1,9 +1,0 @@
-{
-  "lane": "pf-prepdecode",
-  "files": [
-    "src/lib/library/projectPhotoBrandRaster.ts",
-    "src/lib/library/projectPhotoPrep.worker.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Single decode of the working raster (byte-identical to localMethodWorkingSource) for the 320 px thumbnail and classical subject; measurements and the brand-mark raster keep the browser-resampled paths of main (measurePhotoMessage, decodeProjectPhotoForBrandMarks), so stored rows are unchanged; no saved-Look pixel, matte, tone or hold output changes."
-}
