@@ -41,7 +41,7 @@ offline.
   rendered on the GPU.
 - **Selections**: marquee, lasso, magnetic lasso and magic wand, with add, subtract and intersect
   modes, feather, grow, shrink, Color Range, Quick Mask, saved selections, and on-device Subject,
-  Background and Sky selection.
+  Background and (experimental) Sky selection.
 - **Adjustments and filters**: each adjustment and Filter-menu effect is a node in a per-layer effect
   stack that you can reorder, hide, fade or remove at any time. The photo filters in the Image menu,
   such as **Denoise…**, change the layer's pixels in one undo step; Denoise works on the full-size
