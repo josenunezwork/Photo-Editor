@@ -164,7 +164,7 @@ describe('how much old backdrop would show at the edge', () => {
   });
 
   it('is not added up from scattered single pixels nobody sees', () => {
-    expect(render([150, 150, 150], (x, y) => x === 62 && y % 12 === 0 ? [205, 232, 245] : null).backdropAtEdge).toBeUndefined();
+    expect(render(DARK, (x, y) => x === 62 && y % 12 === 0 ? [235, 240, 243] : null, [120, 150, 165]).backdropAtEdge).toBeUndefined();
   });
 
   it('leaves out a tone nearer the product than the backdrop', () => {
@@ -174,6 +174,22 @@ describe('how much old backdrop would show at the edge', () => {
   it('is found on a part that is nothing but backdrop', () => {
     const strip = (x: number, y: number) => x >= 60 && x < 260 && y >= 60 && y < 260 || x >= 150 && x < 158 && y >= 260 && y < 340;
     expect(render(DARK, (_x, y) => y >= 270 ? [226, 238, 244] : null, BLUE, strip).backdropAtEdge!).toBeGreaterThan(100);
+  });
+
+  it.each([['mid-grey', [128, 128, 128]], ['dark', DARK], ['black', BLACK]] as const)('is judged by how much is left, so a small blob is found on %s too', (_name, background) => {
+    const left = (h: number) => render(background, (x, y) => box(62, 120, 2, h)(x, y) ? [205, 232, 245] : null).backdropAtEdge;
+    expect([left(2) === undefined, left(3)! > 50]).toEqual([true, true]);
+  });
+
+  it.each([['mid-grey', [128, 128, 128]], ['black', BLACK]] as const)('takes a lit edge for one line on %s where its dimmer stretches do not show', (_name, background) => {
+    const lit = (x: number, y: number): Rgb | null => y >= 62 && y < 64 && x >= 70 && x < 250 ? (x % 24 < 10 ? [186, 186, 186] : [170, 170, 170]) : null;
+    expect(render(background, lit, [20, 20, 20]).backdropAtEdge).toBeUndefined();
+  });
+
+  it('counts only the part of a blob that shows', () => {
+    const blob = (x: number, y: number): Rgb | null => box(62, 120, 2, 6)(x, y) ? (y < 121 ? [225, 242, 252] : [200, 215, 222]) : null;
+    expect(render([170, 170, 170], blob).backdropAtEdge).toBeUndefined();
+    expect(render(BLACK, blob).backdropAtEdge!).toBeGreaterThan(100);
   });
 
   it('follows the difference between the two colours', () => {

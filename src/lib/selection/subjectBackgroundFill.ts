@@ -743,11 +743,19 @@ function oldBackdropShows(sweep: StudioSweepField, targetLin: ArrayLike<number>)
   return false;
 }
 
+/** Linear value of black or white, whichever stands out more from the old backdrop. */
+function starkestAgainst(sweep: StudioSweepField): number {
+  let light = 0;
+  for (let k = 0; k < sweep.grid.length; k += 3) light += srgb8ToLab(sweep.grid[k]!, sweep.grid[k + 1]!, sweep.grid[k + 2]!).l;
+  return light / (sweep.grid.length / 3) < 50 ? 1 : 0;
+}
+
 /**
  * How far old backdrop left at the product's edge stands out on the new background (channel RMS), or 0 when a person
- * would not see it. A leftover pixel counts by the smaller of its CIELAB distances to the new background and to the
- * product behind it, so nothing counts where either colour is the old backdrop's own: a white or light grey background,
- * or a white product. Light tones that also occur just behind the edge (ridged trim) are the product's own, and so is a
+ * would not see it. A leftover pixel counts only where it shows on the new background, so nothing counts on the old
+ * backdrop's own colour. How much it counts is read as if drawn on black (white for a dark old backdrop), by the smaller of
+ * its CIELAB distances to that and to the product behind it: the same leftovers get the same answer on every background
+ * they show on, mid-grey as well as black. Light tones that also occur just behind the edge (ridged trim) are the product's own, and so is a
  * long light line plainly off the old backdrop's colour (a lit metal edge). A blank plate that may be a gap counts whole.
  */
 function measureBackdropAtEdge(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, foreground: Uint8Array,
@@ -757,8 +765,9 @@ function measureBackdropAtEdge(width: number, height: number, rgba: Uint8Array, 
   const band = edgeBackdropBand(width, height), bandSq = band * band, reach = Math.ceil(band) + 1;
   const depthSq = depth ?? subjectRimDepthSq(width, height, subjectAlpha, band, box);
   let outline = 0;
-  const weight = new Map<number, number>(), distance = new Map<number, number>();
+  const weight = new Map<number, number>(), distance = new Map<number, number>(), unseen = new Set<number>();
   const behind = productNear(width, height, rgba, sweep, i => subjectAlpha[i] === 255 && depthSq[i]! > bandSq);
+  const stark = starkestAgainst(sweep), starkLab = linearRgbToLab(stark, stark, stark);
   let unsure = 0, unsureCount = 0, square = 0;
   const out = new Float64Array(3), bPix = new Float64Array(3);
   for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) {
@@ -770,14 +779,15 @@ function measureBackdropAtEdge(width: number, height: number, rgba: Uint8Array, 
     const a = alpha[i]!;
     if (a < 0.25) continue;
     for (let c = 0; c < 3; c += 1) out[c] = SRGB8_TO_LINEAR[foreground[i * 4 + c]!]! * a + (1 - a) * targetLin[c]!;
-    const drawn = linearRgbToLab(out[0]!, out[1]!, out[2]!);
-    const visible = apart(drawn, target);
-    if (visible < EDGE_BACKDROP_MIN_VISIBLE) continue;
+    const visible = apart(linearRgbToLab(out[0]!, out[1]!, out[2]!), target);
     if (plate) {
+      if (visible < EDGE_BACKDROP_MIN_VISIBLE) continue;
       unsure += visible / 100; unsureCount += 1;
       for (let c = 0; c < 3; c += 1) square += (encodeLinear(out[c]!) - encodeLinear(targetLin[c]!)) ** 2;
       continue;
     }
+    for (let c = 0; c < 3; c += 1) out[c] = SRGB8_TO_LINEAR[foreground[i * 4 + c]!]! * a + (1 - a) * stark;
+    const drawn = linearRgbToLab(out[0]!, out[1]!, out[2]!);
     sampleSweepAt(sweep, Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width)),
       Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height)), bPix);
     const old = srgb8ToLab(bPix[0]!, bPix[1]!, bPix[2]!), toOld = apart(drawn, old);
@@ -788,14 +798,15 @@ function measureBackdropAtEdge(width: number, height: number, rgba: Uint8Array, 
       toProduct = apart(drawn, { l: l / product, a: pa / product, b: pb / product });
       if (toProduct < EDGE_BACKDROP_MIN_VISIBLE || toOld > EDGE_BACKDROP_SHARE * (toOld + toProduct) || toOld > 0.6 * lightest) continue;
     } else if (toOld > EDGE_BACKDROP_ALONE) continue;
-    weight.set(i, Math.min(visible, toProduct) / 100);
+    weight.set(i, Math.min(apart(drawn, starkLab), toProduct) / 100);
     distance.set(i, toOld);
+    if (visible < EDGE_BACKDROP_MIN_VISIBLE) unseen.add(i);
   }
   let seen = unsure, count = unsureCount * 3;
   for (const seed of weight.keys()) {
     if (!weight.has(seed)) continue;
     const blob: number[] = [seed];
-    let sum = weight.get(seed)!, tone = 0, x0 = width, x1 = 0, y0 = height, y1 = 0;
+    let sum = weight.get(seed)!, shown = unseen.has(seed) ? 0 : sum, tone = 0, x0 = width, x1 = 0, y0 = height, y1 = 0;
     weight.delete(seed);
     for (let head = 0; head < blob.length; head += 1) {
       const x = blob[head]! % width, y = (blob[head]! - x) / width;
@@ -803,13 +814,14 @@ function measureBackdropAtEdge(width: number, height: number, rgba: Uint8Array, 
       // A gap of up to two pixels does not end a blob, so a lit edge with breaks in it still measures as one line.
       for (let dy = -3; dy <= 3; dy += 1) for (let dx = -3; dx <= 3; dx += 1) {
         const nx = x + dx, j = (y + dy) * width + nx, w = nx < 0 || nx >= width ? undefined : weight.get(j);
-        if (w !== undefined) { sum += w; blob.push(j); weight.delete(j); }
+        if (w !== undefined) { sum += w; shown += unseen.has(j) ? 0 : w; blob.push(j); weight.delete(j); }
       }
     }
     for (const i of blob) tone += distance.get(i)! / blob.length;
     if (sum < outline * EDGE_BACKDROP_MIN_BLOB || (tone > EDGE_BACKDROP_OWN_TONE && Math.max(x1 - x0, y1 - y0) >= 4 * band)) continue;
-    seen += sum;
-    for (const i of blob) for (let c = 0; c < 3; c += 1) {
+    // Shape is read from the whole blob: where part of a lit edge does not show, the rest is still a lit edge.
+    seen += shown;
+    for (const i of blob) if (!unseen.has(i)) for (let c = 0; c < 3; c += 1) {
       const a = alpha[i]!, drawn = encodeLinear(SRGB8_TO_LINEAR[foreground[i * 4 + c]!]! * a + (1 - a) * targetLin[c]!);
       square += (drawn - encodeLinear(targetLin[c]!)) ** 2;
       count += 1;
