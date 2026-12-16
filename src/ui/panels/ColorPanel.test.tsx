@@ -664,6 +664,12 @@ describe('ColorPanel numeric and HEX transactions', () => {
   });
 });
 
+/** The Saved row keeps Add swatch in view and folds the other actions into one menu; open it, pick the item. */
+async function choosePaletteAction(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
+  await user.click(screen.getByRole('button', { name: 'More palette actions' }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
+
 describe('ColorPanel saved palette transactions', () => {
   it('reports the exact 24-color bulk eviction and restores it through the mounted Undo action', async () => {
     const initial = Array.from({ length: 24 }, (_, index) => '#' + (index + 1).toString(16).padStart(6, '0'));
@@ -672,7 +678,7 @@ describe('ColorPanel saved palette transactions', () => {
     const user = userEvent.setup();
     const actions = renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS palette from clipboard' }));
+    await choosePaletteAction(user, 'Paste HEX/CSS palette from clipboard');
     await applyPaletteReview(user, 2);
     await waitFor(() => expect(useEditorStore.getState().savedColors).toEqual(['#abcdef', '#fedcba', ...initial.slice(0, 22)]));
     expect(useEditorStore.getState().savedPaletteUndo).toEqual(initial);
@@ -697,7 +703,7 @@ describe('ColorPanel saved palette transactions', () => {
     external.readPalette.mockResolvedValue(['#abcdef', '#fedcba']);
     renderPanel();
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS palette from clipboard' }));
+    await choosePaletteAction(user, 'Paste HEX/CSS palette from clipboard');
     await applyPaletteReview(user, 2);
     await waitFor(() => expect(useEditorStore.getState().savedPaletteUndo).toEqual(initial));
 
@@ -850,18 +856,18 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     const user = userEvent.setup();
     const actions = renderPanel();
 
-    await user.click(screen.getByRole('button', { name: EXTRACTION.launch }));
+    await choosePaletteAction(user, EXTRACTION.launch);
     await screen.findByText(EXTRACTION.ready);
     expect(actions.captureImagePalette).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().savedColors).toEqual(['#0000ff', '#ff0000', '#00ff00']);
     await user.click(screen.getByRole('button', { name: EXTRACTION.cancel }));
 
-    await user.click(screen.getByRole('button', { name: 'Copy 3 saved colors' }));
-    await user.click(screen.getByRole('button', { name: 'Copy 3 saved colors as CSS tokens' }));
+    await choosePaletteAction(user, 'Copy 3 saved colors');
+    await choosePaletteAction(user, 'Copy 3 saved colors as CSS tokens');
     await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(['#0000ff', '#ff0000', '#00ff00']));
     expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(['#0000ff', '#ff0000', '#00ff00']));
 
-    await user.click(screen.getByRole('button', { name: 'Sort 3 saved colors by hue' }));
+    await choosePaletteAction(user, 'Sort 3 saved colors by hue');
     expect(useEditorStore.getState().savedColors).toEqual(['#ff0000', '#00ff00', '#0000ff']);
 
     await user.click(screen.getByRole('button', { name: 'Save active color #336699' }));
@@ -880,11 +886,11 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     await user.click(screen.getByRole('button', { name: 'Remove saved color #0000FF' }));
     expect(useEditorStore.getState().savedColors).not.toContain('#0000ff');
 
-    await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS palette from clipboard' }));
+    await choosePaletteAction(user, 'Paste HEX/CSS palette from clipboard');
     await applyPaletteReview(user, 2);
     await waitFor(() => expect(useEditorStore.getState().savedColors.slice(0, 2)).toEqual(['#abcdef', '#fedcba']));
 
-    await user.click(screen.getByRole('button', { name: /^Clear \d+ saved colors$/ }));
+    await choosePaletteAction(user, /^Clear \d+ saved colors$/);
     expect(screen.getByRole('alertdialog', { name: 'Clear Saved Palette' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Clear Palette' }));
     await waitFor(() => expect(useEditorStore.getState().savedColors).toEqual([]));
@@ -1245,7 +1251,7 @@ describe('ColorPanel extracted palette review', () => {
     useEditorStore.setState({ document: source, savedColors: original, savedPaletteUndo: null });
     const user = userEvent.setup();
     const actions = renderPanel();
-    await user.click(screen.getByRole('button', { name: EXTRACTION.launch }));
+    await choosePaletteAction(user, EXTRACTION.launch);
     await screen.findByText(EXTRACTION.ready);
     expect(useEditorStore.getState().savedColors).toBe(original);
     await user.click(screen.getByRole('button', { name: EXTRACTED.clearSelection }));
@@ -1264,12 +1270,33 @@ describe('ColorPanel extracted palette review', () => {
     expect(useEditorStore.getState().savedColors).toEqual(original);
   });
 
+  it('folds the Saved actions into one menu and hands focus back to its trigger when Clear or Extract closes', async () => {
+    const source = createBlankDocument(8, 8, 'Palette source');
+    useEditorStore.setState({ document: source, savedColors: ['#0000ff', '#00ff00'], savedPaletteUndo: null });
+    const user = userEvent.setup();
+    renderPanel();
+    // Closed: only Add swatch and the menu trigger are in the row.
+    expect(screen.queryByRole('button', { name: EXTRACTION.launch })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Clear \d+ saved colors$/ })).toBeNull();
+    const trigger = screen.getByRole('button', { name: 'More palette actions' });
+
+    await choosePaletteAction(user, EXTRACTION.launch);
+    await screen.findByText(EXTRACTION.ready);
+    await user.click(screen.getByRole('button', { name: EXTRACTION.cancel }));
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+    await choosePaletteAction(user, /^Clear \d+ saved colors$/);
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(useEditorStore.getState().savedColors).toEqual(['#0000ff', '#00ff00']);
+  });
+
   it('requires explicit recalculation after Saved changes and keeps detached colors through later image edits', async () => {
     const source = createBlankDocument(8, 8, 'Palette source');
     useEditorStore.setState({ document: source, savedColors: ['#0000ff'], savedPaletteUndo: null });
     const user = userEvent.setup();
     const actions = renderPanel();
-    await user.click(screen.getByRole('button', { name: EXTRACTION.launch }));
+    await choosePaletteAction(user, EXTRACTION.launch);
     await screen.findByText(EXTRACTION.ready);
     await user.click(screen.getByRole('checkbox', { name: EXTRACTED.select('#123456', 0) }));
     act(() => useEditorStore.setState({ document: { ...source, revision: source.revision + 1 }, savedColors: ['#00ff00'] }));
@@ -1294,7 +1321,7 @@ describe('ColorPanel extracted palette review', () => {
     const actions = renderPanel();
     const pending = deferred<Awaited<ReturnType<NonNullable<CanvasActions['captureImagePalette']>>>>();
     actions.captureImagePalette.mockReturnValueOnce(pending.promise);
-    await user.click(screen.getByRole('button', { name: EXTRACTION.launch }));
+    await choosePaletteAction(user, EXTRACTION.launch);
     await waitFor(() => expect(actions.captureImagePalette).toHaveBeenCalledOnce());
     const options = actions.captureImagePalette.mock.calls[0][0] as { isCurrent: () => boolean };
     expect(options.isCurrent()).toBe(true);

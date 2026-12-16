@@ -1,19 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Palette, X } from 'lucide-react';
+import { Palette } from 'lucide-react';
 
 import type { GradientRamp } from '@/model/AdjustmentNode';
-import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
-import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
-import {
-  DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
-  DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass,
-} from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
-import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
-import { IconButton } from '@/ui/primitives/IconButton';
-import { Tooltip } from '@/ui/primitives/Tooltip';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { copyGradientRamp, type GradientRampApplyResult, type GradientRampReviewOwner } from '@/ui/panels/properties/gradientRampReviewOwner';
 import { RAMP_EDITOR_COPY as COPY } from './gradientRampReviewCopy';
 import { rampNumber, rampPreview, replaceRampStop, reviewedStop, type RampFields } from './gradientRampReviewModel';
@@ -103,8 +95,6 @@ export function GradientRampReview({ owner, original, available, message, onClos
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const wasEnabledRef = useRef(false);
   const limitsId = useId();
-  const closeMeta = dialogCloseMeta(COPY.title);
-  const closeTooltip = useQuietCloseTooltip(true);
   const firstStopRef = useRef<HTMLButtonElement | null>(null);
   const selected = candidate.stops.find((stop) => stop.id === selectedId)!;
   const enabled = available && !finished;
@@ -139,43 +129,37 @@ export function GradientRampReview({ owner, original, available, message, onClos
     if (!stop) return;
     publishDraft(replaceRampStop(candidateRef.current, { ...stop, [name]: name === 'color' ? text : Number(text) }));
   };
-  return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) onClose(); }} open>
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
-      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(560px,calc(100vw-24px))]' }) + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
-        data-gimpshop-focus-layer="true" ref={contentRef} onOpenAutoFocus={(event) => {
-          // Loading grants no focus: the live visit must still own its opener at first presentation.
-          if (!onPresent(owner)) { event.preventDefault(); return; }
-          presentedRef.current = true;
-          // The close button would otherwise take focus (and its tooltip); start on the first stop instead.
-          if (enabled && firstStopRef.current) { event.preventDefault(); firstStopRef.current.focus({ preventScroll: true }); }
-        }} onKeyDownCapture={closeTooltip.wake} onPointerMove={closeTooltip.wake} onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (!presentedRef.current) return;
-          const active = globalThis.document.activeElement;
-          const claimed = active instanceof HTMLElement && active.isConnected
-            && active !== globalThis.document.body && active !== globalThis.document.documentElement
-            && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
-          if (claimed) return;
-          const target = opener.deref();
-          if (target?.isConnected) target.focus({ preventScroll: true });
-          else globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
-        }} onEscapeKeyDown={(event) => {
-          if (event.isComposing || event.keyCode === 229 || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
-        }}>
-        <div className={DIALOG_HEADER_RICH_CLASS}>
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <DialogIconTile icon={Palette} tone="tool" />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
-              <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS}>{COPY.subtitle}</DialogPrimitive.Description>
-            </div>
-          </div>
-          <Tooltip content={closeMeta.tooltip} {...closeTooltip.tooltip} side="bottom"><DialogPrimitive.Close asChild>
-            <IconButton label={closeMeta.ariaLabel} size="lg"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
-          </DialogPrimitive.Close></Tooltip>
-        </div>
-        <div className={DIALOG_BODY_CLASS}>
+  const present = (surface: HTMLDivElement) => {
+    // Loading grants no focus: the live visit must still own its opener at first presentation.
+    if (onPresent(owner)) presentedRef.current = true;
+    contentRef.current = surface;
+  };
+  // Closing hands focus back to the opener the visit recorded, or the canvas when it is gone.
+  const returnTarget = () => {
+    if (!presentedRef.current) return null;
+    const target = opener.deref();
+    return target?.isConnected ? target : null;
+  };
+  return <Dialog
+    footer={<>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} ref={cancelRef} type="button">{COPY.cancel}</button>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!enabled} onClick={() => {
+        const next = settleFields();
+        if (!next) return;
+        setFinished(true);
+        dispatch(owner, next, () => enabled);
+      }} type="button">{COPY.apply}</button>
+    </>}
+    icon={Palette}
+    initialFocusRef={enabled ? firstStopRef : undefined}
+    onOpenChange={(open) => { if (!open) onClose(); }}
+    onPresent={present}
+    open
+    returnFocusFallback={() => presentedRef.current ? globalThis.document.getElementById('canvas-workspace') : null}
+    returnFocusTarget={returnTarget}
+    subtitle={COPY.subtitle}
+    surfaceWidthClass="w-[min(560px,calc(100vw-24px))]"
+    title={COPY.title}>
           <div className="space-y-4" data-gradient-ramp-review={owner.token}>
             <div className="space-y-3">
               {[{ label: COPY.original, ramp: original }, { label: COPY.candidate, ramp: candidate }].map(({ label, ramp }) => <div className="space-y-1.5" key={label}>
@@ -252,17 +236,5 @@ export function GradientRampReview({ owner, original, available, message, onClos
             </DialogDetails>
             {message || localMessage || !enabled ? <p className="text-[12px] text-primary" role="status">{message || localMessage || COPY.unavailable}</p> : null}
           </div>
-        </div>
-        <div className={DIALOG_PINNED_FOOTER_CLASS}>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} ref={cancelRef} type="button">{COPY.cancel}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!enabled} onClick={() => {
-            const next = settleFields();
-            if (!next) return;
-            setFinished(true);
-            dispatch(owner, next, () => enabled);
-          }} type="button">{COPY.apply}</button>
-        </div>
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
-  </DialogPrimitive.Root>;
+  </Dialog>;
 }

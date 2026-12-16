@@ -89,7 +89,7 @@ import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectMission/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
-import { Select, TooltipIconButton } from '@/ui/primitives';
+import { Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
@@ -163,8 +163,8 @@ function AutomationLatestReport({
         <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
       </div>
       <div className="mb-1.5 grid grid-cols-2 gap-1.5">
-        <button className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onCopy} type="button"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Copy Report</span></button>
-        <button className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onDownload} type="button"><Download aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Download</span></button>
+        <button className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onCopy} type="button"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Copy Report</span></button>
+        <button className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onDownload} type="button"><Download aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Download</span></button>
       </div>
       <textarea aria-label={report.title + ' report'} className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none" readOnly value={report.text} />
     </div>
@@ -2350,7 +2350,7 @@ export function AutomationPanel() {
         ) : (
           <div className="grid grid-cols-2 gap-1.5">
             <button
-              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={() => batchInputRef.current?.click()}
               type="button"
             >
@@ -2358,7 +2358,7 @@ export function AutomationPanel() {
               <span className="truncate">Choose</span>
             </button>
             <button
-              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+              className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
               data-automation-batch-run-picked="ready"
               aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
               aria-disabled={!automationExecution.available || batchFiles.length === 0 || running}
@@ -2378,10 +2378,50 @@ export function AutomationPanel() {
         <div className="space-y-3">
       <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="recipe-files">Recipe files</div>
       <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
-        <TooltipIconButton label="Copy recipe JSON" onClick={copyRecipeJson} size="sm" tooltip="Copy recipe JSON"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
-        <TooltipIconButton label="Download recipe JSON" onClick={downloadRecipe} size="sm" tooltip="Download recipe JSON"><FileJson aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
-        <TooltipIconButton label="Download LLM tool manifest" onClick={downloadLlmManifest} size="sm" tooltip="Download LLM tool manifest"><Download aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
-        <TooltipIconButton label="Download agent playbook" onClick={downloadAgentPlaybook} size="sm" tooltip="Download agent playbook"><FileText aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
+        <Tooltip content="Copy recipe JSON" side="top">
+          <button
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            data-automation-recipe-file="copy-json"
+            onClick={copyRecipeJson}
+            type="button"
+          >
+            <Clipboard aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>Copy JSON</span>
+          </button>
+        </Tooltip>
+        <Tooltip content="Download recipe JSON" side="top">
+          <button
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            data-automation-recipe-file="recipe-file"
+            onClick={downloadRecipe}
+            type="button"
+          >
+            <FileJson aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>Download JSON</span>
+          </button>
+        </Tooltip>
+        <Tooltip content="Download LLM tool manifest" side="top">
+          <button
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            data-automation-recipe-file="tool-manifest"
+            onClick={downloadLlmManifest}
+            type="button"
+          >
+            <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>Download manifest</span>
+          </button>
+        </Tooltip>
+        <Tooltip content="Download agent playbook" side="top">
+          <button
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            data-automation-recipe-file="playbook"
+            onClick={downloadAgentPlaybook}
+            type="button"
+          >
+            <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>Download playbook</span>
+          </button>
+        </Tooltip>
       </div>
       <div className="rounded-floating bg-control-fill p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
@@ -2451,7 +2491,7 @@ export function AutomationPanel() {
         ) : null}
         <div className="mt-1.5 grid grid-cols-2 gap-1.5">
           <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={loadCreativeBriefExample}
             type="button"
           >
@@ -2459,7 +2499,7 @@ export function AutomationPanel() {
             <span className="truncate">Example</span>
           </button>
           <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             onClick={() => buildCreativeBriefJobSheet()}
             type="button"
           >
@@ -2467,7 +2507,7 @@ export function AutomationPanel() {
             <span className="truncate">Plan</span>
           </button>
           <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={copyCreativeBriefJobSheet}
             type="button"
           >
@@ -2475,7 +2515,7 @@ export function AutomationPanel() {
             <span className="truncate">Copy Sheet</span>
           </button>
           <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={downloadCreativeBriefJobSheet}
             type="button"
           >
@@ -2545,7 +2585,7 @@ export function AutomationPanel() {
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 <button
-                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                  className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
                   aria-disabled={running}
                   onClick={() => { if (!runningRef.current) void runTaskPack(pack); }}
                   type="button"
@@ -2554,7 +2594,7 @@ export function AutomationPanel() {
                   <span className="truncate">Run</span>
                 </button>
                 <button
-                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   onClick={() => loadTaskPackCommand(pack)}
                   type="button"
                 >
@@ -2562,7 +2602,7 @@ export function AutomationPanel() {
                   <span className="truncate">Load</span>
                 </button>
                 <button
-                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   onClick={() => copyTaskPackCommand(pack)}
                   type="button"
                 >
