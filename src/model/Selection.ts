@@ -1136,6 +1136,46 @@ function vanHerk1D(
   }
 }
 
+const MORPH_TILE_MAX = 128;
+const MORPH_TILE_MIN = 16;
+// Target ~1 MiB cap for vertical Van Herk suffix scratch (262,144 float32s).
+const MORPH_SUFFIX_FLOAT_BUDGET = 262_144;
+
+function runHorizontalVanHerk(
+  src: Float32Array,
+  srcRow: number,
+  width: number,
+  hx0: number,
+  rx: number,
+  outside: number,
+  isMax: boolean,
+  hPad: Float32Array,
+  hPref: Float32Array,
+  hSuff: Float32Array,
+  temp: Float32Array,
+  dstRow: number,
+  spanTx0: number,
+  spanTx1: number,
+): void {
+  const spanLen = spanTx1 - spanTx0;
+  const rawMinX = hx0 + spanTx0 - rx;
+  const padLen = spanLen + rx * 2;
+  const leftOob = rawMinX < 0 ? Math.min(padLen, -rawMinX) : 0;
+  if (leftOob > 0) {
+    hPad.fill(outside, 0, leftOob);
+  }
+  const copyEnd = Math.max(leftOob, Math.min(padLen, width - rawMinX));
+  for (let i = leftOob, sx = srcRow + rawMinX + leftOob; i < copyEnd; i += 1, sx += 1) {
+    const raw = src[sx]!;
+    // Preserves clamp01 semantics exactly (including -0 -> +0 and NaN -> NaN).
+    hPad[i] = raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
+  }
+  if (copyEnd < padLen) {
+    hPad.fill(outside, copyEnd, padLen);
+  }
+  vanHerk1D(hPad, hPref, hSuff, temp, dstRow + spanTx0, spanLen, rx, isMax);
+}
+
 function morphSelection(selection: Selection, radius: number, mode: 'max' | 'min', edgeLock: boolean): Selection {
   if (radius <= 0) {
     return cloneSelection(selection);
@@ -1154,195 +1194,432 @@ function morphSelection(selection: Selection, radius: number, mode: 'max' | 'min
 
   const isMax = mode === 'max';
   const outside = !isMax && edgeLock ? 1 : 0;
-  const hx0 = isMax ? Math.max(0, activeBounds.x - radius) : activeBounds.x;
-  const hx1 = isMax ? Math.min(width - 1, activeBounds.x + activeBounds.w - 1 + radius) : activeBounds.x + activeBounds.w - 1;
+  // A radius >= axis length already covers the entire axis plus out-of-bounds padding.
+  const rx = Math.min(radius, width);
+  const ry = Math.min(radius, height);
+
+  const bx0 = activeBounds.x;
+  const bx1 = activeBounds.x + activeBounds.w - 1;
   const by0 = activeBounds.y;
   const by1 = activeBounds.y + activeBounds.h - 1;
-  const vy0 = isMax ? Math.max(0, by0 - radius) : by0;
-  const vy1 = isMax ? Math.min(height - 1, by1 + radius) : by1;
+
+  const hx0 = isMax
+    ? Math.max(0, bx0 - rx)
+    : (bx0 === 0 && outside === 1 ? 0 : bx0 + rx);
+  const hx1 = isMax
+    ? Math.min(width - 1, bx1 + rx)
+    : (bx1 === width - 1 && outside === 1 ? width - 1 : bx1 - rx);
+  const outY0 = isMax
+    ? Math.max(0, by0 - ry)
+    : (by0 === 0 && outside === 1 ? 0 : by0 + ry);
+  const outY1 = isMax
+    ? Math.min(height - 1, by1 + ry)
+    : (by1 === height - 1 && outside === 1 ? height - 1 : by1 - ry);
+
+  if (hx0 > hx1 || outY0 > outY1) {
+    const empty = createSelectionFromNormalizedMask(width, height, new Float32Array(selection.data.length), selection.feather, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
+  }
 
   const tempWidth = hx1 - hx0 + 1;
   const tempHeight = by1 - by0 + 1;
   const temp = new Float32Array(tempWidth * tempHeight);
   const src = selection.data;
 
+  const kSizeY = ry * 2 + 1;
+  // Multiple of FEATHER_CHUNK (16) so no horizontal chunk straddles two vertical tiles.
+  const tileWCap = Math.max(
+    MORPH_TILE_MIN,
+    Math.min(MORPH_TILE_MAX, Math.floor(MORPH_SUFFIX_FLOAT_BUDGET / kSizeY) & ~15),
+  );
+  const tileWMax = Math.min(tempWidth, tileWCap);
+  const tileCols = Math.ceil(tempWidth / tileWMax);
+  const tileStates = new Uint8Array(tempHeight * tileCols);
+
   const srcChunkCount = Math.ceil(width / FEATHER_CHUNK);
-  const srcChunks = new Uint8Array(srcChunkCount);
-  const chunkCols = Math.ceil(tempWidth / FEATHER_CHUNK);
-  const tempChunks = new Uint8Array(tempHeight * chunkCols);
+  const nonZeroPrefix = new Int32Array(srcChunkCount + 1);
+  const nonOnePrefix = new Int32Array(srcChunkCount + 1);
 
-  const chunkPadCap = FEATHER_CHUNK + radius * 2;
-  const hPad = new Float32Array(chunkPadCap);
-  const hPref = new Float32Array(chunkPadCap);
-  const hSuff = new Float32Array(chunkPadCap);
+  const srcMinX = Math.max(0, hx0 - rx);
+  const srcMaxX = Math.min(width - 1, hx1 + rx);
+  const scMin = Math.floor(srcMinX / FEATHER_CHUNK);
+  const scMax = Math.floor(srcMaxX / FEATHER_CHUNK);
+  const rowHasOobX = hx0 - rx < 0 || hx1 + rx >= width;
 
+  const rowPadCap = tempWidth + rx * 2;
+  const hPad = new Float32Array(rowPadCap);
+  const hPref = new Float32Array(rowPadCap);
+  const hSuff = new Float32Array(rowPadCap);
+
+  // Horizontal pass: O(W) per row via merged mixed spans + O(1) prefix chunk skip.
   for (let y = by0; y <= by1; y += 1) {
     const srcRow = y * width;
     const rowIdx = y - by0;
     const dstRow = rowIdx * tempWidth;
-    const tempChunkRow = rowIdx * chunkCols;
+    const tileStateRow = rowIdx * tileCols;
 
-    for (let sc = 0; sc < srcChunkCount; sc += 1) {
+    let nzCount = 0;
+    let noCount = 0;
+    nonZeroPrefix[scMin] = 0;
+    nonOnePrefix[scMin] = 0;
+    for (let sc = scMin; sc <= scMax; sc += 1) {
       const s0 = sc * FEATHER_CHUNK;
       const s1 = Math.min(width, s0 + FEATHER_CHUNK);
-      const first = clamp01(src[srcRow + s0]!);
+      const rawFirst = src[srcRow + s0]!;
+      const first = rawFirst <= 0 ? 0 : rawFirst >= 1 ? 1 : rawFirst;
+      let state: number;
       if (first !== 0 && first !== 1) {
-        srcChunks[sc] = CHUNK_MIXED;
-        continue;
-      }
-      let same = true;
-      for (let sx = s0 + 1; sx < s1; sx += 1) {
-        if (clamp01(src[srcRow + sx]!) !== first) {
-          same = false;
-          break;
+        state = CHUNK_MIXED;
+      } else {
+        let same = true;
+        for (let sx = s0 + 1; sx < s1; sx += 1) {
+          const raw = src[srcRow + sx]!;
+          const v = raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
+          if (v !== first) {
+            same = false;
+            break;
+          }
         }
+        state = same ? (first === 1 ? CHUNK_ONE : CHUNK_ZERO) : CHUNK_MIXED;
       }
-      srcChunks[sc] = same ? (first === 1 ? CHUNK_ONE : CHUNK_ZERO) : CHUNK_MIXED;
+      if (state !== CHUNK_ZERO) nzCount += 1;
+      if (state !== CHUNK_ONE) noCount += 1;
+      nonZeroPrefix[sc + 1] = nzCount;
+      nonOnePrefix[sc + 1] = noCount;
     }
 
-    for (let tc = 0; tc < chunkCols; tc += 1) {
-      const tx0 = tc * FEATHER_CHUNK;
-      const tx1 = Math.min(tempWidth, tx0 + FEATHER_CHUNK);
-      const spanLen = tx1 - tx0;
-      const gx0 = hx0 + tx0;
-      const gx1 = hx0 + tx1 - 1;
-      const rawMinX = gx0 - radius;
-      const rawMaxX = gx1 + radius;
-      const hasOobX = rawMinX < 0 || rawMaxX >= width;
-      const c0 = Math.floor(Math.max(0, rawMinX) / FEATHER_CHUNK);
-      const c1 = Math.floor(Math.min(width - 1, rawMaxX) / FEATHER_CHUNK);
+    // Uniform-row fast skip: zero writes for all-0 rows, single fill for all-1 rows.
+    if (nzCount === 0) {
+      continue;
+    }
+    if (noCount === 0 && (isMax || !rowHasOobX || outside === 1)) {
+      temp.fill(1, dstRow, dstRow + tempWidth);
+      tileStates.fill(CHUNK_ONE, tileStateRow, tileStateRow + tileCols);
+      continue;
+    }
 
-      let allZero = !hasOobX || outside === 0;
-      let allOne = !hasOobX || outside === 1;
-      for (let c = c0; c <= c1; c += 1) {
-        const state = srcChunks[c]!;
-        if (state !== CHUNK_ZERO) allZero = false;
-        if (state !== CHUNK_ONE) allOne = false;
-        if (!allZero && !allOne) break;
+    let mixedStart = -1;
+    let oneStart = -1;
+    for (let t = 0; t < tileCols; t += 1) {
+      const tileTx0 = t * tileWMax;
+      const tileTx1 = Math.min(tempWidth, tileTx0 + tileWMax);
+      const tcStart = Math.floor(tileTx0 / FEATHER_CHUNK);
+      const tcEnd = Math.ceil(tileTx1 / FEATHER_CHUNK);
+      let tileAllZero = true;
+      let tileAllOne = true;
+
+      for (let tc = tcStart; tc < tcEnd; tc += 1) {
+        const tx0 = tc * FEATHER_CHUNK;
+        const tx1 = Math.min(tileTx1, tx0 + FEATHER_CHUNK);
+        const gx0 = hx0 + tx0;
+        const gx1 = hx0 + tx1 - 1;
+        const rawMinX = gx0 - rx;
+        const rawMaxX = gx1 + rx;
+        const hasOobX = rawMinX < 0 || rawMaxX >= width;
+        const c0 = Math.floor(Math.max(0, rawMinX) / FEATHER_CHUNK);
+        const c1 = Math.floor(Math.min(width - 1, rawMaxX) / FEATHER_CHUNK);
+
+        const allZero = nonZeroPrefix[c1 + 1]! === nonZeroPrefix[c0]!;
+        const allOne = (isMax || !hasOobX || outside === 1) && nonOnePrefix[c1 + 1]! === nonOnePrefix[c0]!;
+
+        if (allZero) {
+          tileAllOne = false;
+          if (mixedStart >= 0) {
+            runHorizontalVanHerk(src, srcRow, width, hx0, rx, outside, isMax, hPad, hPref, hSuff, temp, dstRow, mixedStart, tx0);
+            mixedStart = -1;
+          }
+          if (oneStart >= 0) {
+            temp.fill(1, dstRow + oneStart, dstRow + tx0);
+            oneStart = -1;
+          }
+        } else if (allOne) {
+          tileAllZero = false;
+          if (mixedStart >= 0) {
+            runHorizontalVanHerk(src, srcRow, width, hx0, rx, outside, isMax, hPad, hPref, hSuff, temp, dstRow, mixedStart, tx0);
+            mixedStart = -1;
+          }
+          if (oneStart < 0) {
+            oneStart = tx0;
+          }
+        } else {
+          tileAllZero = false;
+          tileAllOne = false;
+          if (oneStart >= 0) {
+            temp.fill(1, dstRow + oneStart, dstRow + tx0);
+            oneStart = -1;
+          }
+          if (mixedStart < 0) {
+            mixedStart = tx0;
+          }
+        }
       }
 
-      if (allZero) {
-        tempChunks[tempChunkRow + tc] = CHUNK_ZERO;
-        continue;
-      }
-      if (allOne) {
-        temp.fill(1, dstRow + tx0, dstRow + tx1);
-        tempChunks[tempChunkRow + tc] = CHUNK_ONE;
-        continue;
-      }
+      tileStates[tileStateRow + t] = tileAllZero ? CHUNK_ZERO : tileAllOne ? CHUNK_ONE : CHUNK_MIXED;
+    }
 
-      const padLen = spanLen + radius * 2;
-      for (let i = 0; i < padLen; i += 1) {
-        const nx = rawMinX + i;
-        hPad[i] = nx < 0 || nx >= width ? outside : clamp01(src[srcRow + nx]!);
-      }
-      vanHerk1D(hPad, hPref, hSuff, temp, dstRow + tx0, spanLen, radius, isMax);
-
-      let outZero = true;
-      let outOne = true;
-      for (let tx = tx0; tx < tx1; tx += 1) {
-        const v = temp[dstRow + tx]!;
-        if (v !== 0) outZero = false;
-        if (v !== 1) outOne = false;
-      }
-      tempChunks[tempChunkRow + tc] = outZero ? CHUNK_ZERO : outOne ? CHUNK_ONE : CHUNK_MIXED;
+    if (mixedStart >= 0) {
+      runHorizontalVanHerk(src, srcRow, width, hx0, rx, outside, isMax, hPad, hPref, hSuff, temp, dstRow, mixedStart, tempWidth);
+    }
+    if (oneStart >= 0) {
+      temp.fill(1, dstRow + oneStart, dstRow + tempWidth);
     }
   }
 
+  // Vertical pass: column-tiled row-major Van Herk (3 comparisons/pixel independent of r).
+  const outRows = outY1 - outY0 + 1;
+  const padRows = outRows + ry * 2;
+  // For rows outside [by0..by1] that can still enter a valid window in [outY0..outY1],
+  // their value is always the identity element (0 for max, 1 for edge-locked min).
+  const padFill = isMax ? 0 : 1;
+  const padState = isMax ? CHUNK_ZERO : CHUNK_ONE;
+
   const result = new Float32Array(width * height);
-  const rowAcc = new Float32Array(FEATHER_CHUNK);
+  const suffBuf = new Float32Array(kSizeY * tileWMax);
+  const prefRow = new Float32Array(tileWMax);
+  const pZeroPrefix = new Int32Array(padRows + 1);
+  const pOnePrefix = new Int32Array(padRows + 1);
+  const pNonZeroPrefix = new Int32Array(padRows + 1);
+  const pNonOnePrefix = new Int32Array(padRows + 1);
+  const tileOutRowState = new Uint8Array(outRows);
+
   let minX = width;
   let minY = height;
   let maxX = -1;
   let maxY = -1;
 
-  for (let y = vy0; y <= vy1; y += 1) {
-    const dstRow = y * width;
-    const rawMinY = y - radius;
-    const rawMaxY = y + radius;
-    const hasDocOobY = rawMinY < 0 || rawMaxY >= height;
-    const inBoundsMinY = Math.max(0, rawMinY);
-    const inBoundsMaxY = Math.min(height - 1, rawMaxY);
-    const hasOutsideActiveY = inBoundsMinY < by0 || inBoundsMaxY > by1;
-    const overlapMinY = Math.max(by0, inBoundsMinY);
-    const overlapMaxY = Math.min(by1, inBoundsMaxY);
+  for (let t = 0; t < tileCols; t += 1) {
+    const tx0 = t * tileWMax;
+    const tx1 = Math.min(tempWidth, tx0 + tileWMax);
+    const tileW = tx1 - tx0;
+    const gx0 = hx0 + tx0;
+    const gx1 = gx0 + tileW - 1;
 
-    let rowFirstX = -1;
-    let rowLastX = -1;
+    let cZero = 0;
+    let cOne = 0;
+    let cNonZero = 0;
+    let cNonOne = 0;
+    for (let p = 0; p < padRows; p += 1) {
+      const sy = outY0 - ry + p;
+      const st = sy < by0 || sy > by1 ? padState : tileStates[(sy - by0) * tileCols + t]!;
+      if (st === CHUNK_ZERO) cZero += 1;
+      else cNonZero += 1;
+      if (st === CHUNK_ONE) cOne += 1;
+      else cNonOne += 1;
+      pZeroPrefix[p + 1] = cZero;
+      pOnePrefix[p + 1] = cOne;
+      pNonZeroPrefix[p + 1] = cNonZero;
+      pNonOnePrefix[p + 1] = cNonOne;
+    }
 
-    for (let tc = 0; tc < chunkCols; tc += 1) {
-      const tx0 = tc * FEATHER_CHUNK;
-      const tx1 = Math.min(tempWidth, tx0 + FEATHER_CHUNK);
-      const spanLen = tx1 - tx0;
-      const gx0 = hx0 + tx0;
-
-      let allZero = !hasDocOobY || outside === 0;
-      let allOne = (!hasDocOobY || outside === 1) && !hasOutsideActiveY;
-      for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
-        const state = tempChunks[(sy - by0) * chunkCols + tc]!;
-        if (state !== CHUNK_ZERO) allZero = false;
-        if (state !== CHUNK_ONE) allOne = false;
-        if (!allZero && !allOne) break;
-      }
-
+    let anyMixedInTile = false;
+    for (let j = 0; j < outRows; j += 1) {
+      const pEnd = j + kSizeY;
+      const allZero = isMax
+        ? pNonZeroPrefix[pEnd]! === pNonZeroPrefix[j]!
+        : pZeroPrefix[pEnd]! > pZeroPrefix[j]!;
       if (allZero) {
+        tileOutRowState[j] = CHUNK_ZERO;
         continue;
       }
-
+      const allOne = isMax
+        ? pOnePrefix[pEnd]! > pOnePrefix[j]!
+        : pNonOnePrefix[pEnd]! === pNonOnePrefix[j]!;
       if (allOne) {
-        result.fill(1, dstRow + gx0, dstRow + gx0 + spanLen);
-        if (rowFirstX < 0) rowFirstX = gx0;
-        rowLastX = gx0 + spanLen - 1;
+        tileOutRowState[j] = CHUNK_ONE;
+        const y = outY0 + j;
+        const dstStart = y * width + gx0;
+        result.fill(1, dstStart, dstStart + tileW);
+        if (gx0 < minX) minX = gx0;
+        if (gx1 > maxX) maxX = gx1;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        continue;
+      }
+      tileOutRowState[j] = CHUNK_MIXED;
+      anyMixedInTile = true;
+    }
+
+    if (!anyMixedInTile) {
+      continue;
+    }
+
+    for (let blockStart = 0; blockStart < outRows; blockStart += kSizeY) {
+      const blockEnd = blockStart + kSizeY - 1;
+      const jEnd = Math.min(outRows - 1, blockEnd);
+
+      let firstMixedJ = -1;
+      let lastMixedJ = -1;
+      for (let j = blockStart; j <= jEnd; j += 1) {
+        if (tileOutRowState[j] === CHUNK_MIXED) {
+          if (firstMixedJ < 0) firstMixedJ = j;
+          lastMixedJ = j;
+        }
+      }
+      if (firstMixedJ < 0) {
         continue;
       }
 
-      const initVal = hasDocOobY && outside === 1
-        ? (isMax ? 1 : (hasOutsideActiveY ? 0 : 1))
-        : (isMax ? 0 : (hasOutsideActiveY || hasDocOobY ? 0 : 1));
-      rowAcc.fill(initVal, 0, spanLen);
+      const firstMixedOffset = firstMixedJ - blockStart;
+
+      // 1. Compute bottom-up suffix max/min for this block into suffBuf.
+      const endSy = outY0 - ry + blockEnd;
+      const lastSuffBase = (kSizeY - 1) * tileW;
+      if (endSy < by0 || endSy > by1) {
+        suffBuf.fill(padFill, lastSuffBase, lastSuffBase + tileW);
+      } else {
+        const tBase = (endSy - by0) * tempWidth + tx0;
+        suffBuf.set(temp.subarray(tBase, tBase + tileW), lastSuffBase);
+      }
 
       if (isMax) {
-        for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
-          const tBase = (sy - by0) * tempWidth + tx0;
-          for (let j = 0; j < spanLen; j += 1) {
-            const sample = temp[tBase + j]!;
-            if (sample > rowAcc[j]!) {
-              rowAcc[j] = sample;
+        for (let offset = kSizeY - 2; offset >= firstMixedOffset; offset -= 1) {
+          const sy = outY0 - ry + blockStart + offset;
+          const curBase = offset * tileW;
+          const nextBase = curBase + tileW;
+          if (sy < by0 || sy > by1) {
+            suffBuf.copyWithin(curBase, nextBase, nextBase + tileW);
+          } else {
+            const tBase = (sy - by0) * tempWidth + tx0;
+            for (let c = 0; c < tileW; c += 1) {
+              const a = temp[tBase + c]!;
+              const b = suffBuf[nextBase + c]!;
+              suffBuf[curBase + c] = a >= b ? a : b;
             }
           }
         }
       } else {
-        if (!hasOutsideActiveY && (!hasDocOobY || outside === 1)) {
-          for (let sy = overlapMinY; sy <= overlapMaxY; sy += 1) {
+        for (let offset = kSizeY - 2; offset >= firstMixedOffset; offset -= 1) {
+          const sy = outY0 - ry + blockStart + offset;
+          const curBase = offset * tileW;
+          const nextBase = curBase + tileW;
+          if (sy < by0 || sy > by1) {
+            suffBuf.copyWithin(curBase, nextBase, nextBase + tileW);
+          } else {
             const tBase = (sy - by0) * tempWidth + tx0;
-            for (let j = 0; j < spanLen; j += 1) {
-              const sample = temp[tBase + j]!;
-              if (sample < rowAcc[j]!) {
-                rowAcc[j] = sample;
+            for (let c = 0; c < tileW; c += 1) {
+              const a = temp[tBase + c]!;
+              const b = suffBuf[nextBase + c]!;
+              suffBuf[curBase + c] = a <= b ? a : b;
+            }
+          }
+        }
+      }
+
+      // 2. Emit j = blockStart directly from suffBuf[0..tileW - 1] when mixed.
+      if (firstMixedJ === blockStart) {
+        const y = outY0 + blockStart;
+        const dstBase = y * width + gx0;
+        let firstC = -1;
+        let lastC = -1;
+        for (let c = 0; c < tileW; c += 1) {
+          const v = suffBuf[c]!;
+          if (v > 0) {
+            result[dstBase + c] = v;
+            if (firstC < 0) firstC = c;
+            lastC = c;
+          }
+        }
+        if (firstC >= 0) {
+          const fx = gx0 + firstC;
+          const lx = gx0 + lastC;
+          if (fx < minX) minX = fx;
+          if (lx > maxX) maxX = lx;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+
+      // 3. Stream top-down prefix over the next block for j = blockStart + 1 .. lastMixedJ.
+      if (lastMixedJ > blockStart) {
+        const firstPrefSy = outY0 - ry + blockStart + kSizeY;
+        if (firstPrefSy < by0 || firstPrefSy > by1) {
+          prefRow.fill(padFill, 0, tileW);
+        } else {
+          const tBase = (firstPrefSy - by0) * tempWidth + tx0;
+          prefRow.set(temp.subarray(tBase, tBase + tileW), 0);
+        }
+
+        if (isMax) {
+          for (let j = blockStart + 1; j <= lastMixedJ; j += 1) {
+            if (j > blockStart + 1) {
+              const sy = outY0 - ry + j + kSizeY - 1;
+              if (sy >= by0 && sy <= by1) {
+                const tBase = (sy - by0) * tempWidth + tx0;
+                for (let c = 0; c < tileW; c += 1) {
+                  const a = prefRow[c]!;
+                  const b = temp[tBase + c]!;
+                  prefRow[c] = a >= b ? a : b;
+                }
+              }
+            }
+            if (tileOutRowState[j] === CHUNK_MIXED) {
+              const suffBase = (j - blockStart) * tileW;
+              const y = outY0 + j;
+              const dstBase = y * width + gx0;
+              let firstC = -1;
+              let lastC = -1;
+              for (let c = 0; c < tileW; c += 1) {
+                const a = suffBuf[suffBase + c]!;
+                const b = prefRow[c]!;
+                const v = a >= b ? a : b;
+                if (v > 0) {
+                  result[dstBase + c] = v;
+                  if (firstC < 0) firstC = c;
+                  lastC = c;
+                }
+              }
+              if (firstC >= 0) {
+                const fx = gx0 + firstC;
+                const lx = gx0 + lastC;
+                if (fx < minX) minX = fx;
+                if (lx > maxX) maxX = lx;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
               }
             }
           }
         } else {
-          rowAcc.fill(0, 0, spanLen);
+          for (let j = blockStart + 1; j <= lastMixedJ; j += 1) {
+            if (j > blockStart + 1) {
+              const sy = outY0 - ry + j + kSizeY - 1;
+              if (sy >= by0 && sy <= by1) {
+                const tBase = (sy - by0) * tempWidth + tx0;
+                for (let c = 0; c < tileW; c += 1) {
+                  const a = prefRow[c]!;
+                  const b = temp[tBase + c]!;
+                  prefRow[c] = a <= b ? a : b;
+                }
+              }
+            }
+            if (tileOutRowState[j] === CHUNK_MIXED) {
+              const suffBase = (j - blockStart) * tileW;
+              const y = outY0 + j;
+              const dstBase = y * width + gx0;
+              let firstC = -1;
+              let lastC = -1;
+              for (let c = 0; c < tileW; c += 1) {
+                const a = suffBuf[suffBase + c]!;
+                const b = prefRow[c]!;
+                const v = a <= b ? a : b;
+                if (v > 0) {
+                  result[dstBase + c] = v;
+                  if (firstC < 0) firstC = c;
+                  lastC = c;
+                }
+              }
+              if (firstC >= 0) {
+                const fx = gx0 + firstC;
+                const lx = gx0 + lastC;
+                if (fx < minX) minX = fx;
+                if (lx > maxX) maxX = lx;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
         }
       }
-
-      for (let j = 0; j < spanLen; j += 1) {
-        const v = rowAcc[j]!;
-        if (v > 0) {
-          const x = gx0 + j;
-          result[dstRow + x] = v;
-          if (rowFirstX < 0) rowFirstX = x;
-          rowLastX = x;
-        }
-      }
-    }
-
-    if (rowFirstX >= 0) {
-      if (rowFirstX < minX) minX = rowFirstX;
-      if (rowLastX > maxX) maxX = rowLastX;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
     }
   }
 
