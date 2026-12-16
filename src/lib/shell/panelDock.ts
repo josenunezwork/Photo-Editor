@@ -651,7 +651,9 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
 
   return {
     ariaLabel: savedLabel + ' and ' + recentLabel,
-    label: input.savedColorCount.toString() + '/' + input.recentColorCount.toString(),
+    // The header badge counts saved colors only; recent colors stay in the tooltip and aria label.
+    // A bare "8/0" read as a fraction.
+    label: input.savedColorCount.toString() + ' saved',
     tone: input.savedColorCount + input.recentColorCount > 0 ? 'active' : 'muted',
     tooltip: savedLabel + ' and ' + recentLabel,
   };

@@ -137,7 +137,10 @@ describe('the Saved palette header fits its card', () => {
 
   it('keeps the six folded actions as menu items under their old names', () => {
     for (const label of ['EXTRACTED_PALETTE_WORKFLOW_COPY.launch', 'pasteMeta.label', 'copyMeta.label', 'copyCssTokensMeta.label', 'sortMeta.label', 'clearMeta.label']) {
-      expect(SOURCE).toContain('label: ' + label);
+      // Extract and Clear open dialogs, so their visible labels may carry a trailing ellipsis
+      // (and Clear only while it can run); the six names themselves must still be the menu labels.
+      const escaped = label.replace(/\./g, '\\.');
+      expect(SOURCE, label).toMatch(new RegExp('label: (?:canClear \\? )?' + escaped));
     }
   });
 });
