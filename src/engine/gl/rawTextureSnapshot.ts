@@ -378,10 +378,46 @@ export function float32BitsToHalfBits(bits: number): number {
   return sign | (roundedExponent << 10) | halfMantissa;
 }
 
+/**
+ * After a native bulk conversion: rewrites every NaN half (exponent 0x1f, non-zero mantissa) with the
+ * reference conversion so payloads stay exact. Four 32-bit words (eight halves) are screened at a time:
+ * a half is a NaN exactly when (half & 0x7fff) + 0x03ff carries into bit 15.
+ */
+function patchNativeNaNs(bits: Uint32Array, target: Uint16Array, targetOffset: number): void {
+  const length = bits.length;
+  const fixRange = (from: number, to: number): void => {
+    for (let index = from; index < to; index += 1) {
+      if ((target[targetOffset + index]! & 0x7fff) > 0x7c00) target[targetOffset + index] = float32BitsToHalfBits(bits[index]!);
+    }
+  };
+  if (((target.byteOffset + targetOffset * 2) & 3) !== 0) {
+    fixRange(0, length);
+    return;
+  }
+  const words = new Uint32Array(target.buffer, target.byteOffset + targetOffset * 2, length >>> 1);
+  const blocks = words.length & ~3;
+  for (let word = 0; word < blocks; word += 4) {
+    const any = ((words[word]! & 0x7fff_7fff) + 0x03ff_03ff)
+      | ((words[word + 1]! & 0x7fff_7fff) + 0x03ff_03ff)
+      | ((words[word + 2]! & 0x7fff_7fff) + 0x03ff_03ff)
+      | ((words[word + 3]! & 0x7fff_7fff) + 0x03ff_03ff);
+    if ((any & 0x8000_8000) !== 0) fixRange(word * 2, word * 2 + 8);
+  }
+  fixRange(blocks * 2, length);
+}
+
 /** Converts `source` Float32 values into half bits at `target[targetOffset...]`. */
 export function writeFloat32AsHalfBits(source: Float32Array, target: Uint16Array, targetOffset = 0): void {
   if (targetOffset + source.length > target.length) throw new Error('Half-bit conversion target is too short.');
   const bits = new Uint32Array(source.buffer, source.byteOffset, source.length);
+  const Float16ArrayCtor = (globalThis as { readonly Float16Array?: new (buffer: ArrayBufferLike, byteOffset: number, length: number) => { set(source: Float32Array): void } }).Float16Array;
+  if (Float16ArrayCtor !== undefined && source.length > 0) {
+    // Native bulk conversion (round to nearest even, same as the loop below), then restore exact NaN
+    // payloads: the engine may canonicalise a NaN, the reference keeps the top ten payload bits.
+    new Float16ArrayCtor(target.buffer, target.byteOffset + targetOffset * 2, source.length).set(source);
+    patchNativeNaNs(bits, target, targetOffset);
+    return;
+  }
   for (let index = 0; index < bits.length; index += 1) {
     const value = bits[index]!;
     // Fast paths for transparent zero, opaque one, and finite normal half exponents (1..30).
