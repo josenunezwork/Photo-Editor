@@ -147,6 +147,7 @@ uniform int uUseHomography;
 uniform float uOpacity;
 uniform int uHasMask;
 uniform int uHasClipBase;
+uniform int uPremultiplied;
 uniform int uLayerIsDocument;
 uniform int uFIndex;
 uniform int uBlendSpace;
@@ -203,6 +204,7 @@ void main() {
   }
 
   vec4 layer = texture(uLayer, layerUv);
+  if (uPremultiplied == 1 && layer.a > 0.0) layer.rgb /= layer.a;
   float mask = (uHasMask == 1) ? texture(uMask, layerUv).r : 1.0;
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
   // Blend If changes COVERAGE, never colour, so it folds into the same term as opacity/mask/clip
@@ -251,6 +253,8 @@ uniform vec2 uDocumentSize;
 uniform vec2 uPan;
 uniform float uZoom;
 uniform float uDevicePixelRatio;
+// How many texels of the document one screen pixel covers.
+uniform vec2 uFootprint;
 uniform vec3 uBackdropSrgb;
 uniform sampler2D uInspectMask;
 uniform int uMaskView;
@@ -266,6 +270,29 @@ out vec4 outColor;
 ${colorManagementGLSL}
 ${utilityGLSL}
 
+// Zoomed out, a screen pixel shows the average of everything beneath it; otherwise the texture's own filter applies.
+vec4 documentColor(vec2 uv) {
+  if (uFootprint.x <= 1.0 && uFootprint.y <= 1.0) return texture(uAccumulator, uv);
+  ivec2 last = textureSize(uAccumulator, 0) - 1;
+  vec2 centre = uv * vec2(last + 1);
+  // Barely zoomed out, a full-width average looks softer than the photo, so it starts narrower.
+  vec2 reach = max(uFootprint * mix(vec2(0.8), vec2(1.0), clamp((uFootprint - 1.5) / 1.5, 0.0, 1.0)), vec2(1.0)) * 0.5;
+  ivec2 from = max(ivec2(floor(centre - reach)), ivec2(0));
+  ivec2 to = min(ivec2(ceil(centre + reach)) - 1, last);
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int y = from.y; y <= to.y; y++) {
+    float rows = min(centre.y + reach.y, float(y + 1)) - max(centre.y - reach.y, float(y));
+    for (int x = from.x; x <= to.x; x++) {
+      float weight = rows * (min(centre.x + reach.x, float(x + 1)) - max(centre.x - reach.x, float(x)));
+      vec4 texel = clamp(texelFetch(uAccumulator, ivec2(x, y), 0), 0.0, 1.0);
+      sum += vec4(texel.rgb * texel.a, texel.a) * weight;
+      total += weight;
+    }
+  }
+  return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a / total) : vec4(0.0);
+}
+
 void main() {
   vec2 screenPx = vec2(gl_FragCoord.x, uCanvasSize.y * uDevicePixelRatio - gl_FragCoord.y) / uDevicePixelRatio;
   vec2 imagePx = (screenPx - uPan) / uZoom;
@@ -276,7 +303,7 @@ void main() {
   }
 
   vec2 imageUv = vec2(imagePx.x / uDocumentSize.x, 1.0 - imagePx.y / uDocumentSize.y);
-  vec4 linearColor = texture(uAccumulator, imageUv);
+  vec4 linearColor = documentColor(imageUv);
 
   if (uMaskView == 1 || uMaskView == 2) {
     vec3 mapped = uDocumentToMask * vec3(imagePx, 1.0);

@@ -222,3 +222,22 @@ describe('the whole-layer filter readback in CanvasView', () => {
     expect(body).not.toMatch(/Pixels\.data\.byteLength/);
   });
 });
+
+describe('drawing a layer while its box is dragged in CanvasView', () => {
+  it('draws the plain way only while a resize is in flight, and once more the good way when it ends', () => {
+    const body = sliceBetween('const renderFrame = (nowMs: number) => {', 'renderNowRef.current = renderFrame;');
+    expect(body).toContain("transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'");
+    expect(body).toContain('if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;');
+    expect(body.indexOf('resizingLayerDrawn) dirtyRef.current = true;')).toBeLessThan(body.indexOf('if (compositor && dirtyRef.current'));
+    expect(body).toContain('compositor.render(renderDocument, latest.viewport, latest.canvasSize, resizingLayerId);');
+    expect(body).toContain('resizingLayerDrawn = resizingLayerId !== null;');
+  });
+});
+
+describe('the open photo\'s renderer for Keep in CanvasView', () => {
+  it('can also draw the photo the way it was drawn before small layers were averaged', () => {
+    // Without it, Keep calls a photo changed when its result was prepared on the earlier drawing.
+    const body = sliceBetween('projectMethodRenderer: () => {', 'applyAskSetFullSize: async');
+    expect(body).toContain('readEarlierCompositePixelsSrgb: document => renderer.readEarlierCompositePixelsSrgb(document)');
+  });
+});
