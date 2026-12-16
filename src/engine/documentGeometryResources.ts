@@ -9,6 +9,7 @@ import {
   validateRawSnapshotByteLimit,
   type RawTextureSnapshot,
 } from './gl/rawTextureSnapshot';
+import { resampleWeights } from '@/lib/export/resampleWeights';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan, DocumentGeometryResourceEntry } from '@/lib/document/documentGeometry';
 
 /**
@@ -209,34 +210,107 @@ function writeSample(target: Float32Array | Uint8Array, index: number, value: nu
   target[index] = float ? quantizeDocumentGeometryHalf(value) : Math.max(0, Math.min(255, Math.round(value)));
 }
 
+/**
+ * Resizes as the export does: Lanczos over every source pixel when shrinking, with ringing held to the range under
+ * the pixel, and interpolation when enlarging. Photo colour counts by its alpha, so a cut-out edge takes nothing from
+ * the hidden colour beyond it; a mask's channels are filtered as they are. `gl/separableResample.ts` is the GPU twin.
+ */
+function resampleSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, frame: SnapshotFrame): RawTextureSnapshot {
+  const output = outputData(snapshot, width, height);
+  const float = output instanceof Float32Array;
+  const coverage = snapshot.role !== 'resource-mask';
+  const unit = float ? 1 : 255;
+  const columns = resampleWeights(frame.width, width), rows = resampleWeights(frame.height, height);
+  const limitRows = height < frame.height, limitColumns = width < frame.width;
+  const row = new Float64Array(frame.width * 4);
+  const low = new Float64Array(row.length), high = new Float64Array(row.length);
+  const lowColour = new Float64Array(row.length), highColour = new Float64Array(row.length);
+  const value = new Float64Array(4), min = new Float64Array(4), max = new Float64Array(4);
+  const minColour = new Float64Array(3), maxColour = new Float64Array(3);
+  const clamp = (sample: number, from: number, to: number) => Math.min(to, Math.max(from, sample));
+  for (let y = 0; y < height; y += 1) {
+    const vertical = rows[y]!;
+    row.fill(0);
+    if (limitRows) { low.fill(Infinity); high.fill(-Infinity); lowColour.fill(Infinity); highColour.fill(-Infinity); }
+    for (let k = 0; k < vertical.values.length; k += 1) {
+      const sourceY = vertical.start + k, weight = vertical.values[k]!;
+      const core = limitRows && sourceY >= vertical.coreStart && sourceY < vertical.coreEnd;
+      let at = ((frame.y + sourceY) * snapshot.width + frame.x) * 4;
+      for (let p = 0; p < row.length; p += 4, at += 4) {
+        const alpha = snapshot.data[at + 3]!;
+        const scale = coverage ? alpha / unit : 1;
+        for (let channel = 0; channel < 4; channel += 1) {
+          const raw = snapshot.data[at + channel]!;
+          const part = channel < 3 ? raw * scale : raw;
+          row[p + channel]! += part * weight;
+          if (!core) continue;
+          if (part < low[p + channel]!) low[p + channel] = part;
+          if (part > high[p + channel]!) high[p + channel] = part;
+          if (channel < 3 && alpha > 0) {
+            if (raw < lowColour[p + channel]!) lowColour[p + channel] = raw;
+            if (raw > highColour[p + channel]!) highColour[p + channel] = raw;
+          }
+        }
+      }
+    }
+    if (limitRows) for (let p = 0; p < row.length; p += 4) {
+      for (let channel = 3; channel >= 0; channel -= 1) row[p + channel] = clamp(row[p + channel]!, low[p + channel]!, high[p + channel]!);
+      const alpha = row[p + 3]! / unit;
+      if (coverage && alpha > 0) for (let channel = 0; channel < 3; channel += 1) {
+        row[p + channel] = clamp(row[p + channel]!, lowColour[p + channel]! * alpha, highColour[p + channel]! * alpha);
+      }
+    }
+    for (let x = 0; x < width; x += 1) {
+      const horizontal = columns[x]!;
+      value.fill(0); min.fill(Infinity); max.fill(-Infinity); minColour.fill(Infinity); maxColour.fill(-Infinity);
+      for (let k = 0; k < horizontal.values.length; k += 1) {
+        const sourceX = horizontal.start + k, weight = horizontal.values[k]!, at = sourceX * 4;
+        const core = limitColumns && sourceX >= horizontal.coreStart && sourceX < horizontal.coreEnd;
+        const alpha = row[at + 3]! / unit;
+        for (let channel = 0; channel < 4; channel += 1) {
+          const part = row[at + channel]!;
+          value[channel]! += part * weight;
+          if (!core) continue;
+          if (part < min[channel]!) min[channel] = part;
+          if (part > max[channel]!) max[channel] = part;
+          if (coverage && channel < 3 && alpha > 0) {
+            minColour[channel] = Math.min(minColour[channel]!, part / alpha);
+            maxColour[channel] = Math.max(maxColour[channel]!, part / alpha);
+          }
+        }
+      }
+      if (limitColumns) for (let channel = 0; channel < 4; channel += 1) value[channel] = clamp(value[channel]!, min[channel]!, max[channel]!);
+      const at = (y * width + x) * 4;
+      if (coverage) {
+        const alpha = value[3]! / unit;
+        const hidden = ((frame.y + Math.floor((y + .5) * frame.height / height)) * snapshot.width + frame.x + Math.floor((x + .5) * frame.width / width)) * 4;
+        for (let channel = 0; channel < 3; channel += 1) {
+          // A clear pixel keeps the colour beneath it for tools that bring it back.
+          if (!(alpha > 0)) value[channel] = snapshot.data[hidden + channel]!;
+          else {
+            value[channel]! /= alpha;
+            if (limitColumns) value[channel] = clamp(value[channel]!, minColour[channel]!, maxColour[channel]!);
+          }
+        }
+      }
+      for (let channel = 0; channel < 4; channel += 1) writeSample(output, at + channel, value[channel]!, float);
+    }
+  }
+  return copyMetadata(snapshot, width, height, output);
+}
+
+interface SnapshotFrame { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
 function scaleSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, sampling: 'bilinear' | 'nearest',
-  frame = { x: 0, y: 0, width: snapshot.width, height: snapshot.height }): RawTextureSnapshot {
+  frame: SnapshotFrame = { x: 0, y: 0, width: snapshot.width, height: snapshot.height }): RawTextureSnapshot {
+  if (sampling !== 'nearest') return resampleSnapshot(snapshot, width, height, frame);
   const output = outputData(snapshot, width, height);
   const float = output instanceof Float32Array;
   for (let y = 0; y < height; y += 1) {
-    const sourceY = Math.max(0, Math.min(frame.height - 1, (y + .5) * frame.height / height - .5));
+    const nearestY = frame.y + Math.floor(Math.max(0, Math.min(frame.height - 1, (y + .5) * frame.height / height - .5)) + .5);
     for (let x = 0; x < width; x += 1) {
-      const sourceX = Math.max(0, Math.min(frame.width - 1, (x + .5) * frame.width / width - .5));
-      const outputIndex = (y * width + x) * 4;
-      if (sampling === 'nearest') {
-        const nearestX = frame.x + Math.floor(sourceX + .5);
-        const nearestY = frame.y + Math.floor(sourceY + .5);
-        for (let channel = 0; channel < 4; channel += 1) writeSample(output, outputIndex + channel, sample(snapshot, nearestX, nearestY, channel), float);
-        continue;
-      }
-      const floorX = Math.floor(sourceX);
-      const floorY = Math.floor(sourceY);
-      const left = frame.x + floorX;
-      const top = frame.y + floorY;
-      const right = frame.x + Math.min(frame.width - 1, floorX + 1);
-      const bottom = frame.y + Math.min(frame.height - 1, floorY + 1);
-      const tx = sourceX - floorX;
-      const ty = sourceY - floorY;
-      for (let channel = 0; channel < 4; channel += 1) {
-        const topValue = sample(snapshot, left, top, channel) * (1 - tx) + sample(snapshot, right, top, channel) * tx;
-        const bottomValue = sample(snapshot, left, bottom, channel) * (1 - tx) + sample(snapshot, right, bottom, channel) * tx;
-        writeSample(output, outputIndex + channel, topValue * (1 - ty) + bottomValue * ty, float);
-      }
+      const nearestX = frame.x + Math.floor(Math.max(0, Math.min(frame.width - 1, (x + .5) * frame.width / width - .5)) + .5);
+      for (let channel = 0; channel < 4; channel += 1) writeSample(output, (y * width + x) * 4 + channel, sample(snapshot, nearestX, nearestY, channel), float);
     }
   }
   return copyMetadata(snapshot, width, height, output);

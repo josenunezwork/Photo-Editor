@@ -333,6 +333,29 @@ export function measureSegmentedMarkContour(
   };
 }
 
+/** A core pixel this many levels away from the photo, on any channel, was repainted rather than re-encoded. */
+const REPAINTED_LEVELS = 24;
+const UNCHANGED_REPLY_MAX_SHARE = 0.08;
+const LOCAL_REPAINT_MIN_SHARE = 0.4;
+
+/**
+ * True when the paid reply gave the object back: almost none of its core moved, though the local draft repainted much of
+ * it. The local share is what keeps a faint watermark out, where a correct removal also moves every pixel only a little.
+ * Saved replies (198 removals, 2026-12-16): the three that kept the object moved 0.1-3.3% of it, every other 14% or more.
+ */
+function replyKeepsObject(before: Raster, local: Raster, paid: Raster, core: Uint8Array): boolean {
+  let total = 0, paidMoved = 0, localMoved = 0;
+  const moved = (draft: Raster, i: number) => Math.max(Math.abs(draft.data[i]! - before.data[i]!),
+    Math.abs(draft.data[i + 1]! - before.data[i + 1]!), Math.abs(draft.data[i + 2]! - before.data[i + 2]!)) > REPAINTED_LEVELS;
+  for (let p = 0; p < core.length; p += 1) {
+    if (core[p]! < 128) continue;
+    total += 1;
+    if (moved(paid, p * 4)) paidMoved += 1;
+    if (moved(local, p * 4)) localMoved += 1;
+  }
+  return total > 0 && paidMoved <= total * UNCHANGED_REPLY_MAX_SHARE && localMoved >= total * LOCAL_REPAINT_MIN_SHARE;
+}
+
 function rastersEqualInRect(a: Raster, b: Raster, roi: PixelRect): boolean {
   if (a.width !== b.width || a.height !== b.height) return false;
   const x0 = Math.max(0, roi.x);
@@ -901,7 +924,8 @@ export function evaluateGeneratedVsLocalDraft(
     if (rastersEqualInRect(local, generated, matte.roi)) {
       return decideRemoval('local', 'identical-to-local');
     }
-    if (rastersEqualInRect(before, generated, matte.roi)) {
+    if (rastersEqualInRect(before, generated, matte.roi)
+      || (roiCore !== undefined && replyKeepsObject(roiBefore, roiLocal, roiPaid, roiCore))) {
       return decideRemoval('local', 'no-op-on-source');
     }
     if (paidHalluc.landmarksCorrupted > 0) {
