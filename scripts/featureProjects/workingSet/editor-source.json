@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0a32468c437aeb07aef29c4bd55c26bf14a968e3",
-  "editorRevision": "0a32468c437aeb07aef29c4bd55c26bf14a968e3",
+  "qualifiedBase": "20870e95498e0a5c89735894e7ef1cc70e993d33",
+  "editorRevision": "20870e95498e0a5c89735894e7ef1cc70e993d33",
   "files": [
     {
       "path": "index.html",
@@ -17716,7 +17716,7 @@
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
-      "sha256": "92d93a1a48af6a6a5acbfc4be26bef4cca53dd44bf9e92baa62f6cb936f7525c",
+      "sha256": "2fb4420c34170db04a2be8fc9bdf38e48dcfe38799c52a77397ab9f654e59cfa",
       "bytes": 4029
     },
     {
