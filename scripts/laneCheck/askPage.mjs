@@ -27,7 +27,7 @@ function installReaders(barSelector) {
     return {
       open: !!doc, bar: !!bar, status: status?.textContent ?? '',
       keepReady: !!keep && !keep.disabled && keep.getAttribute('aria-disabled') !== 'true',
-      busy: buttons.some((node) => node.textContent.trim() === 'Stop') || /^(Checking|Keeping)…/.test(status?.textContent ?? ''),
+      busy: buttons.some((node) => node.textContent.trim() === 'Stop') || /^Working on your draft/.test(said.at(-1) ?? '') || /^(Checking|Keeping)…/.test(status?.textContent ?? ''),
       reply: said.at(-1) ?? '', kept: said.some((text) => /^Kept|was kept/.test(text)), requests: document.querySelectorAll('[data-ask-request-options] li').length, left: document.querySelector('textarea')?.value ?? '', dirty: state?.dirty ?? false,
       depth: state?.history.undoStack.length ?? 0, redo: state?.history.redoStack.length ?? 0,
       step: state?.history.undoStack.at(-1)?.label ?? '', revision: doc?.revision, w: doc?.width, h: doc?.height,

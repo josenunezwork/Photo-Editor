@@ -525,21 +525,25 @@ function stripClauseEdges(text: string): string {
  * at its neutral values when absent, has the same amounts, and the same shape wherever it does
  * anything. A treatment at zero amount changes nothing whatever its radius. (An explicit zero
  * temperature still clamps HDR input natively; on the editor's 8-bit sources that is no change.)
- * Different region bindings or protection are never alike: Keep records them.
+ * An area counts only while something works in it; a different held protection is never alike.
  */
 export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGraphV1, right: CreativeAssignmentGraphV1): boolean {
-  // Region bindings and a held protection are part of what Keep records, even where no pixel moves.
-  const bindings = (graph: CreativeAssignmentGraphV1) => canonicalStableJson({ regions: graph.regions, protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+  // "Undo that" leaves an area behind with every look in it at zero: the photo is the same without it.
+  const working = (graph: CreativeAssignmentGraphV1) => graph.operations.filter(op => op.kind === 'layer-from-area' || !isNeutralOperationValue(op));
+  const bindings = (graph: CreativeAssignmentGraphV1) => {
+    const areas = new Set([graph.protection?.regionId, ...working(graph).map(op => op.scope.kind === 'region' ? op.scope.regionId : undefined)]);
+    return canonicalStableJson({ regions: graph.regions.filter(region => areas.has(region.regionId)), protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+  };
   if (bindings(left) !== bindings(right)) return false;
   if (left.operationOrder === 'request' || right.operationOrder === 'request') {
-    const active = (graph: CreativeAssignmentGraphV1) => graph.operations.filter(op => !isNeutralOperationValue(op))
-      .map(op => `${scopeKey(op.scope)}:${op.kind}`).join('|');
+    const active = (graph: CreativeAssignmentGraphV1) => working(graph).map(op => `${scopeKey(op.scope)}:${op.kind}`).join('|');
     if (active(left) !== active(right)) return false;
   }
   for (const operation of [...left.operations, ...right.operations]) {
     if (operation.kind === 'invert' && inversionEnabled(left, operation.scope) !== inversionEnabled(right, operation.scope)) return false;
     const a = valuesOf(findOperation(left, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const b = valuesOf(findOperation(right, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
+    if (operation.kind === 'layer-from-area' && a.cut !== b.cut) return false;
     const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
     if (amounts.some(field => (a[field] ?? 0) !== (b[field] ?? 0))) return false;
     if (amounts.every(field => (a[field] ?? 0) === 0)) continue;

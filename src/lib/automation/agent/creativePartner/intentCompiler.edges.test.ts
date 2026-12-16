@@ -96,11 +96,21 @@ describe('MAGIC1 L2 item 3: whether two graphs make the same photo', () => {
   });
 });
 
-describe('MAGIC1 L2 item 3: bindings Keep records are never alike', () => {
-  it('tells apart a graph that only adds a protection or a region binding', () => {
+describe('MAGIC1 L2 item 3: an area counts while something works in it', () => {
+  it('tells apart a held protection and a look in an area, not an area with every look at zero', () => {
     const region = creativeAssignmentRegionFixtureV1();
     const withRegion = { ...EMPTY, regions: [region] };
-    expect(creativeAssignmentGraphsLookAlikeV1(EMPTY, withRegion)).toBe(false);
+    const scope = { kind: 'region' as const, regionId: region.regionId };
+    const inArea = (value: object) => ({ ...withRegion, operations: [{ ...value, instanceId: 'owned-1', scope } as CreativeAssignmentGraphV1['operations'][number]] });
+    expect(creativeAssignmentGraphsLookAlikeV1(EMPTY, withRegion)).toBe(true);
+    expect(creativeAssignmentGraphsLookAlikeV1(EMPTY, inArea({ kind: 'exposure', exposureMilliEv: 0 }))).toBe(true);
+    expect(creativeAssignmentGraphsLookAlikeV1(EMPTY, inArea({ kind: 'exposure', exposureMilliEv: 10 }))).toBe(false);
+    const other = { ...inArea({ kind: 'exposure', exposureMilliEv: 10 }), regions: [{ ...region, acceptanceId: 'acceptance-other' }] };
+    expect(creativeAssignmentGraphsLookAlikeV1(inArea({ kind: 'exposure', exposureMilliEv: 10 }), other)).toBe(false);
+    // A new layer has no amount to be at zero, and lifting is not copying.
+    expect(creativeAssignmentGraphsLookAlikeV1(EMPTY, inArea({ kind: 'layer-from-area', cut: 0 }))).toBe(false);
+    expect(creativeAssignmentGraphsLookAlikeV1(inArea({ kind: 'layer-from-area', cut: 1 }), inArea({ kind: 'layer-from-area', cut: 0 }))).toBe(false);
+    expect(creativeAssignmentGraphsLookAlikeV1(inArea({ kind: 'exposure', exposureMilliEv: 10 }), { ...inArea({ kind: 'exposure', exposureMilliEv: 10 }), operations: [...inArea({ kind: 'exposure', exposureMilliEv: 10 }).operations, ...inArea({ kind: 'layer-from-area', cut: 0 }).operations] })).toBe(false);
     expect(creativeAssignmentGraphsLookAlikeV1(withRegion, { ...withRegion, protection: { regionId: region.regionId, referenceBranchId: 'branch-1', referenceFrameId: 'frame-1', referenceGraphDigest: 'c'.repeat(64) } })).toBe(false);
     expect(creativeAssignmentGraphsLookAlikeV1(withRegion, { ...withRegion })).toBe(true);
   });

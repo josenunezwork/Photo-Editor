@@ -7,7 +7,7 @@ import { canvasPresentationHeld } from '@/lib/shell/canvasPresentationHold';
 import { askStageCopy } from './askCopy';
 import { useAskKeep } from './useAskKeep';
 
-/** "Undo that" on a draft leaves the draft's operations in place at zero: the photo shows as it was. */
+/** Every amount at zero: the photo as it was after "undo that", but a real change where it takes a kept look away. */
 function zeroed(view: CreativeAssignmentViewV1): CreativeAssignmentViewV1 {
   const draft = view.currentDraft!;
   const operations = draft.graph.operations.map(operation => ({ ...operation, ...Object.fromEntries(
@@ -16,13 +16,16 @@ function zeroed(view: CreativeAssignmentViewV1): CreativeAssignmentViewV1 {
 }
 
 describe('Ask Keep on a draft that changes nothing', () => {
-  it('offers Keep for a real draft and not for one whose every change is back at zero', async () => {
+  it('goes by the check against the photo as kept, not by amounts at zero', async () => {
     const view = await creativeAssignmentCheckedViewFixtureV1();
     expect(view.currentDraft!.graph.operations.length).toBeGreaterThan(0);
     const real = renderHook(() => useAskKeep({ view, onKeep: vi.fn(), progressing: false }));
     expect(real.result.current.samePhoto).toBe(false);
     expect(real.result.current.canKeep).toBe(true);
-    const undone = renderHook(() => useAskKeep({ view: zeroed(view), onKeep: vi.fn(), progressing: false }));
+    const opposite = renderHook(() => useAskKeep({ view: zeroed(view), onKeep: vi.fn(), progressing: false }));
+    expect(opposite.result.current).toMatchObject({ canKeep: true, samePhoto: false });
+    const back = { ...view, actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } } as CreativeAssignmentViewV1;
+    const undone = renderHook(() => useAskKeep({ view: back, onKeep: vi.fn(), progressing: false }));
     expect(undone.result.current.samePhoto).toBe(true);
     expect(undone.result.current.canKeep).toBe(false);
   });

@@ -33,7 +33,7 @@ import {
   assignmentInputContextsMatchV1, createAssignmentLifecycleV1, refreshAssignmentLifecycleV1, withdrawAssignmentPublicationReviewV1,
   type AssignmentLifecycleV1, type AssignmentWorkInputV1,
 } from './assignmentLifecycle';
-import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
+import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1, isAssignmentStageActiveV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
@@ -1487,9 +1487,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       || state.view.publication === 'uncertain' || state.view.execution === 'stopped'
       || state.view.execution === 'stopping' || state.view.execution === 'paused' || !state.contextCurrent || state.view.successor?.status === 'blocked') return;
     const pending = state.pendingInput;
-    if (pending) { start({ ...pending, context: context() }); return; }
-    if (pendingCropReposition !== null) { const crop = pendingCropReposition; pendingCropReposition = null; startCropReposition(crop); return; }
-    if (pendingStrength !== null) { const percent = pendingStrength; pendingStrength = null; startStrength(percent); }
+    if (pending) start({ ...pending, context: context() });
+    else if (pendingCropReposition !== null) { const crop = pendingCropReposition; pendingCropReposition = null; startCropReposition(crop); }
+    else if (pendingStrength !== null) { const percent = pendingStrength; pendingStrength = null; startStrength(percent); }
+    // The run that was replaced left the view working for what comes next. When that needs no work, the draft stands as it is.
+    if (!interruption.hasPending() && isAssignmentStageActiveV1(state.view.execution)) {
+      update({ execution: 'idle', announcement: announce(state.view.currentDraft ? 'draft-ready' : 'idle') });
+    }
   }
   function submit(input: AssignmentWorkInputV1): CreativeAssignmentDispatchResultV1 {
     if (input.context !== null && !assignmentInputContextsMatchV1(input.context, state.view.inputContext)) return refused('stale-attempt');

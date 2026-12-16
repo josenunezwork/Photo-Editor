@@ -339,7 +339,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let preparingReview = false;
   let reviewTimer: ReturnType<typeof setTimeout> | null = null;
   let waitingFrameId: string | null = null, stoppedFrameId: string | null = null, reviewTries = 0;
-  let reviewFrameId: string | null = null;
   let nativeReview: CreativeAssignmentPublicationReviewV1 | null = null;
   let currentRegion: CreativePartnerRegionReviewV1 | null = null;
   let regionAbort: AbortController | null = null;
@@ -440,7 +439,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     if (invalidationAvailable === available) return;
     invalidationAvailable = available;
     admission += 1;
-    nativeReview = null; reviewFrameId = null;
+    nativeReview = null;
     clearProgressive();
     clearRegion(); clearTaste(); dropProtection(); provider.invalidate();
     controller.host.notify({ type: 'source-invalidated', available });
@@ -666,7 +665,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   // ── 4. Context, Stages, and Provider ───────────────────────────────────────
 
   const context = createCreativePartnerContextHostV1({ assignment: () => controller,
-    changed: () => { nativeReview = null; reviewFrameId = null; clearProgressive(); clearRegion(); clearTaste(); provider.invalidate(); },
+    changed: () => { nativeReview = null; clearProgressive(); clearRegion(); clearTaste(); provider.invalidate(); },
   });
   type PhotoStepRequest = Parameters<CreativeAssignmentStagePortsV1['interpret']>[0]
     & Readonly<{ conversation?: CreativeAssignmentConversationV1 | null }>;
@@ -1642,7 +1641,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         || raw.frame.graphDigest !== request.draft.graphDigest) return refused(signal.aborted ? 'cancelled' : 'stale-frame');
       if (creativeAssignmentGraphSupportV1({ graph: request.draft.graph, source: request.attempt.source,
         subjectBackgroundCapability: native?.getSubjectBackgroundCapability(), attemptOrigin: request.attempt.origin }).support !== 'executable') return refused('unsupported');
-      nativeReview = null; reviewFrameId = null;
+      nativeReview = null;
       const result = await native.native.show(raw.attempt, request.draft.branchId, signal);
       if (result.code === 'draft-ready') registerFrame(raw.attempt, result.frame);
       return result;
@@ -1660,7 +1659,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       native?.native.release(raw?.attempt ?? attempt);
       for (const [id, frame] of frames) if (frame.attempt.attemptId === attempt.attemptId) frames.delete(id);
     },
-    dismissPreview() { native?.dismissPreview(); nativeReview = null; reviewFrameId = null; clearProgressive(); },
+    dismissPreview() { native?.dismissPreview(); nativeReview = null; clearProgressive(); },
   };
   const provider = createCreativePartnerProviderHostV1({ localStages: stages,
     contextIsCurrent: context.contextIsCurrent, contextDispatch: context.contextDispatch,
@@ -1760,7 +1759,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         || live.bridge !== environment.bridge || live.renderer !== environment.renderer || live.documentEpoch !== environment.documentEpoch
         || live.contextGeneration !== environment.contextGeneration) return false;
       bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
-      nativeReview = null; reviewFrameId = null; frames.clear(); clearRegion(); clearTaste(); dropProtection();
+      nativeReview = null; frames.clear(); clearRegion(); clearTaste(); dropProtection();
       provider.bindSource(native.getSource());
       return true;
     },
@@ -1802,7 +1801,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     if (view.presentation !== 'exact-draft' || view.publicationReview
       || view.publication === 'uncertain' || view.publication === 'committing') return;
     const shown = view.displayedFrame;
-    if (!shown || shown.frameId === reviewFrameId) return;
+    if (!shown) return;
     const raw = rawFrameFor(shown);
     if (raw) {
       preparingReview = true;
@@ -1813,7 +1812,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           controller.host.notify({ type: 'publication-review-prepared', review });
         }
       } finally { preparingReview = false; }
-      if (controller.client.getView().publicationReview) { reviewFrameId = shown.frameId; waitingFrameId = null; return; }
+      if (controller.client.getView().publicationReview) { waitingFrameId = null; return; }
     }
     retryReview(shown.frameId);
   };
@@ -2251,7 +2250,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const result = controller.client.dispatch(input);
       if (result.code !== 'refused' && input.type === 'stop') {
         endReviewWait();
-        publicationAbort?.abort(); nativeReview = null; reviewFrameId = null;
+        publicationAbort?.abort(); nativeReview = null;
         provider.invalidate(); clearTaste(); clearProgressive();
       }
       if (result.code === 'accepted' && input.type === 'start-taste') { clearTaste(); tasteAnswers = 0; }
@@ -2333,7 +2332,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (!live || live.document !== expectedDocument) { next.dispose(); return refused('stale-source'); }
       if (held) held.bound = true;
       const previousBound = bound;
-      notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
+      notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null;
       if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
       pendingSubjectCorrection = null;
       subjectBackgroundRegions.clear(); subjectRecolors.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
@@ -2591,7 +2590,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         // A draft still on the photo is offered to Keep again at once. One the Keep had already taken off is put back and
         // checked first. Without either, the bar would wait for a check that never comes.
-        reviewFrameId = null;
         controller.host.notify({ type: 'publication-settled', outcome, ...(outcome.code === 'refused' && !rawFrameFor(view.displayedFrame) ? { draftHidden: true as const } : {}) });
         return outcome;
       } catch {
@@ -2667,7 +2665,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     cancelRegionReview(review) {
       if (currentRegion !== review) return;
       review.controller.cancel(); clearRegion();
-      reviewFrameId = null;
       controller.host.notify({ type: 'region-review-cancelled', decisionId: review.decisionId });
     },
     dispose() {
