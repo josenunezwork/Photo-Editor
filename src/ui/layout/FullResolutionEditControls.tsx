@@ -34,9 +34,9 @@ export function FullResolutionEditControls({ children }: { children: ReactNode }
       onDropCapture={refuse}
       onKeyDownCapture={(event) => { if (controlKeys.has(event.key)) refuse(event); }}
       onPointerDownCapture={(event) => {
-        // Sliders and scrubs can start a mutation on press. Ordinary buttons
+        // Sliders, scrubs and label scrubs can start a mutation on press. Ordinary buttons
         // report on click so a press and its click share one notice.
-        if (event.target instanceof Element && event.target.closest('[role="slider"], [role="spinbutton"], input[type="range"]')) refuse(event);
+        if (event.target instanceof Element && event.target.closest('[role="slider"], [role="spinbutton"], input[type="range"], [data-scrub-label]')) refuse(event);
         else if (editBlockReason()) event.stopPropagation();
       }}
     >
