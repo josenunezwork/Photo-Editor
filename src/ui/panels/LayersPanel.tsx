@@ -2345,7 +2345,7 @@ export function LayersPanel() {
       </div>
 
       {headerActions ? createPortal(headerButtons, headerActions) : null}
-      <div className={clsx('absolute inset-x-2 top-[44px] z-20 flex-col gap-1 rounded border border-border bg-panel p-2 shadow-xl', !findToolsShown && !layerToolActive ? 'hidden' : 'flex')}
+      <div className={clsx('absolute inset-x-2 top-[44px] z-20 flex-col gap-1 rounded bg-panel-raised p-2 shadow-xl shadow-black/30', !findToolsShown && !layerToolActive ? 'hidden' : 'flex')}
         onKeyDown={(event) => { if (event.key === 'Escape' && !layerToolActive) { event.stopPropagation(); hideFindLayers(); } }}
         data-layer-find-surface="true" hidden={!findToolsShown && !layerToolActive}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -2425,12 +2425,12 @@ export function LayersPanel() {
 
       {filteredViewNotice ? (
         <div
-          className="flex items-center justify-between gap-2 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] text-secondary"
+          className="flex items-center justify-between gap-2 rounded bg-warn-surface px-2 py-1 text-[11px] text-secondary"
           role="status"
         >
           <span className="min-w-0 leading-4">{filteredViewNotice.message}</span>
           <button
-            className="focus-ring min-h-6 shrink-0 rounded border border-border bg-panel px-1.5 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            className="focus-ring min-h-8 [@media(pointer:coarse)]:min-h-11 shrink-0 rounded px-2 text-[11px] bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
             onClick={clearLayerFilters}
             type="button"
           >
@@ -2464,8 +2464,8 @@ export function LayersPanel() {
                     aria-label={meta.ariaLabel}
                     aria-pressed={active}
                     className={clsx(
-                      'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro',
-                      active ? 'border-accent bg-active' : 'border-border hover:border-accent hover:bg-hover',
+                      'focus-ring grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro',
+                      active ? 'bg-active ring-1 ring-inset ring-accent' : 'bg-control-fill hover:bg-control-fill-hover',
                     )}
                     onClick={() => {
                       changeLayerColorFilter(option.value);
@@ -2476,7 +2476,7 @@ export function LayersPanel() {
                     {option.value === 'all' ? (
                       <span
                         aria-hidden="true"
-                        className="h-3.5 w-3.5 rounded-sm border border-border"
+                        className="h-3.5 w-3.5 rounded-sm"
                         style={{ background: 'conic-gradient(#ef4444, #f97316, #eab308, #22c55e, #3b82f6, #a855f7, #ef4444)' }}
                       />
                     ) : option.color ? (
@@ -2747,7 +2747,7 @@ export function LayersPanel() {
 
       {showSelectionMaskAction ? (
         <button
-          className="focus-ring min-h-7 self-start rounded border border-control bg-panel px-2 text-[11px] font-medium text-primary hover:bg-hover"
+          className="focus-ring min-h-8 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2 text-[11px] font-medium bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
           onClick={() => {
             const state = useEditorStore.getState();
             if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
@@ -2814,7 +2814,7 @@ export function LayersPanel() {
             {emptyState.kind === 'create-stack' ? (
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">
                 <button
-                  className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[11px] bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
                   onClick={() => addFromEmptyStack(() => addLayer())}
                   type="button"
                 >
@@ -2822,7 +2822,7 @@ export function LayersPanel() {
                   Add layer
                 </button>
                 <button
-                  className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[11px] bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
                   onClick={() => addFromEmptyStack(() => addGroup())}
                   type="button"
                 >
@@ -2833,7 +2833,7 @@ export function LayersPanel() {
             ) : null}
             {emptyState.kind === 'clear-filters' ? (
               <button
-                className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                className="focus-ring mt-3 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded px-2 text-[11px] bg-control-fill text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
                 onClick={clearLayerFilters}
                 type="button"
               >
@@ -3162,7 +3162,7 @@ function LayerContextMenuEntries({
           </ContextMenu.ItemIndicator>
           {disabledMeta.reasonLabel ? (
             <span
-              className="min-w-0 max-w-full truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted"
+              className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[10px] leading-none text-muted"
               title={disabledMeta.reasonLabel}
             >
               {disabledMeta.reasonLabel}
@@ -3183,7 +3183,7 @@ function LayerContextMenuEntries({
         <span className="min-w-0 truncate">{item.label}</span>
         {disabledMeta.reasonLabel ? (
           <span
-            className="min-w-0 max-w-full truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted"
+            className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[10px] leading-none text-muted"
             title={disabledMeta.reasonLabel}
           >
             {disabledMeta.reasonLabel}
@@ -3268,7 +3268,7 @@ function LayerRenameField({ handlers, layer }: { handlers: LayerRowHandlers; lay
       // before and during the rename is the same.
       aria-label={'Rename ' + layer.name}
       autoFocus
-      className="focus-ring h-6 w-full rounded border border-accent bg-input px-1.5 text-[12px] text-primary"
+      className="focus-ring h-6 w-full rounded bg-control-fill ring-1 ring-inset ring-accent px-1.5 text-[12px] text-primary"
       onBlur={() => handlers.onRenameCommit(layer.id)}
       onChange={(event) => {
         const next = event.currentTarget.value;
@@ -3430,8 +3430,8 @@ const LayerRow = memo(function LayerRow({
               <button
                 aria-label={targetMeta.ariaLabel}
                 className={clsx(
-                  'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard transition-colors duration-150 ease-pro hover:border-accent',
-                  pixelActive && layer.hasMask ? 'border-accent' : 'border-border',
+                  'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent',
+                  pixelActive && layer.hasMask ? 'ring-accent' : 'ring-border',
                 )}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -3573,10 +3573,10 @@ const LayerRow = memo(function LayerRow({
                 <button
                   aria-label={maskMeta.ariaLabel}
                   className={clsx(
-                    'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard',
-                    maskActive && 'border-accent shadow-[0_0_0_1px_var(--accent)]',
-                    !maskActive && layer.maskEnabled && 'border-border',
-                    !layer.maskEnabled && 'border-danger opacity-55',
+                    'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset',
+                    maskActive && 'ring-accent shadow-[0_0_0_1px_var(--accent)]',
+                    !maskActive && layer.maskEnabled && 'ring-border',
+                    !layer.maskEnabled && 'ring-danger opacity-55',
                   )}
                   aria-pressed={maskActive}
                   draggable
@@ -3598,7 +3598,7 @@ const LayerRow = memo(function LayerRow({
                   tabIndex={focusable ? 0 : -1}
                   type="button"
                 >
-                  {!layer.maskEnabled ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full text-danger" viewBox="0 0 32 32"><path d="M2 2L30 30M30 2L2 30" stroke="currentColor" strokeWidth="3" /></svg> : null}
+                  {!layer.maskEnabled ? <X aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full text-danger" strokeWidth={1.75} /> : null}
                   {thumbnailMask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailMask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
                 </button>
               </Tooltip>

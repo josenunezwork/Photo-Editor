@@ -282,7 +282,7 @@ describe('Inspector text quick actions', () => {
 
     const rasterize = quickAction(DESTRUCTIVE_ACTION);
 
-    expect(rasterize.className).toContain('hover:border-danger');
+    expect(rasterize.className).toContain('hover:text-danger');
     expect(rasterize.className).toContain('hover:bg-danger-surface');
     // Colour alone would fail WCAG 1.4.1, so the glyph is tinted AND the button's tooltip says
     // in words what rasterizing costs (one line on hover or focus, not a standing paragraph).
@@ -306,7 +306,7 @@ describe('Inspector text quick actions', () => {
     const rasterize = quickAction(DESTRUCTIVE_ACTION);
     expect(rasterize.className).not.toContain('truncate');
     expect(rasterize.className).toContain('w-full');
-    expect(rasterize.className).toContain('min-h-7');
+    expect(rasterize.className).toContain('min-h-8');
   });
 
   it('keeps instructions in descriptions and tooltips, not paragraphs', () => {

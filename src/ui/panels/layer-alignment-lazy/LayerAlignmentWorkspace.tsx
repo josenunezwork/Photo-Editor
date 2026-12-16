@@ -41,8 +41,8 @@ function AlignDiagram({ kind }: { kind: LayerAlignKind }) {
     ? [{ x: at(14, 40, 4), y: 5, w: 14, h: 7 }, { x: at(24, 40, 4), y: 16, w: 24, h: 7 }]
     : [{ x: 7, y: at(12, 28, 4), w: 10, h: 12 }, { x: 22, y: at(20, 28, 4), w: 11, h: 20 }];
   return <svg aria-hidden="true" className="h-8 w-11" data-align-diagram={kind} fill="none" viewBox="0 0 40 28">
-    <rect className="stroke-border" height="26" rx="2" strokeWidth="1" width="38" x="1" y="1" />
-    {boxes.map((box) => <rect className="fill-accent" fillOpacity="0.75" height={box.h} key={box.x + ':' + box.y} rx="1" width={box.w} x={box.x} y={box.y} />)}
+    <rect className="stroke-border" height="26" rx="3" strokeLinejoin="round" strokeWidth="1" vectorEffect="non-scaling-stroke" width="38" x="1" y="1" />
+    {boxes.map((box) => <rect className="fill-accent stroke-accent" fillOpacity="0.3" height={box.h} key={box.x + ':' + box.y} rx="1.5" strokeLinejoin="round" strokeWidth="1" vectorEffect="non-scaling-stroke" width={box.w} x={box.x} y={box.y} />)}
   </svg>;
 }
 

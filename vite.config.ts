@@ -455,6 +455,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/maskSanity.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMattePreparation.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/contactShadowRoi.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
   // Ask Point picks run in the subject-cutout worker; prefix rules would place these in marketplace-batch / agent-run (UI).
@@ -1469,6 +1470,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/photoStatistics.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lightBackground.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/operationOrder.ts' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
   // Keep Agent Run's UI entrypoints in an on-demand segment while Rollup owns
   // shared editor/runtime modules. `LocalAgentRunShortcut` remains eager: it is
@@ -2007,9 +2009,10 @@ export function libheifPageChunkFileName(): string {
   return libheifPageChunkFile;
 }
 
-/** `libheif.wasm` sits beside its loader; every other page asset keeps Vite's default. */
+/** `libheif.wasm` and `icc_transform.wasm` sit in the on-demand `heic-lazy/` root (never install-precached); every other page asset keeps Vite's default. */
 export function pageAssetFileName(asset: { readonly names: readonly string[] }): string {
-  return `${asset.names.includes('libheif.wasm') ? HEIC_DECODER_ROOT : 'assets'}/[name]-[hash][extname]`;
+  const heicLazy = asset.names.includes('libheif.wasm') || asset.names.includes('icc_transform.wasm');
+  return `${heicLazy ? HEIC_DECODER_ROOT : 'assets'}/[name]-[hash][extname]`;
 }
 
 /**

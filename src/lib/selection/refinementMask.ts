@@ -1,4 +1,4 @@
-import { borderSelection, featherSelection, growSelection, shrinkSelection, createSelectionFromNormalizedMask, type Selection, type SelectionBounds } from '@/model/Selection';
+import { borderSelection, featherSelectionFast, growSelection, shrinkSelection, createSelectionFromNormalizedMask, type Selection, type SelectionBounds } from '@/model/Selection';
 import type { SelectionAdjustKind } from './selectionAdjust';
 
 export type RefinementKind = SelectionAdjustKind | 'smooth' | 'edge';
@@ -6,7 +6,7 @@ export type RefinementViewMode = 'ants' | 'overlay' | 'black' | 'white' | 'mask'
 
 /** Uses the native command math; the returned coverage is also the publication payload. */
 export function refinementMask(source: Selection, kind: Exclude<RefinementKind, 'edge'>, radius: number): Selection {
-  if (kind === 'feather') return featherSelection(source, radius, true);
+  if (kind === 'feather') return featherSelectionFast(source, radius, true);
   if (kind === 'grow') return growSelection(source, radius);
   if (kind === 'shrink') return shrinkSelection(source, radius, true);
   if (kind === 'border') return borderSelection(source, radius, true);

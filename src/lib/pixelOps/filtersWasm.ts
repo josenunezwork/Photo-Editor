@@ -9,7 +9,7 @@
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
  * Same input, same bytes, all session: resize, retinex, NLM, Kuwahara, TV denoise, anisotropic
- * diffusion, XDoG, bilateral and Match Color are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
+ * diffusion, XDoG, bilateral, Match Color and CLAHE are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
  * read and instantiated synchronously at the first call, so batch runs use WASM
@@ -36,6 +36,10 @@ interface FiltersExports {
   median_rgba(src: number, dst: number, w: number, h: number, radius: number): number;
   retinex_rgba(src: number, dst: number, w: number, h: number, scales: number, count: number, alpha: number, beta: number, clip: number): number;
   resize_rgba(src: number, sw: number, sh: number, dst: number, tw: number, th: number, tables: number): number;
+  resize_rgba_band(
+    src: number, sw: number, sh: number, srcYStart: number, srcBandH: number,
+    dst: number, tw: number, th: number, dstYStart: number, dstYEnd: number, tables: number,
+  ): number;
   nlm_rgba(src: number, dst: number, w: number, h: number, patchRadius: number, searchRadius: number, strength: number): number;
   kuwahara_rgba(src: number, dst: number, w: number, h: number, radius: number, tensorRadius: number, anisotropy: number): number;
   tv_rgba(src: number, dst: number, w: number, h: number, lambda: number, iterations: number): number;
@@ -47,10 +51,11 @@ interface FiltersExports {
   bilateral_rgba(src: number, dst: number, w: number, h: number, radius: number, spatial: number, range: number): number;
   slic_rgba(src: number, dst: number, w: number, h: number, step: number, compactness: number, iterations: number): number;
   match_color_rgba(src: number, dst: number, w: number, h: number, reference: number, rw: number, rh: number): number;
+  clahe_rgba(src: number, dst: number, w: number, h: number, tilesX: number, tilesY: number, clipLimit: number): number;
 }
 
-const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'nlm_rgba', 'kuwahara_rgba', 'tv_rgba',
-  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'match_color_rgba'] as const;
+const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'resize_rgba_band', 'nlm_rgba', 'kuwahara_rgba', 'tv_rgba',
+  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'match_color_rgba', 'clahe_rgba'] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
 
@@ -63,7 +68,7 @@ let sourceOverride = null as ModuleSource | null;
 let calls = 0;
 let anisotropicLanes = null as readonly [number, number] | null;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'matchColor';
+type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'matchColor' | 'clahe';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
@@ -269,25 +274,143 @@ export function multiScaleRetinexWasm(
   });
 }
 
+/** Combined source + destination pixels targeted per band when resizing past `FILTERS_WASM_MAX_PIXELS` (~64 MB I/O). */
+const RESIZE_BAND_TARGET_PIXELS = 16_000_000;
+
+function validResizeDimensions(width: number, height: number): boolean {
+  return Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
+    && width <= 0xffff_ffff && height <= 0xffff_ffff && Number.isSafeInteger(width * height * 4);
+}
+
+/** Exact global source row window `[srcY0, srcY1)` required for target rows `[dstY0, dstY1)` (matches `weights_range` in lib.rs). */
+function resizeVerticalWindow(
+  sourceHeight: number, targetHeight: number, dstY0: number, dstY1: number,
+): { srcY0: number; srcY1: number } {
+  const ratio = sourceHeight / targetHeight;
+  const radius = ratio > 1 ? 3 * ratio : 1;
+  const centerFirst = (dstY0 + 0.5) * ratio - 0.5;
+  const centerLast = ((dstY1 - 1) + 0.5) * ratio - 0.5;
+  const srcY0 = Math.min(sourceHeight - 1, Math.max(0, Math.ceil(centerFirst - radius)));
+  const srcY1 = Math.min(sourceHeight, Math.max(0, Math.floor(centerLast + radius)) + 1);
+  return { srcY0, srcY1 };
+}
+
+interface ResizeBand {
+  dstY0: number;
+  dstY1: number;
+  srcY0: number;
+  srcY1: number;
+}
+
+function planResizeBands(
+  sourceWidth: number, sourceHeight: number, width: number, height: number, targetPixelsPerBand: number,
+): ResizeBand[] | null {
+  const ratio = sourceHeight / height;
+  const radius = ratio > 1 ? 3 * ratio : 1;
+  const haloRows = Math.ceil(2 * radius) + 2;
+  const perDstRowPixels = sourceWidth * ratio + width;
+  const usablePixels = Math.max(1, targetPixelsPerBand - haloRows * sourceWidth);
+  const approxBandRows = Math.max(1, Math.floor(usablePixels / perDstRowPixels));
+  const bandCount = Math.max(1, Math.ceil(height / approxBandRows));
+  const step = Math.max(1, Math.ceil(height / bandCount));
+  const bands: ResizeBand[] = [];
+  for (let dstY0 = 0; dstY0 < height; dstY0 += step) {
+    const dstY1 = Math.min(height, dstY0 + step);
+    const { srcY0, srcY1 } = resizeVerticalWindow(sourceHeight, height, dstY0, dstY1);
+    if (srcY1 <= srcY0) return null;
+    const srcPixels = sourceWidth * (srcY1 - srcY0);
+    const dstPixels = width * (dstY1 - dstY0);
+    if (srcPixels > FILTERS_WASM_MAX_PIXELS || dstPixels > FILTERS_WASM_MAX_PIXELS
+      || srcPixels + dstPixels > FILTERS_WASM_MAX_PIXELS) {
+      if (dstY1 - dstY0 > 1) {
+        for (let y = dstY0; y < dstY1; y += 1) {
+          const rowWin = resizeVerticalWindow(sourceHeight, height, y, y + 1);
+          const rSrc = sourceWidth * (rowWin.srcY1 - rowWin.srcY0);
+          const rDst = width;
+          if (rowWin.srcY1 <= rowWin.srcY0 || rSrc > FILTERS_WASM_MAX_PIXELS || rDst > FILTERS_WASM_MAX_PIXELS
+            || rSrc + rDst > FILTERS_WASM_MAX_PIXELS) {
+            return null;
+          }
+          bands.push({ dstY0: y, dstY1: y + 1, srcY0: rowWin.srcY0, srcY1: rowWin.srcY1 });
+        }
+        continue;
+      }
+      return null;
+    }
+    bands.push({ dstY0, dstY1, srcY0, srcY1 });
+  }
+  return bands;
+}
+
 /**
  * WASM `resizeExportPixels` body. `tables` is 256 sRGB-byte-to-linear values then 255 encode thresholds
- * (see resize.ts). Returns the target RGBA bytes, or null to run the JS path.
+ * (see resize.ts). Images past `FILTERS_WASM_MAX_PIXELS` run in horizontal row bands via `resize_rgba_band`
+ * so linear memory stays well under `RETAIN_MEMORY_BYTES` with bit-identical output. Returns the target
+ * RGBA bytes, or null to run the JS path.
  */
 export function resizeExportPixelsWasm(
-  data: Uint8Array | Uint8ClampedArray, sourceWidth: number, sourceHeight: number, width: number, height: number, tables: Float32Array,
+  data: Uint8Array | Uint8ClampedArray, sourceWidth: number, sourceHeight: number, width: number, height: number,
+  tables: Float32Array, maxBandPixels?: number,
 ): Uint8Array | null {
-  if (!withinCap(sourceWidth, sourceHeight) || !withinCap(width, height) || tables.length !== 511) return null;
+  if (!validResizeDimensions(sourceWidth, sourceHeight) || !validResizeDimensions(width, height) || tables.length !== 511) {
+    return null;
+  }
   const sourceLen = sourceWidth * sourceHeight * 4, targetLen = width * height * 4;
   if (data.length !== sourceLen) return null;
+  const useBands = maxBandPixels !== undefined || !withinCap(sourceWidth, sourceHeight) || !withinCap(width, height);
+  if (!useBands) {
+    return run('resize', (ex) => {
+      const lengths = [sourceLen, targetLen, tables.byteLength];
+      const ptrs = allocAll(ex, lengths);
+      if (!ptrs) return null;
+      const [src, dst, tab] = ptrs as [number, number, number];
+      new Uint8Array(ex.memory.buffer, src, sourceLen).set(data);
+      new Float32Array(ex.memory.buffer, tab, tables.length).set(tables);
+      const code = ex.resize_rgba(src, sourceWidth, sourceHeight, dst, width, height, tab);
+      const out = code === 0 ? new Uint8Array(ex.memory.buffer.slice(dst, dst + targetLen)) : null;
+      freeAll(ex, ptrs, lengths);
+      return out;
+    });
+  }
+  const bandBudget = maxBandPixels !== undefined
+    ? Math.max(1, Math.min(FILTERS_WASM_MAX_PIXELS, Math.floor(maxBandPixels)))
+    : RESIZE_BAND_TARGET_PIXELS;
+  const bands = planResizeBands(sourceWidth, sourceHeight, width, height, bandBudget);
+  if (!bands) return null;
+  const srcRowBytes = sourceWidth * 4;
+  const dstRowBytes = width * 4;
+  let maxSrcBandBytes = 0;
+  let maxDstBandBytes = 0;
+  for (const band of bands) {
+    maxSrcBandBytes = Math.max(maxSrcBandBytes, (band.srcY1 - band.srcY0) * srcRowBytes);
+    maxDstBandBytes = Math.max(maxDstBandBytes, (band.dstY1 - band.dstY0) * dstRowBytes);
+  }
   return run('resize', (ex) => {
-    const lengths = [sourceLen, targetLen, tables.byteLength];
+    const lengths = [maxSrcBandBytes, maxDstBandBytes, tables.byteLength];
     const ptrs = allocAll(ex, lengths);
     if (!ptrs) return null;
     const [src, dst, tab] = ptrs as [number, number, number];
-    new Uint8Array(ex.memory.buffer, src, sourceLen).set(data);
     new Float32Array(ex.memory.buffer, tab, tables.length).set(tables);
-    const code = ex.resize_rgba(src, sourceWidth, sourceHeight, dst, width, height, tab);
-    const out = code === 0 ? new Uint8Array(ex.memory.buffer.slice(dst, dst + targetLen)) : null;
+    const out = new Uint8Array(targetLen);
+    for (const band of bands) {
+      const srcBandH = band.srcY1 - band.srcY0;
+      const dstBandH = band.dstY1 - band.dstY0;
+      const srcBytes = srcBandH * srcRowBytes;
+      const dstBytes = dstBandH * dstRowBytes;
+      // Re-read ex.memory.buffer each band because WASM linear memory may grow inside resize_rgba_band.
+      new Uint8Array(ex.memory.buffer, src, srcBytes).set(
+        data.subarray(band.srcY0 * srcRowBytes, band.srcY1 * srcRowBytes),
+      );
+      const code = ex.resize_rgba_band(
+        src, sourceWidth, sourceHeight, band.srcY0, srcBandH,
+        dst, width, height, band.dstY0, band.dstY1, tab,
+      );
+      if (code !== 0) {
+        freeAll(ex, ptrs, lengths);
+        return null;
+      }
+      out.set(new Uint8Array(ex.memory.buffer, dst, dstBytes), band.dstY0 * dstRowBytes);
+    }
     freeAll(ex, ptrs, lengths);
     return out;
   });
@@ -512,6 +635,30 @@ export function matchColorWasm(
     const code = ex.match_color_rgba(src, dst, width, height, ref, referenceWidth, referenceHeight);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
     freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/**
+ * WASM `clahe` (Adaptive Equalize) body (tilesX/tilesY already floored and clamped to 1..width / 1..height).
+ * Runs in-place on one linear-memory buffer (halving peak RAM to ~92 MiB at 24 MP) using exact f64 `lumaBin`
+ * and f32x4 ratio scaling, staying within 1/255 of JS; latched per session. Returns null to run the JS path.
+ */
+export function claheWasm(
+  data: Uint8ClampedArray, width: number, height: number, tilesX: number, tilesY: number, clipLimit: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isInteger(tilesX) || tilesX < 1 || tilesX > width) return null;
+  if (!Number.isInteger(tilesY) || tilesY < 1 || tilesY > height) return null;
+  if (!Number.isFinite(clipLimit)) return null;
+  const len = data.length;
+  return run('clahe', (ex) => {
+    const buf = ex.alloc(len);
+    if (buf === 0) return null;
+    new Uint8Array(ex.memory.buffer, buf, len).set(data);
+    const code = ex.clahe_rgba(buf, buf, width, height, tilesX, tilesY, clipLimit);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(buf, buf + len)) : null;
+    ex.free(buf, len);
     return out;
   });
 }

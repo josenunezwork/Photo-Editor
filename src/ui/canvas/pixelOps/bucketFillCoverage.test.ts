@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import { fuzzySelect, selectByColor } from '@/tools/select/fuzzy';
 
-import { bucketFillCoverage, bucketFillCoverageToFullBytes } from './bucketFillCoverage';
+import { applyBucketFillToLayer, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from './bucketFillCoverage';
 import { coverageFromSelection, type DrawableTarget } from './coverage';
 import { coverageBytesDirtyRect } from './regionTileHistory';
 
@@ -108,6 +108,49 @@ describe('bucketFillCoverage', () => {
     const coverage = bucketFillCoverage(target, createSelectionFromMask(size, size, data), null, false);
     expect(coverage?.rect).toEqual({ x: 1200, y: 900, w: 2, h: 2 });
     expect(coverage?.dirtyRect).toEqual({ x: 1200, y: 900, w: 2, h: 2 });
-    expect(Array.from(coverage!.bytes)).toEqual([255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 128, 128, 128, 255]);
+    // One byte per pixel, not four.
+    expect(Array.from(coverage!.bytes!)).toEqual([255, 0, 0, 128]);
+    expect(Array.from(bucketFillCoverageToRectBytes(coverage!))).toEqual([255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 128, 128, 128, 255]);
+  });
+
+  it('emits one byte per pixel and no bytes for a solid fill', () => {
+    const target = targetFor({});
+    const partial = bucketFillCoverage(target, blob(WIDTH, HEIGHT, 6, 5, 3.4), null, false);
+    expect(partial!.bytes!.length).toBe(partial!.rect.w * partial!.rect.h);
+
+    const solid = new Float32Array(WIDTH * HEIGHT);
+    for (let y = 2; y < 6; y += 1) for (let x = 3; x < 9; x += 1) solid[y * WIDTH + x] = 1;
+    const coverage = bucketFillCoverage(target, createSelectionFromMask(WIDTH, HEIGHT, solid), null, false);
+    expect(coverage?.bytes).toBeNull();
+    expect(coverage?.dirtyRect).toEqual({ x: 3, y: 2, w: 6, h: 4 });
+    expect(coverage?.rect).toEqual(coverage?.dirtyRect);
+    // The full-drawable expansion still matches the whole-layer reference.
+    expect(bucketFillCoverageToFullBytes(coverage!, WIDTH, HEIGHT))
+      .toEqual(coverageFromSelection(target, createSelectionFromMask(WIDTH, HEIGHT, solid), null, false));
+  });
+
+  it('keeps the integer-offset fast path identical when grids only partly overlap the layer', () => {
+    for (const offset of [{ x: -5, y: 4 }, { x: 9, y: -3 }, { x: 12, y: 12 }, { x: 0, y: 0 }]) {
+      const target = targetFor({ offset });
+      const region = blob(DOC, DOC, 7, 8, 6);
+      for (const selection of [null, blob(DOC, DOC, 5, 9, 5), blob(8, 8, 4, 4, 3)]) {
+        expectSameAsReference(target, region, selection, true);
+        expectSameAsReference(target, blob(WIDTH, HEIGHT, 6, 5, 4), selection, false);
+      }
+    }
+  });
+
+  it('hands the compact bytes and the fill opacity to the selection seam', () => {
+    const target = targetFor({});
+    const coverage = bucketFillCoverage(target, blob(WIDTH, HEIGHT, 6, 5, 3.4), null, false)!;
+    const applySelectionCoverage = vi.fn(() => true);
+    const color = [0.2, 0.4, 0.6, 1] as const;
+    expect(applyBucketFillToLayer({ applySelectionCoverage } as never, target, 'backup', coverage, color, 0.35)).toBe(true);
+    expect(applySelectionCoverage).toHaveBeenCalledTimes(1);
+    expect(applySelectionCoverage).toHaveBeenCalledWith(
+      'sample', 'layer', 'backup', WIDTH, HEIGHT, coverage.rect, coverage.bytes, color, false, 0.35,
+    );
+    expect(applyBucketFillToLayer({} as never, target, 'backup', coverage, color, 1)).toBe(false);
+    expect(applyBucketFillToLayer(null, target, 'backup', coverage, color, 1)).toBe(false);
   });
 });

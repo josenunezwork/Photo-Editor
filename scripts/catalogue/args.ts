@@ -11,7 +11,7 @@ export const USAGE = `npm run catalogue:prepare -- --listings FILE --assets DIR 
   --local-only --on-error report-and-continue|fail [--shard i/n] [--resume] [--only ID …] [--dry-run]
   [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--concurrency 1–8]
 npm run catalogue:prepare -- --program FILE --assets DIR --out NEW_DIR --local-only
-  [--photo FILENAME …] [--dry-run] [--resume] [--on-error report-and-continue|fail]
+  [--photo FILENAME …] [--concurrency 1–32 | --jobs 1–32] [--dry-run] [--resume] [--on-error report-and-continue|fail]
 npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N]   (audit a folder first; audit-set --help)
 Supply a spec, a hero photo, or both. Explicit spec fields win.
 Without --concurrency (or GIMPSHOP_PREPARE_CONCURRENCY), listing/spec preparation runs up to 4 editor sessions:
@@ -111,12 +111,14 @@ export interface RoleCatalogueOptions {
   readonly dryRun: boolean;
   readonly resume?: boolean;
   readonly onError?: BatchErrorPolicy;
+  readonly concurrency?: number;
 }
 
 export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOptions {
   const values = new Map<string, string>();
   const flags = new Set<string>();
   const photos: string[] = [];
+  let concurrency: number | undefined;
   for (let index = 0; index < argv.length; index++) {
     const key = argv[index]!;
     if (key === '--') continue;
@@ -130,6 +132,12 @@ export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOp
     index++;
     if (key === '--photo') {
       photos.push(value);
+    } else if (key === '--concurrency' || key === '--jobs') {
+      if (concurrency !== undefined) throw new CatalogueUsageError('Repeated argument ' + key);
+      if (!/^[1-9][0-9]*$/u.test(value) || Number(value) > 32) {
+        throw new CatalogueUsageError(key + ': expected an integer from 1 to 32');
+      }
+      concurrency = Number(value);
     } else {
       if (!['--program', '--assets', '--out', '--on-error'].includes(key) || values.has(key)) throw new CatalogueUsageError('Unknown or repeated argument ' + key);
       values.set(key, value);
@@ -141,5 +149,10 @@ export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOp
   }
   const onError = values.get('--on-error');
   if (onError !== undefined && onError !== 'fail' && onError !== 'report-and-continue') throw new CatalogueUsageError('Unknown --on-error policy');
-  return { ...(onError ? { onError } : {}), ...(flags.has('--resume') ? { resume: true } : {}), program: resolve(values.get('--program')!), assets: resolve(values.get('--assets')!), out: resolve(values.get('--out')!), photos, dryRun: flags.has('--dry-run') };
+  return {
+    ...(onError ? { onError } : {}),
+    ...(flags.has('--resume') ? { resume: true } : {}),
+    ...(concurrency !== undefined ? { concurrency } : {}),
+    program: resolve(values.get('--program')!), assets: resolve(values.get('--assets')!), out: resolve(values.get('--out')!), photos, dryRun: flags.has('--dry-run'),
+  };
 }

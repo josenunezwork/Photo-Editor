@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -214,5 +214,17 @@ describe('ColorSwatch picker="native" (fallback)', () => {
     fireEvent.change(input, { target: { value: '#ff0000' } });
     expect(onChange).not.toHaveBeenCalled();
     expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Turn the stroke on first.');
+  });
+});
+
+describe('ColorSwatch hover hex', () => {
+  it('shows the hex in a tooltip on hover or focus, and not while the picker is open', async () => {
+    render(<TooltipProvider><ColorSwatch label="Shadow colour" onChange={() => {}} value="#336699" /></TooltipProvider>);
+    const swatch = screen.getByRole('button', { name: 'Shadow colour' });
+    act(() => swatch.focus());
+    await waitFor(() => expect(document.querySelector('[data-gimpshop-tooltip]')?.textContent).toContain('#336699'));
+    fireEvent.click(swatch);
+    await waitFor(() => expect(document.querySelector('[data-gimpshop-tooltip]')).toBeNull());
+    expect(screen.getByRole('slider', { name: 'Hue' })).toBeTruthy();
   });
 });

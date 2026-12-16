@@ -34,11 +34,11 @@ function TargetDiagram({ kind }: { kind: VectorHandleKind }) {
   const off = 'var(--text-muted)';
   return (
     <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28">
-      <path d="M4 20 Q 20 2 36 20" fill="none" stroke={off} strokeWidth="1.2" />
-      <path d="M8 8 L20 14 L32 8" fill="none" stroke={off} strokeDasharray="2 2" strokeWidth="1" />
-      <circle cx="8" cy="8" fill={kind === 'hIn' ? on : off} r="2.5" />
-      <circle cx="32" cy="8" fill={kind === 'hOut' ? on : off} r="2.5" />
-      <rect fill={kind === 'anchor' ? on : off} height="6" width="6" x="17" y="11" />
+      <path d="M4 21 Q 20 3 36 21" fill="none" stroke={off} strokeLinecap="round" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <path d="M8 9 L20 15 L32 9" fill="none" stroke={off} strokeDasharray="2 2" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <circle cx="8" cy="9" fill={kind === 'hIn' ? on : 'var(--bg-elevated)'} r="2.5" stroke={kind === 'hIn' ? on : off} strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <circle cx="32" cy="9" fill={kind === 'hOut' ? on : 'var(--bg-elevated)'} r="2.5" stroke={kind === 'hOut' ? on : off} strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <rect fill={kind === 'anchor' ? on : 'var(--bg-elevated)'} height="6" rx="1" stroke={kind === 'anchor' ? on : off} strokeLinejoin="round" strokeWidth="1" vectorEffect="non-scaling-stroke" width="6" x="17" y="12" />
     </svg>
   );
 }

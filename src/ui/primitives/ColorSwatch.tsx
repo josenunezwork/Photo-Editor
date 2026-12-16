@@ -103,7 +103,8 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
     </label>
   ) : (
     <Popover.Root onOpenChange={onOpenChange} open={open}>
-      {reason ? <Tooltip content={reason} side="top">{appRow}</Tooltip> : appRow}
+      {/* One stable wrapper so opening the popover never remounts the trigger; the hex tip hides while it is open. */}
+      <Tooltip content={reason ?? <span className="numeric font-mono uppercase">{shown}</span>} open={!reason && (open || disabled) ? false : undefined} side="top">{appRow}</Tooltip>
       <Popover.Portal>
         <Popover.Content
           align="start"

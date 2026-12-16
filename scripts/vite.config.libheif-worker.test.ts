@@ -85,8 +85,14 @@ describe('HEIC decoder worker boundary', () => {
     expect(libheifPageChunkFileName()).toMatch(/^heic-lazy\/libheif-[0-9a-f]{8}\.js$/);
     const binary = pageAssetFileName({ names: ['libheif.wasm'] });
     expect(binary).toBe('heic-lazy/[name]-[hash][extname]');
+    const iccBinary = pageAssetFileName({ names: ['icc_transform.wasm'] });
+    expect(iccBinary).toBe('heic-lazy/[name]-[hash][extname]');
     expect(pageAssetFileName({ names: ['filters.wasm'] })).toBe('assets/[name]-[hash][extname]');
-    const emitted = [libheifPageChunkFileName(), binary.replace('[name]-[hash][extname]', 'libheif-12345678.wasm')];
+    const emitted = [
+      libheifPageChunkFileName(),
+      binary.replace('[name]-[hash][extname]', 'libheif-12345678.wasm'),
+      iccBinary.replace('[name]-[hash][extname]', 'icc_transform-12345678.wasm'),
+    ];
     expect(JSON.parse(buildPrecacheManifest(emitted))).toEqual(['./', './index.html']);
   });
 

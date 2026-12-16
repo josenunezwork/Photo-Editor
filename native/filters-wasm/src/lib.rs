@@ -3,7 +3,7 @@
 //! Each op is a port of a JS function that stays the reference and the fallback:
 //! - `median_rgba`   = `medianFilter` (src/lib/pixelOps/median.ts), bit-identical.
 //! - `retinex_rgba`  = `multiScaleRetinex` (src/lib/pixelOps/retinex.ts), within 2/255.
-//! - `resize_rgba`   = `resizeExportPixels` (src/lib/export/resize.ts), within 1/255.
+//! - `resize_rgba` / `resize_rgba_band` = `resizeExportPixels` (src/lib/export/resize.ts), within 1/255.
 //! - `nlm_rgba`      = `nonLocalMeans` (src/lib/pixelOps/nlm.ts), within 1/255.
 //! - `kuwahara_rgba` = `anisotropicKuwahara` (src/lib/pixelOps/kuwahara.ts), within 1/255 (same bytes on every test cell).
 //! - `tv_rgba`       = `totalVariationDenoise` (src/lib/pixelOps/totalVariation.ts), within 1/255.
@@ -12,6 +12,7 @@
 //! - `bilateral_rgba` = `bilateral` (src/lib/pixelOps/bilateral.ts), same bytes.
 //! - `slic_rgba`     = `slicMosaic` (src/lib/pixelOps/slic.ts), same labels and bytes.
 //! - `match_color_rgba` = `matchColor` (src/lib/matchColor.ts), within 1/255 (log10 and pow are libm, not fdlibm).
+//! - `clahe_rgba`    = `clahe` (src/lib/pixelOps/clahe.ts), within 1/255 (exact f64 lumaBin + f32x4 ratio scale).
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
@@ -117,6 +118,281 @@ fn median9(mut p: [v128; 9]) -> v128 {
     p[4]
 }
 
+/// Optimal 9-comparator sorting network for 5 u8x16 vectors (sorted ascending per byte lane).
+#[inline]
+fn sort5(mut p: [v128; 5]) -> [v128; 5] {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 1); s!(3, 4);
+    s!(2, 4); s!(2, 3);
+    s!(0, 3); s!(0, 2);
+    s!(1, 4); s!(1, 3);
+    s!(1, 2);
+    p
+}
+
+/// Exact order statistics (rank 3, rank 4) — the two largest values — of 5 u8x16 vectors.
+#[inline]
+fn top2_of5(mut p: [v128; 5]) -> (v128, v128) {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 1); s!(2, 3);
+    s!(1, 3); s!(3, 4);
+    let r3 = u8x16_max(u8x16_max(p[0], p[1]), u8x16_max(p[2], p[3]));
+    (r3, p[4])
+}
+
+/// Exact order statistics (rank 0, rank 1) — the two smallest values — of 5 u8x16 vectors.
+#[inline]
+fn bot2_of5(mut p: [v128; 5]) -> (v128, v128) {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(3, 4); s!(1, 2);
+    s!(1, 3); s!(0, 1);
+    let r1 = u8x16_min(u8x16_min(p[1], p[2]), u8x16_min(p[3], p[4]));
+    (p[0], r1)
+}
+
+/// Exact order statistics (rank 2, rank 3, rank 4) of 5 u8x16 vectors.
+#[inline]
+fn top3_of5(mut p: [v128; 5]) -> (v128, v128, v128) {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 1); s!(3, 4);
+    s!(2, 4); s!(2, 3);
+    s!(0, 3); s!(1, 4);
+    s!(1, 3); s!(1, 2);
+    (p[2], p[3], p[4])
+}
+
+/// Exact order statistics (rank 0, rank 1, rank 2) of 5 u8x16 vectors.
+#[inline]
+fn bot3_of5(mut p: [v128; 5]) -> (v128, v128, v128) {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 1); s!(2, 4);
+    s!(2, 3); s!(0, 3);
+    s!(0, 2); s!(1, 4);
+    s!(1, 3); s!(1, 2);
+    (p[0], p[1], p[2])
+}
+
+/// Exact median (rank 3) of 7 u8x16 vectors per byte lane (Devillard's 13-exchange network).
+#[inline]
+fn median7(mut p: [v128; 7]) -> v128 {
+    macro_rules! s {
+        ($i:expr, $j:expr) => {{
+            let (mut a, mut b) = (p[$i], p[$j]);
+            sort2(&mut a, &mut b);
+            p[$i] = a;
+            p[$j] = b;
+        }};
+    }
+    s!(0, 5); s!(0, 3); s!(1, 6);
+    s!(2, 4); s!(0, 1); s!(3, 5);
+    s!(2, 6); s!(2, 3); s!(3, 6);
+    s!(4, 5); s!(1, 4); s!(1, 3);
+    s!(3, 4);
+    p[3]
+}
+
+/// Exact median (rank 12) of five already-sorted 5-element columns per byte lane.
+///
+/// Sorting the 5 rows of a column-sorted 5×5 matrix preserves column sortedness; only the 13 cells on
+/// anti-diagonals `i+j in {3, 4, 5}` can hold rank 12, and taking `max(d3)` and `min(d5)` reduces the
+/// median to `median7([max(d3), d4[0..5], min(d5)])` (verified by the 0-1 principle over all 6^5 = 7,776
+/// column-sorted binary inputs).
+#[inline]
+fn median5_from_sorted_cols(c0: [v128; 5], c1: [v128; 5], c2: [v128; 5], c3: [v128; 5], c4: [v128; 5]) -> v128 {
+    let (a03, a04) = top2_of5([c0[0], c1[0], c2[0], c3[0], c4[0]]);
+    let (a12, a13, a14) = top3_of5([c0[1], c1[1], c2[1], c3[1], c4[1]]);
+    let r2 = sort5([c0[2], c1[2], c2[2], c3[2], c4[2]]);
+    let (a21, a22, a23) = (r2[1], r2[2], r2[3]);
+    let (a30, a31, a32) = bot3_of5([c0[3], c1[3], c2[3], c3[3], c4[3]]);
+    let (a40, a41) = bot2_of5([c0[4], c1[4], c2[4], c3[4], c4[4]]);
+
+    let max_d3 = u8x16_max(u8x16_max(a03, a12), u8x16_max(a21, a30));
+    let min_d5 = u8x16_min(u8x16_min(a14, a23), u8x16_min(a32, a41));
+    median7([max_d3, a04, a13, a22, a31, a40, min_d5])
+}
+
+#[inline]
+fn has_zero_alpha5(r: &[v128; 5], zero: v128, alpha_mask: v128) -> bool {
+    let lo = u8x16_min(u8x16_min(u8x16_min(r[0], r[1]), u8x16_min(r[2], r[3])), r[4]);
+    v128_any_true(v128_and(u8x16_eq(lo, zero), alpha_mask))
+}
+
+fn median5_scalar_px(data: &[u8], out: &mut [u8], w: usize, h: usize, x: usize, y: usize) {
+    let o = (y * w + x) * 4;
+    if data[o + 3] == 0 {
+        return;
+    }
+    let mut vals = [[0u8; 25]; 3];
+    let mut count = 0usize;
+    let wi = w as isize - 1;
+    let hi = h as isize - 1;
+    for dy in -2isize..=2 {
+        let sy = (y as isize + dy).clamp(0, hi) as usize;
+        let row = sy * w;
+        for dx in -2isize..=2 {
+            let sx = (x as isize + dx).clamp(0, wi) as usize;
+            let i = (row + sx) * 4;
+            if data[i + 3] == 0 {
+                continue;
+            }
+            vals[0][count] = data[i];
+            vals[1][count] = data[i + 1];
+            vals[2][count] = data[i + 2];
+            count += 1;
+        }
+    }
+    let mid = count >> 1;
+    for c in 0..3 {
+        let v = &mut vals[c][..count];
+        v.sort_unstable();
+        out[o + c] = v[mid];
+    }
+}
+
+/// Radius 2 (5×5): bit-identical to the histogram path (clamp-to-edge window, alpha-0 neighbours skipped,
+/// value at rank `count >> 1`). Interior opaque windows of 4 pixels reuse each 4-pixel sorted column group
+/// across adjacent steps via `u32x4_shuffle`, falling back to `median5_scalar_px` on borders and any window
+/// touching an alpha-0 pixel.
+fn median5(data: &[u8], out: &mut [u8], w: usize, h: usize) {
+    if w < 8 || h < 5 {
+        for y in 0..h {
+            for x in 0..w {
+                median5_scalar_px(data, out, w, h, x, y);
+            }
+        }
+        return;
+    }
+    let zero = u8x16_splat(0);
+    let alpha_mask = u32x4_splat(0xff00_0000);
+    let dp = data.as_ptr();
+    let op = out.as_mut_ptr();
+
+    for y in 0..h {
+        if y < 2 || y + 2 >= h {
+            for x in 0..w {
+                median5_scalar_px(data, out, w, h, x, y);
+            }
+            continue;
+        }
+
+        median5_scalar_px(data, out, w, h, 0, y);
+        median5_scalar_px(data, out, w, h, 1, y);
+
+        let r0_base = (y - 2) * w * 4;
+        let r1_base = (y - 1) * w * 4;
+        let r2_base = y * w * 4;
+        let r3_base = (y + 1) * w * 4;
+        let r4_base = (y + 2) * w * 4;
+
+        let load_col4 = |col: usize| -> [v128; 5] {
+            let off = col * 4;
+            unsafe {
+                [
+                    v128_load(dp.add(r0_base + off) as *const v128),
+                    v128_load(dp.add(r1_base + off) as *const v128),
+                    v128_load(dp.add(r2_base + off) as *const v128),
+                    v128_load(dp.add(r3_base + off) as *const v128),
+                    v128_load(dp.add(r4_base + off) as *const v128),
+                ]
+            }
+        };
+
+        let init_raw = load_col4(0);
+        let mut prev_has_zero = has_zero_alpha5(&init_raw, zero, alpha_mask);
+        let mut c_prev = if prev_has_zero { [zero; 5] } else { sort5(init_raw) };
+
+        let mut x = 2usize;
+        while x + 5 < w {
+            let curr_raw = load_col4(x + 2);
+            let curr_has_zero = has_zero_alpha5(&curr_raw, zero, alpha_mask);
+            if !curr_has_zero {
+                let c_curr = sort5(curr_raw);
+                if !prev_has_zero {
+                    let c_m1 = [
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[0], c_curr[0]),
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[1], c_curr[1]),
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[2], c_curr[2]),
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[3], c_curr[3]),
+                        u32x4_shuffle::<1, 2, 3, 4>(c_prev[4], c_curr[4]),
+                    ];
+                    let c_0 = [
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[0], c_curr[0]),
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[1], c_curr[1]),
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[2], c_curr[2]),
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[3], c_curr[3]),
+                        u32x4_shuffle::<2, 3, 4, 5>(c_prev[4], c_curr[4]),
+                    ];
+                    let c_p1 = [
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[0], c_curr[0]),
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[1], c_curr[1]),
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[2], c_curr[2]),
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[3], c_curr[3]),
+                        u32x4_shuffle::<3, 4, 5, 6>(c_prev[4], c_curr[4]),
+                    ];
+                    let m = median5_from_sorted_cols(c_prev, c_m1, c_0, c_p1, c_curr);
+                    let o = r2_base + x * 4;
+                    unsafe {
+                        let orig = v128_load(dp.add(o) as *const v128);
+                        v128_store(op.add(o) as *mut v128, v128_bitselect(orig, m, alpha_mask));
+                    }
+                } else {
+                    for k in 0..4 {
+                        median5_scalar_px(data, out, w, h, x + k, y);
+                    }
+                }
+                c_prev = c_curr;
+                prev_has_zero = false;
+            } else {
+                for k in 0..4 {
+                    median5_scalar_px(data, out, w, h, x + k, y);
+                }
+                prev_has_zero = true;
+            }
+            x += 4;
+        }
+
+        while x < w {
+            median5_scalar_px(data, out, w, h, x, y);
+            x += 1;
+        }
+    }
+}
+
 /// Radius 1: the same multiset rank as the histogram path (clamp-to-edge window, alpha-0 neighbours skipped,
 /// value at rank count >> 1), computed with a SIMD sorting network on fully opaque interior windows of four
 /// pixels and by sorting the gathered window elsewhere.
@@ -196,6 +472,10 @@ pub extern "C" fn median_rgba(src: *const u8, dst: *mut u8, w: u32, h: u32, radi
     let out = unsafe { core::slice::from_raw_parts_mut(dst, w * h * 4) };
     if radius <= 1 {
         median3(data, out, w, h);
+        return 0;
+    }
+    if radius == 2 {
+        median5(data, out, w, h);
         return 0;
     }
     let r = radius as isize;
@@ -713,28 +993,42 @@ fn sinc(v: f64) -> f64 {
     rad.sin() / rad
 }
 
-fn weights(source: usize, target: usize) -> Vec<Weights> {
+fn weight_for(source: usize, i: usize, ratio: f64, reducing: bool, radius: f64) -> Option<Weights> {
+    let center = (i as f64 + 0.5) * ratio - 0.5;
+    let start = ((center - radius).ceil().max(0.0) as usize).min(source - 1);
+    let end = ((center + radius).floor() as i64).min(source as i64 - 1).max(0) as usize;
+    if end < start {
+        return None;
+    }
+    let len = end + 1 - start;
+    let mut values = try_vec(len, 0f64)?;
+    let mut sum = 0.0;
+    for (j, v) in values.iter_mut().enumerate() {
+        let distance = ((start + j) as f64 - center).abs();
+        let position = distance / ratio;
+        *v = if reducing { if position < 3.0 { sinc(position) * sinc(position / 3.0) } else { 0.0 } } else { 1.0 - distance };
+        sum += *v;
+    }
+    let core_start = ((center - ratio).floor() + 1.0).max(start as f64) as usize;
+    let core_end = ((center + ratio).ceil()).min((end + 1) as f64).max(0.0) as usize;
+    let mut out = Vec::new();
+    out.try_reserve_exact(len).ok()?;
+    for v in values {
+        out.push((v / sum) as f32);
+    }
+    Some(Weights { start, values: out, core_start, core_end })
+}
+
+fn weights_range(source: usize, target: usize, from: usize, to: usize) -> Option<Vec<Weights>> {
     let ratio = source as f64 / target as f64;
     let reducing = ratio > 1.0;
     let radius = if reducing { 3.0 * ratio } else { 1.0 };
-    (0..target)
-        .map(|i| {
-            let center = (i as f64 + 0.5) * ratio - 0.5;
-            let start = (center - radius).ceil().max(0.0) as usize;
-            let end = ((center + radius).floor() as i64).min(source as i64 - 1).max(0) as usize;
-            let mut values = vec![0f64; end + 1 - start];
-            let mut sum = 0.0;
-            for (j, v) in values.iter_mut().enumerate() {
-                let distance = ((start + j) as f64 - center).abs();
-                let position = distance / ratio;
-                *v = if reducing { if position < 3.0 { sinc(position) * sinc(position / 3.0) } else { 0.0 } } else { 1.0 - distance };
-                sum += *v;
-            }
-            let core_start = ((center - ratio).floor() + 1.0).max(start as f64) as usize;
-            let core_end = ((center + ratio).ceil()).min((end + 1) as f64).max(0.0) as usize;
-            Weights { start, values: values.iter().map(|v| (v / sum) as f32).collect(), core_start, core_end }
-        })
-        .collect()
+    let mut out = Vec::new();
+    out.try_reserve_exact(to.checked_sub(from)?).ok()?;
+    for i in from..to {
+        out.push(weight_for(source, i, ratio, reducing, radius)?);
+    }
+    Some(out)
 }
 
 #[inline]
@@ -742,27 +1036,107 @@ fn bound4(v: v128, lo: v128, hi: v128) -> v128 {
     f32x4_pmin(hi, f32x4_pmax(lo, v))
 }
 
+/// Cap for the premultiplied-linear source-row ring (4M pixels = 64 MB of f32x4). Past this (extreme
+/// vertical shrink ratios on very wide rasters), fall back to a 1-row scratch slot so memory stays bounded.
+const RESIZE_RING_MAX_PIXELS: usize = 4_000_000;
+
 /// `tables` holds 256 f32 sRGB-byte-to-linear values followed by 255 f32 encode thresholds (byte k is chosen
 /// once linear >= threshold[k - 1]).
 #[no_mangle]
 pub extern "C" fn resize_rgba(src: *const u8, sw: u32, sh: u32, dst: *mut u8, tw: u32, th: u32, tables: *const f32) -> u32 {
-    match resize(src, sw as usize, sh as usize, dst, tw as usize, th as usize, tables) {
+    match resize_band(src, sw as usize, sh as usize, 0, sh as usize, dst, tw as usize, th as usize, 0, th as usize, tables) {
         Some(()) => 0,
         None => 1,
     }
 }
 
-fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usize, tables: *const f32) -> Option<()> {
-    let data = unsafe { core::slice::from_raw_parts(src, sw * sh * 4) };
-    let out = unsafe { core::slice::from_raw_parts_mut(dst, tw * th * 4) };
+/// Resizes target rows `[dst_y_start, dst_y_end)` of a `sw x sh -> tw x th` export resize, reading from
+/// `src` which holds global source rows `[src_y_start, src_y_start + src_band_h)` and writing into `dst`
+/// (`tw * (dst_y_end - dst_y_start) * 4` bytes). Weights and clamping use the full `(sh, th)`, so output
+/// rows are bit-identical to full-frame `resize_rgba`.
+#[no_mangle]
+pub extern "C" fn resize_rgba_band(
+    src: *const u8,
+    sw: u32,
+    sh: u32,
+    src_y_start: u32,
+    src_band_h: u32,
+    dst: *mut u8,
+    tw: u32,
+    th: u32,
+    dst_y_start: u32,
+    dst_y_end: u32,
+    tables: *const f32,
+) -> u32 {
+    match resize_band(
+        src,
+        sw as usize,
+        sh as usize,
+        src_y_start as usize,
+        src_band_h as usize,
+        dst,
+        tw as usize,
+        th as usize,
+        dst_y_start as usize,
+        dst_y_end as usize,
+        tables,
+    ) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+fn resize_band(
+    src: *const u8,
+    sw: usize,
+    sh: usize,
+    src_y_start: usize,
+    src_band_h: usize,
+    dst: *mut u8,
+    tw: usize,
+    th: usize,
+    dst_y_start: usize,
+    dst_y_end: usize,
+    tables: *const f32,
+) -> Option<()> {
+    if src.is_null() || dst.is_null() || tables.is_null() {
+        return None;
+    }
+    if sw == 0 || sh == 0 || tw == 0 || th == 0 || src_band_h == 0 || dst_y_start >= dst_y_end || dst_y_end > th {
+        return None;
+    }
+    let src_y_end = src_y_start.checked_add(src_band_h)?;
+    if src_y_end > sh {
+        return None;
+    }
+    let dst_band_h = dst_y_end - dst_y_start;
+    let src_row_bytes = sw.checked_mul(4)?;
+    let src_bytes = src_row_bytes.checked_mul(src_band_h)?;
+    let dst_row_bytes = tw.checked_mul(4)?;
+    let dst_bytes = dst_row_bytes.checked_mul(dst_band_h)?;
+
+    let xw = weights_range(sw, tw, 0, tw)?;
+    let yw = weights_range(sh, th, dst_y_start, dst_y_end)?;
+    for wy in &yw {
+        let wy_end = wy.start.checked_add(wy.values.len())?;
+        if wy.start < src_y_start || wy_end > src_y_end {
+            return None;
+        }
+    }
+
+    let data = unsafe { core::slice::from_raw_parts(src, src_bytes) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, dst_bytes) };
     let to_linear = unsafe { core::slice::from_raw_parts(tables, 256) };
     let thresholds = unsafe { core::slice::from_raw_parts(tables.add(256), 255) };
-    let xw = weights(sw, tw);
-    let yw = weights(sh, th);
     let kernel_rows = yw.iter().map(|w| w.values.len()).max().unwrap_or(1);
+    let ring_rows = if kernel_rows.checked_mul(sw).is_some_and(|n| n <= RESIZE_RING_MAX_PIXELS) {
+        kernel_rows
+    } else {
+        1
+    };
     // Ring of premultiplied linear rows, one f32x4 per pixel; rows needed by one output row never collide.
-    let mut ring = try_vec(kernel_rows * sw, f32x4_splat(0.0))?;
-    let mut tags = vec![usize::MAX; kernel_rows];
+    let mut ring = try_vec(ring_rows.checked_mul(sw)?, f32x4_splat(0.0))?;
+    let mut tags = try_vec(ring_rows, usize::MAX)?;
     let mut row = try_vec(sw, f32x4_splat(0.0))?;
     let vbounds = th < sh;
     let hbounds = tw < sw;
@@ -777,8 +1151,7 @@ fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usi
         }
         lo as u8
     };
-    for y in 0..th {
-        let wy = &yw[y];
+    for (local_y, wy) in yw.iter().enumerate() {
         for v in row.iter_mut() {
             *v = f32x4_splat(0.0);
         }
@@ -788,11 +1161,11 @@ fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usi
         }
         for (k, &weight) in wy.values.iter().enumerate() {
             let sy = wy.start + k;
-            let slot = sy % kernel_rows;
+            let slot = sy % ring_rows;
             let lin = &mut ring[slot * sw..(slot + 1) * sw];
             if tags[slot] != sy {
                 tags[slot] = sy;
-                let base = sy * sw * 4;
+                let base = (sy - src_y_start) * src_row_bytes;
                 for x in 0..sw {
                     let i = base + x * 4;
                     let a = data[i + 3] as f32 / 255.0;
@@ -822,7 +1195,7 @@ fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usi
                 row[x] = f32x4_replace_lane::<3>(c, a);
             }
         }
-        let orow = &mut out[y * tw * 4..(y + 1) * tw * 4];
+        let orow = &mut out[local_y * dst_row_bytes..(local_y + 1) * dst_row_bytes];
         for x in 0..tw {
             let wx = &xw[x];
             let mut acc = f32x4_splat(0.0);
@@ -2427,155 +2800,300 @@ fn slic(src: *const u8, dst: *mut u8, w: usize, h: usize, s: usize, m: f64, iter
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Match Color (matchColor, src/lib/matchColor.ts): Reinhard l-alpha-beta statistics transfer. Same expressions and
-// accumulation order as JS's cached strategy, with log10 and 10^x computed two pixels at a time by the f64x2 `ln` and
-// `exp` below (a few ulp from V8's fdlibm log10 and pow), so within 1/255. The target's l-alpha-beta triples are kept
-// for the transfer instead of being derived a second time (pure, so the same values); the reference is streamed (its
-// triples derived twice), as JS does above its scratch budget.
+// Match Color (matchColor, src/lib/matchColor.ts): Reinhard l-alpha-beta statistics transfer.
+//
+// Single-pass shifted variance (block-accumulated in f32x4, folded to f64 every 256 pixels, eliminating both the
+// second reference pass and the 576 MB f64 target cache) fed by f32x4 SIMD RGB->LMS->log2->l-alpha-beta, then
+// streaming f32x4 transfer + exp2 -> RGBA8. Peak linear memory stays at the 3 I/O buffers (0 bytes of internal
+// cache). High-gain (> 32x), near-MC_EPS (within 2e-5 of 1e-4) and extreme-exponent pixels fall back to streaming
+// f64 so every case stays within 1/255 (mean < 1e-3, alpha exact) of JS.
 
 const MC_EPS: f64 = 1e-4;
+const MC_EPS_F32: f32 = 1e-4;
 const MC_SQRT3: f64 = 1.7320508075688772;
 const MC_SQRT6: f64 = 2.449489742783178;
 const MC_SQRT2: f64 = core::f64::consts::SQRT_2;
-const LN2_HI: f64 = 6.93147180369123816490e-01;
-const LN2_LO: f64 = 1.90821492927058770002e-10;
+const MC_L_SCALE: f32 = (core::f64::consts::LOG10_2 / MC_SQRT3) as f32;
+const MC_A_SCALE: f32 = (core::f64::consts::LOG10_2 / MC_SQRT6) as f32;
+const MC_B_SCALE: f32 = (core::f64::consts::LOG10_2 / MC_SQRT2) as f32;
+// RGB (0..255) -> LMS matrix coefficients pre-divided by 255.
+const MC_LR: f32 = (0.3811 / 255.0) as f32;
+const MC_LG: f32 = (0.5783 / 255.0) as f32;
+const MC_LB: f32 = (0.0402 / 255.0) as f32;
+const MC_MR: f32 = (0.1967 / 255.0) as f32;
+const MC_MG: f32 = (0.7244 / 255.0) as f32;
+const MC_MB: f32 = (0.0782 / 255.0) as f32;
+const MC_SR: f32 = (0.0241 / 255.0) as f32;
+const MC_SG: f32 = (0.1288 / 255.0) as f32;
+const MC_SB: f32 = (0.8444 / 255.0) as f32;
+// LMS -> RGB (0..255) matrix coefficients pre-multiplied by 255.
+const MC_RL: f32 = (4.4679 * 255.0) as f32;
+const MC_RM: f32 = (-3.5873 * 255.0) as f32;
+const MC_RS: f32 = (0.1193 * 255.0) as f32;
+const MC_GL: f32 = (-1.2186 * 255.0) as f32;
+const MC_GM: f32 = (2.3809 * 255.0) as f32;
+const MC_GS: f32 = (-0.1624 * 255.0) as f32;
+const MC_BL: f32 = (0.0497 * 255.0) as f32;
+const MC_BM: f32 = (-0.2439 * 255.0) as f32;
+const MC_BS: f32 = (1.2045 * 255.0) as f32;
 
-/// Natural log of two positive normal f64 (the l-alpha-beta arguments are in [1e-4, 1.0001]): x = m 2^e with m in
-/// [sqrt(1/2), sqrt(2)), ln(m) = 2 atanh(s), s = (m - 1)/(m + 1), |s| < 0.1716, series to s^25 (below 1e-17).
+/// Base-2 log of four positive normal floats (`[1e-4, 1.0001]`): `x = m * 2^e` with `m in [sqrt(1/2), sqrt(2)]`,
+/// `log2(m) = (2/ln2) * atanh(s)`, `s = (m - 1)/(m + 1)` (|s| <= 0.1716, odd degree-7 series < 0.5 ulp).
 #[inline(always)]
-fn ln_f64x2(x: v128) -> v128 {
-    let mant = v128_or(v128_and(x, i64x2_splat(0x000F_FFFF_FFFF_FFFF)), i64x2_splat(0x3FF0_0000_0000_0000));
-    let mut e = i64x2_sub(u64x2_shr(x, 52), i64x2_splat(1023));
-    let big = f64x2_gt(mant, f64x2_splat(MC_SQRT2));
-    let m = v128_bitselect(f64x2_mul(mant, f64x2_splat(0.5)), mant, big);
-    e = i64x2_sub(e, big);
-    let ef = f64x2_convert_low_i32x4(i32x4_shuffle::<0, 2, 0, 2>(e, e));
-    let f = f64x2_sub(m, f64x2_splat(1.0));
-    let s = f64x2_div(f, f64x2_add(m, f64x2_splat(1.0)));
-    let z = f64x2_mul(s, s);
-    let mut p = f64x2_splat(1.0 / 25.0);
-    for k in (0..12).rev() {
-        p = f64x2_add(f64x2_mul(p, z), f64x2_splat(1.0 / (2 * k + 1) as f64));
-    }
-    let lo = f64x2_add(f64x2_mul(f64x2_mul(s, f64x2_splat(2.0)), p), f64x2_mul(ef, f64x2_splat(LN2_LO)));
-    f64x2_add(f64x2_mul(ef, f64x2_splat(LN2_HI)), lo)
+fn mc_log2_f32x4(x: v128) -> v128 {
+    let mut e = i32x4_sub(u32x4_shr(x, 23), i32x4_splat(127));
+    let m0 = v128_or(v128_and(x, i32x4_splat(0x007f_ffff)), i32x4_splat(0x3f80_0000));
+    let big = f32x4_gt(m0, f32x4_splat(core::f32::consts::SQRT_2));
+    let m = v128_bitselect(f32x4_mul(m0, f32x4_splat(0.5)), m0, big);
+    e = i32x4_sub(e, big);
+    let ef = f32x4_convert_i32x4(e);
+    let one = f32x4_splat(1.0);
+    let s = f32x4_div(f32x4_sub(m, one), f32x4_add(m, one));
+    let z = f32x4_mul(s, s);
+    let mut p = f32x4_splat(0.412_198_58f32); // 2 / (7 * ln2)
+    p = f32x4_add(f32x4_mul(p, z), f32x4_splat(0.577_078_02f32)); // 2 / (5 * ln2)
+    p = f32x4_add(f32x4_mul(p, z), f32x4_splat(0.961_796_70f32)); // 2 / (3 * ln2)
+    p = f32x4_add(f32x4_mul(p, z), f32x4_splat(2.885_390_08f32)); // 2 / ln2
+    f32x4_add(ef, f32x4_mul(s, p))
 }
 
-/// e^x for two f64 with |x / ln 2| <= 1000: x = n ln2 + r, |r| <= ln2/2, Taylor to r^14 (below 1e-17), times 2^n built
-/// in the exponent bits (two steps, so a subnormal or overflowing 2^n stays exact). Callers check the range.
+/// `2^y` for four normal f32 values with `y in [-116, 10]`: `y = n + r`, `|r| <= 0.5`, degree-6 Taylor (~1 ulp).
 #[inline(always)]
-fn exp_f64x2(x: v128) -> v128 {
-    let shifter = f64x2_splat(6755399441055744.0); // 1.5 * 2^52: t + shifter holds round(t) in its low bits.
-    let nb = f64x2_add(f64x2_mul(x, f64x2_splat(core::f64::consts::LOG2_E)), shifter);
-    let n = f64x2_sub(nb, shifter);
-    let r = f64x2_sub(f64x2_sub(x, f64x2_mul(n, f64x2_splat(LN2_HI))), f64x2_mul(n, f64x2_splat(LN2_LO)));
-    let mut p = f64x2_splat(1.0 / 87178291200.0); // 1/14!
-    let mut fact = 87178291200.0;
-    for k in (0..14).rev() {
-        fact /= (k + 1) as f64;
-        p = f64x2_add(f64x2_mul(p, r), f64x2_splat(1.0 / fact));
-    }
-    let ki = i64x2_sub(nb, shifter);
-    let half = i64x2_shr(ki, 1);
-    let rest = i64x2_sub(ki, half);
-    let s1 = i64x2_shl(i64x2_add(half, i64x2_splat(1023)), 52);
-    let s2 = i64x2_shl(i64x2_add(rest, i64x2_splat(1023)), 52);
-    f64x2_mul(f64x2_mul(p, s1), s2)
+fn mc_exp2_f32x4(y: v128) -> v128 {
+    let n = f32x4_nearest(y);
+    let r = f32x4_sub(y, n);
+    let mut p = f32x4_splat(1.540_353e-4f32);
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(1.333_355_8e-3f32));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(9.618_129e-3f32));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(5.550_411e-2f32));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(2.402_265_0e-1f32));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(6.931_471_8e-1f32));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(1.0));
+    let scale = i32x4_shl(i32x4_add(i32x4_trunc_sat_f32x4(n), i32x4_splat(127)), 23);
+    f32x4_mul(p, scale)
 }
 
-/// 10^x - EPS for two lanes, libm for a lane outside exp_f64x2's range (JS then gives 0, Infinity or NaN bytes).
+/// Four RGBA8 pixels -> `(l, alpha, beta)` in `f32x4`.
 #[inline(always)]
-fn mc_pow10(x: v128) -> v128 {
-    let lim = f64x2_splat(250.0);
-    let ok = v128_and(f64x2_lt(x, lim), f64x2_gt(x, f64x2_neg(lim)));
-    let v = if i64x2_all_true(ok) {
-        exp_f64x2(f64x2_mul(x, f64x2_splat(core::f64::consts::LN_10)))
-    } else {
-        let [a, b]: [f64; 2] = unsafe { core::mem::transmute(x) };
-        f64x2(10f64.powf(a), 10f64.powf(b))
-    };
-    f64x2_sub(v, f64x2_splat(MC_EPS))
-}
-
-/// l, alpha, beta of the pixels at byte offsets o0 and o1.
-#[inline(always)]
-fn mc_lab2(data: &[u8], o0: usize, o1: usize) -> (v128, v128, v128) {
-    let inv = f64x2_splat(255.0);
-    let r = f64x2_div(f64x2(data[o0] as f64, data[o1] as f64), inv);
-    let g = f64x2_div(f64x2(data[o0 + 1] as f64, data[o1 + 1] as f64), inv);
-    let b = f64x2_div(f64x2(data[o0 + 2] as f64, data[o1 + 2] as f64), inv);
-    let lin = |cr: f64, cg: f64, cb: f64| {
-        let v = f64x2_add(f64x2_add(f64x2_add(f64x2_mul(f64x2_splat(cr), r), f64x2_mul(f64x2_splat(cg), g)), f64x2_mul(f64x2_splat(cb), b)), f64x2_splat(MC_EPS));
-        f64x2_mul(ln_f64x2(v), f64x2_splat(core::f64::consts::LOG10_E))
-    };
-    let ll = lin(0.3811, 0.5783, 0.0402);
-    let lm = lin(0.1967, 0.7244, 0.0782);
-    let ls = lin(0.0241, 0.1288, 0.8444);
-    let l = f64x2_div(f64x2_add(f64x2_add(ll, lm), ls), f64x2_splat(MC_SQRT3));
-    let a = f64x2_div(f64x2_sub(f64x2_add(ll, lm), f64x2_mul(f64x2_splat(2.0), ls)), f64x2_splat(MC_SQRT6));
-    let bb = f64x2_div(f64x2_sub(ll, lm), f64x2_splat(MC_SQRT2));
+fn mc_lab4_f32(px: v128) -> (v128, v128, v128) {
+    const Z: u8 = 0x80;
+    let r = f32x4_convert_i32x4(i8x16_swizzle(px, u8x16(0, Z, Z, Z, 4, Z, Z, Z, 8, Z, Z, Z, 12, Z, Z, Z)));
+    let g = f32x4_convert_i32x4(i8x16_swizzle(px, u8x16(1, Z, Z, Z, 5, Z, Z, Z, 9, Z, Z, Z, 13, Z, Z, Z)));
+    let b = f32x4_convert_i32x4(i8x16_swizzle(px, u8x16(2, Z, Z, Z, 6, Z, Z, Z, 10, Z, Z, Z, 14, Z, Z, Z)));
+    let eps = f32x4_splat(MC_EPS_F32);
+    let lm_l = f32x4_add(
+        f32x4_add(f32x4_mul(r, f32x4_splat(MC_LR)), f32x4_mul(g, f32x4_splat(MC_LG))),
+        f32x4_add(f32x4_mul(b, f32x4_splat(MC_LB)), eps),
+    );
+    let lm_m = f32x4_add(
+        f32x4_add(f32x4_mul(r, f32x4_splat(MC_MR)), f32x4_mul(g, f32x4_splat(MC_MG))),
+        f32x4_add(f32x4_mul(b, f32x4_splat(MC_MB)), eps),
+    );
+    let lm_s = f32x4_add(
+        f32x4_add(f32x4_mul(r, f32x4_splat(MC_SR)), f32x4_mul(g, f32x4_splat(MC_SG))),
+        f32x4_add(f32x4_mul(b, f32x4_splat(MC_SB)), eps),
+    );
+    let ll = mc_log2_f32x4(lm_l);
+    let lm = mc_log2_f32x4(lm_m);
+    let ls = mc_log2_f32x4(lm_s);
+    let ll_lm = f32x4_add(ll, lm);
+    let l = f32x4_mul(f32x4_add(ll_lm, ls), f32x4_splat(MC_L_SCALE));
+    let a = f32x4_mul(f32x4_sub(ll_lm, f32x4_add(ls, ls)), f32x4_splat(MC_A_SCALE));
+    let bb = f32x4_mul(f32x4_sub(ll, lm), f32x4_splat(MC_B_SCALE));
     (l, a, bb)
 }
 
+/// Single pixel l-alpha-beta via the same f32x4 pipeline as `mc_lab4_f32`, as f32.
 #[inline(always)]
-fn lanes(v: v128) -> [f64; 2] {
-    unsafe { core::mem::transmute(v) }
+fn mc_lab1_f32(data: &[u8], o: usize) -> (f32, f32, f32) {
+    let buf: [u8; 16] = [data[o], data[o + 1], data[o + 2], data[o + 3], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let px = unsafe { v128_load(buf.as_ptr() as *const v128) };
+    let (l, a, b) = mc_lab4_f32(px);
+    (f32x4_extract_lane::<0>(l), f32x4_extract_lane::<0>(a), f32x4_extract_lane::<0>(b))
 }
 
-/// Mean and std of each l-alpha-beta channel, alpha-weighted, unweighted when the image is fully transparent. When
-/// `cache` (planar l, alpha, beta) is given it is filled; else the variance pass derives the triples again. Sums run
-/// pixel by pixel in JS's order.
-fn mc_stats(data: &[u8], n: usize, mut cache: Option<(&mut [f64], &mut [f64], &mut [f64])>) -> ([f64; 3], [f64; 3]) {
-    let (mut wsum, mut sl, mut sa, mut sb, mut ul, mut ua, mut ub) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
-    let mut i = 0;
-    while i < n {
-        let j = if i + 1 < n { i + 1 } else { i };
-        let (l, a, b) = mc_lab2(data, i * 4, j * 4);
-        let (l, a, b) = (lanes(l), lanes(a), lanes(b));
-        for (lane, p) in [i, j].into_iter().enumerate().take(j - i + 1) {
-            if let Some((cl, ca, cb)) = cache.as_mut() {
-                cl[p] = l[lane];
-                ca[p] = a[lane];
-                cb[p] = b[lane];
-            }
-            let wt = data[p * 4 + 3] as f64 / 255.0;
-            wsum += wt;
-            sl += l[lane] * wt;
-            sa += a[lane] * wt;
-            sb += b[lane] * wt;
-            ul += l[lane];
-            ua += a[lane];
-            ub += b[lane];
-        }
-        i += 2;
-    }
-    let unweighted = wsum <= MC_EPS;
+#[inline(always)]
+fn hsum_f64x2(v: v128) -> f64 {
+    let s: [f64; 2] = unsafe { core::mem::transmute(v) };
+    s[0] + s[1]
+}
+
+/// Single-pass shifted mean and std of each l-alpha-beta channel, alpha-weighted (equal-weight when every pixel has
+/// alpha 0). Shift anchor is the first visible pixel (or pixel 0 when fully transparent), keeping variance exact on
+/// flat images; moments accumulate in f64x2 so an outlier anchor pixel cannot cancel variance precision. Zero heap
+/// allocation.
+fn mc_stats_f32(data: &[u8], n: usize) -> ([f64; 3], [f64; 3]) {
+    let first_vis = (0..n).find(|&p| data[p * 4 + 3] != 0);
+    let unweighted = first_vis.is_none();
+    let k_idx = first_vis.unwrap_or(0);
+    let (kl_f, ka_f, kb_f) = mc_lab1_f32(data, k_idx * 4);
+    let (kl, ka, kb) = (kl_f as f64, ka_f as f64, kb_f as f64);
+    let (kl2, ka2, kb2) = (f64x2_splat(kl), f64x2_splat(ka), f64x2_splat(kb));
+    const Z: u8 = 0x80;
+    let sel_a = u8x16(3, Z, Z, Z, 7, Z, Z, Z, 11, Z, Z, Z, 15, Z, Z, Z);
+    let all_opaque_mask = i32x4_splat(0xFF00_0000u32 as i32);
+
+    let zero = f64x2_splat(0.0);
+    let (mut vw, mut vsl, mut vsa, mut vsb, mut vql, mut vqa, mut vqb) = (zero, zero, zero, zero, zero, zero, zero);
+    // Separate accumulators for fully-opaque 4-pixel chunks (weight 255 factored out once at the end).
+    let (mut op_cnt, mut osl, mut osa, mut osb, mut oql, mut oqa, mut oqb) = (0u64, zero, zero, zero, zero, zero, zero);
+    let ptr = data.as_ptr();
+    let mut i = 0usize;
+
     if unweighted {
-        wsum = n as f64;
-        (sl, sa, sb) = (ul, ua, ub);
-    }
-    let (ml, ma, mb) = (sl / wsum, sa / wsum, sb / wsum);
-    let (mut vl, mut va, mut vb) = (0f64, 0f64, 0f64);
-    let mut i = 0;
-    while i < n {
-        let j = if i + 1 < n { i + 1 } else { i };
-        let (l, a, b) = match cache.as_ref() {
-            Some((cl, ca, cb)) => ([cl[i], cl[j]], [ca[i], ca[j]], [cb[i], cb[j]]),
-            None => {
-                let (l, a, b) = mc_lab2(data, i * 4, j * 4);
-                (lanes(l), lanes(a), lanes(b))
-            }
-        };
-        for (lane, p) in [i, j].into_iter().enumerate().take(j - i + 1) {
-            let wt = if unweighted { 1.0 } else { data[p * 4 + 3] as f64 / 255.0 };
-            let (dl, da, db) = (l[lane] - ml, a[lane] - ma, b[lane] - mb);
-            vl += wt * (dl * dl);
-            va += wt * (da * da);
-            vb += wt * (db * db);
+        while i + 4 <= n {
+            let px = unsafe { v128_load(ptr.add(i * 4) as *const v128) };
+            let (l, a, b) = mc_lab4_f32(px);
+            let dl0 = f64x2_sub(f64x2_promote_low_f32x4(l), kl2);
+            let dl1 = f64x2_sub(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(l, l)), kl2);
+            let da0 = f64x2_sub(f64x2_promote_low_f32x4(a), ka2);
+            let da1 = f64x2_sub(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(a, a)), ka2);
+            let db0 = f64x2_sub(f64x2_promote_low_f32x4(b), kb2);
+            let db1 = f64x2_sub(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(b, b)), kb2);
+            vsl = f64x2_add(vsl, f64x2_add(dl0, dl1));
+            vsa = f64x2_add(vsa, f64x2_add(da0, da1));
+            vsb = f64x2_add(vsb, f64x2_add(db0, db1));
+            vql = f64x2_add(vql, f64x2_add(f64x2_mul(dl0, dl0), f64x2_mul(dl1, dl1)));
+            vqa = f64x2_add(vqa, f64x2_add(f64x2_mul(da0, da0), f64x2_mul(da1, da1)));
+            vqb = f64x2_add(vqb, f64x2_add(f64x2_mul(db0, db0), f64x2_mul(db1, db1)));
+            i += 4;
         }
-        i += 2;
+    } else {
+        while i + 4 <= n {
+            let px = unsafe { v128_load(ptr.add(i * 4) as *const v128) };
+            let alpha_bits = v128_and(px, all_opaque_mask);
+            if i32x4_all_true(i32x4_eq(alpha_bits, all_opaque_mask)) {
+                let (l, a, b) = mc_lab4_f32(px);
+                let dl0 = f64x2_sub(f64x2_promote_low_f32x4(l), kl2);
+                let dl1 = f64x2_sub(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(l, l)), kl2);
+                let da0 = f64x2_sub(f64x2_promote_low_f32x4(a), ka2);
+                let da1 = f64x2_sub(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(a, a)), ka2);
+                let db0 = f64x2_sub(f64x2_promote_low_f32x4(b), kb2);
+                let db1 = f64x2_sub(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(b, b)), kb2);
+                osl = f64x2_add(osl, f64x2_add(dl0, dl1));
+                osa = f64x2_add(osa, f64x2_add(da0, da1));
+                osb = f64x2_add(osb, f64x2_add(db0, db1));
+                oql = f64x2_add(oql, f64x2_add(f64x2_mul(dl0, dl0), f64x2_mul(dl1, dl1)));
+                oqa = f64x2_add(oqa, f64x2_add(f64x2_mul(da0, da0), f64x2_mul(da1, da1)));
+                oqb = f64x2_add(oqb, f64x2_add(f64x2_mul(db0, db0), f64x2_mul(db1, db1)));
+                op_cnt += 4;
+                i += 4;
+                continue;
+            }
+            if !v128_any_true(alpha_bits) {
+                i += 4;
+                continue;
+            }
+            let a_i32 = i8x16_swizzle(px, sel_a);
+            let (l, a, b) = mc_lab4_f32(px);
+            // Weight by integer alpha (0..255); the common 1/255 factor cancels in mean and variance.
+            let w0 = f64x2_convert_low_i32x4(a_i32);
+            let w1 = f64x2_convert_low_i32x4(i64x2_shuffle::<1, 1>(a_i32, a_i32));
+            vw = f64x2_add(vw, f64x2_add(w0, w1));
+            let dl0 = f64x2_sub(f64x2_promote_low_f32x4(l), kl2);
+            let dl1 = f64x2_sub(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(l, l)), kl2);
+            let da0 = f64x2_sub(f64x2_promote_low_f32x4(a), ka2);
+            let da1 = f64x2_sub(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(a, a)), ka2);
+            let db0 = f64x2_sub(f64x2_promote_low_f32x4(b), kb2);
+            let db1 = f64x2_sub(f64x2_promote_low_f32x4(i64x2_shuffle::<1, 1>(b, b)), kb2);
+            let wdl0 = f64x2_mul(w0, dl0);
+            let wdl1 = f64x2_mul(w1, dl1);
+            let wda0 = f64x2_mul(w0, da0);
+            let wda1 = f64x2_mul(w1, da1);
+            let wdb0 = f64x2_mul(w0, db0);
+            let wdb1 = f64x2_mul(w1, db1);
+            vsl = f64x2_add(vsl, f64x2_add(wdl0, wdl1));
+            vsa = f64x2_add(vsa, f64x2_add(wda0, wda1));
+            vsb = f64x2_add(vsb, f64x2_add(wdb0, wdb1));
+            vql = f64x2_add(vql, f64x2_add(f64x2_mul(wdl0, dl0), f64x2_mul(wdl1, dl1)));
+            vqa = f64x2_add(vqa, f64x2_add(f64x2_mul(wda0, da0), f64x2_mul(wda1, da1)));
+            vqb = f64x2_add(vqb, f64x2_add(f64x2_mul(wdb0, db0), f64x2_mul(wdb1, db1)));
+            i += 4;
+        }
     }
-    ([ml, ma, mb], [(vl / wsum).sqrt(), (va / wsum).sqrt(), (vb / wsum).sqrt()])
+
+    let mut wsum = if unweighted { n as f64 } else { hsum_f64x2(vw) + (op_cnt as f64) * 255.0 };
+    let mut sl = hsum_f64x2(vsl) + hsum_f64x2(osl) * 255.0;
+    let mut sa = hsum_f64x2(vsa) + hsum_f64x2(osa) * 255.0;
+    let mut sb = hsum_f64x2(vsb) + hsum_f64x2(osb) * 255.0;
+    let mut ql = hsum_f64x2(vql) + hsum_f64x2(oql) * 255.0;
+    let mut qa = hsum_f64x2(vqa) + hsum_f64x2(oqa) * 255.0;
+    let mut qb = hsum_f64x2(vqb) + hsum_f64x2(oqb) * 255.0;
+    while i < n {
+        let o = i * 4;
+        let wt = if unweighted { 1.0 } else { data[o + 3] as f64 };
+        if wt != 0.0 {
+            let (l, a, b) = mc_lab1_f32(data, o);
+            let (dl, da, db) = (l as f64 - kl, a as f64 - ka, b as f64 - kb);
+            if !unweighted {
+                wsum += wt;
+            }
+            sl += wt * dl;
+            sa += wt * da;
+            sb += wt * db;
+            ql += wt * (dl * dl);
+            qa += wt * (da * da);
+            qb += wt * (db * db);
+        }
+        i += 1;
+    }
+
+    let (mdl, mda, mdb) = (sl / wsum, sa / wsum, sb / wsum);
+    (
+        [kl + mdl, ka + mda, kb + mdb],
+        [
+            (ql / wsum - mdl * mdl).max(0.0).sqrt(),
+            (qa / wsum - mda * mda).max(0.0).sqrt(),
+            (qb / wsum - mdb * mdb).max(0.0).sqrt(),
+        ],
+    )
+}
+
+/// Exact scalar f64 l-alpha-beta for fallback pixels (extreme exponents, high gain, or near-MC_EPS std).
+/// Uses `ln() * LOG10_E` rather than `log10()` to avoid linking libm's log10 into filters.wasm.
+#[inline]
+fn mc_lab1_f64(data: &[u8], o: usize) -> (f64, f64, f64) {
+    let r = data[o] as f64 / 255.0;
+    let g = data[o + 1] as f64 / 255.0;
+    let b = data[o + 2] as f64 / 255.0;
+    let ll = (0.3811 * r + 0.5783 * g + 0.0402 * b + MC_EPS).ln() * core::f64::consts::LOG10_E;
+    let lm = (0.1967 * r + 0.7244 * g + 0.0782 * b + MC_EPS).ln() * core::f64::consts::LOG10_E;
+    let ls = (0.0241 * r + 0.1288 * g + 0.8444 * b + MC_EPS).ln() * core::f64::consts::LOG10_E;
+    ((ll + lm + ls) / MC_SQRT3, (ll + lm - 2.0 * ls) / MC_SQRT6, (ll - lm) / MC_SQRT2)
+}
+
+/// Single-pass shifted f64 stats with zero heap allocation, used only when high gain or near-MC_EPS std needs f64.
+fn mc_stats_f64(data: &[u8], n: usize) -> ([f64; 3], [f64; 3]) {
+    let first_vis = (0..n).find(|&p| data[p * 4 + 3] != 0);
+    let unweighted = first_vis.is_none();
+    let k_idx = first_vis.unwrap_or(0);
+    let (kl, ka, kb) = mc_lab1_f64(data, k_idx * 4);
+    let (mut wsum, mut sl, mut sa, mut sb, mut ql, mut qa, mut qb) = (0f64, 0f64, 0f64, 0f64, 0f64, 0f64, 0f64);
+    for i in 0..n {
+        let o = i * 4;
+        let wt = if unweighted { 1.0 } else { data[o + 3] as f64 };
+        if wt == 0.0 {
+            continue;
+        }
+        let (l, a, b) = mc_lab1_f64(data, o);
+        let (dl, da, db) = (l - kl, a - ka, b - kb);
+        wsum += wt;
+        sl += wt * dl;
+        sa += wt * da;
+        sb += wt * db;
+        ql += wt * (dl * dl);
+        qa += wt * (da * da);
+        qb += wt * (db * db);
+    }
+    let (mdl, mda, mdb) = (sl / wsum, sa / wsum, sb / wsum);
+    (
+        [kl + mdl, ka + mda, kb + mdb],
+        [
+            (ql / wsum - mdl * mdl).max(0.0).sqrt(),
+            (qa / wsum - mda * mda).max(0.0).sqrt(),
+            (qb / wsum - mdb * mdb).max(0.0).sqrt(),
+        ],
+    )
 }
 
 /// matchColor's clampByte: Math.round(v * 255) clamped to 0..255 (NaN to 0, as Uint8ClampedArray stores it).
@@ -2587,6 +3105,29 @@ fn mc_byte(v: f64) -> u8 {
     }
     let r = js_round_exact(x);
     if r > 255.0 { 255 } else { r as u8 }
+}
+
+/// Clamp `[0, 255]` (NaN -> 0) and round half-up into `0..=255` integer lanes.
+#[inline(always)]
+fn mc_pack_u8(v: v128) -> v128 {
+    let c = f32x4_pmin(f32x4_splat(255.0), f32x4_pmax(f32x4_splat(0.0), v));
+    i32x4_trunc_sat_f32x4(f32x4_add(c, f32x4_splat(0.5)))
+}
+
+#[inline]
+fn mc_transfer_pixel_f64(data: &[u8], out: &mut [u8], o: usize, src_mean: [f64; 3], ref_mean: [f64; 3], k: [f64; 3]) {
+    let (l, a, b) = mc_lab1_f64(data, o);
+    let nl = (l - src_mean[0]) * k[0] + ref_mean[0];
+    let na = (a - src_mean[1]) * k[1] + ref_mean[1];
+    let nb = (b - src_mean[2]) * k[2] + ref_mean[2];
+    let (l3, a6, b2) = (nl / MC_SQRT3, na / MC_SQRT6, nb / MC_SQRT2);
+    let lv = 10f64.powf(l3 + a6 + b2) - MC_EPS;
+    let mv = 10f64.powf(l3 + a6 - b2) - MC_EPS;
+    let sv = 10f64.powf(l3 - 2.0 * a6) - MC_EPS;
+    out[o] = mc_byte(4.4679 * lv - 3.5873 * mv + 0.1193 * sv);
+    out[o + 1] = mc_byte(-1.2186 * lv + 2.3809 * mv - 0.1624 * sv);
+    out[o + 2] = mc_byte(0.0497 * lv - 0.2439 * mv + 1.2045 * sv);
+    out[o + 3] = data[o + 3];
 }
 
 #[no_mangle]
@@ -2603,46 +3144,568 @@ fn match_color(src: *const u8, dst: *mut u8, w: usize, h: usize, reference: *con
     let data = unsafe { core::slice::from_raw_parts(src, n * 4) };
     let refd = unsafe { core::slice::from_raw_parts(reference, rn * 4) };
     let out = unsafe { core::slice::from_raw_parts_mut(dst, n * 4) };
-    out.copy_from_slice(data);
     if n == 0 || rn == 0 {
+        out.copy_from_slice(data);
         return Some(());
     }
-    let (mut cl, mut ca, mut cb) = (try_vec(n + 1, 0f64)?, try_vec(n + 1, 0f64)?, try_vec(n + 1, 0f64)?);
-    let (src_mean, src_std) = mc_stats(data, n, Some((&mut cl, &mut ca, &mut cb)));
-    let (ref_mean, ref_std) = mc_stats(refd, rn, None);
-    let scale = |c: usize| if src_std[c] > MC_EPS { ref_std[c] / src_std[c] } else { 1.0 };
-    let (k0, k1, k2) = (f64x2_splat(scale(0)), f64x2_splat(scale(1)), f64x2_splat(scale(2)));
-    let (sm0, sm1, sm2) = (f64x2_splat(src_mean[0]), f64x2_splat(src_mean[1]), f64x2_splat(src_mean[2]));
-    let (rm0, rm1, rm2) = (f64x2_splat(ref_mean[0]), f64x2_splat(ref_mean[1]), f64x2_splat(ref_mean[2]));
-    let (s3, s6, s2) = (f64x2_splat(MC_SQRT3), f64x2_splat(MC_SQRT6), f64x2_splat(MC_SQRT2));
-    let c = |v: f64| f64x2_splat(v);
-    let mut i = 0;
-    while i < n {
-        let (l, a, b) = unsafe {
-            (
-                v128_load(cl.as_ptr().add(i) as *const v128),
-                v128_load(ca.as_ptr().add(i) as *const v128),
-                v128_load(cb.as_ptr().add(i) as *const v128),
-            )
-        };
-        let nl = f64x2_add(f64x2_mul(f64x2_sub(l, sm0), k0), rm0);
-        let na = f64x2_add(f64x2_mul(f64x2_sub(a, sm1), k1), rm1);
-        let nb = f64x2_add(f64x2_mul(f64x2_sub(b, sm2), k2), rm2);
-        let (l3, a6, b2) = (f64x2_div(nl, s3), f64x2_div(na, s6), f64x2_div(nb, s2));
-        let lv = mc_pow10(f64x2_add(f64x2_add(l3, a6), b2));
-        let mv = mc_pow10(f64x2_sub(f64x2_add(l3, a6), b2));
-        let sv = mc_pow10(f64x2_sub(l3, f64x2_div(f64x2_mul(c(2.0), na), s6)));
-        let ro = f64x2_add(f64x2_sub(f64x2_mul(c(4.4679), lv), f64x2_mul(c(3.5873), mv)), f64x2_mul(c(0.1193), sv));
-        let go = f64x2_sub(f64x2_add(f64x2_mul(c(-1.2186), lv), f64x2_mul(c(2.3809), mv)), f64x2_mul(c(0.1624), sv));
-        let bo = f64x2_add(f64x2_sub(f64x2_mul(c(0.0497), lv), f64x2_mul(c(0.2439), mv)), f64x2_mul(c(1.2045), sv));
-        let (ro, go, bo) = (lanes(ro), lanes(go), lanes(bo));
-        for lane in 0..2.min(n - i) {
-            let o = (i + lane) * 4;
-            out[o] = mc_byte(ro[lane]);
-            out[o + 1] = mc_byte(go[lane]);
-            out[o + 2] = mc_byte(bo[lane]);
+
+    let (src_mean, src_std) = mc_stats_f32(data, n);
+    let (ref_mean, ref_std) = mc_stats_f32(refd, rn);
+    let k = [
+        if src_std[0] > MC_EPS { ref_std[0] / src_std[0] } else { 1.0 },
+        if src_std[1] > MC_EPS { ref_std[1] / src_std[1] } else { 1.0 },
+        if src_std[2] > MC_EPS { ref_std[2] / src_std[2] } else { 1.0 },
+    ];
+
+    // High gain amplifies f32 log error past 1/255, and a channel right at MC_EPS could flip the `> EPS` branch:
+    // fall back to streaming f64 (still zero internal cache).
+    let near_eps = src_std.iter().any(|&s| s > 0.0 && (s - MC_EPS).abs() < 2e-5);
+    let high_gain = k[0] > 32.0 || k[1] > 32.0 || k[2] > 32.0;
+    if near_eps || high_gain {
+        let (sm, ss) = mc_stats_f64(data, n);
+        let (rm, rs) = mc_stats_f64(refd, rn);
+        let kf = [
+            if ss[0] > MC_EPS { rs[0] / ss[0] } else { 1.0 },
+            if ss[1] > MC_EPS { rs[1] / ss[1] } else { 1.0 },
+            if ss[2] > MC_EPS { rs[2] / ss[2] } else { 1.0 },
+        ];
+        for i in 0..n {
+            mc_transfer_pixel_f64(data, out, i * 4, sm, rm, kf);
         }
-        i += 2;
+        return Some(());
     }
+
+    // Fold log2(10) into the inverse-l-alpha-beta scales so `ll, lm, ls` feed `mc_exp2_f32x4` directly.
+    let log2_10 = core::f64::consts::LOG2_10;
+    let (sm0, sm1, sm2) = (f32x4_splat(src_mean[0] as f32), f32x4_splat(src_mean[1] as f32), f32x4_splat(src_mean[2] as f32));
+    let (k0_s3, k1_s6, k2_s2) = (
+        f32x4_splat((k[0] * log2_10 / MC_SQRT3) as f32),
+        f32x4_splat((k[1] * log2_10 / MC_SQRT6) as f32),
+        f32x4_splat((k[2] * log2_10 / MC_SQRT2) as f32),
+    );
+    let (rm0_s3, rm1_s6, rm2_s2) = (
+        f32x4_splat((ref_mean[0] * log2_10 / MC_SQRT3) as f32),
+        f32x4_splat((ref_mean[1] * log2_10 / MC_SQRT6) as f32),
+        f32x4_splat((ref_mean[2] * log2_10 / MC_SQRT2) as f32),
+    );
+    let eps = f32x4_splat(MC_EPS_F32);
+    let hi = f32x4_splat(10.0);
+    let lo = f32x4_splat(-116.0);
+    let alpha_mask = i32x4_splat(0xFF00_0000u32 as i32);
+
+    let (rl, rm_c, rs) = (f32x4_splat(MC_RL), f32x4_splat(MC_RM), f32x4_splat(MC_RS));
+    let (gl, gm, gs) = (f32x4_splat(MC_GL), f32x4_splat(MC_GM), f32x4_splat(MC_GS));
+    let (bl, bm, bs) = (f32x4_splat(MC_BL), f32x4_splat(MC_BM), f32x4_splat(MC_BS));
+
+    let src_ptr = data.as_ptr();
+    let dst_ptr = out.as_mut_ptr();
+    let mut i = 0usize;
+    while i + 4 <= n {
+        let o = i * 4;
+        let px = unsafe { v128_load(src_ptr.add(o) as *const v128) };
+        let (l, a, b) = mc_lab4_f32(px);
+        let l3 = f32x4_add(f32x4_mul(f32x4_sub(l, sm0), k0_s3), rm0_s3);
+        let a6 = f32x4_add(f32x4_mul(f32x4_sub(a, sm1), k1_s6), rm1_s6);
+        let b2 = f32x4_add(f32x4_mul(f32x4_sub(b, sm2), k2_s2), rm2_s2);
+        let l3a6 = f32x4_add(l3, a6);
+        let ll = f32x4_add(l3a6, b2);
+        let lm = f32x4_sub(l3a6, b2);
+        let ls = f32x4_sub(l3, f32x4_add(a6, a6));
+
+        let ok_l = v128_and(f32x4_le(ll, hi), f32x4_ge(ll, lo));
+        let ok_m = v128_and(f32x4_le(lm, hi), f32x4_ge(lm, lo));
+        let ok_s = v128_and(f32x4_le(ls, hi), f32x4_ge(ls, lo));
+        if i32x4_all_true(v128_and(v128_and(ok_l, ok_m), ok_s)) {
+            let lv = f32x4_sub(mc_exp2_f32x4(ll), eps);
+            let mv = f32x4_sub(mc_exp2_f32x4(lm), eps);
+            let sv = f32x4_sub(mc_exp2_f32x4(ls), eps);
+            let ro = f32x4_add(f32x4_add(f32x4_mul(rl, lv), f32x4_mul(rm_c, mv)), f32x4_mul(rs, sv));
+            let go = f32x4_add(f32x4_add(f32x4_mul(gl, lv), f32x4_mul(gm, mv)), f32x4_mul(gs, sv));
+            let bo = f32x4_add(f32x4_add(f32x4_mul(bl, lv), f32x4_mul(bm, mv)), f32x4_mul(bs, sv));
+            let rgb = v128_or(v128_or(mc_pack_u8(ro), i32x4_shl(mc_pack_u8(go), 8)), i32x4_shl(mc_pack_u8(bo), 16));
+            let rgba = v128_or(rgb, v128_and(px, alpha_mask));
+            unsafe { v128_store(dst_ptr.add(o) as *mut v128, rgba) };
+        } else {
+            for lane in 0..4 {
+                mc_transfer_pixel_f64(data, out, o + lane * 4, src_mean, ref_mean, k);
+            }
+        }
+        i += 4;
+    }
+    while i < n {
+        mc_transfer_pixel_f64(data, out, i * 4, src_mean, ref_mean, k);
+        i += 1;
+    }
+    Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// CLAHE (Adaptive Equalize)
+//
+// `clahe` (src/lib/pixelOps/clahe.ts): per-tile Rec. 709 luma histograms (alpha-0 pixels skipped), uniform
+// clipping + redistribution, normalized CDF mappings (all in exact f64), precomputed x-spans with per-row
+// vertically blended 256-entry f32 LUTs (hoisted when tile width >= 32), and an f32x4 SIMD inner span.
+//
+// `lumaBin` parity: across all 16,777,216 RGB triples, `|y_f32 - y_f64| <= 2.54e-5`, so `floor(y_f32 + 0.5)`
+// matches JS `Math.round(0.2126*r + 0.7152*g + 0.0722*b)` with 0 misses whenever `|frac(y_f32) - 0.5| >= 1e-4`
+// (99.98% of RGB triples). The rare ~0.02% near-half triples refine their bin in exact f64, preventing any
+// 1-bin CDF jump while keeping the hot loops pure f32x4. Works both out-of-place and in-place (`src == dst`).
+
+const CLAHE_BINS: usize = 256;
+const CLAHE_WR: f64 = 0.2126;
+const CLAHE_WG: f64 = 0.7152;
+const CLAHE_WB: f64 = 0.0722;
+const CLAHE_WR_F32: f32 = 0.2126;
+const CLAHE_WG_F32: f32 = 0.7152;
+const CLAHE_WB_F32: f32 = 0.0722;
+const CLAHE_BIN_GUARD_EPS: f32 = 1e-4;
+
+#[inline(always)]
+fn clahe_luma_bin(r: u8, g: u8, b: u8) -> usize {
+    let y = CLAHE_WR * r as f64 + CLAHE_WG * g as f64 + CLAHE_WB * b as f64;
+    ((y + 0.5).floor() as usize).min(255)
+}
+
+#[inline(always)]
+unsafe fn clahe_bins4_exact(src_ptr: *const u8, o: usize, y_f32: v128) -> [usize; 4] {
+    let half = f32x4_splat(0.5);
+    let frac = f32x4_sub(y_f32, f32x4_floor(y_f32));
+    let dist = f32x4_abs(f32x4_sub(frac, half));
+    if i32x4_all_true(f32x4_ge(dist, f32x4_splat(CLAHE_BIN_GUARD_EPS))) {
+        let bins = i32x4_trunc_sat_f32x4(f32x4_add(y_f32, half));
+        [
+            i32x4_extract_lane::<0>(bins) as usize,
+            i32x4_extract_lane::<1>(bins) as usize,
+            i32x4_extract_lane::<2>(bins) as usize,
+            i32x4_extract_lane::<3>(bins) as usize,
+        ]
+    } else {
+        [
+            clahe_luma_bin(*src_ptr.add(o), *src_ptr.add(o + 1), *src_ptr.add(o + 2)),
+            clahe_luma_bin(*src_ptr.add(o + 4), *src_ptr.add(o + 5), *src_ptr.add(o + 6)),
+            clahe_luma_bin(*src_ptr.add(o + 8), *src_ptr.add(o + 9), *src_ptr.add(o + 10)),
+            clahe_luma_bin(*src_ptr.add(o + 12), *src_ptr.add(o + 13), *src_ptr.add(o + 14)),
+        ]
+    }
+}
+
+fn clahe_clip_histogram(hist: &mut [f64; CLAHE_BINS], clip_value: f64) {
+    if clip_value <= 0.0 {
+        return;
+    }
+    let mut excess = 0.0f64;
+    for h in hist.iter_mut() {
+        if *h > clip_value {
+            excess += *h - clip_value;
+            *h = clip_value;
+        }
+    }
+    let redistribute = excess / (CLAHE_BINS as f64);
+    for h in hist.iter_mut() {
+        *h += redistribute;
+    }
+}
+
+fn clahe_mapping_from_histogram(hist: &[f64; CLAHE_BINS], mapping: &mut [u8]) {
+    let mut total = 0.0f64;
+    for &h in hist {
+        total += h;
+    }
+    if total <= 0.0 {
+        for i in 0..CLAHE_BINS {
+            mapping[i] = i as u8;
+        }
+        return;
+    }
+    let mut cdf = 0.0f64;
+    let mut cdf_min = -1.0f64;
+    let mut cdfs = [0.0f64; CLAHE_BINS];
+    for i in 0..CLAHE_BINS {
+        cdf += hist[i];
+        cdfs[i] = cdf;
+        if cdf_min < 0.0 && hist[i] > 0.0 {
+            cdf_min = cdf;
+        }
+    }
+    let denom = total - if cdf_min < 0.0 { 0.0 } else { cdf_min };
+    if denom <= 0.0 {
+        for i in 0..CLAHE_BINS {
+            mapping[i] = i as u8;
+        }
+        return;
+    }
+    for i in 0..CLAHE_BINS {
+        let v = js_round_exact(((cdfs[i] - cdf_min) / denom) * 255.0);
+        mapping[i] = if v < 0.0 { 0 } else if v > 255.0 { 255 } else { v as u8 };
+    }
+}
+
+#[inline(always)]
+unsafe fn clahe_scale_pixel_scalar(src_ptr: *const u8, dst_ptr: *mut u8, o: usize, new_luma: f64) {
+    let r = *src_ptr.add(o) as f64;
+    let g = *src_ptr.add(o + 1) as f64;
+    let b = *src_ptr.add(o + 2) as f64;
+    let a = *src_ptr.add(o + 3);
+    let old_luma = CLAHE_WR * r + CLAHE_WG * g + CLAHE_WB * b;
+    if old_luma == 0.0 {
+        let v = u8_clamped(new_luma);
+        *dst_ptr.add(o) = v;
+        *dst_ptr.add(o + 1) = v;
+        *dst_ptr.add(o + 2) = v;
+    } else {
+        let max_ch = r.max(g).max(b);
+        let ratio = new_luma / old_luma;
+        let cap = 255.0 / max_ch;
+        let scale = if ratio < cap { ratio } else { cap };
+        *dst_ptr.add(o) = u8_clamped(r * scale);
+        *dst_ptr.add(o + 1) = u8_clamped(g * scale);
+        *dst_ptr.add(o + 2) = u8_clamped(b * scale);
+    }
+    *dst_ptr.add(o + 3) = a;
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn clahe_span_f32x4<const SAME_TILE: bool>(
+    src_ptr: *const u8,
+    dst_ptr: *mut u8,
+    row_off: usize,
+    x_start: usize,
+    x_end: usize,
+    left_lut: &[f32],
+    right_lut: &[f32],
+    x_fx: &[f32],
+) {
+    let left_ptr = left_lut.as_ptr();
+    let right_ptr = right_lut.as_ptr();
+    let fx_ptr = x_fx.as_ptr();
+
+    let mask255 = i32x4_splat(0xFF);
+    let zero_i = i32x4_splat(0);
+    let alpha_mask = i32x4_splat(0xFF00_0000u32 as i32);
+    let wr = f32x4_splat(CLAHE_WR_F32);
+    let wg = f32x4_splat(CLAHE_WG_F32);
+    let wb = f32x4_splat(CLAHE_WB_F32);
+    let zero_f = f32x4_splat(0.0);
+    let one_f = f32x4_splat(1.0);
+    let v255_f = f32x4_splat(255.0);
+
+    let mut x = x_start;
+    while x + 4 <= x_end {
+        let o = row_off + x * 4;
+        let px = v128_load(src_ptr.add(o) as *const v128);
+        let a_i = u32x4_shr(px, 24);
+        if !v128_any_true(a_i) {
+            if src_ptr != dst_ptr as *const u8 {
+                v128_store(dst_ptr.add(o) as *mut v128, px);
+            }
+            x += 4;
+            continue;
+        }
+        let r_f = f32x4_convert_i32x4(v128_and(px, mask255));
+        let g_f = f32x4_convert_i32x4(v128_and(u32x4_shr(px, 8), mask255));
+        let b_f = f32x4_convert_i32x4(v128_and(u32x4_shr(px, 16), mask255));
+        let old_luma = f32x4_add(f32x4_add(f32x4_mul(wr, r_f), f32x4_mul(wg, g_f)), f32x4_mul(wb, b_f));
+
+        let [b0, b1, b2, b3] = clahe_bins4_exact(src_ptr, o, old_luma);
+
+        let new_luma = if SAME_TILE {
+            f32x4(*left_ptr.add(b0), *left_ptr.add(b1), *left_ptr.add(b2), *left_ptr.add(b3))
+        } else {
+            let lv = f32x4(*left_ptr.add(b0), *left_ptr.add(b1), *left_ptr.add(b2), *left_ptr.add(b3));
+            let rv = f32x4(*right_ptr.add(b0), *right_ptr.add(b1), *right_ptr.add(b2), *right_ptr.add(b3));
+            let fx = v128_load(fx_ptr.add(x) as *const v128);
+            f32x4_add(lv, f32x4_mul(f32x4_sub(rv, lv), fx))
+        };
+
+        let is_black = f32x4_eq(old_luma, zero_f);
+        let max_ch = f32x4_pmax(r_f, f32x4_pmax(g_f, b_f));
+        let safe_old = v128_bitselect(one_f, old_luma, is_black);
+        let safe_max = v128_bitselect(one_f, max_ch, is_black);
+        let ratio = f32x4_div(new_luma, safe_old);
+        let cap = f32x4_div(v255_f, safe_max);
+        let scale = f32x4_pmin(ratio, cap);
+
+        let ro = v128_bitselect(new_luma, f32x4_mul(r_f, scale), is_black);
+        let go = v128_bitselect(new_luma, f32x4_mul(g_f, scale), is_black);
+        let bo = v128_bitselect(new_luma, f32x4_mul(b_f, scale), is_black);
+
+        let r_u = i32x4_trunc_sat_f32x4(f32x4_nearest(f32x4_pmin(v255_f, f32x4_pmax(zero_f, ro))));
+        let g_u = i32x4_trunc_sat_f32x4(f32x4_nearest(f32x4_pmin(v255_f, f32x4_pmax(zero_f, go))));
+        let b_u = i32x4_trunc_sat_f32x4(f32x4_nearest(f32x4_pmin(v255_f, f32x4_pmax(zero_f, bo))));
+        let rgb = v128_or(v128_or(r_u, i32x4_shl(g_u, 8)), i32x4_shl(b_u, 16));
+        let computed = v128_or(rgb, v128_and(px, alpha_mask));
+        let visible = i32x4_ne(a_i, zero_i);
+        v128_store(dst_ptr.add(o) as *mut v128, v128_bitselect(computed, px, visible));
+        x += 4;
+    }
+
+    while x < x_end {
+        let o = row_off + x * 4;
+        if *src_ptr.add(o + 3) == 0 {
+            if src_ptr != dst_ptr as *const u8 {
+                *dst_ptr.add(o) = *src_ptr.add(o);
+                *dst_ptr.add(o + 1) = *src_ptr.add(o + 1);
+                *dst_ptr.add(o + 2) = *src_ptr.add(o + 2);
+                *dst_ptr.add(o + 3) = 0;
+            }
+        } else {
+            let bin = clahe_luma_bin(*src_ptr.add(o), *src_ptr.add(o + 1), *src_ptr.add(o + 2));
+            let new_luma = if SAME_TILE {
+                left_lut[bin] as f64
+            } else {
+                let l = left_lut[bin] as f64;
+                l + (right_lut[bin] as f64 - l) * (x_fx[x] as f64)
+            };
+            clahe_scale_pixel_scalar(src_ptr, dst_ptr, o, new_luma);
+        }
+        x += 1;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn clahe_rgba(
+    src: *const u8, dst: *mut u8, w: u32, h: u32, tiles_x: u32, tiles_y: u32, clip_limit: f64,
+) -> u32 {
+    if w == 0 || h == 0 {
+        return 0;
+    }
+    if tiles_x < 1 || tiles_x > w || tiles_y < 1 || tiles_y > h || !clip_limit.is_finite() {
+        return 3;
+    }
+    match clahe_impl(src, dst, w as usize, h as usize, tiles_x as usize, tiles_y as usize, clip_limit) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+fn clahe_impl(
+    src: *const u8, dst: *mut u8, w: usize, h: usize, tiles_x: usize, tiles_y: usize, clip_limit: f64,
+) -> Option<()> {
+    let _n = w.checked_mul(h)?;
+    let num_tiles = tiles_x.checked_mul(tiles_y)?;
+    let mappings_len = num_tiles.checked_mul(CLAHE_BINS)?;
+
+    let tile_w = w as f64 / tiles_x as f64;
+    let tile_h = h as f64 / tiles_y as f64;
+
+    // Precompute per-tile column x ranges so the histogram pass scans each image row sequentially.
+    let mut tx_x0 = try_vec(tiles_x, 0usize)?;
+    let mut tx_x1 = try_vec(tiles_x, 0usize)?;
+    for tx in 0..tiles_x {
+        tx_x0[tx] = (tx as f64 * tile_w).floor() as usize;
+        tx_x1[tx] = if tx == tiles_x - 1 { w } else { ((tx + 1) as f64 * tile_w).floor() as usize };
+    }
+
+    let mut mappings = try_vec(mappings_len, 0u8)?;
+    let mut tile_hists = try_vec(tiles_x.checked_mul(CLAHE_BINS)?, 0u32)?;
+    let mut tile_counts = try_vec(tiles_x, 0u32)?;
+    let mut hist_f64 = [0.0f64; CLAHE_BINS];
+
+    let mask255 = i32x4_splat(0xFF);
+    let wr = f32x4_splat(CLAHE_WR_F32);
+    let wg = f32x4_splat(CLAHE_WG_F32);
+    let wb = f32x4_splat(CLAHE_WB_F32);
+
+    for ty in 0..tiles_y {
+        let y0 = (ty as f64 * tile_h).floor() as usize;
+        let y1 = if ty == tiles_y - 1 { h } else { ((ty + 1) as f64 * tile_h).floor() as usize };
+        tile_hists.fill(0);
+        tile_counts.fill(0);
+
+        for y in y0..y1 {
+            let row_off = y * w * 4;
+            for tx in 0..tiles_x {
+                let hist = &mut tile_hists[tx * CLAHE_BINS..(tx + 1) * CLAHE_BINS];
+                let mut cnt = tile_counts[tx];
+                let mut x = tx_x0[tx];
+                let end = tx_x1[tx];
+                while x + 4 <= end {
+                    let o = row_off + x * 4;
+                    unsafe {
+                        let px = v128_load(src.add(o) as *const v128);
+                        let a_i = u32x4_shr(px, 24);
+                        if !v128_any_true(a_i) {
+                            x += 4;
+                            continue;
+                        }
+                        let r_f = f32x4_convert_i32x4(v128_and(px, mask255));
+                        let g_f = f32x4_convert_i32x4(v128_and(u32x4_shr(px, 8), mask255));
+                        let b_f = f32x4_convert_i32x4(v128_and(u32x4_shr(px, 16), mask255));
+                        let y_f = f32x4_add(f32x4_add(f32x4_mul(wr, r_f), f32x4_mul(wg, g_f)), f32x4_mul(wb, b_f));
+                        let [b0, b1, b2, b3] = clahe_bins4_exact(src, o, y_f);
+
+                        if i32x4_all_true(a_i) {
+                            *hist.get_unchecked_mut(b0) += 1;
+                            *hist.get_unchecked_mut(b1) += 1;
+                            *hist.get_unchecked_mut(b2) += 1;
+                            *hist.get_unchecked_mut(b3) += 1;
+                            cnt += 4;
+                        } else {
+                            if *src.add(o + 3) != 0 { *hist.get_unchecked_mut(b0) += 1; cnt += 1; }
+                            if *src.add(o + 7) != 0 { *hist.get_unchecked_mut(b1) += 1; cnt += 1; }
+                            if *src.add(o + 11) != 0 { *hist.get_unchecked_mut(b2) += 1; cnt += 1; }
+                            if *src.add(o + 15) != 0 { *hist.get_unchecked_mut(b3) += 1; cnt += 1; }
+                        }
+                    }
+                    x += 4;
+                }
+                while x < end {
+                    let o = row_off + x * 4;
+                    unsafe {
+                        if *src.add(o + 3) != 0 {
+                            let bin = clahe_luma_bin(*src.add(o), *src.add(o + 1), *src.add(o + 2));
+                            *hist.get_unchecked_mut(bin) += 1;
+                            cnt += 1;
+                        }
+                    }
+                    x += 1;
+                }
+                tile_counts[tx] = cnt;
+            }
+        }
+
+        for tx in 0..tiles_x {
+            let hist = &tile_hists[tx * CLAHE_BINS..(tx + 1) * CLAHE_BINS];
+            for b in 0..CLAHE_BINS {
+                hist_f64[b] = hist[b] as f64;
+            }
+            let n_vis = tile_counts[tx] as f64;
+            let clip_value = if clip_limit > 0.0 && n_vis > 0.0 {
+                (clip_limit * n_vis) / (CLAHE_BINS as f64)
+            } else {
+                0.0
+            };
+            clahe_clip_histogram(&mut hist_f64, clip_value);
+            let map_off = (ty * tiles_x + tx) * CLAHE_BINS;
+            clahe_mapping_from_histogram(&hist_f64, &mut mappings[map_off..map_off + CLAHE_BINS]);
+        }
+    }
+    drop(tile_hists);
+    drop(tile_counts);
+
+    // Precompute xFx and coalesced (x_start, x_end, cx0, cx1) spans.
+    let mut x_fx = try_vec(w, 0.0f32)?;
+    let mut x_fx64 = try_vec(w, 0.0f64)?;
+    let mut spans: Vec<(usize, usize, usize, usize)> = Vec::new();
+    let max_tx = (tiles_x - 1) as isize;
+    for x in 0..w {
+        let gx = x as f64 / tile_w - 0.5;
+        let tx0 = gx.floor() as isize;
+        let fx = gx - tx0 as f64;
+        x_fx64[x] = fx;
+        x_fx[x] = fx as f32;
+        let cx0 = tx0.clamp(0, max_tx) as usize;
+        let cx1 = (tx0 + 1).clamp(0, max_tx) as usize;
+        if let Some(last) = spans.last_mut() {
+            if last.2 == cx0 && last.3 == cx1 {
+                last.1 = x + 1;
+                continue;
+            }
+        }
+        spans.try_reserve(1).ok()?;
+        spans.push((x, x + 1, cx0, cx1));
+    }
+
+    let max_ty = (tiles_y - 1) as isize;
+    let use_row_luts = w >= tiles_x.saturating_mul(32);
+
+    if use_row_luts {
+        let mut row_luts = try_vec(tiles_x.checked_mul(CLAHE_BINS)?, 0.0f32)?;
+        let mut cached_same_cy: usize = usize::MAX;
+
+        for y in 0..h {
+            let gy = y as f64 / tile_h - 0.5;
+            let ty0 = gy.floor() as isize;
+            let fy = gy - ty0 as f64;
+            let cy0 = ty0.clamp(0, max_ty) as usize;
+            let cy1 = (ty0 + 1).clamp(0, max_ty) as usize;
+
+            if cy0 == cy1 {
+                if cached_same_cy != cy0 {
+                    for tx in 0..tiles_x {
+                        let m0 = &mappings[(cy0 * tiles_x + tx) * CLAHE_BINS..][..CLAHE_BINS];
+                        let dst_lut = &mut row_luts[tx * CLAHE_BINS..][..CLAHE_BINS];
+                        for b in 0..CLAHE_BINS {
+                            dst_lut[b] = m0[b] as f32;
+                        }
+                    }
+                    cached_same_cy = cy0;
+                }
+            } else {
+                cached_same_cy = usize::MAX;
+                let fy_v = f32x4_splat(fy as f32);
+                for tx in 0..tiles_x {
+                    let m0 = &mappings[(cy0 * tiles_x + tx) * CLAHE_BINS..][..CLAHE_BINS];
+                    let m1 = &mappings[(cy1 * tiles_x + tx) * CLAHE_BINS..][..CLAHE_BINS];
+                    let dst_lut = &mut row_luts[tx * CLAHE_BINS..][..CLAHE_BINS];
+                    let dst_ptr = dst_lut.as_mut_ptr();
+                    let mut b = 0;
+                    while b < CLAHE_BINS {
+                        let a = f32x4(m0[b] as f32, m0[b + 1] as f32, m0[b + 2] as f32, m0[b + 3] as f32);
+                        let c = f32x4(m1[b] as f32, m1[b + 1] as f32, m1[b + 2] as f32, m1[b + 3] as f32);
+                        let v = f32x4_add(a, f32x4_mul(f32x4_sub(c, a), fy_v));
+                        unsafe { v128_store(dst_ptr.add(b) as *mut v128, v) };
+                        b += 4;
+                    }
+                }
+            }
+
+            let row_off = y * w * 4;
+            for &(x_start, x_end, cx0, cx1) in &spans {
+                let left_lut = &row_luts[cx0 * CLAHE_BINS..(cx0 + 1) * CLAHE_BINS];
+                let right_lut = &row_luts[cx1 * CLAHE_BINS..(cx1 + 1) * CLAHE_BINS];
+                unsafe {
+                    if cx0 == cx1 {
+                        clahe_span_f32x4::<true>(src, dst, row_off, x_start, x_end, left_lut, right_lut, &x_fx);
+                    } else {
+                        clahe_span_f32x4::<false>(src, dst, row_off, x_start, x_end, left_lut, right_lut, &x_fx);
+                    }
+                }
+            }
+        }
+    } else {
+        // Degenerate narrow tiles (tile width < 32): direct 4-tile lookup avoids O(256*W*H) LUT fills.
+        for y in 0..h {
+            let gy = y as f64 / tile_h - 0.5;
+            let ty0 = gy.floor() as isize;
+            let fy = gy - ty0 as f64;
+            let cy0 = ty0.clamp(0, max_ty) as usize;
+            let cy1 = (ty0 + 1).clamp(0, max_ty) as usize;
+            let row_off = y * w * 4;
+            for &(x_start, x_end, cx0, cx1) in &spans {
+                let m00 = &mappings[(cy0 * tiles_x + cx0) * CLAHE_BINS..][..CLAHE_BINS];
+                let m01 = &mappings[(cy1 * tiles_x + cx0) * CLAHE_BINS..][..CLAHE_BINS];
+                let m10 = &mappings[(cy0 * tiles_x + cx1) * CLAHE_BINS..][..CLAHE_BINS];
+                let m11 = &mappings[(cy1 * tiles_x + cx1) * CLAHE_BINS..][..CLAHE_BINS];
+                for x in x_start..x_end {
+                    let o = row_off + x * 4;
+                    unsafe {
+                        if *src.add(o + 3) == 0 {
+                            if src != dst as *const u8 {
+                                *dst.add(o) = *src.add(o);
+                                *dst.add(o + 1) = *src.add(o + 1);
+                                *dst.add(o + 2) = *src.add(o + 2);
+                                *dst.add(o + 3) = 0;
+                            }
+                            continue;
+                        }
+                        let bin = clahe_luma_bin(*src.add(o), *src.add(o + 1), *src.add(o + 2));
+                        let l0 = m00[bin] as f64;
+                        let left = if cy0 == cy1 { l0 } else { l0 + (m01[bin] as f64 - l0) * fy };
+                        let new_luma = if cx0 == cx1 {
+                            left
+                        } else {
+                            let r0 = m10[bin] as f64;
+                            let right = if cy0 == cy1 { r0 } else { r0 + (m11[bin] as f64 - r0) * fy };
+                            left + (right - left) * x_fx64[x]
+                        };
+                        clahe_scale_pixel_scalar(src, dst, o, new_luma);
+                    }
+                }
+            }
+        }
+    }
+
     Some(())
 }

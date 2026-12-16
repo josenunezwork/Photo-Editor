@@ -9,6 +9,7 @@ import {
   checkCreativePartnerProductDraftV1, commitCreativePartnerProductDraftV1, prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
 } from './creativePartnerProductDraft';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
+import { createCreativePartnerKeepGuardV1 } from '@/ui/canvas/agent/creativePartnerKeepCommits';
 
 const frame = {
   kind: 'frame-subject', square: 1, squarePixels: 100, marginPermille: 60, scope: { kind: 'whole-photo' }, instanceId: 'frame',
@@ -52,7 +53,8 @@ function setup(...operations: CreativeAssignmentGraphV1['operations'][number][])
   };
   const signal = new AbortController().signal;
   const edits = shopEditsInGraphV1(graph)!;
-  const input = { sourceDocument: before, compiledDocument: before, graph, history, renderer, bridge, context, signal, edits };
+  const input = { sourceDocument: before, compiledDocument: before, graph, history, renderer, context, signal, edits,
+    guard: createCreativePartnerKeepGuardV1({ document: before, history, bridge, renderer, sourceCurrent: () => true }) };
   return { before, layer, raster, input, alpha, data, installLayerPixelsChecked, disposeLayerResource };
 }
 
@@ -227,6 +229,15 @@ it('never publishes a stale draft when the photo changes during full-size matte 
   expect(await keeping).toEqual({ code: 'refused', reason: 'stale-source' });
   expect(useEditorStore.getState().document).toBe(current);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  expect(t.installLayerPixelsChecked).not.toHaveBeenCalled();
+});
+
+it('never publishes a draft when the stored pixels change during full-size matte preparation', async () => {
+  const t = setup(frame);
+  let stored = true;
+  const guard = { ...t.input.guard, current: () => stored && t.input.guard.current() };
+  const getFullAlpha = async () => { stored = false; return t.alpha; };
+  expect(await commitCreativePartnerProductDraftV1({ ...t.input, guard, context: { ...t.input.context, getFullAlpha } })).toEqual({ code: 'refused', reason: 'stale-source' });
   expect(t.installLayerPixelsChecked).not.toHaveBeenCalled();
 });
 

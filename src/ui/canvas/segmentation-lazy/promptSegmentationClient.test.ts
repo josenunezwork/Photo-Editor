@@ -63,7 +63,12 @@ async function connectedClient() {
     onerror: null as ((event: ErrorEvent) => void) | null,
     onmessageerror: null,
     terminate: vi.fn(),
-    postMessage: (message: PromptSegmentationRequest) => { sent.push(message); setTimeout(() => workerSelf.onmessage?.({ data: structuredClone(message) } as MessageEvent)); },
+    // `structuredClone` with the transfer list detaches moved buffers exactly as a real worker post does.
+    postMessage: (message: PromptSegmentationRequest, transfer: Transferable[] = []) => {
+      sent.push(message);
+      const data = structuredClone(message, { transfer });
+      setTimeout(() => workerSelf.onmessage?.({ data } as MessageEvent));
+    },
   };
   const workerSelf = {
     location: new URL('http://localhost/'),
@@ -126,6 +131,34 @@ describe('the object selector client', () => {
     expect((await client.select({ sampleKey: 'photo-b', frame, points: [{ x: 5, y: 5 }], mode: 'click', output, source: failing })).ok).toBe(true);
     expect(failing).toHaveBeenCalledOnce();
     expect(counts.encodes).toBe(4);
+  });
+
+  it('moves an owned whole-buffer frame to the worker and copies anything else', async () => {
+    const { client } = await connectedClient();
+    const owned = frame();
+    expect((await client.select({ sampleKey: 'a', frame: () => owned, frameOwned: true, points: [{ x: 5, y: 5 }], mode: 'click', output })).ok).toBe(true);
+    expect(owned.rgba.buffer.byteLength).toBe(0);
+    // Not declared owned: the caller still reads it, so it is copied.
+    const shared = frame();
+    expect((await client.select({ sampleKey: 'b', frame: () => shared, points: [{ x: 5, y: 5 }], mode: 'click', output })).ok).toBe(true);
+    expect(shared.rgba.buffer.byteLength).toBe(32);
+    // Declared owned but a view into a larger buffer: copied, the rest of the buffer is not ours to move.
+    const backing = new Uint8Array(64).fill(90);
+    const view = { width: 4, height: 2, rgba: backing.subarray(8, 40) };
+    expect((await client.select({ sampleKey: 'c', frame: () => view, frameOwned: true, points: [{ x: 5, y: 5 }], mode: 'click', output })).ok).toBe(true);
+    expect(backing.buffer.byteLength).toBe(64);
+  });
+
+  it('moves a zoom source read to the worker only when it is a whole buffer', async () => {
+    const { client } = await connectedClient();
+    control.zoom = true;
+    const read = { width: 8, height: 4, rgba: new Uint8Array(128).fill(70) };
+    expect((await client.select({ sampleKey: 'a', frame, points: [{ x: 5, y: 5 }], mode: 'click', output, source: () => read })).ok).toBe(true);
+    expect(read.rgba.buffer.byteLength).toBe(0);
+    const backing = new Uint8Array(256).fill(70);
+    const partial = { width: 8, height: 4, rgba: backing.subarray(16, 144) };
+    expect((await client.select({ sampleKey: 'b', frame, points: [{ x: 5, y: 5 }], mode: 'click', output, source: () => partial })).ok).toBe(true);
+    expect(backing.buffer.byteLength).toBe(256);
   });
 
   it('cancels one request without stopping the worker or losing the encoded photo', async () => {

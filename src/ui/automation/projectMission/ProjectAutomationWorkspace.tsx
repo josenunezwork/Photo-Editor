@@ -9,6 +9,7 @@ import {
 
 import { Select } from '@/ui/primitives/Select';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import * as Dialog from '@radix-ui/react-dialog';
 import { CheckCircle2, Info, Loader2, Play, Sparkles, X } from 'lucide-react';
 
@@ -375,7 +376,8 @@ export function ProjectAutomationWorkspace({
           }
         >
           <header className="sticky top-0 z-10 flex min-h-[56px] shrink-0 items-center justify-between border-b border-hairline bg-elevated px-4 sm:px-5">
-            <div className="min-w-0 flex-1">
+            <DialogIconTile icon={Sparkles} tone="tool" />
+            <div className="ml-3 min-w-0 flex-1">
               <Dialog.Title className="truncate text-sm font-semibold">
                 {PROJECT_AUTOMATION_LOCAL_COPY.title}
               </Dialog.Title>
@@ -490,14 +492,19 @@ export function ProjectAutomationWorkspace({
                         1. Sources
                       </h2>
                       <p className="mt-1 text-[12px] text-secondary">
-                        No source is opened or materialized during review.
+                        Nothing is opened or changed until you queue the recipe.
                       </p>
                     </div>
-                    {plan ? (
+                    {plan && (plan.sourceCounts.readySnapshots + plan.sourceCounts.permissionCheck + plan.sourceCounts.unavailable) > 0 ? (
                       <span className="text-[11px] text-muted">
-                        {plan.sourceCounts.readySnapshots} ready snapshots ·{' '}
-                        {plan.sourceCounts.permissionCheck} permission checks ·{' '}
-                        {plan.sourceCounts.unavailable} unavailable
+                        {[
+                          [plan.sourceCounts.readySnapshots, 'ready snapshots'],
+                          [plan.sourceCounts.permissionCheck, 'permission checks'],
+                          [plan.sourceCounts.unavailable, 'unavailable'],
+                        ]
+                          .filter(([count]) => (count as number) > 0)
+                          .map(([count, label]) => `${count} ${label}`)
+                          .join(' · ')}
                       </span>
                     ) : null}
                   </div>
@@ -625,7 +632,6 @@ export function ProjectAutomationWorkspace({
                 ) : null}
 
                 <section
-                  className="rounded-floating bg-elevated p-4"
                   aria-labelledby="project-automation-review-title"
                 >
                   <h2
@@ -656,12 +662,14 @@ export function ProjectAutomationWorkspace({
                           </b>
                           <span className="text-muted">exports per source</span>
                         </span>
-                        <span>
-                          <b className="block text-base text-primary">
-                            {plan.stats.noteCount}
-                          </b>
-                          <span className="text-muted">operator notes</span>
-                        </span>
+                        {plan.stats.noteCount > 0 ? (
+                          <span>
+                            <b className="block text-base text-primary">
+                              {plan.stats.noteCount}
+                            </b>
+                            <span className="text-muted">operator notes</span>
+                          </span>
+                        ) : null}
                       </div>
                       <ol className="mt-4 divide-y divide-hairline rounded-floating bg-control-fill">
                         {plan.reviewedSteps.map((step) => (

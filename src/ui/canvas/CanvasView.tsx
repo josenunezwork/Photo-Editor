@@ -125,7 +125,8 @@ import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/plat
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
-import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
 import { prepareRecoveryProjectLink } from './recoveryProjectLink';
 import { installRecoveredDocument } from './recoverySessionView';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
@@ -249,7 +250,7 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
+import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
@@ -1617,11 +1618,12 @@ export function CanvasView() {
   const schedulePaintFrameFlush = useCallback((flush: () => void) => {
     pendingPaintFlushRef.current = flush;
   }, []);
-  // Committed-selection quick-mask tint, cached per (selection identity,
-  // viewport, canvas size) and refreshed in place while a stroke is live.
-  // `strokeRevision` remembers the last stroke revision painted into the tint;
-  // non-null with no live session means a cancelled stroke left preview pixels
-  // behind and the committed tint must be rebuilt.
+  // Mid-stroke quick-mask tint, cached per (selection identity, viewport,
+  // canvas size, stroke session) and refreshed in place while a stroke is live.
+  // Steady-state Quick Mask (no active stroke) renders on the GPU in
+  // `presentFragmentShader` (`uMaskView == 3`); this cache retains its offscreen
+  // canvas and ImageData across strokes until Quick Mask exits so starting a new
+  // stroke reuses them without reallocating.
   const quickMaskTintRef = useRef<{
     key: {
       selection: Selection | null;
@@ -1632,6 +1634,7 @@ export function CanvasView() {
       height: number;
     };
     tint: QuickMaskTint | null;
+    strokeSession: unknown;
     strokeRevision: number | null;
   } | null>(null);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
@@ -1707,6 +1710,7 @@ export function CanvasView() {
     compareEffectsSplit: useEditorStore.getState().compareEffectsSplit,
     channelView: useEditorStore.getState().channelView,
     channelTarget: useEditorStore.getState().channelTarget,
+    quickMaskActive: useEditorStore.getState().quickMaskActive,
   });
   const { setActions: setCanvasActions, publishActionsView: publishCanvasActionsView } = useCanvasActionsRegistry();
   const commandRegistry = useEditorCommandRegistry();
@@ -2066,11 +2070,13 @@ export function CanvasView() {
       compareEffectsSplit,
       channelView,
       channelTarget,
+      quickMaskActive,
     };
     dirtyRef.current = true;
-    // The rAF loop only redraws when `dirtyRef` is set, so a channel toggle that reached the store
-    // but not this effect would appear to do nothing until some unrelated edit dirtied the canvas.
-  }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, viewport]);
+    // The rAF loop only redraws when `dirtyRef` is set, so a channel or Quick Mask toggle that
+    // reached the store but not this effect would appear to do nothing until some unrelated edit
+    // dirtied the canvas.
+  }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, quickMaskActive, viewport]);
 
   useEffect(() => {
     if (hubOpen || !document) {
@@ -3180,8 +3186,8 @@ export function CanvasView() {
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
-        applySelectionCoverage: (layerId, kind, backupId, width, height, rect, coverage, color, erase) =>
-          compositor.applySelectionCoverageToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, erase),
+        applySelectionCoverage: (layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity) =>
+          compositor.applySelectionCoverageToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity),
         beginSelectionEditDifference: (layerId, kind, backupId, rect) =>
           compositor.beginSelectionEditDifference(layerId, kind, backupId, rect),
         stageCloneMergedSource: (targetDoc) => compositor.stageCloneMergedSource(targetDoc),
@@ -3412,6 +3418,8 @@ export function CanvasView() {
     };
     /** Latched by a throwing idle retirement; see the branch that sets it. */
     let retirementFailed = false;
+    let presentedQuickMaskGpu = false;
+    let presentedQuickMaskCompositor: Compositor | null = null;
 
     const renderFrame = (nowMs: number) => {
       const pendingPaintFlush = pendingPaintFlushRef.current;
@@ -3420,6 +3428,17 @@ export function CanvasView() {
         pendingPaintFlush();
       }
       const compositor = compositorRef.current;
+      const wantQuickMaskGpu = Boolean(
+        latestRef.current.document
+        && latestRef.current.quickMaskActive
+        && quickMaskStrokeRef.current === null,
+      );
+      if (
+        compositor
+        && (wantQuickMaskGpu !== presentedQuickMaskGpu || compositor !== presentedQuickMaskCompositor)
+      ) {
+        dirtyRef.current = true;
+      }
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
@@ -3443,9 +3462,11 @@ export function CanvasView() {
               cropInteraction?.type === 'crop' ? documentForCropRotation(renderDocumentWithPreviews, cropInteraction.angle ?? 0) : renderDocumentWithPreviews,
               inlineTextVisibilityTargetRef.current,
             );
+            const quickMaskGpuActive = latest.quickMaskActive && quickMaskStrokeRef.current === null;
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
             compositor.setMaskView(useMaskViewStore.getState());
+            compositor.setQuickMaskView(quickMaskGpuActive);
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
             if (latest.compareEffectsPeek && latest.adjustmentBefore?.source === renderDocument) {
@@ -3531,6 +3552,8 @@ export function CanvasView() {
                 // its queued event arrives. That is terminal for every proof
                 // held by this renderer, even if this tick did not mint one.
                 renderHaltedRef.current = true;
+                presentedQuickMaskGpu = false;
+                presentedQuickMaskCompositor = null;
                 revokeAllDisplayedTransientFrames();
                 if (transientDocumentPreviewRef.current === presenting) {
                   clearActiveTransientDocumentPreview('renderer-unavailable');
@@ -3543,9 +3566,16 @@ export function CanvasView() {
                 notePresentedTransientFrame(presenting, renderDocument, compositor);
               }
             }
+            if (!renderHaltedRef.current) {
+              presentedQuickMaskGpu = quickMaskGpuActive;
+              presentedQuickMaskCompositor = compositor;
+            }
           } else {
             resetInteractiveEffectPreview();
+            compositor.setQuickMaskView(false);
             compositor.clear(latest.canvasSize);
+            presentedQuickMaskGpu = false;
+            presentedQuickMaskCompositor = compositor;
           }
 
           dirtyRef.current = false;
@@ -3605,6 +3635,8 @@ export function CanvasView() {
           }
         } catch {
           renderHaltedRef.current = true;
+          presentedQuickMaskGpu = false;
+          presentedQuickMaskCompositor = null;
           revokeAllDisplayedTransientFrames();
           clearActiveTransientDocumentPreview('renderer-unavailable');
           setEngineError(engineFailureState());
@@ -3652,7 +3684,7 @@ export function CanvasView() {
       }
       window.cancelAnimationFrame(frame);
     };
-  }, [clearActiveTransientDocumentPreview, dragPreviewDocumentRef, interactionRef, notePresentedTransientFrame, revokeAllDisplayedTransientFrames, tabTransitionRef]);
+  }, [clearActiveTransientDocumentPreview, dragPreviewDocumentRef, interactionRef, notePresentedTransientFrame, quickMaskStrokeRef, revokeAllDisplayedTransientFrames, tabTransitionRef]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
   // delimits the selection identically whether or not the dashes crawl. Held in
@@ -3727,20 +3759,19 @@ export function CanvasView() {
     }
 
     /**
-     * Blit the quick-mask tint: red at 50% over the UNSELECTED area, graded by
-     * coverage. The committed tint is cached per (selection identity, viewport,
-     * canvas size); while a stroke session is live the overlay loop picks it up
-     * from the shared ref each frame and recomposes only the raster region
-     * under the stroke's cumulative dirty rect with the exact commit rule, so
-     * the preview can never disagree with the commit.
+     * Blit the quick-mask tint while a Quick Mask brush stroke is actively
+     * mutating coverage. Steady-state Quick Mask (pan/zoom with no live stroke)
+     * is rendered directly on the GPU in `presentFragmentShader` (`uMaskView == 3`).
+     * Reuses the offscreen canvas and ImageData across strokes until Quick Mask
+     * exits, and refreshes only the stroke's dirty rect in place using the exact
+     * commit rule.
      */
-    const drawQuickMaskTint = () => {
+    const drawQuickMaskTint = (session: NonNullable<typeof quickMaskStrokeRef.current>) => {
       if (!document) {
         return;
       }
 
       const committedSelection = document.selection;
-      const session = quickMaskStrokeRef.current;
       const cache = quickMaskTintRef.current;
       const fresh = cache !== null
         && cache.key.selection === committedSelection
@@ -3749,9 +3780,7 @@ export function CanvasView() {
         && cache.key.panY === viewport.panY
         && cache.key.width === canvasSize.width
         && cache.key.height === canvasSize.height
-        // A stroke revision with no live session is a cancelled stroke whose
-        // preview pixels must be dropped in favor of the committed tint.
-        && !(cache.strokeRevision !== null && !session);
+        && cache.strokeSession === session;
 
       let entry = fresh ? cache : null;
 
@@ -3770,7 +3799,10 @@ export function CanvasView() {
             { width: document.width, height: document.height },
             viewport,
             canvasSize,
+            undefined,
+            cache?.tint ?? null,
           ),
+          strokeSession: session,
           strokeRevision: null,
         };
         quickMaskTintRef.current = entry;
@@ -3782,8 +3814,11 @@ export function CanvasView() {
         return;
       }
 
-      if (session && session.revision !== entry.strokeRevision) {
-        const dirtyRect = strokeDirtyRect(session.stroke);
+      if (session.revision !== entry.strokeRevision) {
+        // Only the dabs since the last refresh need re-tinting while the cache is fresh and already
+        // holds this stroke; the first frame after a rebuild repaints the cumulative rect.
+        const incremental = fresh && entry.strokeRevision !== null;
+        const dirtyRect = incremental ? strokePendingDirtyRect(session.stroke) : strokeDirtyRect(session.stroke);
 
         if (dirtyRect) {
           refreshQuickMaskTintRegion(
@@ -3799,6 +3834,7 @@ export function CanvasView() {
           );
         }
 
+        clearPendingStrokeBounds([session.stroke]);
         entry.strokeRevision = session.revision;
       }
 
@@ -4427,8 +4463,8 @@ export function CanvasView() {
       drawSymmetryAxes();
       drawPickerSampleFootprint();
 
-      if (quickMaskActive) {
-        drawQuickMaskTint();
+      if (quickMaskActive && quickMaskSession !== null) {
+        drawQuickMaskTint(quickMaskSession);
       }
 
       if (committedSelectionBoundary) {
@@ -5632,11 +5668,8 @@ export function CanvasView() {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
       {
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgbAsync(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsSrgbAsync(layer),
-        readLayerPixelRevision: (layer) => compositor.getLayerPixelRevisionToken(layer.id),
-        readMaskPixelRevision: (layer) => compositor.getMaskPixelRevisionToken(layer.id),
-        transferReadbackBuffers: true,
+        ...checkpointPixels(compositor),
+        onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');
@@ -5657,7 +5690,7 @@ export function CanvasView() {
       },
     );
     return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -5698,10 +5731,11 @@ export function CanvasView() {
 
       // Read before the document goes live; a missing project or photo restores unlinked.
       const linkRestoredDocument = await prepareRecoveryProjectLink(session.projectLink);
-      const sourceDocument: EditorDocument = {
+      const settled = await settleRestoredMasks(session, {
         ...migrateRecoveryDocumentMetadata(session.document),
         selection,
-      };
+      });
+      const sourceDocument: EditorDocument = settled.document;
       assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(sourceDocument);
       const referencesByLayerId = new Map(session.layerResources.map((references) => [references.layerId, references]));
@@ -5729,7 +5763,9 @@ export function CanvasView() {
             source = pixels.data;
           }
 
-          if (layer.hasMask) {
+          const keptMask = storedLayerId ? settled.pixels.get(storedLayerId) : undefined;
+          if (keptMask) mask = keptMask;
+          else if (layer.hasMask) {
             if (!references?.mask) {
               throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
             }
@@ -5773,6 +5809,11 @@ export function CanvasView() {
         installRecoveredDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections },
           { install: setLoadedDocument, link: linkRestoredDocument });
         compositor.invalidate();
+        // Not tied to a document: a notice for the one open before the restore is dropped as soon as this one opens.
+        reportLostMasks(settled, 'restored', (message, tone) => {
+          showToast(message, tone, undefined, undefined, { ...operationNotificationPolicy(null, 'error'), subject: { kind: 'application', key: 'restored-mask' } });
+        });
+        return { keepCheckpoint: settled.unreadable.length > 0 };
       } catch (error) {
         for (const resourceId of createdResourceIds) {
           compositor.disposeLayerResource(resourceId);
@@ -5783,15 +5824,16 @@ export function CanvasView() {
     } finally {
       snapshot.release();
     }
-  }, [setLoadedDocument]);
+  }, [setLoadedDocument, showToast]);
 
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
       if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
+      let keepCheckpoint = false;
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
         if (isTiledRecoverySession(session)) {
-          await restoreTiledSession(session, transitionToken);
+          ({ keepCheckpoint } = await restoreTiledSession(session, transitionToken));
         } else {
           const fileName = (session.name.trim() || 'Recovered session') + '.gimpshop';
           const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
@@ -5807,7 +5849,8 @@ export function CanvasView() {
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);
-        if (cleanupWitness) {
+        // The new tab cannot hold a mask that was not read, so the checkpoint is still its only copy.
+        if (cleanupWitness && !keepCheckpoint) {
           void clearRecoveryCheckpointAfterCompletedAction(
             session.tabId ?? 'current',
             cleanupRecoveryCheckpoint,
@@ -8451,13 +8494,21 @@ export function CanvasView() {
           import('@/engine/documentGeometryResources'),
           import('@/engine/agentDocumentGeometryResources'),
         ]);
+        // Before the resize: a recovered mask fits the layer's present size only.
+        const settled = await settleMissingMasks({ document: beforeDocument, tabId: activeDocumentTabIdRef.current, masks: runtime,
+          isCurrent: () => useEditorStore.getState().document === beforeDocument && compositorRef.current === runtime });
         const loaded = useEditorStore.getState();
         if (loaded.document !== beforeDocument || loaded.history !== initial.history || loaded.resourceBridge !== bridge
           || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
           showToast(geometryEditDocumentChangedMessage, 'error');
           return;
         }
-        const planResult = documentGeometryModule.planDocumentGeometry(beforeDocument, operation);
+        reportLostMasks(settled, 'noticed', showToast);
+        const planResult = planGeometryOfSettled(documentGeometryModule.planDocumentGeometry, settled, beforeDocument, operation);
+        if (planResult.kind === 'unreadable-mask') {
+          showToast(planResult.message, 'error');
+          return;
+        }
         if (planResult.kind === 'no-op') return;
         if (planResult.kind === 'refused') {
           showToast(geometryEditUnrepresentableMessage, 'error');
@@ -8706,7 +8757,7 @@ export function CanvasView() {
         return;
       }
     })();
-  }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
+  }, [activeDocumentTabIdRef, renderPrecision, showToast, sourceDocumentEditIsActive]);
   manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
     operation, undefined, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'),
   );

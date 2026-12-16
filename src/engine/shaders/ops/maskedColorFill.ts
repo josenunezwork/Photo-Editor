@@ -13,6 +13,10 @@ import { colorManagementGLSL } from '@/engine/shaders/common';
  * and `m == 1` equal to `fillLinear`, satisfying the stage-mix and complement proofs without a
  * special compositor path.
  *
+ * A mask may also carry the shadow the product throws on its floor, where `1 - m` is light lost rather than product.
+ * `uFloorShadow` says how strong that shadow is here (see `floorShadowMap`); what the mask holds beyond it is product.
+ * Without the map every pixel is drawn as product edge.
+ *
  * For transparent fills (`uTransparent == 1`), `Compositor` sets `uPrecomposedMask = 1` so this
  * pass outputs straight-alpha `vec4(hatFgLinear, src.a * (1 - m * uOpacity))` directly: exact
  * `src` at `m == 0`, decontaminated straight-alpha edge at `0 < m < 1`, and `vec4(0.0)` at `m == 1`.
@@ -42,6 +46,12 @@ uniform float uSearchRadius;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform int uTransparent;
+uniform int uHasFloorShadow;
+uniform sampler2D uFloorShadow;
+uniform vec3 uFloorShadowX;
+uniform vec3 uFloorShadowY;
+uniform vec2 uGlOrigin;
+uniform vec2 uDocSize;
 out vec4 outColor;
 
 ${colorManagementGLSL}
@@ -85,6 +95,16 @@ void main() {
   float bgW = 0.0;
   vec3 fgSum = vec3(0.0);
   float fgW = 0.0;
+  float shadow = 0.0;
+  if (uHasFloorShadow == 1) {
+    vec2 at = (uGlOrigin + gl_FragCoord.xy) / uDocSize;
+    vec3 point = vec3(at.x, 1.0 - at.y, 1.0);
+    shadow = texture(uFloorShadow, vec2(dot(uFloorShadowX, point), dot(uFloorShadowY, point))).r;
+  }
+  bool inShadow = shadow > 0.004;
+  // The least light per share of background around this pixel: in a shadow that is the old floor's colour.
+  vec3 floorLin = vec3(1.0);
+  float floorLuma = 1e3;
   const float TWO_PI = 6.28318530718;
   for (int ring = 1; ring <= 3; ring++) {
     float frac = float(ring) / 3.0;
@@ -103,6 +123,11 @@ void main() {
         vec3 s = clamp(texture(uSource, uv).rgb, 0.0, 1.0);
         fgSum += s * ringW;
         fgW += ringW;
+      }
+      if (inShadow && nm > 0.15 && nm < 0.96) {
+        vec3 s = clamp(texture(uSource, uv).rgb, 0.0, 1.0) / nm;
+        float luma = dot(s, vec3(0.2126, 0.7152, 0.0722));
+        if (luma < floorLuma) { floorLuma = luma; floorLin = s; }
       }
     }
   }
@@ -145,6 +170,14 @@ void main() {
     } else {
       hatFg = unmixed;
     }
+  }
+  if (inShadow) {
+    // Inside a wide shadow no plain background is near enough to sample, and keeping the source there would lay the old
+    // floor's colour over the new one.
+    if (bgW == 0.0 && floorLuma < 1.5) hatFg = clamp((cSrc - m * floorLin) / max(alpha, 0.12), 0.0, 1.0);
+    // The mask follows the shadow closely, not exactly. Only a share well over the shadow's has product in it; light
+    // left over anywhere else is the old floor's, and would lie on the new colour as pale streaks.
+    hatFg *= smoothstep(0.02, 0.15, (alpha - shadow) / max(1.0 - shadow, 0.05));
   }
 
   if (uTransparent == 1) {
