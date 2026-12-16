@@ -124,6 +124,10 @@ Free Transform targets the **active raster layer** and requires it to be unlocke
 as raster layers here. With no eligible layer, the tool hint reads *"Select an unlocked raster layer
 to transform."*
 
+A layer drawn smaller than its own pixels is drawn from an averaged copy, on screen and in the
+export, so it shows no moiré; nothing is written to the layer. While you drag a handle to resize
+or distort it, the canvas draws it plainly and averages it again when you let go.
+
 With the tool active, the layer's four document-space corners are outlined, with:
 
 - **4 corner handles** (squares),
@@ -406,7 +410,9 @@ concerned.
 **Menu:** Image ▸ Image Size… Action button: **Resize**.
 
 Image Size is the explicit resampling boundary. It scales the whole document and **resamples every
-raster layer's source texture and mask** to match.
+raster layer's source texture and mask** to match. Shrinking averages every source pixel with the
+filter **Export Image** uses, so fine lines and small lettering do not turn into moiré, and a
+cut-out's edge takes no colour from the hidden pixels beside it.
 
 - **W** and **H** fields, minimum 1, maximum 16384.
 - **Constrain proportions** — on by default. With it on, editing one field updates the other from the
