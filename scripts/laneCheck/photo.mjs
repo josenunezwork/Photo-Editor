@@ -60,12 +60,12 @@ function plan(photos) {
 /** Runs jobs on a few processes. A job that kills its process or takes over five minutes counts against the side it was running. */
 async function pool(jobs, setup, onDone) {
   let next = 0; const size = Math.min(Math.max(1, Number(args.jobs) || 1), jobs.length, os.availableParallelism());
-  await Promise.all(Array.from({ length: size }, async () => { while (next < jobs.length) await new Promise(finished => {
+  await Promise.all(Array.from({ length: size }, async () => { while (next < jobs.length) await new Promise((finished, broke) => {
     const child = fork(path.join(import.meta.dirname, 'photoWorker.mjs'), [], { serialization: 'advanced', execArgv: ['--max-old-space-size=4096'], env: { ...process.env, GIMPSHOP_OBJECT_MODEL_THREADS: '2', PHOTO_CHECK_SETUP: JSON.stringify(setup), ...(fs.existsSync(setup.models) ? { GIMPSHOP_MODEL_CACHE: setup.models } : {}) } });
-    let job = null, side = 'base', timer;
+    let job = null, side = 'base', timer, ready = false;
     const give = () => { job = jobs[next++] ?? null; if (job) job.at = Date.now(); side = 'base'; if (!job) { child.send({ end: true }); return; } clearTimeout(timer); timer = setTimeout(() => child.kill('SIGKILL'), 300_000); child.send(job); };
-    child.on('message', message => { if (message.doing) side = message.doing; else if (message.ready) give(); else { onDone(job, message.done, message.failed, side); job = null; give(); } });
-    child.on('exit', code => { clearTimeout(timer); if (job) onDone(job, null, `the process stopped (${code ?? 'killed after five minutes'})`, side); finished(); });
+    child.on('message', message => { if (message.doing) side = message.doing; else if (message.ready) { ready = true; give(); } else { onDone(job, message.done, message.failed, side); job = null; give(); } });
+    child.on('exit', code => { clearTimeout(timer); if (!ready) { broke(new Error('A photo process could not start; its error is above.')); return; } if (job) onDone(job, null, `the process stopped (${code ?? 'killed after five minutes'})`, side); finished(); });
   }); }));
 }
 
