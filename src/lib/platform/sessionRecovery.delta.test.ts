@@ -576,7 +576,7 @@ describe('512x512 tiled CAS delta recovery checkpoints (>= 4 MP)', () => {
 
 describe('Compositor per-layer recovery dirty-rect tracking', () => {
   function createMockCompositor() {
-    const compositor = Object.create(Compositor.prototype) as Compositor & {
+    interface MockCompositorHarness {
       disposed: boolean;
       isContextLost: () => boolean;
       resources: { getTexture: (id: string) => unknown };
@@ -589,9 +589,12 @@ describe('Compositor per-layer recovery dirty-rect tracking', () => {
       invalidate: () => void;
       contentGeneration: number;
       pendingDirty: unknown;
+      getLayerPixelRevisionToken: Compositor['getLayerPixelRevisionToken'];
+      getLayerDirtyRectSince: Compositor['getLayerDirtyRectSince'];
       bumpLayerSourceRevisionRegion: (id: string, kind: 'layer' | 'mask', rect: PixelRect) => void;
       bumpLayerSourceRevision: (id: string) => void;
-    };
+    }
+    const compositor = Object.create(Compositor.prototype) as MockCompositorHarness;
     const tex = { width: 6000, height: 4000, storageMutationGeneration: 1 };
     compositor.disposed = false;
     compositor.isContextLost = () => false;
