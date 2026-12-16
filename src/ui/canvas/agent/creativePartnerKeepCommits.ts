@@ -573,9 +573,9 @@ export function commitMarkRemovalKeep(input: Readonly<{
  * True when this Keep's own step is in History and the photo is no longer the one the Keep left: the person edited it,
  * or took the Keep back, straight after it landed. The Keep stands, and Ask treats the photo as changed.
  */
-function changedSinceKeepV1(command: Command | null, published: Document | null): boolean {
+function changedSinceKeepV1(command: Command, published: Document | null): boolean {
   const { document, history, automationIsolationQuarantine } = useEditorStore.getState();
-  return !!command && !!document && !automationIsolationQuarantine
+  return !!document && !automationIsolationQuarantine
     && (history.undoStack.includes(command) || history.redoStack.includes(command))
     && (document !== published || commandPublishedForDocument(document) !== command);
 }
@@ -599,6 +599,8 @@ export async function commitDestructiveKeepV1(input: Readonly<{
 }>): Promise<
   | Readonly<{ code: 'refused'; reason: DestructiveKeepRefusalV1 }>
   | Readonly<{ code: 'uncertain' }>
+  /** Kept, and the photo changed again before it could be read back. */
+  | Readonly<{ code: 'changed-since'; historyCommand: Command }>
   | Readonly<{ code: 'committed'; historyCommand: Command; published: Document; postState: ReturnType<typeof useEditorStore.getState>; keptDigest: string | null }>
 > {
   const { split, renderer, storage } = input;
@@ -698,7 +700,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
 
   const postState = useEditorStore.getState();
   const published = postState.document;
-  if (changedSinceKeepV1(historyCommand, published)) return { code: 'changed-since' as const, historyCommand: historyCommand! };
+  if (historyCommand && changedSinceKeepV1(historyCommand, published)) return { code: 'changed-since' as const, historyCommand };
   if (!published || published.revision !== input.anchorDocument.revision + 1
     || !historyCommand || commandPublishedForDocument(published) !== historyCommand
     || postState.history.undoStack.at(-1) !== historyCommand) return { code: 'uncertain' as const };
