@@ -213,8 +213,13 @@ export interface LazyWasmModule {
 export const LAZY_WASM_MODULE_MAX_RAW_BYTES = 512 * KB;
 export const LAZY_WASM_MODULE_MAX_GZIP_BYTES = 192 * KB;
 /** Shared cap over every feature module together, separate from the LiteRT TOTAL_WASM_* fences. */
-export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 1_024 * KB;
-export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 384 * KB;
+// Measured on the pf-pngwasm build (2026-12-16): 1192.22 kB raw / 502.88 kB gzip, headroom ~10%. Every non-reviewed
+// module is emitted twice (assets/ for the page, worker-lazy/ for the workers, separate Rollup builds), so the total
+// counts both copies of the median/retinex/NLM/Kuwahara/TV/XDoG/SLIC filters, filters2, JPEG export, PNG export and
+// ICC transform modules. Lazy WASM is fetched only on first use, so this total does not affect startup; the
+// entry, boot and install-precache budgets are untouched.
+export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 1_312 * KB;
+export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 554 * KB;
 /** A module at or under this gzip size may stay in the install precache (offline use); larger ones may not. */
 export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
@@ -259,6 +264,15 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     sha256: 'ded9b09c70f4a1f9d5f91eeb16f50a5a11aae03cb971bf68c8926c54c0fa8dcf',
     rawBudgetBytes: 64 * KB,
     gzipBudgetBytes: 32 * KB,
+  },
+  {
+    // PNG export and PNG Size Pack (pf-pngwasm), the same binary the CLI Method save uses: png crate + fdeflate,
+    // ~98 KB raw / ~48.5 kB gzip (measured with measureGzipBytes). Under the precache ceiling, so offline export keeps it.
+    feature: 'png-export',
+    sourcePath: 'native/png-wasm/png_encoder.wasm',
+    sha256: 'c112456c7f57acb76c1a9fcbe68659028c93eca34688a959963fbc997c152089',
+    rawBudgetBytes: 128 * KB,
+    gzipBudgetBytes: 56 * KB,
   },
   {
     // libheif 1.23.5 (LGPL-3.0), unmodified from the `libheif-js` package: 1,463,506 B raw / ~484 kB gzip. Fetched when

@@ -8,7 +8,7 @@ import { decode as decodeJpeg } from 'jpeg-js';
 
 import { encodePixelsToBlob } from './encoding';
 import { JPEG_WASM_SHA256, encodeJpegWasm, jpegWasmEncodeCalls, setJpegWasmSourceForTests } from './jpegWasmEncode';
-import { encodeRgba8PngFastBytes } from './pngWriter';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { JPEG_WASM_SHA256 as CLI_JPEG_WASM_SHA256 } from '@/../scripts/marketplaceBatch/jpegWasmEncoder';
 
 const WASM_PATH = new URL('../../../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url);
@@ -256,7 +256,8 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
     expect(await text(await exportJpeg(image, 0.89))).toBe('canvas image/jpeg 0.89');
     expect(await text(await encodePixelsToBlob(image, { format: 'webp', quality: 0.8, omitColorProfile: true }))).toBe('canvas image/webp 0.8');
     const png = await bytesOf(await encodePixelsToBlob(image, { format: 'png', omitColorProfile: true }));
-    expect(same(png, encodeRgba8PngFastBytes(image))).toBe(true);
+    // PNG now goes through the png-wasm module (pf-pngwasm): not the JS bytes, but the same pixels.
+    expect(Buffer.from((await decodePngPixels(png)).data).equals(Buffer.from(image.data))).toBe(true);
     expect(jpegWasmEncodeCalls()).toBe(before);
   });
 });
