@@ -431,7 +431,7 @@ describe('fast CPU rasterizer bit-exact parity', () => {
         base,
         docSize,
         viewport,
-        { coverageAt: (x, y) => coverage[y * 12 + x] ?? 0 },
+        { width: docSize.width, height: docSize.height, coverageAt: (x, y) => coverage[y * 12 + x] ?? 0 },
         dirtyRect,
         0.75,
         'brush',
