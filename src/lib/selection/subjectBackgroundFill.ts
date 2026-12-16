@@ -461,11 +461,15 @@ function findBackdropFlecks(width: number, height: number, rgba: Uint8Array, sub
     }
     return change >= RIM_HALO_MIN_BACKDROP_CHANGE;
   };
-  for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) {
-    const i = y * width + x;
-    if (subjectAlpha[i]! < 128 || !(x > 0 && subjectAlpha[i - 1]! < 128 || x + 1 < width && subjectAlpha[i + 1]! < 128
-      || y > 0 && subjectAlpha[i - width]! < 128 || y + 1 < height && subjectAlpha[i + width]! < 128)) continue;
-    if (reads(i)) { step[i] = 1; seeds.push(i); }
+  for (let y = box.y0; y <= box.y1; y += 1) {
+    // A row above or below the frame is read as this one, and a column beside it as covered: the frame is no outline.
+    const row = y * width, up = y > 0 ? -width : 0, down = y + 1 < height ? width : 0;
+    let before = box.x0 === 0 || subjectAlpha[row + box.x0 - 1]! >= 128, here = subjectAlpha[row + box.x0]! >= 128;
+    for (let x = box.x0; x <= box.x1; x += 1) {
+      const i = row + x, after = x + 1 >= width || subjectAlpha[i + 1]! >= 128;
+      if (here && !(before && after && subjectAlpha[i + up]! >= 128 && subjectAlpha[i + down]! >= 128) && reads(i)) { step[i] = 1; seeds.push(i); }
+      before = here; here = after;
+    }
   }
   if (!seeds.length) return null;
   // Breadth first from every seed at once, so `step` is the depth a pixel lies at; a fleck is refused when any of its
@@ -786,12 +790,15 @@ function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8A
   const weight = new Map<number, number>(), distance = new Map<number, number>(), unseen = new Set<number>();
   const behind = productNear(width, height, rgba, sweep, i => subjectAlpha[i] === 255 && depthSq[i]! > bandSq);
   const stark = starkestAgainst(sweep), starkLab = linearRgbToLab(stark, stark, stark);
+  const plates = patches?.includes(PATCH_UNSURE) ? patches : null;
   let unsure = 0, unsureCount = 0, square = 0;
   const out = new Float64Array(3), bPix = new Float64Array(3);
   for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) {
     const i = y * width + x;
-    const plate = patches?.[i] === PATCH_UNSURE;
-    if (subjectAlpha[i] === 0 || (depthSq[i]! > bandSq && !plate)) continue;
+    // Most pixels lie deep inside and are ruled out by this one read.
+    if (depthSq[i]! > bandSq && !(plates && plates[i] === PATCH_UNSURE)) continue;
+    if (subjectAlpha[i] === 0) continue;
+    const plate = !!plates && plates[i] === PATCH_UNSURE;
     if (subjectAlpha[i]! >= 128 && (x === 0 || x === width - 1 || y === 0 || y === height - 1 || subjectAlpha[i - 1]! < 128
       || subjectAlpha[i + 1]! < 128 || subjectAlpha[i - width]! < 128 || subjectAlpha[i + width]! < 128)) outline += 1;
     const a = alpha[i]!;
