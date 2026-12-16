@@ -142,9 +142,9 @@ describe('Nano Banana 3 hard-mask regional request', () => {
     const held = await at('hard-mask', 135_000), envelopeHeld = await at('envelope', 135_000);
     expect(JSON.stringify(held.body)).toBe(JSON.stringify(envelopeHeld.body));
     expect(String(held.error)).toBe(String(envelopeHeld.error));
-    expect(String(held.error)).toContain('needs 148578 micro-dollars');
+    expect(String(held.error)).toContain('needs 148719 micro-dollars');
     const between = await at('hard-mask', 140_000);
-    expect(String((await at('envelope', 140_000)).error)).toContain('needs 148578 micro-dollars');
+    expect(String((await at('envelope', 140_000)).error)).toContain('needs 148719 micro-dollars');
     expect(between.body!.response_format).toMatchObject({ mime_type: 'image/png', image_size: '2K' });
     for (const roomy of [await at('hard-mask', 150_000), await at('hard-mask', 250_000)]) {
       const geometry = readGeminiPngGeometry(Buffer.from(images(roomy.body!)[0]!.data!, 'base64'))!;

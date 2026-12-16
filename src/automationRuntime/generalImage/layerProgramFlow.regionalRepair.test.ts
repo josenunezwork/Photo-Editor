@@ -80,10 +80,10 @@ it('(a) a review finding on a removal layer, with capacity, dispatches exactly o
   const [call] = dispatches;
   expect(call!.scope, 'the paid source must be registered with the layer matte').toBeDefined();
   expect(call!.source).toMatchObject({ generative: { kind: 'remove' } });
-  // The brief is built from the target's name, not the critic's sentence, so its words do not change run to run.
+  // This plan has no text find, so the person's own words name the target; the critic's sentence never does.
   const prompt = ('generative' in call!.source) ? call!.source.generative.prompt : '';
   expect(prompt).not.toContain(FINDING);
-  expect(prompt).toBe('the surface continuing unbroken where the cable was');
+  expect(prompt).toBe('the surface continuing unbroken where the white charging cable was');
   // The registered alpha is the removal zone around the matte (halo and relight band), not the frame.
   const { roi, alpha } = call!.scope!;
   expect(alpha.filter(Boolean).length).toBeLessThan(size.width * size.height);

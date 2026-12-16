@@ -74,7 +74,7 @@ describe('regional mask-free gate', () => {
   it('sends a diagonal cable mask-free when its relight-fattened zone fills its box, with or without a soft zone', async () => {
     const withCore = await send(scene(1400, 1000, cableZone, cable));
     expect(images(withCore.body)).toEqual(['image/jpeg']);
-    expect(briefOf(withCore.body)).toContain('On the single defect in the centre of Image 1');
+    expect(briefOf(withCore.body)).toContain('In the centre of Image 1, remove the cable, together with any shadow.');
     const zoneOnly = await send(scene(1400, 1000, cableZone));
     expect(images(zoneOnly.body)).toEqual(['image/jpeg']);
   });
@@ -92,7 +92,8 @@ describe('regional mask-free gate', () => {
     const near = await send(scene(1400, 1000, (x, y) => zone(x, y) && !nearPart(x, y), blob, nearPart));
     expect(images(near.body)).toEqual(['image/jpeg']);
     const brief = briefOf(near.body);
-    expect(brief).toContain('On the single defect in the centre of Image 1, leaving every neighbouring object exactly as it is, remove that defect');
+    expect(brief).toContain('In the centre of Image 1, remove the cable, together with any shadow.');
+    expect(brief).toContain('Keep every other object, any other text and the framing exactly as they are.');
     expect(brief).not.toMatch(/\bx \d+|\d+ px of Image 1|Image 2|mask|\bmarked\b/u);
   });
 

@@ -9,7 +9,8 @@ import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structura
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
-import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields } from '@/lib/automation/generalImage/paidRemovalBrief';
+import { paidRemovalBrief, paidRemovalBriefFields } from '@/lib/automation/generalImage/paidRemovalBrief';
+import { removalTargetFromWords } from '@/lib/automation/generalImage/removalTargetWords';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   buildRemovalZone,
@@ -1898,14 +1899,13 @@ export function removalTargetNoun(program: Pick<LayerProgram, 'queries'>, layer:
  * target noun, else the target part's label, plus the reliable neighbours the crop shows. A finding describes what is
  * wrong ("the cable and both plugs remain clearly visible as ghosts"); an image model given that sentence can redraw the
  * parts it names (live 2026-12-07: both plugs redrawn inside a matte that held them), and its wording changed every run.
- * The finding is used only when the target has neither a noun nor a label.
+ * A target with no noun is named by the person's own words, then by its part label; the finding is never sent.
  */
 function regionalRemovalInstruction(
-  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, scene: LayerProgramWireScene, roi: PixelRect, working: Size, note: string,
+  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, scene: LayerProgramWireScene, roi: PixelRect, working: Size, words: readonly string[],
 ): string {
   const fields = paidRemovalBriefFields({ where: layer.where, parts: scene.parts, roi, working });
-  const noun = removalTargetNoun(program, layer);
-  if (!noun && fields.target === PAID_REMOVAL_FALLBACK_TARGET) return `surrounding surface texture with no trace of ${note}`;
+  const noun = removalTargetNoun(program, layer) ?? words.map(removalTargetFromWords).find(Boolean);
   return paidRemovalBrief(noun ? { ...fields, target: noun, keep: fields.keep.filter(label => label !== noun.toLowerCase()) } : fields);
 }
 
@@ -3656,7 +3656,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return trace('feasibility', 'The surface needs a clean source photo.');
     }
     const brief = typeof instruction === 'string' ? instruction
-      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize, instruction.note);
+      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize, [input.steerDirection ?? '', plannerGoalPersonWords(goal)]);
     const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(brief), refs: [] } };
     const attempt: Attempt = Object.freeze({
       attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
@@ -5023,6 +5023,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             && reviewerDecidesPaidShowdown(evidence.regionalRoute, comparison.reason);
           if (comparison.winner === 'local' && !reviewerDecides) {
             const reason = vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
+              : comparison.reason === 'no-op-on-source' ? 'The paid image came back with the object still in place.'
               : 'The paid patch did not improve the checked removal.';
             if (vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
             const wasEvaluating = evaluatingRepair;
