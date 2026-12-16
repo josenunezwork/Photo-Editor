@@ -3,6 +3,12 @@ import type { LayoutTransform } from '@/lib/marketplace/layout';
 import type { SubjectBackgroundFillOptions } from '@/lib/selection/subjectBackgroundFill';
 import { askSetBackgroundRgb, askSetCanFrame, askSetFrameLayout } from './methodLocalFraming';
 
+/**
+ * How every Look reads a product's body, in the preview and in the editable pixels made at Keep. The two must agree, so
+ * both take it from here: only a gap shows the new background, never a plate, a label or a pale body.
+ */
+export const LOCAL_METHOD_PIXEL_OPTIONS = { glassBodyOnlyWhenRecognised: true } as const;
+
 /** Pixel adapter shared by preview, full-size Keep and local methods; it never edits a document. */
 export async function renderLocalBackground(input: Omit<SubjectBackgroundFillOptions, 'background' | 'shadow'> & {
   readonly fill: AskSetBackgroundFillIntent;
