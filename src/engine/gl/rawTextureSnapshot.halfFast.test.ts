@@ -78,4 +78,23 @@ describe('writeFloat32AsHalfBits native Float16Array path', () => {
     const out = convert(source, 0, native);
     expect(Array.from(out.subarray(0, 3))).toEqual([0x7e03, 0xfe00, 0x7c01]);
   });
+
+  it('keeps NaN payloads exact when source and target share one ArrayBuffer', () => {
+    if (native === undefined) return;
+    const words = [0x7fc0_6000, 0x3f80_0000, 0x4000_0000, 0xffc0_0001, 0x4080_0000, 0x40a0_0000, 0x7f80_2000, 0x3f00_0000];
+    const run = (ctor: Ctor | undefined): number[] => {
+      vi.stubGlobal('Float16Array', ctor);
+      const buf = new Uint32Array(words).buffer;
+      writeFloat32AsHalfBits(new Float32Array(buf), new Uint16Array(buf, 0, 8));
+      return Array.from(new Uint16Array(buf, 0, 8));
+    };
+    expect(run(native)).toEqual(run(undefined));
+  });
+
+  it.each([-1, Number.NaN, 0.5])('rejects target offset %s without writing before the view', (offset) => {
+    const backing = new Uint16Array(8).fill(0xabcd);
+    const sub = backing.subarray(2);
+    expect(() => writeFloat32AsHalfBits(new Float32Array([1, 2]), sub, offset)).toThrow();
+    expect(Array.from(backing)).toEqual(new Array(8).fill(0xabcd));
+  });
 });

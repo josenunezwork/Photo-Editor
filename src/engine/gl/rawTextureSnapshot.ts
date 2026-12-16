@@ -408,10 +408,12 @@ function patchNativeNaNs(bits: Uint32Array, target: Uint16Array, targetOffset: n
 
 /** Converts `source` Float32 values into half bits at `target[targetOffset...]`. */
 export function writeFloat32AsHalfBits(source: Float32Array, target: Uint16Array, targetOffset = 0): void {
+  if (!Number.isInteger(targetOffset) || targetOffset < 0) throw new Error('Half-bit conversion target offset must be a non-negative integer.');
   if (targetOffset + source.length > target.length) throw new Error('Half-bit conversion target is too short.');
   const bits = new Uint32Array(source.buffer, source.byteOffset, source.length);
   const Float16ArrayCtor = (globalThis as { readonly Float16Array?: new (buffer: ArrayBufferLike, byteOffset: number, length: number) => { set(source: Float32Array): void } }).Float16Array;
-  if (Float16ArrayCtor !== undefined && source.length > 0) {
+  // Shared backing store: the bulk write would overwrite source bits before the NaN patch reads them.
+  if (Float16ArrayCtor !== undefined && source.length > 0 && source.buffer !== target.buffer) {
     // Native bulk conversion (round to nearest even, same as the loop below), then restore exact NaN
     // payloads: the engine may canonicalise a NaN, the reference keeps the top ten payload bits.
     new Float16ArrayCtor(target.buffer, target.byteOffset + targetOffset * 2, source.length).set(source);
