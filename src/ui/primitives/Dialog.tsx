@@ -36,6 +36,12 @@ interface DialogProps {
   initialFocusRef?: RefObject<HTMLElement>;
   /** Called after an outside interaction is blocked for a nondismissable dialog. */
   onBlockedInteractOutside?: () => void;
+  /** Called once per open with the content surface, as soon as it mounts. */
+  onPresent?: (surface: HTMLDivElement) => void;
+  /** Receives the content surface on mount and `null` on unmount, for hosts that need the node itself. */
+  bindContent?: (surface: HTMLDivElement | null) => void;
+  /** Set `false` to leave focus where the host puts it on close instead of returning it to the opener. Defaults to `true`. */
+  restoreFocusToOpener?: boolean;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   overlayClassName?: string;
@@ -56,6 +62,8 @@ interface DialogProps {
   titleLeading?: ReactNode;
   /** One line under the title: what, on what ("scene · 1600 × 1067"). Describes the dialog when there is no `description`. */
   subtitle?: string;
+  /** Hover text for the subtitle, such as the full name when the line is cut short. */
+  subtitleTitle?: string;
   /** Header tile glyph. With it the title grows to 15 px semibold; without it the header is the plain title row. */
   icon?: LucideIcon;
   /** The tile's intent; defaults to `tool`. */
@@ -109,6 +117,9 @@ function DialogSurface({
   footer,
   initialFocusRef,
   onBlockedInteractOutside,
+  onPresent,
+  bindContent,
+  restoreFocusToOpener = true,
   onOpenChange,
   open,
   overlayClassName,
@@ -118,6 +129,7 @@ function DialogSurface({
   scrollHint = false,
   showCloseButton = true,
   subtitle,
+  subtitleTitle,
   surfaceClassName,
   surfaceStyle,
   surfaceWidthClass,
@@ -131,10 +143,22 @@ function DialogSurface({
   const subtitleDescribes = Boolean(subtitleText) && !description;
   const richHeader = Boolean(icon) || Boolean(subtitleText);
   const closeMeta = dialogCloseMeta(title);
-  const restoreAfterExit = useDialogFocusRestore(open, returnFocusFallback, returnFocusTarget);
+  const restoreAfterExit = useDialogFocusRestore(open && restoreFocusToOpener, returnFocusFallback, returnFocusTarget);
   const closeFocusSurface = useRef<HTMLDivElement | null>(null);
-  const trackCloseFocusSurface = useCallback((surface: HTMLDivElement | null) => {
-    if (surface) closeFocusSurface.current = surface;
+  const hooksRef = useRef({ bindContent, onPresent, tracksClose: returnFocusTarget !== undefined });
+  useLayoutEffect(() => {
+    hooksRef.current = { bindContent, onPresent, tracksClose: returnFocusTarget !== undefined };
+  });
+  const presentedSurface = useRef<HTMLDivElement | null>(null);
+  const bindSurface = useCallback((surface: HTMLDivElement | null) => {
+    const hooks = hooksRef.current;
+    if (surface && hooks.tracksClose) closeFocusSurface.current = surface;
+    hooks.bindContent?.(surface);
+    // One call per mounted surface, even if StrictMode re-attaches the same node.
+    if (surface && presentedSurface.current !== surface) {
+      presentedSurface.current = surface;
+      hooks.onPresent?.(surface);
+    }
   }, []);
   const closeTooltip = useQuietCloseTooltip(open);
 
@@ -203,7 +227,7 @@ function DialogSurface({
               }
             }
           }}
-          ref={returnFocusTarget ? trackCloseFocusSurface : undefined}
+          ref={bindSurface}
           role={role}
           style={surfaceStyle}
         >
@@ -217,9 +241,9 @@ function DialogSurface({
                     {title}
                   </DialogPrimitive.Title>
                   {subtitleText && subtitleDescribes ? (
-                    <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS}>{subtitleText}</DialogPrimitive.Description>
+                    <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS} title={subtitleTitle}>{subtitleText}</DialogPrimitive.Description>
                   ) : subtitleText ? (
-                    <p className={DIALOG_SUBTITLE_CLASS}>{subtitleText}</p>
+                    <p className={DIALOG_SUBTITLE_CLASS} title={subtitleTitle}>{subtitleText}</p>
                   ) : null}
                 </div>
               </div>

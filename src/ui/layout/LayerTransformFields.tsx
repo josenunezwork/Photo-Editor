@@ -9,6 +9,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { transformGeometryCopy as copy } from '@/lib/shell/transformGeometryCopy';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { LayerTransformNumberInput } from './LayerTransformNumberInput';
 
 /** An angle is accepted modulo 360 and shown in (-180, 180], so 400 reads 40. */
@@ -150,7 +151,8 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
       {layer.quad || mode === 'distort' ? inline ? <Popover.Root>
         <Popover.Trigger className="focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] text-secondary">{copy.cornerDisclosure}</Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content aria-label={copy.cornerDisclosure} className="z-50 w-[270px] rounded border border-border bg-panel p-2 shadow-xl" sideOffset={6}>
+          <Popover.Content aria-label={copy.cornerDisclosure} className="z-50 w-[270px] rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in" sideOffset={6}>
+            <div aria-hidden="true" className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{copy.cornerDisclosure}</div>
             {cornerFields}
           </Popover.Content>
         </Popover.Portal>

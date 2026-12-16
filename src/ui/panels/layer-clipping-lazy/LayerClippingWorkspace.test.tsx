@@ -74,3 +74,40 @@ it('picks the relationship with arrow keys and keeps the caveats inside one disc
   expect(details?.textContent).toContain(COPY.limits);
   expect(details?.textContent).toContain(COPY.appearance);
 });
+
+it('shows the changed layer in full and folds unchanged layers into one disclosure, without a repeated chosen-layer line', () => {
+  setup();
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.textContent).not.toContain('Chosen layer');
+  const results = within(dialog).getByRole('group', { name: COPY.title });
+  const details = within(results).getByText(COPY.unchangedLayers(1)).closest('details');
+  expect(details).toBeTruthy();
+  expect(details?.hasAttribute('open')).toBe(false);
+  const changed = within(results).getAllByRole('article').filter((article) => article.hasAttribute('data-changed'));
+  expect(changed).toHaveLength(1);
+  expect(details?.contains(changed[0] as HTMLElement)).toBe(false);
+  expect(details?.querySelectorAll('article')).toHaveLength(1);
+});
+
+it('opens the unchanged list when nothing would change yet', () => {
+  setup({ choice: null });
+  const details = screen.getByText(COPY.unchangedLayers(2)).closest('details');
+  expect(details?.hasAttribute('open')).toBe(true);
+});
+
+it('runs on the shared Dialog: presents once with the surface bound and starts on the close button', () => {
+  const bindContent = vi.fn();
+  const onPresent = vi.fn(() => true);
+  const base = createRasterLayer({ id: 'base', name: 'Base', width: 8, height: 8 });
+  const target = createRasterLayer({ id: 'target', name: 'Target', width: 8, height: 8 });
+  const document = createDocument({ name: 'Clipping review', layers: [base, target], activeLayerId: target.id, width: 8, height: 8 });
+  render(<LayerClippingWorkspace review={buildClippingReview(document, target.id, target.id, 'clip')} documentName={document.name}
+    documentNameShortened={false} phase="ready" message="" bindContent={bindContent} onPresent={onPresent} onChoose={vi.fn()}
+    onApply={vi.fn()} onRefresh={vi.fn()} onClose={vi.fn()} />);
+  const surface = screen.getByRole('dialog');
+  expect(onPresent).toHaveBeenCalledTimes(1);
+  expect(bindContent).toHaveBeenCalledWith(surface);
+  expect(surface.getAttribute('data-layer-clipping-workspace')).toBe('true');
+  expect(surface.getAttribute('data-gimpshop-focus-layer')).toBe('true');
+  expect(globalThis.document.activeElement).toBe(screen.getByRole('button', { name: /^Close/ }));
+});

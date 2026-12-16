@@ -45,7 +45,7 @@ export const LAYER_CLIPPING_REVIEW_COPY = {
   groupHint: 'Affects only its group',
   baseHint: 'Affects only the layer below',
   subtitle: (name: string, count: number) => `${name} · ${countNoun(count, 'layer', 'layers')}`,
-  target: 'Chosen layer',
+  unchangedLayers: (count: number) => countNoun(count, 'unchanged layer', 'unchanged layers'),
   position: (ordinal: number) => `Position ${ordinal} from the bottom`,
   identity: (id: string) => `Layer ID: ${id}`,
   neighborhood: (count: number) => `${countNoun(count, 'reviewed layer', 'reviewed layers')}, including context`,

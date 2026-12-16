@@ -170,4 +170,31 @@ describe('ProjectSubsetDialog', () => {
     fireEvent.click(openBtn);
     expect(workflow.openProject).toHaveBeenCalledWith(view);
   });
+
+  it('prefills the suggested name once so Create is enabled, and selects it on focus', () => {
+    const workflow = makeWorkflow({ phase: 'draft', name: '', count: 2, hidden: 0, message: '' });
+    const { rerender } = render(
+      <TooltipProvider>
+        <ProjectSubsetDialog workflow={workflow} />
+      </TooltipProvider>,
+    );
+    expect(workflow.changeName).toHaveBeenCalledTimes(1);
+    expect(workflow.changeName).toHaveBeenCalledWith(workflow.view, COPY.namePlaceholder('Studio Ceramics Fall'));
+
+    const filled = makeWorkflow({ phase: 'draft', name: 'Studio Ceramics Fall — Selection', count: 2, hidden: 0, message: '' });
+    rerender(
+      <TooltipProvider>
+        <ProjectSubsetDialog workflow={filled} />
+      </TooltipProvider>,
+    );
+    const dialog = screen.getByRole('dialog');
+    const create = within(dialog).getByRole('button', { name: COPY.createWithCount(2) });
+    expect((create as HTMLButtonElement).disabled).toBe(false);
+    const field = within(dialog).getByRole('textbox') as HTMLInputElement;
+    field.setSelectionRange(0, 0);
+    fireEvent.focus(field);
+    expect(field.selectionStart).toBe(0);
+    expect(field.selectionEnd).toBe(field.value.length);
+    expect(filled.changeName).not.toHaveBeenCalled();
+  });
 });

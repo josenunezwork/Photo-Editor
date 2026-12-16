@@ -203,6 +203,9 @@ describe('computed subject and background replies', () => {
     ['brighten just the face', { kind: 'exposure', exposureMilliEv: 350 }, 'Made the face brighter, +0.35 EV.'],
     ['make the background white', { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background white.'],
     ['make the background light grey', { kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background light grey.'],
+    ['make the background light pink', { kind: 'color-fill', redByte: 245, greenByte: 195, blueByte: 216, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background light pink.'],
+    ['make the background light blue', { kind: 'color-fill', redByte: 161, greenByte: 192, blueByte: 235, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background light blue.'],
+    ['make the background pale yellow', { kind: 'color-fill', redByte: 251, greenByte: 232, blueByte: 170, opacityPermille: 1000, transparentPermille: 0 }, 'Made the background pale yellow.'],
     ['make the background transparent', { kind: 'color-fill', redByte: 0, greenByte: 0, blueByte: 0, opacityPermille: 1000, transparentPermille: 1000 }, 'Made the background transparent.'],
     ['colour pop', { kind: 'vibrance', vibrancePermille: 0, saturationPermille: -1000 }, 'Made the background black and white.'],
   ] satisfies readonly (readonly [string, CreativeAssignmentOperationValueV1, string])[])('names the computed target for %s', (text, operation, expected) => {

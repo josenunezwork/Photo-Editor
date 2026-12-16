@@ -40,7 +40,10 @@ export const DOCUMENT_NAVIGATOR_COPY = {
   },
   inspected: (ordinal: number, title: string, current: boolean, dirty: boolean) =>
     'Inspecting document ' + ordinal.toString() + ': “' + title + '”' + (current ? ', current' : '') + (dirty ? ', unsaved changes' : '') + '.',
-  resultCount: (shown: number, total: number) => countNoun(shown, 'document') + ' shown of ' + total.toString(),
+  /** Unfiltered: "2 open · 1 unsaved" (zero unsaved is left out). While filtered: "1 document shown". */
+  resultCount: (shown: number, open: number, unsaved: number, filtered: boolean) => filtered
+    ? countNoun(shown, 'document') + ' shown'
+    : open.toString() + ' open' + (unsaved > 0 ? ' · ' + unsaved.toString() + ' unsaved' : ''),
   rowName: (ordinal: number, title: string, current: boolean, dirty: boolean, dimensions?: string) =>
     'Document ' + ordinal.toString() + ': ' + title + (current ? ', current' : '') + (dirty ? ', unsaved changes' : ', saved')
       + (dimensions ? ', ' + dimensions : ''),
