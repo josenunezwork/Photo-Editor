@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ce4038268fc1da844ac16e2f6905af86373b79d1",
-  "editorRevision": "ce4038268fc1da844ac16e2f6905af86373b79d1",
+  "qualifiedBase": "0cab87671c65358d7854c2aa5df70744f96373e6",
+  "editorRevision": "0cab87671c65358d7854c2aa5df70744f96373e6",
   "files": [
     {
       "path": "index.html",
@@ -3251,8 +3251,8 @@
     },
     {
       "path": "src/engine/gpuPaint.ts",
-      "sha256": "37623d8ccc9f2bd200bf9ab8be9e9412c2d7198a903ee84687d364e254dce77d",
-      "bytes": 46443
+      "sha256": "393a59143130ae528cb3f0267832978797096cdc6c8fd08e20967a4e3019741f",
+      "bytes": 48375
     },
     {
       "path": "src/engine/groupCompositing.ts",
@@ -11236,8 +11236,8 @@
     },
     {
       "path": "src/model/EditorValueTypes.ts",
-      "sha256": "236f954e9b4f019b34c00be74bc58467fc03a63294f95368cce2fdf3c6479eeb",
-      "bytes": 10827
+      "sha256": "5d60b1d0f9573e070d773ee6d035db4c09a2e236b1f24c73a477cf2ff941ca3d",
+      "bytes": 10897
     },
     {
       "path": "src/model/EmbeddedSource.ts",
@@ -11581,8 +11581,8 @@
     },
     {
       "path": "src/tools/paint/convolve.ts",
-      "sha256": "f976ee6dbc853d1ec92b923f32b007bbaf01422caa6629e64f8f23ec52b18b71",
-      "bytes": 8551
+      "sha256": "5f3e1479089a593d6dbe5291919f61e3d1856ca0753e3edf3d86cc6df4c87084",
+      "bytes": 10170
     },
     {
       "path": "src/tools/paint/gradient.ts",
@@ -14511,8 +14511,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "0c9cf56423a0df470e9f32996f13b066282e4f11918a3cf43124f0e863cbee20",
-      "bytes": 350615
+      "sha256": "c14f5691e198e653d618215dd1c8f9f42bf98a1364e5a4075431ec554969a6d9",
+      "bytes": 355263
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
