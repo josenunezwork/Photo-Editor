@@ -1,6 +1,8 @@
 import type { Size } from '@/lib/marketplace/types';
 import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
-import { backdropBridgeWriteScope, isProtectedCornerMarkRef, protectedPartMask, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
+import { backdropBridgeWriteScope, containmentFenceOf, isProtectedCornerMarkRef, protectedPartMask, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
+
+export { containmentFenceOf, withContainmentFence } from './matteExpr';
 
 export interface BevelRimExclusion {
   readonly personMask: Uint8Array | null;
@@ -308,25 +310,6 @@ export function paidMarkWriteScope(
     ] : []),
   ];
   return combineScopes(bounds.filter((bound): bound is MatteWriteScope => bound !== undefined));
-}
-
-const containmentFences = new WeakMap<MatteWriteScope, MatteWriteScope | null>();
-
-/**
- * Records which part of a write scope is a containment fence (stay inside this part, this permission) as opposed to a
- * box hint (where to look). `null` means the scope has no containment fence: all of it is a hint.
- */
-export function withContainmentFence(scope: MatteWriteScope, containment: MatteWriteScope | null): MatteWriteScope {
-  containmentFences.set(scope, containment);
-  return scope;
-}
-
-/**
- * The containment fence of a write scope: what a paid removal zone may not leave. A scope with no record is all fence,
- * so an unmarked bound (a compound matte, an older scope) keeps clipping as before.
- */
-export function containmentFenceOf(scope: MatteWriteScope): MatteWriteScope | null {
-  return containmentFences.has(scope) ? containmentFences.get(scope)! : scope;
 }
 
 /**
