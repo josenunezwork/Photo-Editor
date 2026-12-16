@@ -344,7 +344,7 @@ async function decodeScaledJpegCanvas(
     const { image } = await decoder.decode();
     try {
       // Reject frames whose browser omits orientation metadata (risk of drawing a flipped/rotated photo as stored)
-      // or whose decoded shape disagrees with the probed JPEG header (exact same guard as bulkIngestRead.ts:184-187).
+      // or whose decoded shape disagrees with the probed JPEG header (same guard as `decodeScaledJpegThumbnail` in bulkIngestRead.ts).
       if (typeof image.rotation !== 'number' || typeof image.flip !== 'boolean') return null;
       if (!(image.displayWidth > 0 && image.displayHeight > 0)) return null;
       if (Math.abs(image.displayWidth / image.displayHeight - aspect) > aspect * 0.05) return null;
