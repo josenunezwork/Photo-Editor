@@ -203,6 +203,7 @@ export function DocumentSizeDialog({
                   <DraftNumberInput
                     aria-label="DPI"
                     label=""
+                    math
                     min={1}
                     max={1200}
                     onClamp={(typed, committed) => setDpiNotice(clampNoticeText('DPI', typed, committed))}
