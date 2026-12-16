@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 61,
+  "epoch": 62,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -759,7 +759,7 @@
     },
     {
       "file": "src/lib/image/rawImageDecode.ts",
-      "row": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff",
+      "row": "e5e0d7b6862b9c80f4c9717e888d63b58813e38a47960ecdfeaa57ac5e0a6157",
       "accepted": "e5e0d7b6862b9c80f4c9717e888d63b58813e38a47960ecdfeaa57ac5e0a6157"
     },
     {
@@ -1039,8 +1039,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/recolorPhysics.ts",
-      "row": "4b8ffc29062c8beb34e1c5b0169890bba9aeaf5b21cf95376976e27d27f49fa7",
-      "accepted": "4b8ffc29062c8beb34e1c5b0169890bba9aeaf5b21cf95376976e27d27f49fa7"
+      "row": "93d35e5fba0a42a03e0ca12de6b3f42dec831fc2d3c2f3fc780a30344540f8cc",
+      "accepted": "93d35e5fba0a42a03e0ca12de6b3f42dec831fc2d3c2f3fc780a30344540f8cc"
     },
     {
       "file": "src/lib/automation/generalImage/targetColorResolver.ts",
@@ -1134,7 +1134,7 @@
     },
     {
       "file": "src/lib/selection/areaMaskFeather.ts",
-      "row": "ddb4c050f6fba13dd11b886603e2cc4e456706ffe0b51281e7ba02b70fb3f7bd",
+      "row": "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec",
       "accepted": "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec"
     },
     {

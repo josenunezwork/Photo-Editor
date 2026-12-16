@@ -1,14 +1,14 @@
 {
-  "base": "a11b7bbb795986108bc4624c4a38c49b4532f2045a83f5c79b30eacc5046f8b9",
-  "accepted": "914288b60eff49ea2c873427adb8cca190d6751c97818de14b2eda2018b78b1e",
+  "base": "914288b60eff49ea2c873427adb8cca190d6751c97818de14b2eda2018b78b1e",
+  "accepted": "12b6f081a9359bc70af13f3eefa4e783439f574648ca24d2e964f2ae68e5a970",
   "declarations": [
     {
-      "lane": "pf-areamask",
+      "lane": "pf-recolor",
       "files": [
-        "src/lib/selection/areaMaskFeather.ts"
+        "src/lib/automation/generalImage/recolorPhysics.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Feather blur reordered to stream rows (H1 H2 V1 V2) into one plane; areaMaskFeather.test.ts pins parity to the previous implementation within 1e-6 absolute on masks from 1x1 to 120x90, same snap and early returns."
+      "kind": "identity-change",
+      "reason": "recolorDiffuseSurface now uses 16,385-entry encode and cube-root tables; output differs by at most 1 LSB on about 0.3 percent of bytes, so saved Looks that recolour are qualified again."
     }
   ],
   "legacyIdentity": []

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "56e01d044e5926a35ca4bf263ef0fb17c51c5095",
-  "editorRevision": "56e01d044e5926a35ca4bf263ef0fb17c51c5095",
+  "qualifiedBase": "ad31346e0006eef259f99a6bb60cf264ac12880f",
+  "editorRevision": "ad31346e0006eef259f99a6bb60cf264ac12880f",
   "files": [
     {
       "path": "index.html",
@@ -5956,7 +5956,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "b191b1a6491871942d2dce499a6646d6fd8f015e40b1ac9c4ec87c4d654bcf37",
+      "sha256": "c91957a565df0e8aa0d7ad0c1198df7c38c34c3928767ca8d1ade4c3511c4e84",
       "bytes": 19899
     },
     {
@@ -6476,8 +6476,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/recolorPhysics.ts",
-      "sha256": "4b8ffc29062c8beb34e1c5b0169890bba9aeaf5b21cf95376976e27d27f49fa7",
-      "bytes": 8493
+      "sha256": "93d35e5fba0a42a03e0ca12de6b3f42dec831fc2d3c2f3fc780a30344540f8cc",
+      "bytes": 9815
     },
     {
       "path": "src/lib/automation/generalImage/recolorResidue.ts",
