@@ -1,5 +1,5 @@
 import { estimateDocumentRetainedBytes } from './documentTabs';
-import { mapLayerMaskOffset, reorientLayerMask, reorientPoint } from './documentReorientation';
+import { mapLayerMaskOffset, maskTurnsWithCrop, reorientLayerMask, reorientPoint } from './documentReorientation';
 import { cropLayoutFrames, flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
@@ -220,8 +220,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   } else if (operation.kind === 'crop') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Number.isSafeInteger(operation.x) || !Number.isSafeInteger(operation.y)
       || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || Math.abs(operation.angle) > Math.PI / 4))
-      // The turned mask is stored on the frame's own grid, which cannot hold a look layer that was itself moved or turned.
-      || (operation.angle && before.layers.some(layer => layer.type !== 'raster' && layer.hasMask && (layer.offset.x !== 0 || layer.offset.y !== 0 || layer.rotation !== 0)))
+      || (operation.angle && !before.layers.every(maskTurnsWithCrop))
       || operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height) return { kind: 'refused', reason: 'invalid-operation' };
     const frame = { w: operation.width, h: operation.height };
     const square = operation.outputSquarePixels;

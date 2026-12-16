@@ -12,7 +12,7 @@ export const cropActionStripCopy = {
   autoNone: 'No clear horizon or vertical found. Try drawing a line.',
   autoProposed: 'Angle proposed on this device. Check the photo before applying.',
   autoFailed: 'Could not analyse this photo. Try drawing a line.',
-  unsupported: 'Straightening is unavailable with a group or adjustment mask.',
+  unsupported: 'Straightening is unavailable while a group or adjustment mask is moved out of place.',
   preview: 'Crop preview',
   idleLabel: 'Crop settings',
   idle: 'Drag on the photo to draw a crop.',

@@ -24,6 +24,16 @@ export function mapLayerMaskOffset(layer: Layer, map: (offset: Point) => Point):
   return { ...layer, maskProperties: { ...properties, offset: mapped } };
 }
 
+/**
+ * Whether a rotated crop can turn this layer's mask. The mask of a look or a group is stored on the frame's own grid: once the layer
+ * or its mask was moved, part of what shows lies outside that grid and the crop would lose it.
+ */
+export function maskTurnsWithCrop(layer: Layer): boolean {
+  const moved = layer.maskProperties?.offset;
+  return layer.type === 'raster' || !layer.hasMask
+    || layer.offset.x === 0 && layer.offset.y === 0 && layer.rotation === 0 && !moved?.x && !moved?.y;
+}
+
 export function reorientLayerMask(before: Layer, after: Layer, kind: DocumentReorientation): Layer {
   if (!before.hasMask) return after;
   // A mask offset is a displacement, so it only takes the linear part of the document map.

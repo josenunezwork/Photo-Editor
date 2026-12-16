@@ -88,6 +88,7 @@ export function estimateBoundedGeometrySteps(work: DocumentGeometryResourceWork,
 const VERTEX = `#version 300 es
 layout(location=0) in vec2 a_position;
 void main() { gl_Position = vec4(a_position, 0.0, 1.0); }`;
+/** Kind 7 is `turnedCropSnapshot` in documentGeometryResources.ts, with y counted from the bottom. */
 const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
@@ -115,7 +116,6 @@ void main() {
     vec4 b = at(origin+ivec2(lo.x,hi.y))*(1.0-t.x) + at(origin+hi)*t.x;
     outColor = a*(1.0-t.y) + b*t.y;
   } else if (u_kind == 7) {
-    // turnedCropSnapshot in documentGeometryResources.ts, with y counted from the bottom.
     vec2 d = (vec2(p)+0.5)*u_sample_window.zw/u_after + u_sample_window.xy - u_before*0.5;
     vec2 s = u_before*0.5 + vec2(u_turn.x*d.x - u_turn.y*d.y, u_turn.y*d.x + u_turn.x*d.y);
     if (any(lessThan(s,vec2(0))) || any(greaterThanEqual(s,u_before))) { outColor = vec4(0); return; }

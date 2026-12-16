@@ -56,30 +56,28 @@ describe('document geometry resources on real WebGL2', () => {
         const work = resources.planDocumentGeometryResources(planned);
         await renderer.prepareAgentDocumentGeometryResources();
         const preview = renderer.captureEffectiveMaskSample(tools.documentForCropRotation(model, crop.angle).layers[0]!, 4096)!;
-        // An inverted mask moved apart from its look: the kept photo draws it where the preview did, away from the strip the move left at the edges.
-        // The offset turns into whole pixels (6, -4), so drawing the kept mask does not soften its edge a second time.
-        const apart = { inverted: true, offset: { x: 6 * Math.cos(crop.angle) - 4 * Math.sin(crop.angle), y: -6 * Math.sin(crop.angle) - 4 * Math.cos(crop.angle) } };
-        const apartBefore = renderer.captureEffectiveMaskSample(tools.documentForCropRotation({ ...model, layers: [{ ...look, maskProperties: apart }] }, crop.angle).layers[0]!, 4096);
+        const inverted = { ...model, layers: [{ ...look, maskProperties: { inverted: true } }] };
+        const invertedBefore = renderer.captureEffectiveMaskSample(tools.documentForCropRotation(inverted, crop.angle).layers[0]!, 4096)!;
         const cpu = resources.transformDocumentGeometryResourceBundle(work, renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes), maxBytes).entries[0]!.mask!;
         (await renderer.prepareBoundedDocumentGeometry()).transformSync(work);
         const gpu = renderer.captureAgentDocumentGeometryResources(work.afterPlan, maxBytes).entries[0]!.mask!;
-        const apartPlan = geometry.planDocumentGeometry({ ...model, layers: [{ ...look, maskProperties: apart }] }, crop);
-        if (apartPlan.kind !== 'planned') throw new Error('Turned crop was refused');
-        const apartKept = renderer.captureEffectiveMaskSample(apartPlan.after.layers[0]!, 4096)!;
-        let paths = 0, shown = 0, empty = 0, moved = 0;
+        const invertedPlan = geometry.planDocumentGeometry(inverted, crop);
+        if (invertedPlan.kind !== 'planned') throw new Error('Turned crop was refused');
+        const invertedKept = renderer.captureEffectiveMaskSample(invertedPlan.after.layers[0]!, 4096)!;
+        let paths = 0, shown = 0, empty = 0;
         for (let y = 0; y < cpu.height; y++) for (let x = 0; x < cpu.width; x++) {
           const at = (y * cpu.width + x) * 4;
           paths = Math.max(paths, Math.abs(cpu.data[at]! - gpu.data[at]!));
           if (cpu.data[at] === 0) empty += 1;
-          if (!square && apartBefore && Math.min(x, y, cpu.width - 1 - x, cpu.height - 1 - y) > 10) moved = Math.max(moved, Math.abs(apartKept.data[((cpu.height - 1 - y) * cpu.width + x) * 4]! - apartBefore.data[((crop.y + cpu.height - 1 - y) * width + crop.x + x) * 4]!));
-          if (!square) shown = Math.max(shown, Math.abs(cpu.data[at]! - preview.data[((crop.y + cpu.height - 1 - y) * width + crop.x + x) * 4]!));
+          if (square) continue;
+          const onPreview = ((crop.y + cpu.height - 1 - y) * width + crop.x + x) * 4;
+          shown = Math.max(shown, Math.abs(cpu.data[at]! - preview.data[onPreview]!), Math.abs(invertedKept.data[((cpu.height - 1 - y) * cpu.width + x) * 4]! - invertedBefore.data[onPreview]!));
         }
         renderer.dispose();
-        return { paths, shown, empty, moved };
+        return { paths, shown, empty };
       }, outputSquarePixels);
       expect(worst.paths).toBeLessThanOrEqual(1);
       expect(worst.shown).toBeLessThanOrEqual(2);
-      expect(worst.moved).toBeLessThanOrEqual(3);
       expect(worst.empty).toBeGreaterThan(0);
     });
   }, 60_000);
