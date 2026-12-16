@@ -558,7 +558,10 @@ function makeExposureDoc(
         }
       : layer,
   );
-  return createDocument({ id, name: id, width, height, layers: adjustedLayers, revision });
+  return {
+    ...createDocument({ id, name: id, width, height, layers: adjustedLayers }),
+    revision,
+  };
 }
 
 function readDraftAccumulatorPixels(compositor: Compositor): Float32Array {
