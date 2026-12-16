@@ -256,10 +256,15 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
   const { compiledDocument, sourceDocument, renderer, denoisePermille, signal, runDenoise } = input;
   const baseLayer = sourceDocument.layers[0];
   if (!baseLayer || baseLayer.type !== 'raster') return null;
+  // The photo layer's own pixels, as Keep reads them. After a kept crop or rotation that layer is larger than the
+  // canvas or turned, and it stays where it is in the draft.
+  const { w: width, h: height } = baseLayer.sourceSize;
   const plainBase: Document = {
     ...sourceDocument,
+    width,
+    height,
     selection: null,
-    layers: [{ ...baseLayer, effects: [] }],
+    layers: [{ ...baseLayer, effects: [], offset: { x: 0, y: 0 }, size: { w: width, h: height }, rotation: 0, quad: undefined }],
   };
   renderer.invalidate();
   const sample = renderer.captureCompositeSample(plainBase, CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1);

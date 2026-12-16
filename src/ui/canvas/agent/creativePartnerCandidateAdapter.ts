@@ -22,6 +22,7 @@ import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/ma
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
+import { createCreativePartnerKeptLookCompilerV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
 import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
@@ -177,6 +178,8 @@ export interface CreativePartnerCandidateAdapterV1 {
   getSubjectBackgroundCapability(): SubjectBackgroundCapabilityV1 | undefined;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
+  /** Looks a Keep left inside the photo along with a change to its pixels or frame. */
+  readKeptLooks?(): readonly CreativePartnerKeptLookV1[];
   releaseProtection(binding: NonNullable<CreativeAssignmentGraphV1['protection']>): boolean;
   preparePublicationReview(attempt: CreativeAssignmentAttemptV1, branchId: string): CreativeAssignmentPublicationReviewV1 | CreativeAssignmentRefusedV1;
   /** Only the exact locally returned review identity is accepted; every attempt consumes it. */
@@ -270,7 +273,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // MAGIC1 T. The person's selection is context, not photo: shape is judged without it, and it rides
   // along by reference through compile, proof and Keep (see `creativePartnerSelectionContext.ts`).
   const shape = creativePartnerDocumentWithoutSelectionV1(initial.document);
-  const compiler = createCreativePartnerSelectionNeutralCompilerV1(ports.compiler);
+  /** Looks a Keep left inside the photo it published (`partner/creativePartnerKeptLooks.ts`). */
+  let keptLooks: readonly CreativePartnerKeptLookV1[] = [];
+  const compiler = createCreativePartnerKeptLookCompilerV1(createCreativePartnerSelectionNeutralCompilerV1(ports.compiler), () => keptLooks);
   const simpleSource = creativeInitialSourceShapeIsEligibleV1(shape);
   const topology = simpleSource ? null : classifyCreativePartnerExistingGraphV1(shape);
   if (!simpleSource && (!topology || topology.code !== 'topology-supported'
@@ -803,6 +808,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     review: CreativeAssignmentPublicationReviewV1,
     keptDigest: string | null,
     environment: CreativePartnerNativeEnvironmentV1,
+    commitIds: CreativeAssignmentNativeIdsV1,
   ): Command | null {
     const historyCommand = commandPublishedForDocument(published);
     if (!keptDigest || !historyCommand || history.undoStack.at(-1) !== historyCommand) return null;
@@ -830,6 +836,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     subjectBackgroundRegions = [];
     subjectBackgroundCapability = undefined;
     epoch += 1;
+    keptLooks = keptLooksAfterV1({ prior: keptLooks, graph: c.split.mappedGraph, ids: commitIds,
+      masks: [...c.masks, ...c.keepMasks ?? []], source: sourceDocument, published });
     original = published;
     sourceDocument = structuredClone(creativePartnerDocumentWithoutSelectionV1(published));
     sourceModel = creativePartnerDocumentModelV1(published);
@@ -877,7 +885,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       // Every Keep that published, a crop included: until told so, its History step refuses to be undone.
       if (pendingResources) for (const value of pendingResources.values()) value.onPublished();
       if (c.split.changesDocumentPixelsOrGeometry) {
-        if (!rebaseGeometryKeep(c, publication.published, publication.historyAfter, p.review, c.proof?.nativeDigest ?? null, p.anchor)) block();
+        if (!rebaseGeometryKeep(c, publication.published, publication.historyAfter, p.review, c.proof?.nativeDigest ?? null, p.anchor, p.commitIds)) block();
         return;
       }
       committedIds = p.commitIds;
@@ -1438,6 +1446,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return Object.freeze({ code: 'frozen', protection: binding });
       } catch { return refused('proof-unavailable'); }
     },
+    readKeptLooks: () => keptLooks,
     releaseProtection(binding) {
       if (!frozenProtection || !same(frozenProtection.binding, binding)) return false;
       frozenProtection = null; return true;

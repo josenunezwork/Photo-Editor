@@ -44,7 +44,7 @@ import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CreativePartnerKeepOutcomeV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createCreativePartnerAdjustmentMaskResourceOwnerV1, createCreativePartnerFrozenReferenceResourceOwnerV1, type CreativePartnerNativeResourceHandleV1,
   createCreativePartnerNativeResourceRegistryV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
-import type { CreativeAssignmentCompiledV1, CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentNativeIdsV1, CreativeAssignmentCompiledV1, CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { regionMaskIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionAdmission';
 import { reviewedSelectionAlpha8DigestAsyncV1, reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
@@ -763,7 +763,7 @@ export interface CreativePartnerAdapterKeepV1 {
   readonly initialDocumentEpoch: number;
   readonly initialContextGeneration: number;
   readonly rebaseGeometryKeep: (c: CreativePartnerAdapterCandidateV1, published: Document, history: CreativePartnerNativeEnvironmentV1['history'], review: CreativeAssignmentPublicationReviewV1,
-    keptDigest: string | null, environment: CreativePartnerNativeEnvironmentV1) => Command | null;
+    keptDigest: string | null, environment: CreativePartnerNativeEnvironmentV1, commitIds: CreativeAssignmentNativeIdsV1) => Command | null;
   readonly sourceDocument: Document;
   readonly source: CreativeAssignmentSourceV1;
   readonly recovery: boolean;
@@ -967,7 +967,7 @@ export async function keepCreativePartnerCandidateV1(a: CreativePartnerAdapterKe
             || liveEnv.bridge !== initialBridge || liveEnv.renderer !== renderer
             || liveEnv.documentEpoch !== initialDocumentEpoch || liveEnv.contextGeneration !== initialContextGeneration) return { code: 'uncertain' as const };
 
-          if (!rebaseGeometryKeep(c, published, postState.history, review, keptDigest, liveEnv)) return { code: 'uncertain' as const };
+          if (!rebaseGeometryKeep(c, published, postState.history, review, keptDigest, liveEnv, claimed.commitIds)) return { code: 'uncertain' as const };
           return { code: 'committed' as const, historyCommand };
         }, { signal: claimed.signal });
 

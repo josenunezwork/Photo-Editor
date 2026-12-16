@@ -13,6 +13,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
 import { replayAskPhotoRequests } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import {
   createCreativePartnerCanvasSessionV1,
   type CreativePartnerCanvasDependenciesV1,
@@ -1398,6 +1399,113 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       expect(h.maskStore.size).toBe(0);
       expect([...h.layerStore.keys()]).toEqual(['base']);
     });
+
+  it.each(['crop to square', 'rotate it 3 degrees'])('drafts noise reduction on the photo layer itself, where a kept "%s" left it', async framing => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    await ask.say(framing);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!;
+    expect(kept.layers[0]!.size.w).toBeGreaterThan(kept.width);
+    await ask.say('reduce noise');
+    const [drawn] = ask.h.shownPreview()!.layers, [photo] = kept.layers;
+    expect(drawn).toMatchObject({ offset: photo!.offset, size: photo!.size, rotation: photo!.rotation });
+    expect(drawn!.sourceSize.w / drawn!.sourceSize.h).toBeCloseTo(photo!.sourceSize.w / photo!.sourceSize.h, 2);
+  });
+
+  it.each([
+    { first: ['sharpen it'] }, { first: ['sharpen it', 'crop to 4:5'] }, { first: ['crop to 4:5', 'sharpen it'] }, { first: ['sharpen it', 'reduce noise'] },
+    { first: ['reduce noise', 'sharpen it'] }, { first: ['sharpen it across the whole photo', 'add a soft floor shadow'] },
+  ])('asks again for a look kept by $first and has one look, stronger', async ({ first }) => {
+    const { pixels, alpha } = productPhoto(400, 300);
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects).filter(effect => effect.type === 'sharpen');
+    for (const text of first) await ask.say(text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const [once] = looks();
+    await ask.say('sharpen it');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const twice = looks();
+    expect(twice).toHaveLength(1);
+    expect(twice[0]!.params.scale).toBeGreaterThan(once!.params.scale as number);
+    expect(twice[0]!.params.stdDev).toBe(once!.params.stdDev);
+    useEditorStore.getState().undo();
+    expect(looks()).toEqual([once]);
+    useEditorStore.getState().redo();
+    expect(looks()).toEqual(twice);
+  });
+
+  it.each([
+    { kept: ['make it warmer', 'crop to square'], opposite: 'make it cooler' }, { kept: ['make it warmer', 'reduce noise'], opposite: 'make it cooler' },
+    { kept: ['make it cooler', 'crop to square'], opposite: 'make it warmer' },
+  ])('lets $opposite be kept after $kept, though it takes the kept look to nothing', async ({ kept, opposite }) => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    for (const text of kept) await ask.say(text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    await ask.say(opposite);
+    expect(ask.view().actions.keep.enabled).toBe(true);
+    expect(ask.view().currentDraft!.graph.operations.every(askOperationChangesNothing)).toBe(false);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+  });
+
+  it('covers the whole photo with the opposite of a look kept across the whole photo', async () => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    await ask.say('make it warmer and crop to square');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    for (const text of ['make it cooler', 'sharpen it']) await ask.say(text);
+    expect(ask.view().currentDraft!.graph.operations.find(operation => operation.kind === 'temperature')!.scope).toEqual({ kind: 'whole-photo' });
+    expect(ask.view().actions.keep.enabled).toBe(true);
+  });
+
+  it.each(['undo that', 'Strength 0'])('goes back to the kept look, not below it, with "%s" after asking for it again', async back => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    for (const text of ['sharpen it', 'crop to square']) await ask.say(text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!.layers.flatMap(layer => layer.effects)[0]!.params;
+    await ask.say('sharpen it');
+    if (back === 'undo that') {
+      ask.h.session.client.dispatch({ type: 'submit', text: back, context: ask.view().inputContext });
+    } else ask.h.session.client.dispatch({ type: 'set-strength', percent: 0, context: ask.view().inputContext! });
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', reply: { text: 'Back to what you kept.' } }));
+    expect(ask.h.shownPreview()!.layers.flatMap(layer => layer.effects).map(effect => effect.params)).toEqual([kept]);
+    expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'invalid-input' });
+  });
+
+  it('changes only the look that is asked for again, and leaves the one kept beside it alone', async () => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(effect => ({ layer: layer.id, type: effect.type, effect })));
+    for (const text of ['sharpen it', 'make it warmer', 'reduce noise']) await ask.say(text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const warmer = looks().find(look => look.type === 'color-temperature')!;
+    await ask.say('sharpen it');
+    expect(ask.view().currentDraft!.graph.operations.map(item => item.kind)).toEqual(['sharpen']);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(looks().map(look => look.type).sort()).toEqual(['color-temperature', 'sharpen']);
+    expect(looks().find(look => look.type === 'color-temperature')).toEqual(warmer);
+    expect(ask.h.maskStore.has(warmer.layer)).toBe(true);
+  });
+
+  it.each([[[]], [['crop to square']]])('changes a look kept through a marked area with %j when it is asked for on the same area again', async (framing: string[]) => {
+    const mask = new Float32Array(400 * 300);
+    for (let y = 100; y < 200; y++) mask.fill(1, y * 400 + 100, y * 400 + 250);
+    const h = createRealSessionHarness({ width: 400, height: 300, pixels: productPhoto(400, 300).pixels });
+    useEditorStore.setState({ document: { ...useEditorStore.getState().document!, selection: createSelectionFromMask(400, 300, mask, 0) } });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    const view = () => h.session.client.getView();
+    const say = async (text: string) => {
+      expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext }).code).toBe('accepted');
+      await vi.waitFor(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
+    };
+    const exposures = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects).filter(effect => effect.type === 'exposure');
+    await say('make it brighter');
+    for (const text of framing) await say(text);
+    expect(await h.session.keep(view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const [once] = exposures();
+    await say('make it brighter');
+    expect(await h.session.keep(view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(exposures()).toHaveLength(1);
+    expect(exposures()[0]!.params.exposure).toBeGreaterThan(once!.params.exposure as number);
+  });
 
   it('accepts the next request after a crop rebuilt the mask of a look kept earlier', async () => {
     const ask = await conversing(productPhoto(400, 300).pixels);
