@@ -42,7 +42,7 @@ import { CODEX_CLI_DEFAULT_MODEL } from './codexCliProtocol';
 import { readAgyAcpAnswer } from './agyAcpAnswer';
 import { boundedGeminiJson } from './geminiProviderRouting';
 import {
-  latestOpenAIModelAlias,
+  resolveOpenAISol,
   OPENAI_MODEL_TOKEN_LIMITS,
   parseProviderUsage,
   readOpenAIModelIds,
@@ -184,7 +184,7 @@ export function createOpenAICapabilityAuthor(options: {
         if (!options.key) {
           throw new CapabilityAuthoringBeforePaidDispatch('Capability author provider unavailable.');
         }
-        const model = resolved ?? latestOpenAIModelAlias(await readOpenAIModelIds(fetcher, options.key, signal), 'sol');
+        const model = resolved ?? resolveOpenAISol(await readOpenAIModelIds(fetcher, options.key, signal))?.model;
         if (!model) {
           throw new CapabilityAuthoringBeforePaidDispatch('The latest Sol model has no reviewed authoring price.');
         }
