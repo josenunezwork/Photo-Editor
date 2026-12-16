@@ -4,8 +4,17 @@ import type { FullscreenQuad } from './gl/quad';
 import { SeparableResampler } from './gl/separableResample';
 import type { Texture } from './gl/texture';
 
-/** Copies past this are made again for each composite instead of kept; the picture is the same. */
-const RETAINED_COPY_BYTES = 256 * 1024 * 1024;
+const MIB = 1024 * 1024;
+
+/**
+ * How much the kept copies may hold. Copies past this are made again for each composite; the picture is the same.
+ * They may take as much as the open photos do, so a document of large photos keeps all of them, but no more than
+ * an eighth of the machine's memory, or 1 GB. A browser that does not tell its memory counts as a 4 GB machine.
+ */
+export function placedCopyLimit(photoBytes: number, memoryGb: number | undefined): number {
+  const ceiling = Math.min(1024, (memoryGb ?? 4) * 128) * MIB;
+  return Math.min(ceiling, Math.max(256 * MIB, photoBytes));
+}
 
 interface PlacedCopy {
   readonly key: string;
@@ -17,14 +26,14 @@ interface PlacedCopy {
 
 /**
  * Averaged copies of layers that are drawn smaller than their pixels, one per layer, with the mask already counted
- * in the alpha. Every composite draws from them, so the screen and the export match.
+ * in the alpha and the colour multiplied by it. Every composite draws from them, so the screen and the export match.
  */
 export class PlacedLayerCopies {
   private readonly copies = new Map<string, PlacedCopy>();
   private resampler: SeparableResampler | null = null;
   private composite = 0;
 
-  constructor(private readonly gl: WebGL2RenderingContext, private readonly quad: FullscreenQuad, private readonly formats: GLTextureFormats) {}
+  constructor(private readonly gl: WebGL2RenderingContext, private readonly quad: FullscreenQuad, private readonly formats: GLTextureFormats, private readonly photoBytes: () => number) {}
 
   /** A copy this composite has not used yet may make room for one it needs. */
   startComposite(): void { this.composite += 1; }
@@ -47,7 +56,7 @@ export class PlacedLayerCopies {
         ...size, internalFormat: this.formats.internalFormat, format: this.formats.format, type: this.formats.type,
         filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
       });
-      this.resampler.draw({ source, mask, coverage: true, window: { x: 0, y: 0, width: source.width, height: source.height }, target: framebuffer.texture });
+      this.resampler.draw({ source, mask, coverage: true, premultiplied: true, window: { x: 0, y: 0, width: source.width, height: source.height }, target: framebuffer.texture });
     } catch (error) {
       framebuffer?.destroy();
       throw error;
@@ -59,15 +68,16 @@ export class PlacedLayerCopies {
   }
 
   private makeRoom(bytes: number): boolean {
-    if (bytes > RETAINED_COPY_BYTES) return false;
+    const limit = placedCopyLimit(this.photoBytes(), (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
+    if (bytes > limit) return false;
     let retained = this.retainedBytes();
     const spare = [...this.copies].filter(([, copy]) => copy.composite < this.composite).sort(([, a], [, b]) => a.composite - b.composite);
     for (const [layerId, copy] of spare) {
-      if (retained + bytes <= RETAINED_COPY_BYTES) break;
+      if (retained + bytes <= limit) break;
       retained -= this.bytesOf(copy.framebuffer);
       this.invalidateLayer(layerId);
     }
-    return retained + bytes <= RETAINED_COPY_BYTES;
+    return retained + bytes <= limit;
   }
 
   private bytesOf(framebuffer: Framebuffer): number {

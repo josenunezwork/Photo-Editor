@@ -34,6 +34,7 @@ uniform int u_coverage;
 uniform int u_has_mask;
 uniform int u_stride;
 uniform int u_limit;
+uniform int u_premultiplied;
 out vec4 outColor;
 vec4 weightsAt(int index) { return texelFetch(u_weights, ivec2(index % ${WEIGHT_TEXTURE_WIDTH}, index / ${WEIGHT_TEXTURE_WIDTH}), 0); }
 void main() {
@@ -70,7 +71,7 @@ void main() {
     // Colour over its coverage stays between the colours it came from, so a soft edge cannot pick up a new one.
     if (u_coverage == 1 && sum.a > 0.0) sum.rgb = clamp(sum.rgb, lowColour * sum.a, highColour * sum.a);
   }
-  if (u_first == 0 && u_coverage == 1) {
+  if (u_first == 0 && u_coverage == 1 && u_premultiplied == 0) {
     if (sum.a > 0.0) sum.rgb /= sum.a;
     else {
       // Fully clear pixels keep the colour beneath them for tools that bring it back.
@@ -87,6 +88,8 @@ export interface SeparableResampleInput {
   readonly mask?: Texture | null;
   /** True for a photo layer, whose alpha says how much each colour counts. False for a mask. */
   readonly coverage: boolean;
+  /** Leaves colour multiplied by its coverage, for a result that is smoothed again when it is drawn. */
+  readonly premultiplied?: boolean;
   /** The part of `source` to read, counted from the bottom as the texture is. */
   readonly window: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
   readonly target: Texture;
@@ -145,7 +148,7 @@ export class SeparableResampler {
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Resample target is incomplete.');
   }
 
-  draw({ source, mask = null, coverage, window, target, rows = { start: 0, end: target.height } }: SeparableResampleInput): void {
+  draw({ source, mask = null, premultiplied = false, coverage, window, target, rows = { start: 0, end: target.height } }: SeparableResampleInput): void {
     const gl = this.gl;
     const vertical = this.weights(window.height, target.height);
     const horizontal = this.weights(window.width, target.width);
@@ -197,6 +200,7 @@ export class SeparableResampler {
       program.setUniform('u_mask', sampler(1));
       program.setUniform('u_source', sampler(2));
       program.setUniform('u_weights', sampler(3));
+      program.setUniform('u_premultiplied', int(premultiplied ? 1 : 0));
       program.setUniform('u_coverage', int(coverage ? 1 : 0));
       for (let row = rows.start; row < rows.end; row += stripRows) {
         const count = Math.min(stripRows, rows.end - row);

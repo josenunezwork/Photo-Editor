@@ -275,6 +275,8 @@ export class Compositor {
   /** What the pixels `drawLayer` last drew depend on beyond the layer's own texture. */
   private placedSourceKey = '';
   private earlierPlacedSampling = false;
+  /** The layer whose box is being dragged to a new size, for the frame being drawn only. */
+  private resizingLayerId: string | null = null;
   /** Moves on a full invalidation only, so painting one layer does not remake the copies of the others. */
   private placedGeneration = 0;
   private readonly applyMaskProgram: Program;
@@ -478,7 +480,7 @@ export class Compositor {
         base, target, layerTexture, layer, document, layerIsDocument, clipBase,
       ) => this.drawTextureLayer(base, target, layerTexture, layer, document, layerIsDocument, clipBase),
       (source, destination) => this.copyTexture(source, destination));
-      this.placedCopies = new PlacedLayerCopies(this.gl, this.quad, this.formats);
+      this.placedCopies = new PlacedLayerCopies(this.gl, this.quad, this.formats, () => this.resources.allocationStats().estimatedTextureBytes);
     } finally {
       endDeferredLinks();
     }
@@ -1043,7 +1045,19 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
-  render(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
+  /**
+   * `resizingLayerId` names a layer whose size changes every frame. Averaging it again for each one is too slow, so
+   * this frame draws it straight from its pixels, and nothing but another such frame may reuse the composite.
+   */
+  render(document: Document, viewport: Viewport, canvasSize: CanvasSize, resizingLayerId: string | null = null): void {
+    if (resizingLayerId !== null) {
+      this.resizingLayerId = resizingLayerId;
+      try { this.render(document, viewport, canvasSize); } finally {
+        this.resizingLayerId = null;
+        this.cachedRevision = -1;
+      }
+      return;
+    }
     const start = performance.now();
     this.deactivateOrReleaseAskDraft(document);
     this.releaseComparisonSnapshot();
@@ -2035,7 +2049,7 @@ export class Compositor {
     const lutDigestKey = document.lutAssets
       ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
       : '';
-    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
+    const rootScopeKey = `doc:${document.id}:${document.width}x${document.height}:${variant}:${exactSpatialOps ? 'exact' : 'fast'}:resizing:${this.resizingLayerId ?? ''}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}:luts:${lutDigestKey}`;
     const visibleEntries = buildLayerSequence(roots).filter((entry) => {
       const layer = entry.kind === 'layer' ? entry.layer : entry.base;
       return layer.visible && layer.opacity > 0;
@@ -6515,7 +6529,7 @@ export class Compositor {
         return this.layerStyles.render(base, target, layer, effectedTexture, document, clipBase, {
           sourceRevision,
           maskTexture: rawMask,
-          effectsKey,
+          effectsKey: this.resizingLayerId === layer.id ? `${effectsKey}|resizing` : effectsKey,
           exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
         });
       }
@@ -6543,7 +6557,7 @@ export class Compositor {
     clipBase: Texture | null,
   ): boolean {
     const mask = layer.hasMask && layer.maskEnabled ? this.effectiveMask(layer) : null;
-    const size = layerIsDocument || this.earlierPlacedSampling || !this.placedCopies ? null : placedCopySize(layer, layerTexture.width, layerTexture.height);
+    const size = layerIsDocument || this.earlierPlacedSampling || this.resizingLayerId === layer.id || !this.placedCopies ? null : placedCopySize(layer, layerTexture.width, layerTexture.height);
     if (!size) return this.drawLayerPixels(base, target, layerTexture, mask, layer, document, layerIsDocument, clipBase);
     const maskKey = mask ? `${mask.storageMutationGeneration}|${this.resources.getMaskGeneration(layer.id)}|${this.processedMasks.get(layer.id)?.key ?? ''}` : '';
     // Replays scissor in document space, but the copy is made and reused in the layer's own.
@@ -6551,7 +6565,7 @@ export class Compositor {
       layer.id, `${layerTexture.storageMutationGeneration}|${this.placedSourceKey}|${maskKey}`, layerTexture, mask, size,
     ));
     try {
-      return this.drawLayerPixels(base, target, copy.texture, null, layer, document, false, clipBase);
+      return this.drawLayerPixels(base, target, copy.texture, null, layer, document, false, clipBase, true);
     } finally {
       copy.release();
     }
@@ -6566,6 +6580,7 @@ export class Compositor {
     document: Document,
     layerIsDocument: boolean,
     clipBase: Texture | null,
+    premultiplied = false,
   ): boolean {
     const mode = getBlendModeDefinition(layer.blendMode === 'pass-through' ? 'normal' : layer.blendMode);
     target.bind();
@@ -6600,6 +6615,7 @@ export class Compositor {
       this.compositeProgram.setUniform('uInverseHomography', homographyToColumnMajor(inverseHomography, this.homographyScratch));
     }
 
+    this.compositeProgram.setUniform('uPremultiplied', { kind: 'int', value: premultiplied ? 1 : 0 });
     this.compositeProgram.setUniform('uOpacity', layer.opacity);
     this.compositeProgram.setUniform('uLayerIsDocument', { kind: 'int', value: layerIsDocument ? 1 : 0 });
     this.compositeProgram.setUniform('uFIndex', { kind: 'int', value: mode.fIndex });

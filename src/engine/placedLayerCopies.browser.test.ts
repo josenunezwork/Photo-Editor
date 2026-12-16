@@ -136,6 +136,8 @@ describe('layers drawn smaller than their pixels', () => {
 
   it('stays inside its memory limit with many large placed layers, at no cost to the picture', async () => {
     const result = await run<{ bytes: number[]; off: number }>(`
+      // A 2 GB machine, where the limit is 256 MB however large the photos are.
+      Object.defineProperty(navigator, 'deviceMemory', { value: 2 });
       const list = Array.from({ length: 8 }, (_, i) => ({ ...layers.createRasterLayer({ id: 'l' + i, name: 'L', width: 3000, height: 1700 }), size: { w: 2990, h: 1690 }, opacity: 0.5 }));
       for (const [i, layer] of list.entries()) renderer.uploadPixelsToLayer(layer.id, 3000, 1700, new Uint8Array(3000 * 1700 * 4).fill(20 + i * 25));
       const model = docs.createDocument({ id: 'd', name: 'D', width: 300, height: 200, layers: list });
@@ -203,5 +205,95 @@ describe('layers drawn smaller than their pixels', () => {
     expect(result.out).toBeLessThan(1);
     expect(result.one).toBe(0);
     expect(result.two).toBe(0);
+  }, 60_000);
+
+  it.each([
+    ['turned', { quad: { corners: [{ x: 40, y: 6 }, { x: 118, y: 46 }, { x: 88, y: 104 }, { x: 10, y: 64 }] } }],
+    ['in perspective', { quad: { corners: [{ x: 12, y: 10 }, { x: 120, y: 30 }, { x: 112, y: 96 }, { x: 20, y: 120 }] } }],
+    ['at a fractional place and size', { size: { w: 83.4, h: 69.7 }, offset: { x: 20.37, y: 11.61 } }],
+  ])('keeps hidden colour off the edge of a cut-out %s', async (_, place) => {
+    const result = await run<{ alpha: number; mask: number; edges: number }>(`
+      const place = ${JSON.stringify(place)};
+      const inside = i => Math.hypot(i % 240 - 120, Math.floor(i / 240) - 100) < 70 && (i % 240) % 24 > 5;
+      const data = new Uint8Array(240 * 200 * 4), masked = new Uint8Array(240 * 200 * 4);
+      for (let i = 0; i < 240 * 200; i += 1) {
+        const colour = inside(i) ? [220, 20, 20] : [20, 220, 20];
+        data.set([...colour, inside(i) ? 255 : 0], i * 4); masked.set([...colour, 255], i * 4);
+      }
+      renderer.uploadPixelsToLayer('a', 240, 200, data);
+      renderer.uploadPixelsToLayer('b', 240, 200, masked);
+      renderer.resources.uploadMaskDataTopDown('b', 240, 200, Float32Array.from({ length: 240 * 200 }, (_, i) => inside(i) ? 1 : 0));
+      let edges = 0;
+      const fringe = id => {
+        const layer = { ...layers.createRasterLayer({ id, name: 'A', width: 240, height: 200, hasMask: id === 'b' }), ...place };
+        const all = read(docs.createDocument({ id: 'd' + id, name: 'D', width: 160, height: 140, layers: [layer] }));
+        let most = 0;
+        for (let i = 0; i < all.length; i += 4) {
+          if (all[i + 3] < 24) continue;
+          if (all[i + 3] < 232) edges += 1;
+          most = Math.max(most, worst(all.slice(i, i + 3), [220, 20, 20]));
+        }
+        return most;
+      };
+      return { alpha: fringe('a'), mask: fringe('b'), edges };`);
+    expect(result.edges).toBeGreaterThan(400);
+    expect(result.alpha).toBeLessThanOrEqual(2);
+    expect(result.mask).toBeLessThanOrEqual(2);
+  }, 60_000);
+
+  it('draws a layer being resized the plain way on screen only, in the same place', async () => {
+    const result = await run<{ plain: number; readDuring: number; after: number; styled: number; shift: number; kept: boolean }>(`
+      const gl = renderer.gl, view = { zoom: 1, panX: 0, panY: 0 }, size = { width: 160, height: 140, dpr: 1 };
+      const screen = () => { const shown = new Uint8Array(160 * 140 * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 160, 140, gl.RGBA, gl.UNSIGNED_BYTE, shown); return Array.from(shown); };
+      const show = (model, resizing) => { renderer.render(model, view, size, resizing); return screen(); };
+      renderer.uploadPixelsToLayer('a', 240, 200, photo(240, 200));
+      renderer.uploadPixelsToLayer('b', 240, 200, photo(240, 200, x => x < 120 ? 255 : 0));
+      const placed = { ...layers.createRasterLayer({ id: 'a', name: 'A', width: 240, height: 200 }), size: { w: 70, h: 60 }, offset: { x: 20, y: 10 } };
+      const above = { ...layers.createRasterLayer({ id: 'b', name: 'B', width: 240, height: 200 }), size: { w: 50, h: 40 }, offset: { x: 60, y: 50 } };
+      const make = list => docs.createDocument({ id: 'd', name: 'D', width: 160, height: 140, layers: list });
+      const model = make([placed, above]);
+      const good = show(model), goodRead = read(model);
+      let revision = 10;
+      const next = of => ({ ...of, revision: revision += 1 });
+      const first = next(model), plain = show(first, 'a');
+      const readDuring = worst(read(first), goodRead);
+      const second = next(model); show(second, 'a');
+      const after = worst(show(second), good);
+      // The same for a layer whose outline is kept between frames; the stripes give the outline detail to lose.
+      renderer.uploadPixelsToLayer('a', 240, 200, photo(240, 200, x => x % 8 < 3 ? 255 : 0));
+      const styled = make([{ ...placed, styles: [layers.createLayerStyle('stroke')] }]);
+      const styledGood = read(styled);
+      renderer.layerStyles.invalidateAll();
+      const styledNext = next(styled); show(styledNext, 'a');
+      const styledOff = worst(read(styledNext), styledGood);
+      // A soft dot: its centre must not move when the drag ends.
+      const dot = new Uint8Array(240 * 200 * 4);
+      for (let i = 0; i < 240 * 200; i += 1) { const v = Math.round(255 * Math.exp(-((i % 240 - 130) ** 2 + (Math.floor(i / 240) - 90) ** 2) / 800)); dot.set([v, v, v, 255], i * 4); }
+      renderer.uploadPixelsToLayer('a', 240, 200, dot);
+      const alone = make([placed]);
+      const centre = pixels => { let sum = 0, x = 0, y = 0; for (let i = 0; i < pixels.length; i += 4) { const px = (i / 4) % 160, py = Math.floor(i / 640); if (px < 20 || px >= 90 || py < 70 || py >= 130) continue; sum += pixels[i]; x += pixels[i] * px; y += pixels[i] * py; } return [x / sum, y / sum]; };
+      const before = centre(show(next(alone), 'a')), settled = centre(show(next(alone)));
+      return { plain: worst(plain, good), readDuring, after, styled: styledOff, shift: Math.hypot(before[0] - settled[0], before[1] - settled[1]), kept: renderer.creativeNativeAllocationStats().placedCopyBytes > 0 };`);
+    expect(result.plain).toBeGreaterThan(20);
+    expect(result).toMatchObject({ readDuring: 0, after: 0, styled: 0, kept: true });
+    expect(result.shift).toBeLessThan(0.05);
+  }, 60_000);
+
+  it('drops the copies of a document that closes', async () => {
+    const result = await run<number[]>(`
+      const open = id => {
+        renderer.uploadPixelsToLayer(id, 240, 200, photo(240, 200));
+        const layer = { ...layers.createRasterLayer({ id, name: 'A', width: 240, height: 200 }), size: { w: 60, h: 50 } };
+        const model = docs.createDocument({ id: 'd' + id, name: 'D', width: 160, height: 140, layers: [layer] });
+        read(model);
+        return model;
+      };
+      const kept = () => renderer.creativeNativeAllocationStats().placedCopyBytes, sizes = [];
+      const first = open('a'); sizes.push(kept());
+      renderer.releaseDocumentPagingResources(first.id, ['a'], true); sizes.push(kept());
+      open('b'); sizes.push(kept());
+      renderer.clear({ width: 160, height: 140, dpr: 1 }); sizes.push(kept());
+      return sizes;`);
+    expect(result).toEqual([24_000, 0, 24_000, 0]);
   }, 60_000);
 });

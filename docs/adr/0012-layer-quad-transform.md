@@ -223,12 +223,19 @@ mask's channels are filtered as they are. Turned crops and the nearest-pixel opt
 
 When a photo layer covers fewer document pixels than it has (by `size`, or by a quad's longest edges), the compositor
 draws from an averaged copy of that size, made with the same filter. The mask is counted in the copy's alpha. A copy
-whose edges fall on whole document pixels is drawn pixel for pixel; a turned or warped one is interpolated. Styles,
+whose edges fall on whole document pixels is drawn pixel for pixel; a turned or warped one is interpolated. Its colour
+is kept multiplied by its alpha and divided after that, so a cut-out edge stays clean however the layer sits. Styles,
 clipping and the export all draw from the copy, so they agree with the screen. Layers at their own size or larger are
 drawn exactly as before, and nothing is written to the document.
 
-One copy per layer is kept, up to 256 MB in all. Past that limit a copy is made again for each composite, which is
-slower and looks the same. A painted region grows by the filter's reach before it is replayed. Masks of groups and
+One copy per layer is kept. Together they may hold as many bytes as the open photos do, at least 256 MB, and never more
+than an eighth of the machine's memory or 1 GB; a browser that does not tell its memory counts as a 4 GB machine. Past
+the limit a copy is made again for each composite, which is slower and looks the same. Closing a document drops them.
+
+While a handle is dragged to resize or distort a layer, its copy would need a new size every frame, so the canvas draws
+that one layer straight from its pixels and averages it again on release. Exports and readings made during the drag are
+averaged. Turning and moving keep the copy they have.
+ A painted region grows by the filter's reach before it is replayed. Masks of groups and
 adjustment layers are document-sized and need no copy.
 
 Documents saved earlier look smoother where a layer is placed small, on screen and when exported. Saved Looks and method

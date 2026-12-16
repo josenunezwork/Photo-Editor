@@ -147,6 +147,7 @@ uniform int uUseHomography;
 uniform float uOpacity;
 uniform int uHasMask;
 uniform int uHasClipBase;
+uniform int uPremultiplied;
 uniform int uLayerIsDocument;
 uniform int uFIndex;
 uniform int uBlendSpace;
@@ -203,6 +204,7 @@ void main() {
   }
 
   vec4 layer = texture(uLayer, layerUv);
+  if (uPremultiplied == 1 && layer.a > 0.0) layer.rgb /= layer.a;
   float mask = (uHasMask == 1) ? texture(uMask, layerUv).r : 1.0;
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
   // Blend If changes COVERAGE, never colour, so it folds into the same term as opacity/mask/clip
