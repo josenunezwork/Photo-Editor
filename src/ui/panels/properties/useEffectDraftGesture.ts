@@ -57,6 +57,9 @@ export function useEffectDraftGesture(layerId: string, nodeId: string) {
         if (entries.length === 0) return false;
         // A value that is already current writes nothing, so a gesture that never changes a parameter never
         // replaces the node and has nothing to commit.
+        // Ownership first, as for a single parameter: a cancelled or conflicted token never reports success.
+        const draft = useEditorStore.getState().effectDraft;
+        if (draft?.phase !== 'active' || draft.token !== token) return false;
         return entries.every(([name, value]) => {
           if (Object.is(paramsNow()?.[name], value)) return true;
           touched.add(name);
@@ -67,8 +70,7 @@ export function useEffectDraftGesture(layerId: string, nodeId: string) {
         // Ending where it began (a drag returned to its start, a clamped typed entry) is not an edit: no entry.
         const now = paramsNow();
         if ([...touched].every(name => Object.is(now?.[name], start[name]))) {
-          useEditorStore.getState().cancelEffectParamChange(token);
-          return true;
+          return settled(useEditorStore.getState().cancelEffectParamChange(token));
         }
         return settled(useEditorStore.getState().commitEffectParamChange(token));
       },

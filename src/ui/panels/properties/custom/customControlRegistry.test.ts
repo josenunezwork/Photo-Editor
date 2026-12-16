@@ -52,6 +52,9 @@ describe('planCustomControls', () => {
     expect(planCustomControls('custom', [levels(1.5, 9, 1)])[0]!.control).toBe('plain');
     expect(planCustomControls('custom', [levels(1, 9, 0.5)])[0]!.control).toBe('plain');
     expect(planCustomControls('custom', [levels(1, 64, 1)])[0]!.control).toBe('plain');
+    // A step that does not divide the span leaves the maximum unreachable by notches.
+    expect(planCustomControls('custom', [levels(1, 10, 2)])[0]!.control).toBe('plain');
+    expect(planCustomControls('custom', [levels(1, 9, 2)])[0]!.control).toBe('notch');
     expect(planCustomControls('custom', [levels(1, 32, 1)])[0]!.control).toBe('notch');
     expect(controls('posterize')).toEqual(['plain:levels']);
   });

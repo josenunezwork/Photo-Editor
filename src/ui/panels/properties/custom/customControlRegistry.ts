@@ -81,7 +81,7 @@ function singleControl(spec: ParamSpec): CustomControlItem | null {
   if ((spec.kind === 'angle' || spec.name === 'angle') && spec.max - spec.min <= 360) return { id, control: 'angle', spec };
   if (spec.name === 'threshold' && spec.min === 0 && spec.max === 1) return { id, control: 'threshold', spec };
   if (NOTCH_NAMES.has(spec.name) && Number.isInteger(spec.min) && Number.isInteger(spec.max) && Number.isInteger(spec.step)
-    && (spec.max - spec.min) / spec.step + 1 <= MAX_NOTCHES) return { id, control: 'notch', spec };
+    && (spec.max - spec.min) % spec.step === 0 && (spec.max - spec.min) / spec.step + 1 <= MAX_NOTCHES) return { id, control: 'notch', spec };
   if (FILL_NAMES.has(spec.name) && spec.min === 0) return { id, control: 'fill', spec };
   const variant = Object.hasOwn(GLYPH_VARIANTS, spec.name) ? GLYPH_VARIANTS[spec.name] : undefined;
   if (variant) return { id, control: 'glyph', spec, variant };
