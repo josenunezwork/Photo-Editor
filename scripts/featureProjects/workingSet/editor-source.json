@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f02c3a6a784360ccfb39e247956b55e32d6fc2be",
-  "editorRevision": "f02c3a6a784360ccfb39e247956b55e32d6fc2be",
+  "qualifiedBase": "16d92fd99acf18222bd15952cb608b3adaaab34d",
+  "editorRevision": "16d92fd99acf18222bd15952cb608b3adaaab34d",
   "files": [
     {
       "path": "index.html",
@@ -18716,8 +18716,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "58f81610c2a765bc952094e12c90adc40a27198a78e5ae1e97e0443599ff362b",
-      "bytes": 50870
+      "sha256": "7a69c56550f5752d6c79db85e2f4f72d82fe72c4a161afc8eb27acca0cb4c52a",
+      "bytes": 51288
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
