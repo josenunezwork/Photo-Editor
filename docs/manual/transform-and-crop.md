@@ -291,6 +291,11 @@ Both require an unlocked raster layer.
 `3:2`, `16:9`, `9:16` and `Original Ratio`. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
+**Straighten** in the crop strip turns the crop up to 45° either way. **Auto** looks for a horizon or
+strong verticals on this device, **Draw horizon** lets you draw along one, and **Avoid empty corners**
+keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
+shows, even after you moved it, so Straighten works with masked looks and groups too.
+
 For precise entry without drawing first, choose **Start from Canvas** or **Start from Selection**.
 The existing crop fields open with those exact bounds; the aspect preset does not refit the initial
 box. Starting from Canvas again focuses the existing fields and preserves unfinished text. Starting

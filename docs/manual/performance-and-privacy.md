@@ -272,7 +272,6 @@ silently sweeps these stores.
 
 - Per recovery record: **256 MB**.
 - All recovery records combined: **512 MB**.
-- Retained session records: **24**.
 - Recovery metadata: **4 MB**.
 - The exact raw WebGL resource checkpoint (used for context-loss recovery): **512 MB**.
 
@@ -308,6 +307,11 @@ Alongside it, each project shows device-local counts, labelled **Documents**, **
 Promised": guaranteed survival of browser-managed IndexedDB storage if the browser clears site data
 or disables storage. Private-browsing modes, aggressive eviction, and "clear site data" all remove
 it. Save or export anything you need to keep.
+
+The first time you save a project or a photo, the app asks the browser to keep this site's storage
+(`navigator.storage.persist()`); the icon in the Projects header asks too. Opening the app never
+asks, and a browser that shows a prompt is asked only once. The browser decides, and it may refuse.
+The project page then says *Your browser may clear saved projects when space runs low.*
 
 ---
 
@@ -365,12 +369,16 @@ and Pro) and stays until protection returns:
 | --- | --- |
 | **Not protected** | This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work |
 | **Storage full** | This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry |
-| **Recovery limit** | A document or shared recovery limit prevented checkpoint updates in {tab scope} — in each affected tab, save the project to keep your work |
+| **Recovery limit** | The document is too large for a crash-recovery copy in {tab scope} — in each affected tab, save the project to keep your work |
 | **Autosave failed** | The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work |
 
 The Recovery limit tab scope is “1 tab” or “N tabs”, counting only tabs with that
 retained outcome. An older checkpoint may remain; save in each affected tab to
 protect the work after it.
+
+There is no limit on how many recovery copies are kept: free storage is the only limit, and no copy
+is ever removed to make room. When storage is full, the notification also suggests deleting old
+copies in **Review Recovery Checkpoints**.
 
 Nothing renders while checkpoints are landing normally. Each transition is announced once to
 assistive technology, and each is recorded in the local diagnostic log as a code only — never with
@@ -601,7 +609,8 @@ your GPU's actual maximum.
 bar.** Checkpoint updates for affected tabs are not being written. Editing continues normally;
 an older checkpoint may remain, so recent unsaved work may not survive a crash. Save the project
 in each affected tab. If the badge says **Storage full**, check the
-storage meter and export any projects you need to keep, then free space and edit again to retry.
+storage meter and export any projects you need to keep, then free space (deleting old copies in
+**Review Recovery Checkpoints** helps) and edit again to retry.
 Do **not** reach for the browser's "clear site data" here: your projects live in this origin's
 storage, so clearing it destroys exactly the work the badge is warning you about.
 

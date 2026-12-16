@@ -42,10 +42,12 @@ offline.
 - **Selections**: marquee, lasso, magnetic lasso and magic wand, with add, subtract and intersect
   modes, feather, grow, shrink, Color Range, Quick Mask, saved selections, and on-device Subject,
   Background and Sky selection.
-- **Adjustments and filters**: each one is a node in a per-layer effect stack that you can reorder,
-  hide, fade or remove at any time.
+- **Adjustments and filters**: each adjustment and Filter-menu effect is a node in a per-layer effect
+  stack that you can reorder, hide, fade or remove at any time. The photo filters in the Image menu,
+  such as **Denoise…**, change the layer's pixels in one undo step; Denoise works on the full-size
+  photo and stays inside a selection.
 - **Painting and retouching**: brush, pencil, eraser, bucket, gradient, clone, healing brush, smudge,
-  dodge and burn, Liquify, Content-Aware Fill and Content-Aware Scale.
+  dodge and burn, Liquify, Content-Aware Fill and Smooth Fill at full size, and Content-Aware Scale.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
@@ -83,6 +85,8 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
+The first save asks the browser to keep that storage; a browser can refuse, and may then clear
+projects when space runs low.
 No photos to hand? **Try Sample Photos** draws a small product set on the device so you can
 walk the whole flow first.
 
