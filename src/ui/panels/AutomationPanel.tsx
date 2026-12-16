@@ -2377,49 +2377,49 @@ export function AutomationPanel() {
         <DialogDetails summary="Developer &amp; Agent Integrations">
         <div className="space-y-3">
       <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="recipe-files">Recipe files</div>
-      <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
+      <div className="grid grid-cols-1 gap-1.5" data-automation-agent-playbook="ready">
         <Tooltip content="Copy recipe JSON" side="top">
           <button
-            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 w-full min-w-0 items-center justify-start gap-2 rounded bg-inset px-2.5 py-1 text-left text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             data-automation-recipe-file="copy-json"
             onClick={copyRecipeJson}
             type="button"
           >
             <Clipboard aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span>Copy JSON</span>
+            <span className="min-w-0 truncate whitespace-nowrap">Copy JSON</span>
           </button>
         </Tooltip>
         <Tooltip content="Download recipe JSON" side="top">
           <button
-            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 w-full min-w-0 items-center justify-start gap-2 rounded bg-inset px-2.5 py-1 text-left text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             data-automation-recipe-file="recipe-file"
             onClick={downloadRecipe}
             type="button"
           >
             <FileJson aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span>Download JSON</span>
+            <span className="min-w-0 truncate whitespace-nowrap">Download JSON</span>
           </button>
         </Tooltip>
         <Tooltip content="Download LLM tool manifest" side="top">
           <button
-            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 w-full min-w-0 items-center justify-start gap-2 rounded bg-inset px-2.5 py-1 text-left text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             data-automation-recipe-file="tool-manifest"
             onClick={downloadLlmManifest}
             type="button"
           >
             <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span>Download manifest</span>
+            <span className="min-w-0 truncate whitespace-nowrap">Download manifest</span>
           </button>
         </Tooltip>
         <Tooltip content="Download agent playbook" side="top">
           <button
-            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 w-full min-w-0 items-center justify-start gap-2 rounded bg-inset px-2.5 py-1 text-left text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             data-automation-recipe-file="playbook"
             onClick={downloadAgentPlaybook}
             type="button"
           >
             <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span>Download playbook</span>
+            <span className="min-w-0 truncate whitespace-nowrap">Download playbook</span>
           </button>
         </Tooltip>
       </div>
@@ -2967,7 +2967,7 @@ export function AutomationPanel() {
       </div>
 
       <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="prompts-and-docs">Prompts and docs</div>
-      <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
+      <div className="grid grid-cols-1 gap-1.5" data-automation-agent-playbook="ready">
         <button
           className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={copyLlmPrompt}
