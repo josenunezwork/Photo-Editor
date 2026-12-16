@@ -135,7 +135,7 @@ async function loadRealWorkerHandler(): Promise<{
   const scope = globalThis as unknown as Record<string, unknown>;
   const origAdd = scope.addEventListener;
   const origPost = scope.postMessage;
-  let listener: ((event: unknown) => void) | null = null;
+  let listener = null as ((event: unknown) => void) | null;
   const replyQueue: ((msg: unknown) => void)[] = [];
 
   scope.addEventListener = (type: string, fn: (event: unknown) => void) => {
