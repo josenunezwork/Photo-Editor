@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { EffectGestureFactory } from '../useEffectDraftGesture';
+import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { SeedControl, type SeedControlProps } from './SeedControl';
 
 function setup(props: Partial<SeedControlProps> = {}, initial = 100) {

@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { clampFinite } from '@/lib/mathUtils';
 import { isScrubGesture } from '@/lib/shell/scrub';
 
-import { EffectNumberInput, formatNumber } from '../ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '../useEffectDraftGesture';
+import { EffectNumberInput, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
 export interface SeedControlProps {
   label: string;
