@@ -227,7 +227,7 @@ export async function decodeRecoveryPixelResourceAsync(
       format: response.format,
       width: response.width,
       height: response.height,
-      data: new Uint8Array(response.buffer),
+      data: new Uint8Array(response.buffer, response.byteOffset ?? 0, response.byteLength ?? response.buffer.byteLength),
     };
   } catch {
     return null;

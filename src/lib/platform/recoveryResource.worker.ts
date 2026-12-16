@@ -74,6 +74,8 @@ workerScope.onmessage = (event: MessageEvent<RecoveryResourceWorkerRequest>): vo
         width: decoded.width,
         height: decoded.height,
         buffer: rawBuffer,
+        byteLength: decoded.data.byteLength,
+        byteOffset: decoded.data.byteOffset,
       },
       [rawBuffer],
     );
