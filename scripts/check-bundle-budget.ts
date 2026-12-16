@@ -224,12 +224,13 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     // TV denoise and Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
     // (w-sketchblurwasm), SLIC superpixel mosaic and Match Color (w-slicmatchwasm; single-pass f32x4 streaming by
     // pf-matchcolor), one-pass-per-row anisotropic smooth (w-anisof32), banded export resize (pf-wasmresize),
-    // Adaptive Equalize / CLAHE (pf-clahe), Catmull-Rom resample and detail-transfer compositing (pf-detailxfer):
-    // 161,958 B raw / 62,761 B gzip, under the precache ceiling.
+    // Adaptive Equalize / CLAHE (pf-clahe), Catmull-Rom resample and detail-transfer compositing (pf-detailxfer),
+    // harmonic SOR and exemplar patch SSD inpainting (pf-inpaint):
+    // 164,180 B raw / 63,911 B gzip, under the 64 kB precache ceiling.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
-    sha256: '06b4b3e1c028a882aceff588edd192aec94d667350b046020b1d7a019583a3f0',
-    rawBudgetBytes: 160 * KB,
+    sha256: '3e2f6dc6ffa651e0361c2150ca81d62347f42b64b6b1d304ce40d8dd5f1c0340',
+    rawBudgetBytes: 168 * KB,
     gzipBudgetBytes: 64 * KB,
   },
   {
