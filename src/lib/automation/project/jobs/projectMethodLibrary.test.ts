@@ -61,7 +61,7 @@ async function setup(handleSource = false, storeOriginal = false, pauseAfterFirs
   let editorConflict: ProjectMethodEditorConflictError | null = null;
   const readCompositePixelsSrgb = vi.fn(() => ({ width: source.width, height: source.height, data: source.rgba.slice() }));
   const uploadAndVerifyPixelsToLayerChecked = vi.fn(() => true);
-  const renderer = { readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, uploadMaskDataTopDown: () => undefined,
+  const renderer = { readCompositePixelsSrgb, readEarlierCompositePixelsSrgb: readCompositePixelsSrgb, uploadAndVerifyPixelsToLayerChecked, uploadMaskDataTopDown: () => undefined,
     disposeLayerResource: vi.fn(), invalidate: () => undefined };
   const captureThumbnail = vi.fn(async () => storeOriginal ? 'data:image/png;base64,iVBORw0KGgoA' : null);
   const captureSnapshot = vi.fn(async (_document: typeof before): Promise<snapshots.AuthoritativeSavedProjectDocumentSnapshot> =>

@@ -48,7 +48,7 @@ interface LiveMethodCommand {
 
 export interface ProjectMethodPhotoContext {
   readonly document: Document;
-  readonly renderer: ProjectMethodResourcePort & Pick<Compositor, 'readCompositePixelsSrgb'> & Partial<Pick<Compositor, 'readEarlierCompositePixelsSrgb'>>;
+  readonly renderer: ProjectMethodResourcePort & Pick<Compositor, 'readCompositePixelsSrgb' | 'readEarlierCompositePixelsSrgb'>;
   /** A transient photo already has its own strict lock, released by the host. */
   readonly isolationToken?: DocumentIsolationToken;
   readonly revisionAtOpen?: number;
@@ -364,7 +364,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           if (pixels.width !== source.width || pixels.height !== source.height) throw changedSource();
           const storedPixels = request.candidate.candidate.source.rgba;
           // A photo saved before small layers were averaged still matches the way it was drawn then.
-          const earlier = sameVisibleProjectMethodPixels(pixels.data, storedPixels) ? null : context.renderer.readEarlierCompositePixelsSrgb?.(before);
+          const earlier = sameVisibleProjectMethodPixels(pixels.data, storedPixels) ? null : context.renderer.readEarlierCompositePixelsSrgb(before);
           if (await sha256Bytes(pixels.data) !== source.pixelDigest
             && !((sameVisibleProjectMethodPixels(pixels.data, storedPixels)
               || earlier && sameVisibleProjectMethodPixels(earlier.data, storedPixels))

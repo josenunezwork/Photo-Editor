@@ -222,3 +222,11 @@ describe('the whole-layer filter readback in CanvasView', () => {
     expect(body).not.toMatch(/Pixels\.data\.byteLength/);
   });
 });
+
+describe('the open photo\'s renderer for Keep in CanvasView', () => {
+  it('can also draw the photo the way it was drawn before small layers were averaged', () => {
+    // Without it, Keep calls a photo changed when its result was prepared on the earlier drawing.
+    const body = sliceBetween('projectMethodRenderer: () => {', 'applyAskSetFullSize: async');
+    expect(body).toContain('readEarlierCompositePixelsSrgb: document => renderer.readEarlierCompositePixelsSrgb(document)');
+  });
+});
