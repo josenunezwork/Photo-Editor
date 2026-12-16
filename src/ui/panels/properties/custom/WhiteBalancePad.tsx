@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Keyboa
 
 import { isScrubGesture } from '@/lib/shell/scrub';
 
-import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '../useEffectDraftGesture';
-import { EffectNumberInput, EffectParameterLabel, formatNumber } from '../ParameterSliderControls';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
 
 export interface WhiteBalanceValue { temperature: number; tint: number }
 
@@ -24,12 +24,34 @@ type Axis = 'temperature' | 'tint';
 
 const KEY_STEPS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
 
+const NEUTRAL = [136, 136, 142] as const;
+const COOL = [72, 140, 255] as const;
+const WARM = [255, 164, 48] as const;
+const MAGENTA = [226, 74, 186] as const;
+const GREEN = [64, 188, 112] as const;
+
 const FIELD_STYLE = {
+  backgroundColor: `rgb(${NEUTRAL.join(', ')})`,
   backgroundImage: [
-    'linear-gradient(to bottom, rgba(226, 74, 186, 0.5), rgba(226, 74, 186, 0) 50%, rgba(64, 188, 112, 0) 50%, rgba(64, 188, 112, 0.5))',
-    'linear-gradient(to right, rgba(84, 148, 255, 0.55), rgba(190, 190, 196, 0.18) 50%, rgba(255, 168, 56, 0.55))',
+    `linear-gradient(to bottom, rgba(${MAGENTA.join(', ')}, 0.6), rgba(${MAGENTA.join(', ')}, 0) 50%, rgba(${GREEN.join(', ')}, 0) 50%, rgba(${GREEN.join(', ')}, 0.6))`,
+    `linear-gradient(to right, rgba(${COOL.join(', ')}, 0.75), rgba(${NEUTRAL.join(', ')}, 0) 50%, rgba(${WARM.join(', ')}, 0.75))`,
   ].join(', '),
 } as const;
+
+/** The field colour under the puck, mirroring FIELD_STYLE's layers, so the dot reads as a sample of the field. */
+function fieldColorAt(x: number, y: number): string {
+  const side = x < 0.5 ? COOL : WARM;
+  const sideAlpha = Math.abs(x - 0.5) * 2 * 0.75;
+  const tintSide = y < 0.5 ? MAGENTA : GREEN;
+  const tintAlpha = Math.abs(y - 0.5) * 2 * 0.6;
+  const channels = NEUTRAL.map((base, index) => {
+    const horizontal = base * (1 - sideAlpha) + side[index]! * sideAlpha;
+    return Math.round(horizontal * (1 - tintAlpha) + tintSide[index]! * tintAlpha);
+  });
+  return `rgb(${channels.join(', ')})`;
+}
+
+const EDGE_LABEL = 'pointer-events-none absolute text-[9px] leading-none text-white opacity-50';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -256,15 +278,21 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
         }}>
         <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-0 h-full w-px bg-border" />
         <span aria-hidden="true" className="pointer-events-none absolute left-0 top-1/2 h-px w-full bg-border" />
+        <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-[3px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-60" />
+        <span aria-hidden="true" className={EDGE_LABEL + ' left-1.5 top-1/2 -translate-y-[130%]'}>Cool</span>
+        <span aria-hidden="true" className={EDGE_LABEL + ' right-1.5 top-1/2 -translate-y-[130%]'}>Warm</span>
+        <span aria-hidden="true" className={EDGE_LABEL + ' left-[calc(50%+4px)] top-1.5'}>Magenta</span>
+        <span aria-hidden="true" className={EDGE_LABEL + ' bottom-1.5 left-[calc(50%+4px)]'}>Green</span>
       </div>
       <div className="pointer-events-none absolute inset-0">
         <div className={'absolute left-0 top-0 h-full w-full' + motion} data-testid="white-balance-puck-layer"
           style={{ transform: `translate(${(x - 1) * 100}%, ${(y - 1) * 100}%)` }}>
           <div className="absolute bottom-0 right-0 h-6 w-6 translate-x-1/2 translate-y-1/2 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
-            <span aria-hidden="true" className={'absolute inset-0 rounded-full bg-accent-surface' + haloMotion}
-              data-dragging={dragging ? '' : undefined} style={{ opacity: dragging ? 1 : 0, transform: dragging ? 'scale(1.5)' : 'scale(0.6)' }} />
-            <svg aria-hidden="true" className={'absolute inset-0 h-full w-full drop-shadow' + (focused ? ' text-primary' : ' text-accent')} fill="none" viewBox="0 0 24 24">
-              <circle className="fill-current" cx="12" cy="12" r="5" />
+            <span aria-hidden="true" className={'absolute inset-0 rounded-full border-2 shadow-[0_2px_8px_rgba(0,0,0,0.35)]' + haloMotion}
+              data-dragging={dragging ? '' : undefined}
+              style={{ borderColor: 'rgba(255, 255, 255, 0.25)', opacity: dragging ? 1 : 0, transform: dragging ? 'scale(1.5)' : 'scale(0.6)' }} />
+            <svg aria-hidden="true" className={'absolute inset-0 h-full w-full drop-shadow' + (focused ? ' text-white' : ' text-accent')} fill="none" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="5" fill={fieldColorAt(x, y)} stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
               <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
             </svg>
             <div className="pointer-events-none absolute inset-0">

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { EffectGesture } from '../useEffectDraftGesture';
+import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
 import { WhiteBalancePad, type WhiteBalanceValue } from './WhiteBalancePad';
 
 class PointerEventPolyfill extends MouseEvent {
