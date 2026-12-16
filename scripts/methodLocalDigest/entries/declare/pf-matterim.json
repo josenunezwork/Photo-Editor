@@ -1,0 +1,6 @@
+{
+  "lane": "pf-matterim",
+  "files": ["src/lib/automation/generalImage/matteEdge.ts"],
+  "kind": "equivalent",
+  "reason": "Row-major two-sweep EDT with reusable scratch and Float64 Int32-range guard, exact radius-2 dOut disk check, sparse Float32-rounded linear rim map, single-pass rim list collection, and exact 65,536-entry encodeLinear LUT; matteEdge.decontaminate.test.ts and 2000x2000/6000x4000 SHA-256 parity checks prove bit-identical raster, foreground, alpha, and counters."
+}
