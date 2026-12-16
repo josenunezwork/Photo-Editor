@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 
 import { scrubMultiplier, scrubValue, isScrubGesture } from '@/lib/shell/scrub';
 import { DraftNumberInput } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { EffectParameterLabel, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
@@ -104,6 +105,7 @@ export function AngleDial({ createGesture, label, value, min, max, step, default
   const reduced = usePrefersReducedMotion();
   const wraps = isFullCircle(min, max);
   const [dragging, setDragging] = useState(false);
+  const [clampNotice, setClampNotice] = useState(null as string | null);
   const gesture = useRef({ handle: null as EffectGesture<number> | null, attempted: false, pointer: null as number | null, keys: new Set<string>(), last: value });
   gesture.current.last = value;
   const sweepRef = useRef({ value, display: value });
@@ -262,16 +264,18 @@ export function AngleDial({ createGesture, label, value, min, max, step, default
           </div>
         </div>
         <span className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-baseline text-[11px] text-secondary">
-          <AngleReadout createGesture={createGesture} label={label} max={max} min={min} onSet={onSet} step={step} value={value} />
+          <AngleReadout createGesture={createGesture} label={label} max={max} min={min} onSet={next => { setClampNotice(null); onSet(next); }}
+            onClamp={(typed, committed) => setClampNotice(clampNoticeText(label, typed, committed, '°'))} step={step} value={value} />
           <span aria-hidden="true">°</span>
         </span>
       </div>
+      <ClampNotice text={clampNotice} />
     </div>
   );
 }
 
 /** The centre figure: click to type (arithmetic allowed), drag sideways to scrub. */
-function AngleReadout({ createGesture, label, max, min, onSet, step, value }: Pick<AngleDialProps, 'createGesture' | 'label' | 'max' | 'min' | 'onSet' | 'step' | 'value'>) {
+function AngleReadout({ createGesture, label, max, min, onClamp, onSet, step, value }: Pick<AngleDialProps, 'createGesture' | 'label' | 'max' | 'min' | 'onSet' | 'step' | 'value'> & { onClamp: (typed: number, committed: number) => void }) {
   const drag = useRef(null as { pointerId: number; x: number; value: number; handle: EffectGesture<number> | null } | null);
   const finish = (cancel = false) => {
     const current = drag.current;
@@ -285,7 +289,7 @@ function AngleReadout({ createGesture, label, max, min, onSet, step, value }: Pi
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
   return <DraftNumberInput aria-label={label + ' value'} className="w-[4.2ch] cursor-ew-resize !px-0 text-right [@media(pointer:coarse)]:min-h-11" label="" math max={max} min={min} step={step}
-    variant="inline" value={Number(value.toFixed(3))} onCommit={onSet}
+    variant="inline" value={Number(value.toFixed(3))} onClamp={onClamp} onCommit={onSet}
     onPointerDown={event => {
       if (event.button !== 0 || drag.current || event.currentTarget.dataset.draftActive) return;
       event.currentTarget.setPointerCapture?.(event.pointerId);
