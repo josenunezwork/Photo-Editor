@@ -472,8 +472,9 @@ appearing to do nothing.
 
 Undo re-applies the inverse operation, so both are exactly reversible.
 
-There is no arbitrary-angle *document* rotation and no straighten tool. Arbitrary rotation exists at
-the layer level, through Free Transform or the Inspector's **Deg** field.
+There is no arbitrary-angle *document* rotation command. To level a photo, use **Straighten** in the
+Crop tool; arbitrary rotation also exists at the layer level, through Free Transform or the
+Inspector's **Deg** field.
 
 **Flatten Image** is the other whole-document operation on this menu family; it bakes every visible
 layer into one raster layer as a single undoable step and is described under
@@ -544,7 +545,7 @@ These are stated so you do not go looking:
 - **No per-corner numeric fields.** The Inspector shows that a perspective is active and offers Reset.
 - **No perspective, skew, or quad on group or adjustment layers.** A quad found on such a layer in a
   file is dropped and the layer renders by its retained offset/size/rotation.
-- **No arbitrary-angle document rotation, and no straighten tool.**
+- **No arbitrary-angle document rotation** outside the Crop tool's **Straighten**.
 - **No protect/remove masking for Content-Aware Scale.**
 - **Perspective editing requires the editor controls.** See [Ask](ask.md) for its supported draft operations.
 

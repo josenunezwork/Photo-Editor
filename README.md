@@ -70,12 +70,12 @@ The feature counts below come from the runtime registries:
 
 *Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
-**File formats.** Open PNG, JPEG, WebP and HEIC/HEIF (phone photos, decoded on the device with
-their colour profile), plus any other image type your browser can decode.
+**File formats.** Open PNG, JPEG, WebP, TIFF, HEIC/HEIF (phone photos, decoded on the device with
+their colour profile) and DNG camera raw, plus any other image type your browser can decode.
 Export PNG, JPEG, WebP, TIFF (8- or 16-bit), BMP and PDF, and AVIF where the browser can encode it.
 The native `.gimpshop` format keeps layers, masks, effect stacks, text and colour profiles.
 Layered OpenRaster (`.ora`) and a common subset of PSD are supported for exchange, with warnings
-when something cannot be kept. Camera RAW is not supported.
+when something cannot be kept. Other camera RAW formats are not supported.
 See [Documents and files](./docs/manual/documents-and-files.md).
 
 ### Projects
@@ -131,7 +131,8 @@ photos, run it on hundreds of photos on the device, review the results, then exp
   engine.
 
 The same work runs from the command line. These commands work offline and make no model provider
-requests:
+requests, except `catalogue:fix --class-cascade` (unless you add `--no-paid`) and
+`catalogue:release --paid-outline`:
 
 | Command | What it does |
 |---|---|
@@ -158,13 +159,14 @@ Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.m
   each step and where it goes on a photo. A change that cannot be repeated yet is marked
   *not recorded* and left out.
 - **Guide it** in plain words, for example "skip photos with people". A phrase the app cannot read is
-  marked *Not understood* and ignored; **Ask a model to understand these** sends only those phrases
-  and the list of rules the app knows, never the photo.
-- **Ask a model to check these steps** looks at where each step goes and may suggest another place.
-  A step that could go more than one way can be decided the same way. A card says who receives what
-  before you send, nothing changes until you click **Use this**, and you can save without sending.
-- **Try on 3 photos** shows a before and after for each photo and a reason for any step that does
-  not fit. Nothing is saved.
+  marked *Not understood* and ignored.
+- **Ask a model** opens two cards. **What do these mean?** sends only the phrases marked *Not
+  understood* and the list of rules the app knows, never the photo. **Check places** looks at where
+  each step goes and may suggest another place; a step that could go more than one way can be decided
+  the same way. A card says who receives what before you send, nothing changes until you click
+  **Use this**, and you can save without sending.
+- **Try on** shows a before and after for up to 3 photos you choose, and a reason for any step that
+  does not fit. Nothing is saved.
 - **Save as Automation**, or **Save to File…** to use it from the command line.
 - In a project, **⋯ › Run Automation…** runs it on the whole project or a selection on this device.
   Some automations first ask you to approve up to three sample photos. Photos that need a look, such
@@ -293,7 +295,7 @@ The slowest CPU work loads WebAssembly on first use: Denoise, Median filter, Ret
 Variation Denoise, Anisotropic Smooth, Ink Sketch, Surface Blur, Superpixel Mosaic and Match Color in the
 filter worker, export resizing, and JPEG export at quality 90 or above. Each module is pinned by
 SHA-256, and the JavaScript path stays as the fallback. The Healing brush stays quick with large
-brushes: a 511 px dab takes about a tenth of the time it used to. Project batch export can keep each
+brushes. Project batch export can keep each
 JPEG or WebP file under a size you set. On the command line, Prepare runs
 several editor sessions sized to the machine, and decodes JPEG with libjpeg-turbo when its add-on
 has been built (`npm run native:jpeg-turbo`).
@@ -317,8 +319,9 @@ Read [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full map,
 ## Privacy
 
 The default build runs in the browser and works offline. It has no upload path, no analytics and
-no telemetry. Apart from the app's own files, its only download is a pinned on-device segmentation
-model (about 176 MB), fetched once on first use and cached. That download carries no photo or project data. Undo history, recovery
+no telemetry. Apart from the app's own files, its only downloads are pinned on-device segmentation
+models, one for cut-outs and one for Ask's Point marks, each fetched once on first use and cached.
+They carry no photo or project data. Undo history, recovery
 data, recents, local analytics and file handles never leave the device in any build.
 
 **Optional hosted mode.** A separate hosted build adds passwordless sign-in with a CAPTCHA,

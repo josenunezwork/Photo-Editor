@@ -482,9 +482,10 @@ surfaces render an explicit error boundary with a **Reload** button rather than 
 
 ### Default standalone build: nothing
 
-The standalone editor has no upload path. Its Content Security Policy allows same-origin connections and the
-pinned IS-Net download for saved-method cutouts. The first download is approximately 176 MB and carries no photo
-or project data. The editor verifies the file and caches it on the device. See
+The standalone editor has no upload path. Its Content Security Policy allows same-origin connections and two
+pinned model downloads: IS-Net for cutouts (about 176 MB) and the SAM 2.1 model behind Ask's **Point** marks
+(about 97 MB). Each is fetched on first use, carries no photo or project data, and is verified and cached on
+the device. See
 [ADR 0157](../adr/0157-on-device-object-segmentation.md).
 
 The policy sets `default-src` and `form-action` to `'self'`, and `frame-ancestors` and `object-src` to `'none'`.
