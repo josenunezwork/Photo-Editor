@@ -425,7 +425,7 @@ describe('applyCloneFrame inside a selection', () => {
     const backend = createCloneBackend(original);
     openClonePhoto(backend, { selection, sourcePoint: { x: 60, y: 60 }, brushOpacity: 80, brushSize: 40 });
 
-    let queued: (() => void) | null = null;
+    let queued = null as (() => void) | null;
     const uploadsPerDisplayFrame: number[] = [];
 
     const { result, unmount } = renderHook(() => useCloneHarness(backend.compositor, (flush) => { queued = flush; }));
@@ -569,15 +569,15 @@ describe('applyCloneFrame inside a selection', () => {
     expect(ports.applyImageRegion).toHaveBeenCalledTimes(1);
 
     // Mid-gesture opacity change with no new dab still forces a cumulative flush at the new opacity.
-    ports.toolOptions = { ...ports.toolOptions, brushOpacity: 50 };
-    applyCloneFrame(ports, session, target);
+    const halfOpacityPorts = { ...ports, toolOptions: { ...ports.toolOptions, brushOpacity: 50 } };
+    applyCloneFrame(halfOpacityPorts, session, target);
     expect(ports.applyImageRegion).toHaveBeenCalledTimes(2);
     expect((ports.applyImageRegion as ReturnType<typeof vi.fn>).mock.calls[1]![2]).toEqual(firstDirty);
     expect((ports.applyImageRegion as ReturnType<typeof vi.fn>).mock.calls[1]![4]).toBe(0.5);
 
     // Simulated GPU retirement mid-gesture (needsCumulativeFlush = true) also flushes cumulative rect.
     session.needsCumulativeFlush = true;
-    applyCloneFrame(ports, session, target);
+    applyCloneFrame(halfOpacityPorts, session, target);
     expect(ports.applyImageRegion).toHaveBeenCalledTimes(3);
     expect((ports.applyImageRegion as ReturnType<typeof vi.fn>).mock.calls[2]![2]).toEqual(firstDirty);
     expect(session.needsCumulativeFlush).toBe(false);
