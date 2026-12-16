@@ -1,4 +1,4 @@
-import { Component, createElement, useEffect, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
+import { Children, Component, createElement, Suspense, useEffect, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
 import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { checkpointThenReload, isStaleChunkError, retryableLazy } from '@/lib/platform/retryableLazy';
 import { flushRecoveryCheckpoint, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
@@ -143,4 +143,12 @@ export function retryableSurface<Props extends object>(load: () => Promise<{ def
   }
   RetryableSurface.preload = Surface.preload;
   return RetryableSurface;
+}
+
+/**
+ * Gives every child its own Suspense, so surfaces mounted together load apart: one still downloading holds back
+ * only itself. A single Suspense around them would keep all of them off screen until the slowest arrived.
+ */
+export function SeparateSuspense({ children }: { children: ReactNode }) {
+  return Children.map(children, (child) => child ? <Suspense fallback={null}>{child}</Suspense> : child);
 }
