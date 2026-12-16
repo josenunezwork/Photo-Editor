@@ -2,8 +2,7 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { RgbaColor } from '@/lib/color/color';
-import { coverageToTextureBytes } from '@/tools/paint/brush';
-import { integerSourceToDocumentOffset, layerDocumentBounds, prepareSourceToDocumentPoint, sourceToDocumentPoint, tryDocumentToSourcePoint } from '@/lib/layer/layerTransform';
+import { integerSourceToDocumentOffset, layerDocumentBounds, prepareSourceToDocumentPoint, tryDocumentToSourcePoint } from '@/lib/layer/layerTransform';
 import { resampleBilinear, type CarveImage } from '@/lib/bilinearResample';
 import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
@@ -109,27 +108,70 @@ export function eraseCoverageForTarget(target: DrawableTarget, selection: Select
   return hasCoverage ? { rect, bytes: allSolid ? null : bytes } : null;
 }
 
+/** Packed RGBA words (gray, gray, gray, 255) for each coverage byte, built endian-safe. */
+function packedGrayLut(): Uint32Array {
+  const lut = new Uint32Array(256);
+  const bytes = new Uint8Array(4);
+  const word = new Uint32Array(bytes.buffer);
+  for (let value = 0; value < 256; value += 1) {
+    bytes[0] = value;
+    bytes[1] = value;
+    bytes[2] = value;
+    bytes[3] = 255;
+    lut[value] = word[0];
+  }
+  return lut;
+}
+
+const OFF_LAYER = -1e9;
+
 export function coverageFromSelection(
   target: DrawableTarget,
   region: Selection,
   documentSelection: Selection | null,
   regionIsDocumentSized: boolean,
 ): Uint8Array {
-  const data = new Float32Array(target.width * target.height);
+  const { width, height, layer } = target;
+  const pixels = new Uint8Array(width * height * 4);
+  const out = new Uint32Array(pixels.buffer);
+  const lut = packedGrayLut();
+  const toByte = (regionValue: number, docValue: number): number =>
+    // Math.fround mirrors the Float32Array store the intermediate plane used.
+    Math.round(Math.min(1, Math.max(0, Math.fround(regionValue * docValue))) * 255);
+  const translation = integerSourceToDocumentOffset(layer);
 
-  for (let y = 0; y < target.height; y += 1) {
-    for (let x = 0; x < target.width; x += 1) {
-      const documentPoint = sourceToDocumentPoint(target.layer, { x: x + 0.5, y: y + 0.5 });
-      const docX = documentPoint.x;
-      const docY = documentPoint.y;
-      const regionValue = regionIsDocumentSized
-        ? selectionValue(region, docX, docY)
-        : selectionValue(region, x, y);
-      data[y * target.width + x] = regionValue * selectionValue(documentSelection, docX, docY);
+  if (translation) {
+    // Identity or integer translation: the pixel centre floors to the integer document pixel.
+    for (let y = 0; y < height; y += 1) {
+      const docY = y + translation.y;
+      const row = y * width;
+      for (let x = 0; x < width; x += 1) {
+        const docX = x + translation.x;
+        const regionValue = regionIsDocumentSized
+          ? selectionValue(region, docX, docY)
+          : selectionValue(region, x, y);
+        out[row + x] = lut[toByte(regionValue, selectionValue(documentSelection, docX, docY))];
+      }
     }
+    return pixels;
   }
 
-  return coverageToTextureBytes(data);
+  const mapPoint = prepareSourceToDocumentPoint(layer);
+  const point = { x: 0, y: 0 };
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (!mapPoint(x + 0.5, y + 0.5, point)) {
+        point.x = OFF_LAYER;
+        point.y = OFF_LAYER;
+      }
+      const regionValue = regionIsDocumentSized
+        ? selectionValue(region, point.x, point.y)
+        : selectionValue(region, x, y);
+      out[row + x] = lut[toByte(regionValue, selectionValue(documentSelection, point.x, point.y))];
+    }
+  }
+  return pixels;
 }
 
 /** Fills a region's hole pixels in place at a (possibly downscaled) resolution. */
@@ -185,15 +227,19 @@ export function fillSelectionRegion(
   let selectedX1 = -1;
   let selectedY1 = -1;
 
-  for (let y = 0; y < layerH; y += 1) {
-    for (let x = 0; x < layerW; x += 1) {
-      const documentPoint = sourceToDocumentPoint(layer, { x: x + 0.5, y: y + 0.5 });
-
-      if (selectionValue(selection, documentPoint.x, documentPoint.y) > 0.5) {
-        selectedX0 = Math.min(selectedX0, x);
-        selectedY0 = Math.min(selectedY0, y);
-        selectedX1 = Math.max(selectedX1, x);
-        selectedY1 = Math.max(selectedY1, y);
+  const mapPoint = prepareSourceToDocumentPoint(layer);
+  const point = { x: 0, y: 0 };
+  const scan = selectionSourceRect(layer, layerW, layerH, selection.bounds, 0.5);
+  if (scan) {
+    for (let y = scan.y; y < scan.y + scan.h; y += 1) {
+      for (let x = scan.x; x < scan.x + scan.w; x += 1) {
+        const mapped = mapPoint(x + 0.5, y + 0.5, point);
+        if (mapped && selectionValue(selection, point.x, point.y) > 0.5) {
+          selectedX0 = Math.min(selectedX0, x);
+          selectedY0 = Math.min(selectedY0, y);
+          selectedX1 = Math.max(selectedX1, x);
+          selectedY1 = Math.max(selectedY1, y);
+        }
       }
     }
   }
@@ -228,8 +274,7 @@ export function fillSelectionRegion(
       region.data[di + 1] = sourcePixels.data[si + 1];
       region.data[di + 2] = sourcePixels.data[si + 2];
       region.data[di + 3] = sourcePixels.data[si + 3];
-      const documentPoint = sourceToDocumentPoint(layer, { x: lx + 0.5, y: ly + 0.5 });
-      if (selectionValue(selection, documentPoint.x, documentPoint.y) > 0.5) {
+      if (mapPoint(lx + 0.5, ly + 0.5, point) && selectionValue(selection, point.x, point.y) > 0.5) {
         holeMask[y * regionW + x] = 1;
         holeCount += 1;
       }
