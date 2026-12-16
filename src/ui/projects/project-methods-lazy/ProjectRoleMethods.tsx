@@ -28,7 +28,7 @@ import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
 import { recordedAutoPickV1 } from './recordedMethodMatch';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { PRIMARY } from './projectMethodsStyles';
 import type { LocalSegmentationRuntime as PeopleRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 /** One page-thread selfie runtime shared by every project people check. */
@@ -64,7 +64,9 @@ const pixelThumb = ({ width, height, data }: Readonly<{ width: number; height: n
   rgbaPreviewDataUrl({ width, height, rgba: data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Progress and results stay in view while the panel scrolls, never below the fold. */
-const STATUS = 'sticky top-0 z-10 rounded border border-border bg-panel-raised px-2 py-1 text-xs text-secondary';
+const STATUS = 'sticky top-0 z-10 rounded bg-control-fill px-2 py-1 text-xs text-secondary';
+/** Quiet secondary button: borderless control fill, 32 px tall, 44 px on a coarse pointer. */
+const BUTTON = 'focus-ring inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 /** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
 const EXPORT_ALL_READY = 'Export all ready';
 /** The folder Export Ready Photos… makes inside the picked one; reused by later exports, whose files never replace it. */
@@ -143,7 +145,7 @@ function SummaryChips({ ready, held, full }: { ready: number; held: number; full
   </p>;
 }
 /** Icon-only row action: the old label is its accessible name and tooltip. */
-const ICON_BUTTON = 'focus-ring inline-grid h-7 w-7 shrink-0 place-items-center rounded border border-border text-secondary hover:bg-hover hover:text-primary disabled:opacity-50';
+const ICON_BUTTON = 'focus-ring inline-grid h-8 w-8 shrink-0 place-items-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
 interface RoleRuntime {
   readonly library: typeof RoleMethodLibrary;
@@ -381,7 +383,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const recipeHoldGroups = useMemo(() => recipe ? recordedHoldGroups(recipeHeld, new Set(recipe.automation.steps
     .filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))) : [], [recipe, recipeHeld]);
 
-  if (!runtime) return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-busy={!message} aria-label={COPY.heading}>
+  if (!runtime) return <section className="grid gap-2 rounded bg-panel p-3" aria-busy={!message} aria-label={COPY.heading}>
     <p role="status" className="text-xs text-secondary">{message || COPY.loading}</p>
   </section>;
   const { listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } = runtime.library;
@@ -435,7 +437,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     const name = title(photoId);
     const cell = (src: string | null | undefined, label: string) => src
       ? <img alt={label} className="h-10 w-10 shrink-0 rounded-sm object-contain" src={src} />
-      : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-sm border border-border text-[10px] text-secondary"
+      : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-sm bg-control-fill text-[10px] text-secondary"
         aria-busy={!pair}>{pair ? COPY.noResult : ''}</span>;
     return <span className="flex gap-1">{cell(pair?.before, COPY.rowBefore(name))}{cell(pair?.after, COPY.rowAfter(name))}</span>;
   };
@@ -446,7 +448,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     const total = recipeTargets.length;
     const firstPhoto = recipeTargets[0]?.id;
     // Known from the steps alone: the runner would hold every photo, so there is no run to offer.
-    if (blocker) return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
+    if (blocker) return <section className="grid gap-2 rounded bg-panel p-3" aria-label={COPY.heading}>
       <ProjectRunAutomationRefusal blocker={blocker} name={automation.name} />
       {onOpenInEditor && firstPhoto ? <div><button className={BUTTON} type="button"
         onClick={event => onOpenInEditor(firstPhoto, event.currentTarget)}>{RUN_COPY.openInEditor}</button></div> : null}
@@ -500,7 +502,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     const scope = !total ? RUN_COPY.recipeNoPhotos : selectedIds.length ? RUN_COPY.recipeScopeSelected(total) : RUN_COPY.recipeScope(total);
     const rail = projectRunRailV1({ checked: recipeRows.length, left: running ? Math.max(0, recipeRunTotal - recipeRows.length) : recipeLeft,
       ready: recipeReady.length, held: recipeHeld.length, running });
-    return <section className="grid gap-3 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}
+    return <section className="grid gap-3 rounded bg-panel p-3" aria-label={COPY.heading}
       onFocus={event => { lastFocus.current = event.target; }}>
       <div className="mx-auto w-full max-w-xl"><StepRailV1 icons={RUN_RAIL_ICONS} label={PROJECT_RUN_RAIL_COPY.label} stages={rail} /></div>
       {message ? <p role="status" className={STATUS}>{message}</p> : null}
@@ -521,7 +523,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <h4 className="sr-only">{COPY.held}</h4>
         {recipeHoldGroups.map(({ key, reason, photoIds, sentence, textStep }) => {
           const [kind, Icon] = recordedReasonGlyph([reason], textStep);
-          return <details key={key} className="group rounded border border-border border-l-2 border-l-warn text-xs">
+          return <details key={key} className="group rounded bg-control-fill border-l-2 border-l-warn text-xs">
             <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 px-2 py-1.5">
               {/* display:flex drops the native disclosure marker, so the chevron says the line opens. */}
               <ChevronRight {...GLYPH} className={`${GLYPH.className} text-secondary transition-transform group-open:rotate-90`} />
@@ -539,7 +541,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       </div> : null}
       {recipeReady.length ? <details className="text-xs">
         <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${recipeReady.length})`}>{SHORT.readyTitle} · {recipeReady.length}</Short></summary>
-        <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{recipeReady.map(row => <li key={row.photoId} className="grid gap-1 rounded border border-border p-1.5">
+        <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{recipeReady.map(row => <li key={row.photoId} className="grid gap-1 rounded bg-control-fill p-1.5">
           {rowThumbPair(row.photoId, recipeThumbs.current.get(row) ?? { before: null, after: null })}
           <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
           <button aria-label={COPY.exportCopy} className={ICON_BUTTON} type="button" disabled={busy} title={COPY.exportCopy} onClick={() => void exportCopy(row.photoId,
@@ -553,7 +555,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     </section>;
   }
 
-  return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
+  return <section className="grid gap-2 rounded bg-panel p-3" aria-label={COPY.heading}>
     {message ? <p role="status" className={STATUS}>{message}</p> : null}
     {!remembered.length && !savedMethods.length && !recorded.length
       ? repeatGoal ? <p className="text-xs text-secondary">{COPY.noMatch}</p>
@@ -612,7 +614,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           setSamples(previous => [...previous, card]);
         }
       }, COPY.loadFailed)}>{COPY.reviewSamples}</button>
-      {samples.length ? <ul className="grid gap-2 sm:grid-cols-3">{samples.map(({ before, after, photo }) => <li key={photo.photoId} className="grid min-w-0 content-start gap-2 rounded border border-border p-2 text-xs">
+      {samples.length ? <ul className="grid gap-2 sm:grid-cols-3">{samples.map(({ before, after, photo }) => <li key={photo.photoId} className="grid min-w-0 content-start gap-2 rounded bg-control-fill p-2 text-xs">
         <p className="truncate font-medium" title={title(photo.photoId)}>{title(photo.photoId)}</p>
         <div className="grid min-w-0 grid-cols-2 gap-1">
           {before ? <figure className="grid gap-0.5"><img alt={COPY.before} className="h-28 w-full object-contain" src={before} /><figcaption aria-hidden="true" className="text-secondary">{COPY.before}</figcaption></figure> : null}
@@ -689,7 +691,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       {rows.length ? <SummaryChips full={COPY.summary(ready.length, held.length)} held={held.length} ready={ready.length} /> : null}
       {ready.length ? <details className="text-xs">
         <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${ready.length})`}>{SHORT.readyTitle} · {ready.length}</Short></summary>
-        <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{ready.map(row => <li key={row.photoId} className="grid gap-1 rounded border border-border p-1.5">
+        <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{ready.map(row => <li key={row.photoId} className="grid gap-1 rounded bg-control-fill p-1.5">
           {rowThumbPair(row.photoId)}
           <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
           <button aria-label={COPY.exportCopy} className={ICON_BUTTON} type="button" disabled={busy} title={COPY.exportCopy} onClick={() => void exportCopy(row.photoId,
@@ -738,7 +740,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
       <button className={`${BUTTON} mt-1`} type="button" disabled={busy} onClick={() => queueFile.current?.click()}>{COPY.openQueue}</button>
       </div>
     </details>
-    {queue ? <section aria-label={COPY.queue} className="grid gap-1 rounded border border-border p-2 text-xs">
+    {queue ? <section aria-label={COPY.queue} className="grid gap-1 rounded bg-control-fill p-2 text-xs">
       <h4 className="font-medium">{COPY.queue} ({queue.requests.length})</h4>
       <p>{COPY.queueDetail}</p>
       <ul className="grid max-h-40 gap-1 overflow-y-auto">{queue.requests.map(request => <li key={request.photo}>
