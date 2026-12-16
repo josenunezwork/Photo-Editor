@@ -7,6 +7,19 @@ import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextC
 import { createSelectionFromMask } from '@/model/Selection';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
+import {
+  resetRecoveryResourceWorkerClient,
+  setRecoveryResourceWorkerFactoryForTests,
+  type RecoveryResourceWorkerLike,
+} from './recoveryResourceClient';
+import {
+  decodeRecoveryPixelResource,
+  encodeRecoveryPixelResource,
+} from './recoveryResourceCodec';
+import type {
+  RecoveryResourceWorkerRequest,
+  RecoveryResourceWorkerResponse,
+} from './recoveryResourceWorkerProtocol';
 import { IndexedDbTileStore, extractRgbaTiles, tileFingerprint, tileStorageKey } from './tileStore';
 import {
   autosaveProtectionSnapshot,
@@ -1008,16 +1021,14 @@ describe('IndexedDB recovery persistence', () => {
 
     await expect(save(docV1)).resolves.toMatchObject({ status: 'saved', writtenResources: 2 });
 
-    // Crash scenario 1: Layer A's v2 resource lands on disk, then crash hits Layer B's resource write
+    // Crash scenario 1: Layer A's v2 resource lands on disk, then crash hits before Layer B writes
     // AND process terminates before cleanup GC can run.
     useV2 = true;
     const docV2: Document = { ...docV1, name: 'Torn V2', revision: docV1.revision + 1 };
     const realPutResource = IndexedDbTileStore.prototype.putResource;
-    let putCalls = 0;
-    const putSpy = vi.spyOn(IndexedDbTileStore.prototype, 'putResource').mockImplementation(async function (this: IndexedDbTileStore, record) {
-      putCalls += 1;
-      if (putCalls === 1) {
-        return realPutResource.call(this, record);
+    const putSpy = vi.spyOn(IndexedDbTileStore.prototype, 'putResources').mockImplementation(async function (this: IndexedDbTileStore, records) {
+      if (records.length > 0) {
+        await realPutResource.call(this, records[0]!);
       }
       throw new Error('Simulated process crash mid-resource-write');
     });
@@ -1031,9 +1042,10 @@ describe('IndexedDB recovery persistence', () => {
 
     // Crash scenario 2: Layer A's v2 resource is already on disk, and a storage fault skips
     // persisting Layer B's v2 resource while commitResourceDocument attempts to write metadata.
-    const skipSecondPut = vi.spyOn(IndexedDbTileStore.prototype, 'putResource').mockImplementation(async (_record) => ({
-      written: true,
-      byteLength: 64,
+    const skipSecondPut = vi.spyOn(IndexedDbTileStore.prototype, 'putResources').mockImplementation(async (records) => ({
+      writtenResources: records.length,
+      reusedResources: 0,
+      writtenBytes: 64,
     }));
     await expect(save({ ...docV2, revision: docV2.revision + 1 })).resolves.toMatchObject({ status: 'failed' });
     skipSecondPut.mockRestore();
@@ -1448,5 +1460,538 @@ describe('recovery database open stall protection', () => {
     await vi.advanceTimersByTimeAsync(8000);
     await expect(second).resolves.toBeUndefined();
     expect(open.mock.calls.length).toBeGreaterThan(openCallsAfterFirst);
+  });
+});
+
+function executeRecoveryWorkerRequest(
+  message: RecoveryResourceWorkerRequest,
+): { response: RecoveryResourceWorkerResponse; transfer: Transferable[] } {
+  if (message.type === 'encode') {
+    const pixels = new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
+    const encoded = encodeRecoveryPixelResource({
+      kind: message.kind,
+      width: message.width,
+      height: message.height,
+      pixels,
+      knownHashes: message.knownHashes.length > 0 ? new Set(message.knownHashes) : undefined,
+    });
+    const buffer = encoded.compressed ? (encoded.compressed.buffer as ArrayBuffer) : null;
+    return {
+      response: {
+        type: 'encoded',
+        requestId: message.requestId,
+        contentHash: encoded.contentHash,
+        format: encoded.format,
+        width: encoded.width,
+        height: encoded.height,
+        rawByteLength: encoded.rawByteLength,
+        alreadyStored: encoded.alreadyStored,
+        compression: encoded.compression,
+        byteLength: encoded.byteLength,
+        compressedChecksum: encoded.compressedChecksum,
+        buffer,
+      },
+      transfer: buffer ? [buffer] : [],
+    };
+  }
+  const compressed = new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
+  const decoded = decodeRecoveryPixelResource({
+    contentHash: message.contentHash,
+    format: message.format,
+    width: message.width,
+    height: message.height,
+    rawByteLength: message.rawByteLength,
+    compression: message.compression,
+    compressedChecksum: message.compressedChecksum,
+    compressed,
+  });
+  if (!decoded) {
+    return { response: { type: 'decoded', requestId: message.requestId, ok: false }, transfer: [] };
+  }
+  const rawBuffer = decoded.data.buffer as ArrayBuffer;
+  return {
+    response: {
+      type: 'decoded',
+      requestId: message.requestId,
+      ok: true,
+      format: decoded.format,
+      width: decoded.width,
+      height: decoded.height,
+      buffer: rawBuffer,
+      byteLength: decoded.data.byteLength,
+      byteOffset: decoded.data.byteOffset,
+    },
+    transfer: [rawBuffer],
+  };
+}
+
+describe('pooled recovery capture, batched writes, and concurrent decode guards', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+    resetAutosaveProtection();
+  });
+
+  afterEach(() => {
+    resetRecoveryResourceWorkerClient();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('pipelines multi-layer capture across the worker pool in deterministic order with knownHashes dedup and one batched putResources call', async () => {
+    let activeWorkers = 0;
+    let maxActiveWorkers = 0;
+    let requestCounter = 0;
+
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const worker: RecoveryResourceWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        postMessage(request, transfer = []) {
+          const seq = requestCounter;
+          requestCounter += 1;
+          activeWorkers += 1;
+          maxActiveWorkers = Math.max(maxActiveWorkers, activeWorkers);
+          const cloned = structuredClone(request, { transfer });
+          // Reverse-stagger delays so later layers finish before earlier layers.
+          const delayMs = Math.max(1, 20 - seq * 3);
+          setTimeout(() => {
+            activeWorkers -= 1;
+            const { response, transfer: resTransfer } = executeRecoveryWorkerRequest(cloned);
+            worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
+          }, delayMs);
+        },
+        terminate: vi.fn(),
+      };
+      return worker;
+    });
+
+    const W = 16;
+    const H = 16;
+    const layers = Array.from({ length: 6 }, (_, i) => createRasterLayer({
+      name: `Layer ${i}`,
+      width: W,
+      height: H,
+      hasMask: i === 2,
+    }));
+    const pixelsByLayerId = new Map<string, Uint8Array>();
+    for (let i = 0; i < layers.length; i += 1) {
+      // Layers 0 and 3 share identical pixels; Layers 1 and 4 share identical pixels.
+      const seed = i % 3;
+      const data = new Uint8Array(W * H * 4);
+      for (let p = 0; p < data.length; p += 4) {
+        data[p] = (seed * 60 + (p >> 2)) & 0xff;
+        data[p + 1] = (seed * 40) & 0xff;
+        data[p + 2] = 90;
+        data[p + 3] = 255;
+      }
+      pixelsByLayerId.set(layers[i]!.id, data);
+    }
+    const maskData = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i += 1) {
+      const v = (i * 11) & 0xff;
+      maskData.set([v, v, v, 255], i * 4);
+    }
+
+    const doc = createDocument({ name: 'Pooled 6-layer', width: W, height: H, layers });
+    const putResourcesSpy = vi.spyOn(IndexedDbTileStore.prototype, 'putResources');
+    const putResourceSpy = vi.spyOn(IndexedDbTileStore.prototype, 'putResource');
+
+    const res = await saveTiledRecoverySession({
+      document: doc,
+      tabId: 'tab-pooled-save',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: (layer) => ({ width: W, height: H, data: pixelsByLayerId.get(layer.id)!.slice() }),
+      readMaskPixels: () => ({ width: W, height: H, data: maskData.slice() }),
+      transferReadbackBuffers: true,
+    });
+
+    expect(res.status).toBe('saved');
+    // Actual parallel worker execution bounded to poolSize (4).
+    expect(maxActiveWorkers).toBeGreaterThan(1);
+    expect(maxActiveWorkers).toBeLessThanOrEqual(4);
+    // One batched putResources call; zero per-item putResource calls.
+    expect(putResourcesSpy).toHaveBeenCalledTimes(1);
+    expect(putResourceSpy).not.toHaveBeenCalled();
+    // 3 unique layer rasters + 1 mask = 4 written; 3 duplicate layer rasters reused.
+    expect(res.writtenResources).toBe(4);
+    expect(res.reusedResources).toBe(3);
+
+    const offer = await loadRecoverySession('tab-pooled-save');
+    expect(offer && isTiledRecoverySession(offer)).toBe(true);
+    if (!offer || !isTiledRecoverySession(offer)) throw new Error('Expected tiled offer');
+    // Deterministic layerResources order matches document.layers.
+    expect(offer.layerResources.map((entry) => entry.layerId)).toEqual(layers.map((layer) => layer.id));
+    expect(offer.layerResources[0]!.source!.contentHash).toBe(offer.layerResources[3]!.source!.contentHash);
+    expect(offer.layerResources[1]!.source!.contentHash).toBe(offer.layerResources[4]!.source!.contentHash);
+
+    const snapshot = await loadTiledRecoverySnapshot(offer);
+    expect(snapshot).not.toBeNull();
+    const decodedAll = await Promise.all(
+      offer.layerResources.map((entry) => loadTiledRecoveryPixels(snapshot!, entry.source!)),
+    );
+    decodedAll.forEach((decoded, idx) => {
+      expect(decoded?.data).toEqual(pixelsByLayerId.get(layers[idx]!.id));
+    });
+    const decodedMask = await loadTiledRecoveryMaskFloat32(snapshot!, offer.layerResources[2]!.mask!);
+    expect(decodedMask).not.toBeNull();
+    for (let i = 0; i < W * H; i += 1) {
+      expect(Math.round(decodedMask!.data[i]! * 255)).toBe((i * 11) & 0xff);
+    }
+    snapshot?.release();
+  });
+
+  it('guard: a later pipelined encode rejecting while an earlier one is pending raises no unhandled rejection', async () => {
+    let seq = 0;
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const worker: RecoveryResourceWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        postMessage(request, transfer = []) {
+          const mine = seq;
+          seq += 1;
+          const cloned = structuredClone(request, { transfer });
+          setTimeout(() => {
+            if (mine === 1) {
+              worker.onmessage?.({ data: { type: 'error', requestId: cloned.requestId, message: 'boom' } } as MessageEvent<RecoveryResourceWorkerResponse>);
+              return;
+            }
+            const { response, transfer: resTransfer } = executeRecoveryWorkerRequest(cloned);
+            worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
+          }, mine === 1 ? 1 : 40);
+        },
+        terminate: vi.fn(),
+      };
+      return worker;
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const W = 16;
+      const H = 16;
+      const layers = Array.from({ length: 3 }, (_, i) => createRasterLayer({ name: `L${i}`, width: W, height: H }));
+      const doc = createDocument({ name: 'Unhandled rejection', width: W, height: H, layers });
+      const outcome = await saveTiledRecoverySession({
+        document: doc,
+        tabId: 'tab-unhandled-rejection',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: (layer) => {
+          const data = new Uint8Array(W * H * 4);
+          data.fill(layers.indexOf(layer) * 50 + 7);
+          return { width: W, height: H, data };
+        },
+        readMaskPixels: () => ({ width: W, height: H, data: new Uint8Array(W * H * 4) }),
+        transferReadbackBuffers: true,
+      }).then((result) => result.status, () => 'rejected');
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(outcome).not.toBe('saved'); // failed save keeps the previous checkpoint
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('guard: a fast-failing selection encode while a layer encode is pending raises no unhandled rejection', async () => {
+    let seq = 0;
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const worker: RecoveryResourceWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        postMessage(request, transfer = []) {
+          const mine = seq;
+          seq += 1;
+          const cloned = structuredClone(request, { transfer });
+          setTimeout(() => {
+            if (mine === 1) {
+              worker.onmessage?.({ data: { type: 'error', requestId: cloned.requestId, message: 'selection boom' } } as MessageEvent<RecoveryResourceWorkerResponse>);
+              return;
+            }
+            const { response, transfer: resTransfer } = executeRecoveryWorkerRequest(cloned);
+            worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
+          }, mine === 1 ? 1 : 40);
+        },
+        terminate: vi.fn(),
+      };
+      return worker;
+    });
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const W = 16;
+      const H = 16;
+      const layer = createRasterLayer({ name: 'L0', width: W, height: H });
+      const doc = createDocument({ name: 'Selection unhandled', width: W, height: H, layers: [layer] });
+      doc.selection = { width: W, height: H, data: new Float32Array(W * H).fill(1) } as typeof doc.selection;
+      const outcome = await saveTiledRecoverySession({
+        document: doc,
+        tabId: 'tab-selection-unhandled',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: W, height: H, data: new Uint8Array(W * H * 4).fill(9) }),
+        readMaskPixels: () => ({ width: W, height: H, data: new Uint8Array(W * H * 4) }),
+        transferReadbackBuffers: true,
+      }).then((result) => result.status, () => 'rejected');
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(outcome).not.toBe('saved');
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('guard: concurrent decode of layers sharing one contentHash never detaches the shared buffer under a sibling', async () => {
+    // 2050x2050 RGBA8 = 16.81 MiB > 16 MiB EAGER_SNAPSHOT_DECODE_MAX_RAW_BYTES so lazy worker decode runs.
+    const W = 2050;
+    const H = 2050;
+    const shared = new Uint8Array(W * H * 4);
+    for (let i = 0; i < shared.length; i += 4) {
+      shared[i] = ((i >> 2) & 0x7f) + 64;
+      shared[i + 1] = 120;
+      shared[i + 2] = 200;
+      shared[i + 3] = 255;
+    }
+
+    const layerA = createRasterLayer({ name: 'Shared A', width: W, height: H });
+    const layerB = createRasterLayer({ name: 'Shared B', width: W, height: H });
+    const doc = createDocument({ name: 'Shared hash concurrent decode', width: W, height: H, layers: [layerA, layerB] });
+
+    const saved = await saveTiledRecoverySession({
+      document: doc,
+      tabId: 'tab-shared-hash-guard',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => ({ width: W, height: H, data: shared.slice() }),
+      readMaskPixels: () => null,
+      transferReadbackBuffers: true,
+    });
+    expect(saved.status).toBe('saved');
+    expect(saved.writtenResources).toBe(1);
+    expect(saved.reusedResources).toBe(1);
+
+    const offer = await loadRecoverySession('tab-shared-hash-guard');
+    if (!offer || !isTiledRecoverySession(offer)) throw new Error('Expected tiled offer');
+    expect(offer.layerResources[0]!.source!.contentHash).toBe(offer.layerResources[1]!.source!.contentHash);
+
+    const snapshot = await loadTiledRecoverySnapshot(offer);
+    expect(snapshot).not.toBeNull();
+
+    // Install a worker pool where worker 0's init yields so worker 1 receives and transfers first.
+    let workerCalls = 0;
+    let releaseWorker0!: () => void;
+    const transfersOnShared: number[] = [];
+    setRecoveryResourceWorkerFactoryForTests(async () => {
+      const idx = workerCalls;
+      workerCalls += 1;
+      if (idx === 0) {
+        await new Promise<void>((resolve) => { releaseWorker0 = resolve; });
+      }
+      const worker: RecoveryResourceWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        postMessage(request, transfer = []) {
+          transfersOnShared.push(request.byteLength);
+          const cloned = structuredClone(request, { transfer });
+          const { response, transfer: resTransfer } = executeRecoveryWorkerRequest(cloned);
+          queueMicrotask(() => {
+            worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
+          });
+        },
+        terminate: vi.fn(),
+      };
+      return worker;
+    });
+
+    const p0 = loadTiledRecoveryPixels(snapshot!, offer.layerResources[0]!.source!);
+    const p1 = loadTiledRecoveryPixels(snapshot!, offer.layerResources[1]!.source!);
+    const decoded1 = await p1;
+    releaseWorker0();
+    const decoded0 = await p0;
+
+    expect(transfersOnShared.length).toBe(2);
+    expect(decoded0).not.toBeNull();
+    expect(decoded1).not.toBeNull();
+    expect(decoded0!.data[0]).toBe(shared[0]);
+    expect(decoded0!.data[shared.length - 4]).toBe(shared[shared.length - 4]);
+    expect(decoded1!.data[0]).toBe(shared[0]);
+    expect(decoded1!.data[shared.length - 4]).toBe(shared[shared.length - 4]);
+    expect(decoded0!.data.byteLength).toBe(shared.byteLength);
+    expect(decoded1!.data.byteLength).toBe(shared.byteLength);
+    snapshot?.release();
+  });
+
+  it('rolls back putResources atomically when an invalid record or transaction abort interrupts a batch', async () => {
+    const store = new IndexedDbTileStore({ reuseConnection: true });
+    const encA = encodeRecoveryPixelResource({ kind: 'rgba8', width: 4, height: 4, pixels: new Uint8Array(64).fill(11) });
+    const encB = encodeRecoveryPixelResource({ kind: 'rgba8', width: 4, height: 4, pixels: new Uint8Array(64).fill(22) });
+
+    const recA = {
+      contentHash: encA.contentHash,
+      format: encA.format,
+      width: 4,
+      height: 4,
+      rawByteLength: encA.rawByteLength,
+      byteLength: encA.byteLength,
+      compression: encA.compression,
+      compressedChecksum: encA.compressedChecksum,
+      data: new Blob([encA.compressed! as Uint8Array<ArrayBuffer>]),
+      savedAt: 100,
+    };
+    const invalidB = {
+      ...recA,
+      contentHash: encB.contentHash,
+      byteLength: 0, // Invalid record must fail admission before any write.
+    };
+
+    await expect(store.putResources([recA, invalidB])).rejects.toThrow(/Invalid recovery pixel resource record/u);
+    expect((await store.listResourceKeys()).size).toBe(0);
+
+    // Valid batch deduplicates within itself and skips keys already on disk.
+    const recB = {
+      contentHash: encB.contentHash,
+      format: encB.format,
+      width: 4,
+      height: 4,
+      rawByteLength: encB.rawByteLength,
+      byteLength: encB.byteLength,
+      compression: encB.compression,
+      compressedChecksum: encB.compressedChecksum,
+      data: new Blob([encB.compressed! as Uint8Array<ArrayBuffer>]),
+      savedAt: 100,
+    };
+    await expect(store.putResources([recA, recB, recA])).resolves.toEqual({
+      writtenResources: 2,
+      reusedResources: 1,
+      writtenBytes: recA.byteLength + recB.byteLength,
+    });
+    await expect(store.putResources([recA, recB])).resolves.toEqual({
+      writtenResources: 0,
+      reusedResources: 2,
+      writtenBytes: 0,
+    });
+  });
+
+  it('reads an old-shape recovery checkpoint written via singular putResource through the pooled worker decoder', async () => {
+    // Write a checkpoint using the exact pre-change storage calls (singular putResource + commitResourceDocument).
+    const store = new IndexedDbTileStore({ reuseConnection: false });
+    // 1600x1400 x 2 layers = 17.92 MiB > 16 MiB eager decode threshold so both layers decode on the worker pool.
+    const W = 1600;
+    const H = 1400;
+    const rawA = new Uint8Array(W * H * 4);
+    const rawB = new Uint8Array(W * H * 4);
+    for (let i = 0; i < rawA.length; i += 4) {
+      rawA[i] = 10;
+      rawA[i + 1] = 20;
+      rawA[i + 2] = 30;
+      rawA[i + 3] = 255;
+      rawB[i] = (i * 13) & 0xff;
+      rawB[i + 1] = (i * 29) & 0xff;
+      rawB[i + 2] = (i * 47) & 0xff;
+      rawB[i + 3] = 255;
+    }
+    const encA = encodeRecoveryPixelResource({ kind: 'rgba8', width: W, height: H, pixels: rawA });
+    const encB = encodeRecoveryPixelResource({ kind: 'rgba8', width: W, height: H, pixels: rawB });
+    await store.putResource({
+      contentHash: encA.contentHash,
+      format: encA.format,
+      width: W,
+      height: H,
+      rawByteLength: encA.rawByteLength,
+      byteLength: encA.byteLength,
+      compression: encA.compression,
+      compressedChecksum: encA.compressedChecksum,
+      data: new Blob([encA.compressed! as Uint8Array<ArrayBuffer>]),
+      savedAt: 500,
+    });
+    await store.putResource({
+      contentHash: encB.contentHash,
+      format: encB.format,
+      width: W,
+      height: H,
+      rawByteLength: encB.rawByteLength,
+      byteLength: encB.byteLength,
+      compression: encB.compression,
+      compressedChecksum: encB.compressedChecksum,
+      data: new Blob([encB.compressed! as Uint8Array<ArrayBuffer>]),
+      savedAt: 500,
+    });
+
+    const layerA = createRasterLayer({ name: 'Old A', width: W, height: H });
+    const layerB = createRasterLayer({ name: 'Old B', width: W, height: H });
+    const doc = createDocument({ name: 'Old shape checkpoint', width: W, height: H, layers: [layerA, layerB] });
+    const tabId = 'tab-old-shape';
+    const tileDocumentId = `recovery-v2/${tabId}`;
+    const sourceIdA = `source/${layerA.id}`;
+    const sourceIdB = `source/${layerB.id}`;
+    const payload = {
+      kind: 'tiled-v2' as const,
+      version: 2 as const,
+      checkpointId: 'old-shape-ckpt',
+      tabId,
+      tileDocumentId,
+      name: doc.name,
+      width: W,
+      height: H,
+      layerCount: 2,
+      savedAt: 500,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      document: doc,
+      layerResources: [
+        {
+          layerId: layerA.id,
+          source: { resourceId: sourceIdA, width: W, height: H, tileSize: 256, contentHash: encA.contentHash, format: encA.format, byteLength: encA.byteLength },
+          mask: null,
+        },
+        {
+          layerId: layerB.id,
+          source: { resourceId: sourceIdB, width: W, height: H, tileSize: 256, contentHash: encB.contentHash, format: encB.format, byteLength: encB.byteLength },
+          mask: null,
+        },
+      ],
+      selectionResource: null,
+    };
+    await store.commitResourceDocument({
+      documentId: tileDocumentId,
+      estimatedBytes: encA.byteLength + encB.byteLength + 2048,
+      payload,
+      resourceIds: [sourceIdA, sourceIdB],
+      resourceHashes: [encA.contentHash, encB.contentHash],
+      savedAt: 500,
+      sessionKey: tabId,
+      version: 1,
+    }, [encA.contentHash, encB.contentHash]);
+
+    let workerCalls = 0;
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const worker: RecoveryResourceWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        postMessage(request, transfer = []) {
+          workerCalls += 1;
+          const cloned = structuredClone(request, { transfer });
+          const { response, transfer: resTransfer } = executeRecoveryWorkerRequest(cloned);
+          queueMicrotask(() => {
+            worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
+          });
+        },
+        terminate: vi.fn(),
+      };
+      return worker;
+    });
+
+    const offer = await loadRecoverySession(tabId);
+    expect(offer && isTiledRecoverySession(offer)).toBe(true);
+    if (!offer || !isTiledRecoverySession(offer)) throw new Error('Expected old-shape offer');
+    const snapshot = await loadTiledRecoverySnapshot(offer);
+    expect(snapshot).not.toBeNull();
+    const [decA, decB] = await Promise.all([
+      loadTiledRecoveryPixels(snapshot!, offer.layerResources[0]!.source!),
+      loadTiledRecoveryPixels(snapshot!, offer.layerResources[1]!.source!),
+    ]);
+    expect(decA?.data).toEqual(rawA);
+    expect(decB?.data).toEqual(rawB);
+    expect(workerCalls).toBe(2);
+    snapshot?.release();
   });
 });

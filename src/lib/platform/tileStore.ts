@@ -1446,6 +1446,72 @@ export class IndexedDbTileStore {
   }
 
   /**
+   * Stores a batch of content-addressed recovery pixel resources inside one
+   * `readwrite` transaction, skipping any hash already present on disk or
+   * duplicated within `records`. An abort rolls back the entire batch.
+   */
+  async putResources(
+    records: readonly StoredRecoveryResourceRecord[],
+  ): Promise<{ writtenResources: number; reusedResources: number; writtenBytes: number }> {
+    if (records.length === 0) {
+      return { writtenResources: 0, reusedResources: 0, writtenBytes: 0 };
+    }
+    const uniqueByHash = new Map<string, StoredRecoveryResourceRecord>();
+    let duplicateCount = 0;
+    for (const record of records) {
+      if (!isAdmissibleStoredResourceRecord(record, record.contentHash)) {
+        throw new Error('Invalid recovery pixel resource record.');
+      }
+      if (uniqueByHash.has(record.contentHash)) {
+        duplicateCount += 1;
+      } else {
+        uniqueByHash.set(record.contentHash, record);
+      }
+    }
+    const uniqueRecords = [...uniqueByHash.values()];
+    const db = await this.open();
+    return new Promise<{ writtenResources: number; reusedResources: number; writtenBytes: number }>((resolve, reject) => {
+      const transaction = db.transaction(RESOURCE_STORE, 'readwrite');
+      const store = transaction.objectStore(RESOURCE_STORE);
+      let writtenResources = 0;
+      let reusedResources = duplicateCount;
+      let writtenBytes = 0;
+      let writeError: unknown;
+      let aborted = false;
+
+      for (const record of uniqueRecords) {
+        const keyReq = store.getKey(record.contentHash);
+        keyReq.onsuccess = () => {
+          if (aborted) return;
+          if (keyReq.result !== undefined) {
+            reusedResources += 1;
+            return;
+          }
+          try {
+            store.put(record, record.contentHash);
+            writtenResources += 1;
+            writtenBytes += record.byteLength;
+          } catch (error) {
+            aborted = true;
+            writeError = error;
+            transaction.abort();
+          }
+        };
+      }
+
+      transaction.oncomplete = () => {
+        this.release(db);
+        resolve({ writtenResources, reusedResources, writtenBytes });
+      };
+      transaction.onerror = (event) => {
+        this.release(db);
+        reject(writeError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to store recovery pixel resources.'));
+      };
+      transaction.onabort = transaction.onerror;
+    });
+  }
+
+  /**
    * Commits a checkpoint metadata record only after verifying inside the same
    * transaction that every referenced content-addressed pixel resource exists.
    * Aborting when any resource is missing leaves the prior checkpoint intact.
