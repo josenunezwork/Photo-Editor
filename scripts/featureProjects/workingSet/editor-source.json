@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "274194cc5a514b460e652b2c69a83573f0b9d043",
-  "editorRevision": "274194cc5a514b460e652b2c69a83573f0b9d043",
+  "qualifiedBase": "99da32e16311af55dbff050f1bda6f0fd9948288",
+  "editorRevision": "99da32e16311af55dbff050f1bda6f0fd9948288",
   "files": [
     {
       "path": "index.html",
@@ -16566,8 +16566,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "7801774bbf19fa0857a4350a797591727e951b2d681bc5aaf9bc47894b4fa201",
-      "bytes": 184255
+      "sha256": "082d929688567b20f258ced4062229de98732d3f7dbe5b0bb3594ba0c01f77ea",
+      "bytes": 184380
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -17116,8 +17116,8 @@
     },
     {
       "path": "src/ui/panels/properties/EffectColorReviewLauncher.tsx",
-      "sha256": "dd0fa91dd3f64c493aeca845e9408286a7ce7f34b494a673222ae71ca66f44ed",
-      "bytes": 1533
+      "sha256": "884316758baad7439b99fcfc2e7dbd0d7889bef84317d761b4dc732442135ee3",
+      "bytes": 1581
     },
     {
       "path": "src/ui/panels/properties/EffectDraftRecovery.tsx",
@@ -17196,8 +17196,8 @@
     },
     {
       "path": "src/ui/panels/properties/ToneWidgets.tsx",
-      "sha256": "d840620f8adf62045222cf942a9ff5cc1a5c36a8c813da328e86f207e31e7a19",
-      "bytes": 27667
+      "sha256": "9c55896383bb9476d4bc1e51c4c4a10cdc853084ee6a1299ff5f32b4aa80f141",
+      "bytes": 27842
     },
     {
       "path": "src/ui/panels/properties/VectorSection.tsx",
@@ -17891,8 +17891,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "13bea4191e52328beeafd841258364d65aa0fe82c2fec595d2096e572c9df788",
-      "bytes": 236854
+      "sha256": "961af903cd908d7e94cd5cca533356904a71a83763f18b8f7ac76378b9d38e47",
+      "bytes": 236505
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
