@@ -240,6 +240,15 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 32 * KB,
   },
   {
+    // PNG export and PNG Size Pack (pf-pngwasm), the same binary the CLI Method save uses: png crate + fdeflate,
+    // ~96 KB raw / ~35 kB gzip. Under the precache ceiling, so offline export keeps it.
+    feature: 'png-export',
+    sourcePath: 'native/png-wasm/png_encoder.wasm',
+    sha256: 'c112456c7f57acb76c1a9fcbe68659028c93eca34688a959963fbc997c152089',
+    rawBudgetBytes: 128 * KB,
+    gzipBudgetBytes: 48 * KB,
+  },
+  {
     // libheif 1.23.5 (LGPL-3.0), unmodified from the `libheif-js` package: 1,463,506 B raw / ~484 kB gzip. Fetched when
     // the first HEIC opens. It was base64 inside a precached JavaScript file, where this gate could not see it.
     feature: 'heic-decode',
