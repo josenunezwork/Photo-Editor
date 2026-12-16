@@ -1,6 +1,6 @@
 /**
  * Lazy WASM-SIMD fast path for the second filter crate (native/filters2-wasm: image pyramid,
- * focus stack, exposure fusion).
+ * focus stack, exposure fusion, dehaze).
  *
  * The JS kernels stay the reference and keep their synchronous signatures. Each caller asks here
  * first: if the module is compiled and instantiated, the call runs in WASM; otherwise the first
@@ -9,16 +9,16 @@
  * digest mismatch, missing file, size cap, allocation failure, trap) returns null so the JS path
  * runs instead.
  *
- * Same input, same bytes, all session: `pyramid` is latched as a tolerance op (within 1/255 of
- * JS), fixing its path at its first call of the session (WASM if ready then, else JS for the
- * rest of the session). Under Node (CLI, vitest) the module is read, digest-checked and
+ * Same input, same bytes, all session: `pyramid` and `dehaze` are latched as tolerance ops (within
+ * 1/255 of JS), fixing each op's path at its first call of the session (WASM if ready then, else JS
+ * for the rest of the session). Under Node (CLI, vitest) the module is read, digest-checked and
  * instantiated synchronously on first call; a browser host that wants the fast path awaits
  * `loadFilters2Wasm()` before first use. A retired instance is rebuilt synchronously from the
  * compiled module so a large call never flips the next one to JS.
  */
 
 /** sha256 of native/filters2-wasm/filters2.wasm as built by native/filters2-wasm/build.sh. */
-export const FILTERS2_WASM_SHA256 = '778b6451af0291d9c5b476ecf85d68683c746c57fc78a73d63099739ed4184f7';
+export const FILTERS2_WASM_SHA256 = '2cd3bed69f84e16e825f108c878ff1b6f23d428b1c56fe4a9d62055f3e4077de';
 
 /** Larger single-channel planes run in JS so 1-2 Float32 planes stay comfortably inside wasm32 linear memory. */
 export const FILTERS2_WASM_MAX_PIXELS = 40_000_000;
@@ -43,6 +43,15 @@ interface Filters2Exports {
   expand_f32(src: number, sw: number, sh: number, dst: number, tw: number, th: number): number;
   laplacian3x3_f32(src: number, dst: number, w: number, h: number): number;
   pyramid_accum_band_f32(acc: number, weight: number, current: number, expanded: number, len: number): number;
+  dehaze_rgba(
+    rgba: number,
+    w: number,
+    h: number,
+    patchRadius: number,
+    omega: number,
+    t0: number,
+    smoothRadius: number,
+  ): number;
 }
 
 const REQUIRED_EXPORTS = [
@@ -54,6 +63,7 @@ const REQUIRED_EXPORTS = [
   'expand_f32',
   'laplacian3x3_f32',
   'pyramid_accum_band_f32',
+  'dehaze_rgba',
 ] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
@@ -68,7 +78,7 @@ let expectedSha256 = FILTERS2_WASM_SHA256 as string | null;
 let calls = 0;
 
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'pyramid';
+type LatchedOp = 'pyramid' | 'dehaze';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters2-wasm/filters2.wasm', import.meta.url);
@@ -438,6 +448,37 @@ export function pyramidAccumBandWasm(
     return true;
   });
   return ok === true;
+}
+
+/**
+ * WASM `dehaze` body (Dark Channel Prior, in-place RGBA with 2 reused f32 scratch planes).
+ * Returns a fresh RGBA byte buffer on success, or null to run the JS reference path.
+ */
+export function dehazeRgbaWasm(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  patchRadius: number,
+  omega: number,
+  t0: number,
+  smoothRadius: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isInteger(patchRadius) || patchRadius < 1 || patchRadius > 0xffff_ffff) return null;
+  if (!Number.isInteger(smoothRadius) || smoothRadius < 0 || smoothRadius > 0xffff_ffff) return null;
+  if (!Number.isFinite(omega) || !Number.isFinite(t0)) return null;
+  const len = data.length;
+  return run('dehaze', (ex) => {
+    const lengths = [len];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [buf] = ptrs as [number];
+    new Uint8Array(ex.memory.buffer, buf, len).set(data);
+    const code = ex.dehaze_rgba(buf, width, height, patchRadius, omega, t0, smoothRadius);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(buf, buf + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
 }
 
 /** Number of calls that ran in WASM since load (tests prove the fast path was reached). */
