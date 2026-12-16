@@ -14,7 +14,7 @@ function tab(id: string, dirty = true): DocumentTabSession {
 function status(value: TiledRecoverySaveStatus) {
   return { status: value, estimatedBytes: 0, unchangedTiles: 0, writtenTiles: 0 };
 }
-const pixels = { readLayerPixels: () => null, readMaskPixels: () => null, onLostMasks: () => {}, masks: { maskIsGone: () => false, reinstallMask: () => {} } };
+const pixels = { readLayerPixels: () => null, readMaskPixels: () => null, onLostMasks: () => {}, masks: { maskIsGone: () => false, reinstallMask: () => {}, maskGeometryToken: () => '0' } };
 const run = (tabs: DocumentTabSession[]) => writeRecoveryCheckpointTabs(() => tabs, id => tabs.find(t => t.id === id)?.session ?? null, pixels);
 beforeEach(() => { vi.clearAllMocks(); });
 

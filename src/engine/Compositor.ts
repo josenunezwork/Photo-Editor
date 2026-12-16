@@ -182,6 +182,10 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
 
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
+/** Shared by every renderer: a context restore builds a new one for the same layers. Absent means never moved. */
+const maskGeometryByLayer = new Map<string, { readonly moves: number; readonly h: boolean; readonly v: boolean }>();
+let maskMoves = 0;
+
 export class Compositor {
   private readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   private askDraftSourceDocument: Document | null = null;
@@ -2036,7 +2040,7 @@ export class Compositor {
   }
 
   finishBoundedDocumentGeometry(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): void {
-    for (const entry of plan) this.bumpLayerSourceRevision(entry.layerId);
+    for (const entry of plan) { this.bumpLayerSourceRevision(entry.layerId); this.maskMoved(entry.layerId); }
     this.invalidate();
   }
 
@@ -2067,6 +2071,7 @@ export class Compositor {
     const layerIds = this.resources.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes);
     for (const layerId of layerIds) {
       this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+      this.maskMoved(layerId);
       this.ops.invalidateLayer(layerId);
     }
     this.invalidate();
@@ -2248,6 +2253,7 @@ export class Compositor {
    * bookkeeping or recomposite is needed because the id never participates in rendering.
    */
   disposeBackupResource(backupId: string): void {
+    maskGeometryByLayer.delete(backupId);
     if (this.lazyLayerBackups?.has(backupId)) {
       const entry = this.lazyLayerBackups.get(backupId);
       const sourceId = entry?.sourceId ?? null;
@@ -3562,6 +3568,7 @@ export class Compositor {
       }
       this.lazyLayerBackups.set(targetId, createLazyBackupEntry(layerId, 'mask', source.width, source.height));
       this.maskBackupOrigins?.set(targetId, layerId);
+      this.copyMaskGeometry(layerId, targetId);
       this.bumpLayerSourceRevision(targetId);
       return true;
     } catch {
@@ -3687,6 +3694,7 @@ export class Compositor {
     }
     this.lazyLayerBackups?.delete(targetId);
     this.maskBackupOrigins?.set(targetId, layerId);
+    this.copyMaskGeometry(layerId, targetId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(targetId);
   }
@@ -3711,6 +3719,7 @@ export class Compositor {
       if (backup && destination && backup.width === destination.width && backup.height === destination.height) {
         this.blitLazyBackupTiles(backup, destination, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.dirtyTiles, 1);
         lazy.dirtyTiles.fill(0);
+        this.copyMaskGeometry(sourceId, layerId);
         this.bumpLayerSourceRevision(layerId);
         return;
       }
@@ -3725,6 +3734,7 @@ export class Compositor {
     }
 
     const destination = this.resources.getMask(layerId) ?? this.resources.createMaskTexture(layerId, source.width, source.height);
+    this.copyMaskGeometry(sourceId, layerId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -3740,6 +3750,7 @@ export class Compositor {
     }
 
     const destination = this.resources.createMaskTexture(layerId, source.width, source.height);
+    this.copyMaskGeometry(sourceId, layerId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -4577,10 +4588,35 @@ export class Compositor {
       && !this.resources.getMask(layer.id);
   }
 
+  /**
+   * Which pixels of the layer its mask lines up with. Two equal answers mean a mask stored at one time still
+   * fits at the other. Painting leaves it alone; every operation that moves mask pixels must change it.
+   */
+  maskGeometryToken(layerId: string): string {
+    const geometry = maskGeometryByLayer.get(layerId);
+    return geometry ? `${geometry.moves}${geometry.h ? 'h' : ''}${geometry.v ? 'v' : ''}` : '0';
+  }
+
+  private maskMoved(layerId: string): void {
+    maskGeometryByLayer.set(layerId, { moves: maskMoves += 1, h: false, v: false });
+  }
+
+  private copyMaskGeometry(sourceId: string, targetId: string): void {
+    const geometry = maskGeometryByLayer.get(sourceId);
+    if (geometry) maskGeometryByLayer.set(targetId, geometry);
+    else maskGeometryByLayer.delete(targetId);
+  }
+
   /** Puts a mask read back from storage on its layer again. Rows run top down. */
   reinstallMask(layer: Layer, width: number, height: number, data: Float32Array): void {
     if (layer.type !== 'raster') this.resources.ensureLayerSourceTexture(layer);
+    while (this.gl.getError() !== this.gl.NO_ERROR) { if (this.gl.isContextLost()) break; }
     this.uploadMaskDataTopDown(layer.id, width, height, data);
+    // A failed upload leaves a blank texture, which the next save would take for the mask.
+    if (this.gl.getError() !== this.gl.NO_ERROR) {
+      this.deleteMaskResource(layer.id);
+      throw new Error('The mask could not be put back on the graphics card.');
+    }
     this.bumpLayerSourceRevision(layer.id);
     this.invalidate();
   }
@@ -5013,6 +5049,7 @@ export class Compositor {
       : this.resources.createLayerTexture(layerId, nextWidth, nextHeight);
     this.copyTexture(rendered.texture, destination);
     rendered.destroy();
+    this.maskMoved(layerId);
     this.bumpLayerSourceRevision(layerId);
   }
 
@@ -5811,6 +5848,9 @@ export class Compositor {
 
     flip(this.resources.getTexture(layerId));
     flip(this.resources.getMask(layerId));
+    // A second flip puts the mask back, so undoing one restores the same answer.
+    const { moves, h, v } = maskGeometryByLayer.get(layerId) ?? { moves: 0, h: false, v: false };
+    maskGeometryByLayer.set(layerId, { moves, h: h !== horizontal, v: v !== vertical });
     this.bumpLayerSourceRevision(layerId);
     this.invalidate();
   }
@@ -5847,6 +5887,7 @@ export class Compositor {
         this.copyTexture(tempMask.texture, newMask);
       }
 
+      this.maskMoved(layerId);
       this.bumpLayerSourceRevision(layerId);
       this.invalidate();
     } finally {

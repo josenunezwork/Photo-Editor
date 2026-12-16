@@ -948,7 +948,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
   markDocumentSaved: (projectName?: string | null, destination?: DocumentSaveDestination,
-    expected?: { readonly document: Document; readonly savedSelections: SavedSelection[] }) => void;
+    expected?: { readonly document: Document; readonly savedSelections: SavedSelection[]; /** False keeps the document dirty: the save left something out. */ readonly complete?: boolean }) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
   setActiveLayer: (layerId: string) => void;
@@ -5068,9 +5068,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           || (state.savedSelections[expected.document.id] ?? EMPTY_SAVED_SELECTIONS) !== expected.savedSelections)) {
           throw new Error(SAVED_SELECTION_METADATA_COPY.stale);
         }
-        if (destination !== 'downloaded') cleanHistory.save(state.history);
+        const complete = expected?.complete !== false;
+        if (complete && destination !== 'downloaded') cleanHistory.save(state.history);
         return {
-          dirty: destination === 'downloaded' ? state.dirty : false,
+          dirty: !complete || (destination === 'downloaded' ? state.dirty : false),
           savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
           savedProjectDestination: destination === undefined ? state.savedProjectDestination : destination,
         };

@@ -116,7 +116,7 @@ import {
   retireFailedRecentAdmission,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, readProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -2672,6 +2672,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             || !(await saveProject(undefined, closeChoice, observer ? (reason) => {
               outcome = { disposition: 'refused', code: 'save', reason };
             } : undefined))) return;
+          // The save left out a mask that is only in this tab's recovery copy, which closing would delete.
+          if (documentTabsRef.current.find((tab) => tab.id === tabId)?.dirty) return;
         }
         // Confirmation and Save both yield. Reacquire the native fence before
         // publishing busy/tab state, whose subscribers may attempt a new draft.
@@ -3273,9 +3275,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session ?? null;
       const savedExactDocument = latestSession?.document === currentDocument && exactSaveSource();
+      // A mask that could not be read is missing from the file, so the tab stays unsaved and its recovery copy stays.
+      const savedWhole = stored.unreadable.length === 0;
 
       if (savedExactDocument) {
-        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination);
+        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination, savedWhole);
         if (savedTab && requestedSaveAs) {
           documentFileHandlesRef.current.delete(savingTabId);
           documentFileHandleDocumentsRef.current.delete(savingTabId);
@@ -3284,16 +3288,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // These final identity checks and publications deliberately remain
           // synchronous: a same-id/revision branch must not inherit A's save.
           if (exactSaveSource()) {
-            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections });
+            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections, complete: savedWhole });
             if (!exactSaveSource()) return refuse(projectSaveTabChangedReason(fileName, destination));
             syncLiveDocumentTab(savingTabId);
           }
         }
 
         if (savedTab && exactSaveSource()) {
-          noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections });
+          noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections, stillSaved: () => savedWhole });
           // Only while the tab still shows the saved document: a checkpoint of later edits stays.
-          if (destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
+          if (savedWhole && destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
             (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
@@ -3305,7 +3309,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           else showToast(destination === 'on-disk'
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
-          reportLostMasks(stored.lost, 'saved', showToast);
+          reportLostMasks(stored, 'saved', showToast);
           editorComplete = true;
           return true;
         } else {
@@ -4218,7 +4222,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('Library snapshot storage did not preserve the requested fidelity.');
     }
 
-    reportLostMasks(stored.lost, 'saved', showToast);
+    noteSaveLeftMaskOut(capturedDocument, stored.unreadable.length > 0);
+    reportLostMasks(stored, 'saved', showToast);
 
     return saved as AuthoritativeSavedProjectDocumentSnapshot;
   }, [activeDocumentTabIdRef, compositorRef, librarySnapshotIdentityMatches, showToast]);

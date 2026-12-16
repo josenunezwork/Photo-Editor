@@ -37,7 +37,7 @@ function linkedTab(id: string, link: ProjectDocumentLink | null): DocumentTabSes
 async function checkpointAndReload(tab: DocumentTabSession): Promise<StoredTiledSession> {
   const result = await writeRecoveryCheckpointTabs(() => [tab], id => (id === tab.id ? tab.session : null), {
     readLayerPixels: () => ({ width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) }),
-    readMaskPixels: () => null, onLostMasks: () => {}, masks: { maskIsGone: () => false, reinstallMask: () => {} },
+    readMaskPixels: () => null, onLostMasks: () => {}, masks: { maskIsGone: () => false, reinstallMask: () => {}, maskGeometryToken: () => '0' },
   });
   expect(result).toEqual({ ok: true, saved: 1, failed: [] });
   const offered = await loadRecoverySession(tab.id);
@@ -149,7 +149,7 @@ describe('fix round 1: a restore never links to a photo Save cannot write', () =
 
 describe('fix round 1: the stored link follows the live link', () => {
   const LINK_V2: ProjectDocumentLink = { ...LINK, revisionAtOpen: 9, head: { tileDocumentId: 'tile-head-2', revisionAtAdd: 8 } };
-  const pixels = { readLayerPixels: () => ({ width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) }), readMaskPixels: () => null, onLostMasks: () => {}, masks: { maskIsGone: () => false, reinstallMask: () => {} } };
+  const pixels = { readLayerPixels: () => ({ width: 1, height: 1, data: new Uint8Array([10, 20, 30, 255]) }), readMaskPixels: () => null, onLostMasks: () => {}, masks: { maskIsGone: () => false, reinstallMask: () => {}, maskGeometryToken: () => '0' } };
 
   it('a link change without a document change rewrites the checkpoint (head update, added, removed)', async () => {
     const tab = linkedTab('tab-relink', LINK);
