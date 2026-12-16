@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2b2488464ff9418b1b2481a00077632d1f90ed26",
-  "editorRevision": "2b2488464ff9418b1b2481a00077632d1f90ed26",
+  "qualifiedBase": "d513e1382467667e41221a094621047bf189cd93",
+  "editorRevision": "d513e1382467667e41221a094621047bf189cd93",
   "files": [
     {
       "path": "index.html",
@@ -14816,8 +14816,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/coverage.ts",
-      "sha256": "476d6162564a009459e1cd229797bec157eb121e00ced8e2d5661dc2b2d8c17a",
-      "bytes": 13448
+      "sha256": "0ed3488882178385f9b76c4c0187862c2799e6ac762c3d97ba07879266178df2",
+      "bytes": 14975
     },
     {
       "path": "src/ui/canvas/pixelOps/drawableEditCopy.ts",
@@ -16231,13 +16231,13 @@
     },
     {
       "path": "src/ui/layout/LayerTransformFields.tsx",
-      "sha256": "948e63e2aebc6c835cbe833691f00330aab3a0f243cb11129ca07a361a43cd80",
-      "bytes": 8640
+      "sha256": "ab177899ef43dfa5683aab9d390ed607d879e1bc4293b93d20c10dcd16ca23c9",
+      "bytes": 9248
     },
     {
       "path": "src/ui/layout/LayerTransformNumberInput.tsx",
-      "sha256": "fddab9726c86432edb47add20a35fb2dba0416bd445f56c5f18e930e4ed17946",
-      "bytes": 2594
+      "sha256": "0b5ad6ca5a6d7ff8c129a5de4ccdf8510cd8b9cb91ad84d01aeae370874280c9",
+      "bytes": 2986
     },
     {
       "path": "src/ui/layout/LazySurfaceBoundary.tsx",
@@ -18171,8 +18171,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueAnalysis.ts",
-      "sha256": "b0e8314a4f3820dfd0f51d0f91d1f62e3ce4043fd3caabcdf41212806c50cea2",
-      "bytes": 7175
+      "sha256": "e090f1898491115b8915812d8374dfa3c14f819a13364e940823c4103aee5ea9",
+      "bytes": 7349
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueCheckCopy.ts",
@@ -18196,8 +18196,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueWorkerRequests.ts",
-      "sha256": "4e159386c58090b8a71a809e9f44fa90e6ae4e8a3c9210ed0d4b8fbb0bd6233f",
-      "bytes": 3141
+      "sha256": "af87f447e49243ed811fcb90403c8b23f9d9adf1f9f515496a72003db43d90be",
+      "bytes": 3631
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueBand.tsx",
