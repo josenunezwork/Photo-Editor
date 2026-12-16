@@ -122,8 +122,8 @@ function createRealSessionHarness(options: {
   let live: DisplayedTransientFrameV1 | null = null;
   let shownPreviewDocument: Document | null = null;
   const captures = new Set<object>();
-  /** `onKeepRead` runs once, when Keep next reads the photo. `redraws`: how many of the next photo reads a redraw ends. `intact`: the stored pixels are still the ones first read. */
-  const reading = { redraws: 0, opened: 0, intact: true, onRedraw: () => {}, onKeepRead: null as (() => void) | null };
+  /** `onKeepRead` runs once, when Keep next reads the photo. `redraws`: how many of the next photo reads a redraw ends. `intact`: the stored pixels are still the ones first read. `readable`: no other edit holds the photo. */
+  const reading = { redraws: 0, opened: 0, intact: true, readable: true, environmentReads: 0, onRedraw: () => {}, onKeepRead: null as (() => void) | null };
   const keepReads = () => { const changed = reading.onKeepRead; reading.onKeepRead = null; changed?.(); };
 
   const currentBase = () => layerStore.get('base')!;
@@ -321,6 +321,8 @@ function createRealSessionHarness(options: {
   const deps: CreativePartnerCanvasDependenciesV1 = {
     deferPreparation: true,
     readEnvironment: () => {
+      reading.environmentReads++;
+      if (!reading.readable) return null;
       const s = useEditorStore.getState();
       return s.document
         ? { document: s.document, history: s.history, renderer, bridge, documentEpoch: 1, contextGeneration: 1 }
@@ -1413,6 +1415,60 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
     expect([ask.h.shownPreview(), useEditorStore.getState().document]).toEqual([null, document]);
   });
+
+  /** A second draft settles at the very moment another edit holds the photo. */
+  const settlesWhileBusy = async () => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    await ask.say('brighten it');
+    let worked = false;
+    const settled = new Promise<void>(resolve => {
+      const off = ask.h.session.client.subscribe(() => {
+        const { execution, currentDraft } = ask.view();
+        if (execution !== 'idle') worked = true;
+        else if (worked && currentDraft) { off(); ask.h.reading.readable = false; resolve(); }
+      });
+    });
+    expect(ask.h.session.client.dispatch({ type: 'submit', text: 'warmer', context: ask.view().inputContext }).code).toBe('accepted');
+    await settled; await new Promise(resolve => setTimeout(resolve, 20));
+    expect(ask.view()).toMatchObject({ execution: 'idle', publicationReview: null, actions: { keep: { enabled: false, reason: 'proof-unavailable' } } });
+    return ask;
+  };
+
+  it('checks the draft again by itself once the photo can be read', async () => {
+    const ask = await settlesWhileBusy();
+    ask.h.reading.readable = true;
+    await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: true }), { timeout: 2_500 });
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+  });
+
+  it('says the draft cannot be checked while the photo stays busy, and still offers Keep when it is free', async () => {
+    const ask = await settlesWhileBusy();
+    await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'busy' }), { timeout: 4_000 });
+    ask.h.reading.readable = true;
+    await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: true }), { timeout: 2_500 });
+  }, 10_000);
+
+  it.each(['stop', 'dismiss-preview'] as const)('stops checking after %s', async type => {
+    const ask = await settlesWhileBusy();
+    ask.h.session.client.dispatch({ type });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    // Stop leaves the settled draft on the photo, so the bar must not go on saying it is being checked.
+    if (type === 'stop') expect(ask.view()).toMatchObject({ currentDraft: expect.anything(), actions: { keep: { enabled: false, reason: 'busy' } } });
+    const reads = ask.h.reading.environmentReads;
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    expect(ask.h.reading.environmentReads).toBe(reads);
+    ask.h.reading.readable = true;
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(ask.view().publicationReview).toBeNull();
+  });
+
+  it('leaves the old draft and checks the new one when something else is asked', async () => {
+    const ask = await settlesWhileBusy(), old = ask.view().displayedFrame!.frameId;
+    ask.h.reading.readable = true;
+    ask.h.session.client.dispatch({ type: 'submit', text: 'reduce noise', context: ask.view().inputContext });
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', actions: { keep: { enabled: true } } }), { timeout: 4_000 });
+    expect(ask.view().publicationReview!.finalFrameId).not.toBe(old);
+  }, 10_000);
 
   it('offers Keep again when it was refused with the draft still on the photo', async () => {
     const { pixels } = productPhoto(400, 300);

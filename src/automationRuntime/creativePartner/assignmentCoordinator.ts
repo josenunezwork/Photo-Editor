@@ -1874,7 +1874,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const retainedCandidate = retained.get(candidate.branchId);
         const proofDigests = retainedCandidate?.evidence.flatMap((item) => item.channel === 'mechanical' && item.status === 'proven' && item.proofDigest ? [item.proofDigest] : []) ?? [];
         if (proofDigests.length === 0 || proofDigests.some((digest) => !review.proofDigests.includes(digest))) return;
-        update({ publicationReview: review, publication: 'preparing-review' });
+        update({ publicationReview: review, publication: 'preparing-review' }, { uncheckedFrameId: null });
+        break;
+      }
+      case 'publication-review-unavailable': {
+        if (state.view.publicationReview || state.view.displayedFrame?.frameId !== event.frameId) return;
+        update({}, { uncheckedFrameId: event.frameId });
         break;
       }
       case 'publication-started': {

@@ -45,6 +45,7 @@ export type CreativeAssignmentHostEventV1 =
   | Readonly<{ type: 'region-review-started'; decisionId: string; frame: CreativeAssignmentFrameV1 }>
   | Readonly<{ type: 'region-review-cancelled'; decisionId: string }>
   | Readonly<{ type: 'publication-review-prepared'; review: CreativeAssignmentPublicationReviewV1 }>
+  | Readonly<{ /** The draft on the photo still has no review: the photo cannot be read. */ type: 'publication-review-unavailable'; frameId: string }>
   | Readonly<{ type: 'publication-started'; reviewId: string; branchId: string }>
   | Readonly<{ type: 'publication-settled'; outcome: CreativeAssignmentPublicationOutcomeV1;
     /** A refused Keep had already taken the draft off the photo, so it must be shown and checked again. */ draftHidden?: true }>
