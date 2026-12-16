@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 
 import { isScrubGesture, scrubValue } from '@/lib/shell/scrub';
 import { DraftNumberInput } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { EffectParameterLabel, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
@@ -337,14 +338,14 @@ export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveS
           className="group/handle absolute inset-y-0 right-0 w-6 cursor-ns-resize outline-none [@media(pointer:coarse)]:w-11">
           <div className={'flex size-full items-center justify-center ' + motion}
             style={{ transform: 'translateY(' + (-geometry.crest * (MAX_CREST / VIEW_H) * 100).toFixed(3) + '%)' }}>
-            <span className="size-2.5 rounded-full bg-accent shadow-thumb transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_2px_var(--bg-inset),0_0_0_4px_var(--accent)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
+            <span className="size-2.5 rounded-full bg-accent [box-shadow:var(--thumb-shadow)] transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_2px_var(--bg-inset),0_0_0_4px_var(--accent)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
           </div>
         </div>
         <div {...sliderProps('wavelength', 'horizontal')} data-wavescope-handle="wavelength"
           className="group/handle absolute inset-x-0 bottom-0 h-4 cursor-ew-resize outline-none [@media(pointer:coarse)]:h-11">
           <div className={'flex h-full w-full items-end pb-[3px] ' + motion}
             style={{ transform: 'translateX(' + (geometry.wavelengthShare * 100).toFixed(3) + '%)' }}>
-            <span className="-ml-1 h-2.5 w-2 rounded-[2px] bg-accent shadow-thumb transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_2px_var(--bg-inset),0_0_0_4px_var(--accent)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
+            <span className="-ml-1 h-2.5 w-2 rounded-[2px] bg-accent [box-shadow:var(--thumb-shadow)] transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_2px_var(--bg-inset),0_0_0_4px_var(--accent)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
           </div>
         </div>
       </div>
@@ -359,6 +360,8 @@ export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveS
 function WaveScopeReadout({ axis, gesture }: { axis: WaveScopeAxis; gesture: ReturnType<typeof useAxisGesture> }) {
   const press = useRef(null as { pointerId: number; x: number; value: number; started: boolean } | null);
   const [scrubbing, setScrubbing] = useState(false);
+  // Why a typed figure became the minimum or maximum, until the next typed entry.
+  const [clampNotice, setClampNotice] = useState(null as string | null);
   const finish = (cancel = false) => {
     const current = press.current;
     press.current = null;
@@ -372,14 +375,15 @@ function WaveScopeReadout({ axis, gesture }: { axis: WaveScopeAxis; gesture: Ret
   };
   const suffix = axis.suffix?.trim();
   return (
+    <div className="min-w-0 space-y-1">
     <div className="flex min-w-0 items-center justify-between gap-1">
       <EffectParameterLabel createGesture={axis.createGesture} defaultValue={axis.defaultValue} label={axis.label}
         scrub={{ min: axis.min, max: axis.max, step: axis.step }} value={axis.value} />
       <span className="flex min-w-0 items-center gap-0.5" onBlurCapture={() => finish()}>
-        <DraftNumberInput aria-label={axis.label + ' value'} label="" math max={axis.max} min={axis.min} step={axis.step} variant="inline"
+        <DraftNumberInput aria-label={axis.label + ' value'} label="" math onClamp={(typed, committed) => setClampNotice(clampNoticeText(axis.label, typed, committed, suffix))} max={axis.max} min={axis.min} step={axis.step} variant="inline"
           className={scrubbing ? 'cursor-ew-resize select-none' : 'cursor-ew-resize'}
           value={Number(axis.value.toFixed(3))}
-          onCommit={next => { if (gesture.preview(next)) gesture.end(); else gesture.end(true); }}
+          onCommit={next => { setClampNotice(null); if (gesture.preview(next)) gesture.end(); else gesture.end(true); }}
           onPointerDown={event => {
             if (event.button !== 0 || press.current || event.currentTarget.dataset.draftActive) return;
             event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -402,6 +406,8 @@ function WaveScopeReadout({ axis, gesture }: { axis: WaveScopeAxis; gesture: Ret
           onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} />
         {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}
       </span>
+    </div>
+    <ClampNotice text={clampNotice} />
     </div>
   );
 }
