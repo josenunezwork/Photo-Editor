@@ -132,7 +132,7 @@ export function createLiteRtGeneralImageUpscaler<Input extends Disposable>(
       return await raceAbort(loading, signal);
     } finally {
       loadWaiters -= 1;
-      if (loadWaiters === 0 && loading && !cached && signal.aborted) {
+      if (loadWaiters === 0 && !cached && signal.aborted) {
         loadController?.abort(signal.reason);
       }
     }
