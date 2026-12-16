@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f9153e8e865013ef94bbf1a084b1f4d7c7365d31",
-  "editorRevision": "f9153e8e865013ef94bbf1a084b1f4d7c7365d31",
+  "qualifiedBase": "f02c3a6a784360ccfb39e247956b55e32d6fc2be",
+  "editorRevision": "f02c3a6a784360ccfb39e247956b55e32d6fc2be",
   "files": [
     {
       "path": "index.html",
@@ -16501,8 +16501,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "49d84df802c8c0a4407668cd050ab838b6d151132d9193824aefa6a3179be551",
-      "bytes": 92316
+      "sha256": "a29a1020dc159b8520eb8df7166e504ef0333f4e128561ca21f40c84de909c39",
+      "bytes": 92332
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
@@ -17646,8 +17646,8 @@
     },
     {
       "path": "src/ui/primitives/Dropdown.tsx",
-      "sha256": "b79eaa017aa93d919d980e9eb6aec9410de9c0a7ad66691a06712ec3ff3710ce",
-      "bytes": 17385
+      "sha256": "1b24ebdd23b297c8b252288593be5e7b34a74961780827281e689970c15412b8",
+      "bytes": 18353
     },
     {
       "path": "src/ui/primitives/IconButton.tsx",
