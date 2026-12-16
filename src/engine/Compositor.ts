@@ -132,6 +132,18 @@ import {
   forEachLazyBackupTile,
   type LazyBackupEntry,
 } from './Compositor.lazyBackupTiles';
+import {
+  liquifyDisplacementReadRect,
+  liquifyGridRectToPixelRect,
+  unionLiquifyGridRects,
+  type LiquifyGridRect,
+  type LiquifyPixelRect,
+} from '@/tools/paint/liquify';
+
+export interface DisplacementWarpDirtyRegion {
+  readonly gridRect: LiquifyGridRect;
+  readonly pixelRect?: LiquifyPixelRect;
+}
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Readback Exports                    — Readback pixel types and the draft thumbnail sampler contract callers import from here.
@@ -353,6 +365,14 @@ export class Compositor {
   }>>();
   private readonly perf = createPerfAccumulator(120);
   private liquifyTexture: Texture | null = null;
+  private liquifyTargetFbo: WebGLFramebuffer | null = null;
+  private liquifyShadowData: Float32Array | null = null;
+  private liquifyUploadScratch: Float32Array | null = null;
+  private liquifyDirtyBounds: LiquifyGridRect | null = null;
+  private liquifyStrokeLayerId: string | null = null;
+  private liquifyStrokeBackupId: string | null = null;
+  private liquifyLastLayerRevision = -1;
+  private liquifyLastBackupRevision = -1;
   // Reused per-stroke coverage texture for dirty-rect brush uploads (texSubImage2D per move).
   private coverageStrokeTexture: Texture | null = null;
   private coverageStrokeLayerId: string | null = null;
@@ -711,42 +731,256 @@ export class Compositor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     this.liquifyTexture = texture;
+    // WebGL2 initializes newly allocated texImage2D(..., null) storage to zeros.
+    this.liquifyShadowData = new Float32Array(width * height * 2);
+    this.liquifyDirtyBounds = null;
+    this.liquifyStrokeLayerId = null;
+    this.liquifyStrokeBackupId = null;
+    this.liquifyLastLayerRevision = -1;
+    this.liquifyLastBackupRevision = -1;
     return texture;
+  }
+
+  private ensureLiquifyUploadScratch(floats: number): Float32Array {
+    if (!this.liquifyUploadScratch || this.liquifyUploadScratch.length < floats) {
+      this.liquifyUploadScratch = new Float32Array(floats);
+    }
+    return this.liquifyUploadScratch;
+  }
+
+  private uploadLiquifySubRect(
+    grid: Texture,
+    gridWidth: number,
+    displacement: Float32Array,
+    shadow: Float32Array,
+    rect: LiquifyGridRect,
+  ): void {
+    const rowFloats = rect.w * 2;
+    if (rect.x === 0 && rect.w === gridWidth) {
+      const start = rect.y * gridWidth * 2;
+      const end = (rect.y + rect.h) * gridWidth * 2;
+      const slice = displacement.subarray(start, end);
+      grid.uploadSubPixels(0, rect.y, gridWidth, rect.h, slice, this.gl.RG, this.gl.FLOAT);
+      shadow.set(slice, start);
+      return;
+    }
+
+    const needed = rowFloats * rect.h;
+    const scratch = this.ensureLiquifyUploadScratch(needed);
+    for (let row = 0; row < rect.h; row += 1) {
+      const srcStart = ((rect.y + row) * gridWidth + rect.x) * 2;
+      const rowSlice = displacement.subarray(srcStart, srcStart + rowFloats);
+      scratch.set(rowSlice, row * rowFloats);
+      shadow.set(rowSlice, srcStart);
+    }
+    grid.uploadSubPixels(rect.x, rect.y, rect.w, rect.h, scratch.subarray(0, needed), this.gl.RG, this.gl.FLOAT);
+  }
+
+  private clearLiquifySubRect(grid: Texture, gridWidth: number, shadow: Float32Array, rect: LiquifyGridRect): void {
+    const rowFloats = rect.w * 2;
+    const needed = rowFloats * rect.h;
+    const scratch = this.ensureLiquifyUploadScratch(needed);
+    scratch.fill(0, 0, needed);
+    grid.uploadSubPixels(rect.x, rect.y, rect.w, rect.h, scratch.subarray(0, needed), this.gl.RG, this.gl.FLOAT);
+    if (rect.x === 0 && rect.w === gridWidth) {
+      shadow.fill(0, rect.y * gridWidth * 2, (rect.y + rect.h) * gridWidth * 2);
+      return;
+    }
+    for (let row = 0; row < rect.h; row += 1) {
+      const start = ((rect.y + row) * gridWidth + rect.x) * 2;
+      shadow.fill(0, start, start + rowFloats);
+    }
+  }
+
+  private diffLiquifyShadow(
+    displacement: Float32Array,
+    shadow: Float32Array,
+    gridWidth: number,
+    gridHeight: number,
+  ): LiquifyGridRect | null {
+    let minX = gridWidth;
+    let minY = gridHeight;
+    let maxX = -1;
+    let maxY = -1;
+    for (let gy = 0; gy < gridHeight; gy += 1) {
+      const rowBase = gy * gridWidth * 2;
+      for (let gx = 0; gx < gridWidth; gx += 1) {
+        const idx = rowBase + gx * 2;
+        if (displacement[idx] === shadow[idx] && displacement[idx + 1] === shadow[idx + 1]) {
+          continue;
+        }
+        if (gx < minX) minX = gx;
+        if (gx > maxX) maxX = gx;
+        if (gy < minY) minY = gy;
+        if (gy > maxY) maxY = gy;
+      }
+    }
+    return maxX >= minX && maxY >= minY
+      ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
+      : null;
   }
 
   /**
    * Liquify warp: resample a layer from its pre-stroke backup through an accumulated
-   * displacement grid, writing the warped result straight into the live layer texture.
-   * Reading from the pristine backup makes the warp idempotent per pointer move, so the
-   * caller just re-uploads the whole field each move (no restore step needed).
+   * displacement grid, writing only the dirty pixel region into the live layer texture.
+   * Uploads only changed grid cells with `texSubImage2D`, pages lazy backup tiles for
+   * both the write rect and displaced read rect, reuses a cached framebuffer, and
+   * notifies incremental compositing via `bumpLayerSourceRevisionRegion`.
    */
-  applyDisplacementWarp(layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array): void {
-    this.materializeLazyBackup(backupId);
-    this.materializeLazyBackupsForSource(layerId);
+  applyDisplacementWarp(
+    layerId: string,
+    backupId: string,
+    gridWidth: number,
+    gridHeight: number,
+    displacement: Float32Array,
+    dirty?: DisplacementWarpDirtyRegion | null,
+  ): void {
+    if (dirty === null) {
+      return;
+    }
+    this.materializeLayerPreviewTexture(layerId);
+    const backupLazy = this.lazyLayerBackups?.get(backupId);
+    if (backupLazy && (backupLazy.sourceId !== layerId || backupLazy.kind !== 'layer')) {
+      this.materializeLazyBackup(backupId);
+    }
     const source = this.resources.getTexture(backupId);
     const destination = this.resources.getTexture(layerId);
 
-    if (!source || !destination) {
+    if (
+      !source
+      || !destination
+      || gridWidth <= 0
+      || gridHeight <= 0
+      || displacement.length < gridWidth * gridHeight * 2
+    ) {
       return;
     }
 
     const grid = this.ensureLiquifyTexture(gridWidth, gridHeight);
-    grid.uploadPixels(displacement, this.gl.RG, this.gl.FLOAT);
+    let shadow = this.liquifyShadowData;
+    const expectedLen = gridWidth * gridHeight * 2;
+    if (!shadow || shadow.length !== expectedLen) {
+      shadow = new Float32Array(expectedLen);
+      this.liquifyShadowData = shadow;
+    }
 
-    const target = new Framebuffer(this.gl, destination, false);
-    target.bind();
+    const currentLayerRevision = this.sourceRevisions.get(layerId) ?? 0;
+    const currentBackupRevision = this.sourceRevisions.get(backupId) ?? 0;
+    const isNewStroke =
+      this.liquifyStrokeLayerId !== layerId
+      || this.liquifyStrokeBackupId !== backupId
+      || this.liquifyLastLayerRevision !== currentLayerRevision
+      || this.liquifyLastBackupRevision !== currentBackupRevision;
+    if (isNewStroke) {
+      if (this.liquifyDirtyBounds) {
+        this.clearLiquifySubRect(grid, gridWidth, shadow, this.liquifyDirtyBounds);
+        this.liquifyDirtyBounds = null;
+      }
+      this.liquifyStrokeLayerId = layerId;
+      this.liquifyStrokeBackupId = backupId;
+    }
+
+    let dirtyGridRect = null as LiquifyGridRect | null;
+    if (dirty !== undefined) {
+      const gx0 = Math.max(0, Math.min(gridWidth, Math.floor(dirty.gridRect.x)));
+      const gy0 = Math.max(0, Math.min(gridHeight, Math.floor(dirty.gridRect.y)));
+      const gx1 = Math.max(gx0, Math.min(gridWidth, Math.ceil(dirty.gridRect.x + dirty.gridRect.w)));
+      const gy1 = Math.max(gy0, Math.min(gridHeight, Math.ceil(dirty.gridRect.y + dirty.gridRect.h)));
+      if (gx1 > gx0 && gy1 > gy0) {
+        dirtyGridRect = { x: gx0, y: gy0, w: gx1 - gx0, h: gy1 - gy0 };
+      }
+    } else {
+      dirtyGridRect = this.diffLiquifyShadow(displacement, shadow, gridWidth, gridHeight);
+    }
+
+    if (!dirtyGridRect) {
+      this.liquifyLastLayerRevision = currentLayerRevision;
+      this.liquifyLastBackupRevision = currentBackupRevision;
+      return;
+    }
+
+    this.uploadLiquifySubRect(grid, gridWidth, displacement, shadow, dirtyGridRect);
+    this.liquifyDirtyBounds = unionLiquifyGridRects(this.liquifyDirtyBounds, dirtyGridRect);
+
+    const requiredPixelRect = liquifyGridRectToPixelRect(
+      dirtyGridRect,
+      gridWidth,
+      gridHeight,
+      destination.width,
+      destination.height,
+    );
+    let dirtyPixelRect = requiredPixelRect;
+    if (dirty?.pixelRect) {
+      const px0 = Math.max(0, Math.min(destination.width, Math.floor(dirty.pixelRect.x)));
+      const py0 = Math.max(0, Math.min(destination.height, Math.floor(dirty.pixelRect.y)));
+      const px1 = Math.max(px0, Math.min(destination.width, Math.ceil(dirty.pixelRect.x + dirty.pixelRect.w)));
+      const py1 = Math.max(py0, Math.min(destination.height, Math.ceil(dirty.pixelRect.y + dirty.pixelRect.h)));
+      if (px1 > px0 && py1 > py0) {
+        if (requiredPixelRect) {
+          const ux0 = Math.min(px0, requiredPixelRect.x);
+          const uy0 = Math.min(py0, requiredPixelRect.y);
+          const ux1 = Math.max(px1, requiredPixelRect.x + requiredPixelRect.w);
+          const uy1 = Math.max(py1, requiredPixelRect.y + requiredPixelRect.h);
+          dirtyPixelRect = { x: ux0, y: uy0, w: ux1 - ux0, h: uy1 - uy0 };
+        } else {
+          dirtyPixelRect = { x: px0, y: py0, w: px1 - px0, h: py1 - py0 };
+        }
+      }
+    }
+
+    if (!dirtyPixelRect) {
+      return;
+    }
+
+    const extraReadRect = liquifyDisplacementReadRect(
+      displacement,
+      gridWidth,
+      gridHeight,
+      destination.width,
+      destination.height,
+      dirtyPixelRect,
+    );
+    this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, 'layer', dirtyPixelRect, extraReadRect);
+
+    let fbo = this.liquifyTargetFbo;
+    if (!fbo) {
+      fbo = this.gl.createFramebuffer();
+      if (!fbo) {
+        throw new Error('Unable to create WebGL framebuffer.');
+      }
+      this.liquifyTargetFbo = fbo;
+    }
+
+    const scissorY = destination.height - (dirtyPixelRect.y + dirtyPixelRect.h);
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, fbo);
+    this.gl.framebufferTexture2D(
+      this.gl.FRAMEBUFFER,
+      this.gl.COLOR_ATTACHMENT0,
+      this.gl.TEXTURE_2D,
+      destination.handle,
+      0,
+    );
+    this.gl.viewport(0, 0, destination.width, destination.height);
+    this.gl.enable(this.gl.SCISSOR_TEST);
+    this.gl.scissor(dirtyPixelRect.x, scissorY, dirtyPixelRect.w, dirtyPixelRect.h);
     source.setFilter(this.gl.LINEAR);
-    this.warpProgram.use();
-    source.bind(0);
-    grid.bind(1);
-    this.warpProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.warpProgram.setUniform('uDisplacement', { kind: 'sampler2D', value: 1 });
-    this.warpProgram.setUniform('uGridSize', [gridWidth, gridHeight]);
-    this.quad.drawFullscreen(this.warpProgram);
-    source.setFilter(this.gl.NEAREST);
-    target.destroy();
-    this.bumpLayerSourceRevision(layerId);
-    this.invalidate();
+    try {
+      this.warpProgram.use();
+      source.bind(0);
+      grid.bind(1);
+      this.warpProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.warpProgram.setUniform('uDisplacement', { kind: 'sampler2D', value: 1 });
+      this.warpProgram.setUniform('uGridSize', [gridWidth, gridHeight]);
+      this.quad.drawFullscreen(this.warpProgram);
+    } finally {
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      source.setFilter(this.gl.NEAREST);
+      this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_2D, null, 0);
+      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    }
+    this.bumpLayerSourceRevisionRegion(layerId, 'layer', dirtyPixelRect);
+    this.liquifyLastLayerRevision = this.sourceRevisions.get(layerId) ?? 0;
+    this.liquifyLastBackupRevision = this.sourceRevisions.get(backupId) ?? 0;
   }
 
   clearLayer(layerId: string, color: readonly [number, number, number, number]): void {
@@ -2039,6 +2273,19 @@ export class Compositor {
    * the allocate branch and bind a deleted GL name on the very next paint.
    */
   private releaseStrokeStagingTextures(): void {
+    this.liquifyTexture?.destroy();
+    this.liquifyTexture = null;
+    if (this.liquifyTargetFbo) {
+      this.gl.deleteFramebuffer(this.liquifyTargetFbo);
+      this.liquifyTargetFbo = null;
+    }
+    this.liquifyShadowData = null;
+    this.liquifyUploadScratch = null;
+    this.liquifyDirtyBounds = null;
+    this.liquifyStrokeLayerId = null;
+    this.liquifyStrokeBackupId = null;
+    this.liquifyLastLayerRevision = -1;
+    this.liquifyLastBackupRevision = -1;
     this.coverageStrokeTexture?.destroy();
     this.coverageStrokeTexture = null;
     this.coverageStrokeLayerId = null;
@@ -2224,7 +2471,6 @@ export class Compositor {
     this.convertProgram.destroy();
     this.copyProgram.destroy();
     this.warpProgram.destroy();
-    this.liquifyTexture?.destroy();
     // Routed through the helper so the fields are nulled: a bare destroy leaves
     // the dimensions readable and `estimatedMainTextureBytes` non-zero after
     // dispose (experiments/cp10/cp10-tile.agent-run.browser.spec.ts).

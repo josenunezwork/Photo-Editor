@@ -1857,7 +1857,7 @@ const liquifySessionMachine = createLayerSessionMachine<
     const field = createLiquifyField(grid.width, grid.height);
     const gridScale = grid.width / target.width;
     const backupId = createId('liquify-backup');
-    bridge.copyLayer(target.layer.id, backupId);
+    if (!bridge.beginLazyLayerBackup?.(target.layer.id, backupId)) bridge.copyLayer(target.layer.id, backupId);
     ports.applyPath(field, layerPoint, layerPoint, gridScale);
     const session: LiquifySession = {
       pointerId: event.pointerId,
