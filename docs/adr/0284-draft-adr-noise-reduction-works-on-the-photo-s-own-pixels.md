@@ -1,4 +1,4 @@
-# Draft ADR: noise reduction works on the photo's own pixels
+# ADR 0284 — Draft ADR: noise reduction works on the photo's own pixels
 
 Status: draft (lane mb-denoise, 2026-12-16)
 
