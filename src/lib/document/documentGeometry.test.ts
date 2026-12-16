@@ -34,6 +34,16 @@ describe('document geometry planning', () => {
     expect(result.after).toMatchObject({ width: 80, height: 40 });
   });
 
+  it('gives a cropped adjustment or group its own size objects', () => {
+    const adjustment = createAdjustmentLayer({ id: 'adjustment', name: 'Adjustment', width: 100, height: 50, effects: [] });
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 50 });
+    const result = planDocumentGeometry({ ...documentWithLayer(), layers: [adjustment, group] }, { kind: 'crop', x: 2, y: 1, width: 80, height: 40 });
+    if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    const sizes = result.after.layers.flatMap(layer => [layer.size, layer.sourceSize]);
+    expect(sizes).toEqual(Array(4).fill({ w: 80, h: 40 }));
+    expect(new Set(sizes).size).toBe(4);
+  });
+
   it('plans the crop and requested square size as one edit and retains the original raster', () => {
     const document = documentWithLayer();
     const operation = { kind: 'crop' as const, x: 20, y: 0, width: 40, height: 40, outputSquarePixels: 80 };

@@ -30,6 +30,8 @@ export interface AskKeepControl {
    * refuses Keep (`invalid-input`, checked last in the actions map). Said, never a dead button with no reason.
    */
   readonly samePhoto: boolean;
+  /** The draft's check could not read the photo, so it is no longer "checking". */
+  readonly unchecked?: boolean;
   /** Why Keep is unavailable, or null while it is available. */
   readonly reason: string | null;
   /** A Keep the host refused, said only while the review it was pressed on is still the one on the photo. */
@@ -84,10 +86,12 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
   const checking = !canKeep && !pending && !comparing && view.publication !== 'committing'
     && (progressing || view.currentDraft !== null) && (progressing || view.execution === 'evaluating' || view.execution === 'rendering'
       || view.actions.keep.enabled === false && view.actions.keep.reason === 'proof-unavailable');
+  const unchecked = !canKeep && !pending && !comparing && !progressing && view.execution === 'idle' && view.presentation === 'exact-draft'
+    && view.publication !== 'committing' && !view.actions.keep.enabled && view.actions.keep.reason === 'busy';
   const samePhoto = !progressing && view.execution === 'idle' && view.presentation === 'exact-draft' && view.currentDraft !== null
     && (unchanged || !view.actions.keep.enabled && view.actions.keep.reason === 'invalid-input');
   const reason = canKeep ? null : comparing ? ASK_COPY.beforeHeld : progressing ? ASK_REFUSAL_COPY['proof-unavailable']
-    : samePhoto ? ASK_COPY.samePhoto
+    : samePhoto ? ASK_COPY.samePhoto : unchecked ? ASK_DRAFT_BAR_COPY.uncheckedReason
     : !view.actions.keep.enabled ? askRefusalLine(view, view.actions.keep.reason) : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable'];
   const keep = () => {
     const review = view.publicationReview;
@@ -113,5 +117,5 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
       setFailure({ reviewId: review.reviewId, message: ASK_DRAFT_BAR_COPY.keepFailed }); finish();
     }
   };
-  return { canKeep, pending, checking, samePhoto, reason, failure, keep };
+  return { canKeep, pending, checking, samePhoto, unchecked, reason, failure, keep };
 }

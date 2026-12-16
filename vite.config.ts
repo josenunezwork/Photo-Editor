@@ -1470,6 +1470,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/photoStatistics.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/lightBackground.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/automation/agent/creativePartner/operationOrder.ts' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
   // Keep Agent Run's UI entrypoints in an on-demand segment while Rollup owns
   // shared editor/runtime modules. `LocalAgentRunShortcut` remains eager: it is

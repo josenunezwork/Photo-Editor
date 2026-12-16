@@ -6,7 +6,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
-import { commitFullSizeSubjectFrameOrShadowKeepV1 } from './creativePartnerKeepCommits';
+import { commitFullSizeSubjectFrameOrShadowKeepV1, createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
 
 describe('Ask subject composition', () => {
   afterEach(() => useEditorStore.getState().setDocument(null));
@@ -56,16 +56,21 @@ describe('Ask subject composition', () => {
     } as unknown as Compositor;
     const frameSubject = { kind: 'frame-subject', square: 1, marginPermille: 75 } as const;
     try {
-      const outcome = await commitFullSizeSubjectFrameOrShadowKeepV1({
-        beforeDocument: before, afterModelDocument: before, initialHistory: history, renderer, bridge,
-        frameSubject, floorShadow: null, backdropRgb: null, hasModelAdjustments: false,
-        context: { getWorking: async () => ({ width, height, alpha, sourceAlphaCutout: true }), getFullAlpha: async () => alpha },
+      const keep = (getFullAlpha: () => Promise<Uint8Array>, sourceCurrent: () => boolean, sourceAlphaCutout = false) => commitFullSizeSubjectFrameOrShadowKeepV1({
+        beforeDocument: before, afterModelDocument: before, renderer, bridge,
+        guard: createCreativePartnerKeepGuardV1({ document: before, history, bridge, renderer, sourceCurrent }),
+        frameSubject, floorShadow: null, backdropRgb: sourceAlphaCutout ? null : [255, 255, 255], hasModelAdjustments: false,
+        context: { getWorking: async () => ({ width, height, alpha, sourceAlphaCutout }), getFullAlpha },
         graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null,
           operations: [{ ...frameSubject, instanceId: 'frame', scope: { kind: 'whole-photo' } }] },
         signal: new AbortController().signal,
       });
+      const outcome = await keep(async () => alpha, () => true, true);
       expect(installLayerPixelsChecked).toHaveBeenCalledOnce();
       expect(outcome).toEqual({ code: 'refused', reason: 'publication-refused' });
+      let stored = true;
+      expect(await keep(async () => { stored = false; return alpha; }, () => stored)).toEqual({ code: 'refused', reason: 'stale-source' });
+      expect(installLayerPixelsChecked).toHaveBeenCalledOnce();
       expect(useEditorStore.getState().document).toBe(before);
       expect(useEditorStore.getState().history).toBe(history);
     } finally {

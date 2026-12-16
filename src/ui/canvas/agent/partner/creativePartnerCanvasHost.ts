@@ -40,7 +40,8 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, namesCreativeAssignmentWholePhotoV1, readCreativeAssignmentLayerFromAreaV1, readCreativeAssignmentShopOperationV1, readsCreativeAssignmentAreaHideV1, readsCreativeAssignmentAreaPixelateV1, splitCreativeAssignmentSubmissionV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
@@ -226,6 +227,10 @@ export function selectionCoverageV1(
   return Object.freeze({ edited, protected: protectedFound });
 }
 
+/** A settled draft whose photo cannot be read is tried again this quickly, then once a second this many times. */
+const REVIEW_QUICK_RETRY_MS = [50, 100, 200, 400, 800] as const;
+const REVIEW_SLOW_RETRIES = 30;
+
 /** One private composition. Opening it captures nothing; explicit admission binds a real source. */
 export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionWithProgressiveV1 {
   const starterAudition = createAskStarterAudition(ports);
@@ -326,6 +331,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let publicationAbort: AbortController | null = null;
   let admission = 0;
   let preparingReview = false;
+  let reviewTimer: ReturnType<typeof setTimeout> | null = null;
+  let waitingFrameId: string | null = null, stoppedFrameId: string | null = null, reviewTries = 0;
   let reviewFrameId: string | null = null;
   let nativeReview: CreativeAssignmentPublicationReviewV1 | null = null;
   let currentRegion: CreativePartnerRegionReviewV1 | null = null;
@@ -1732,8 +1739,30 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     },
   });
 
+  /**
+   * Another edit, a tab switch or a live drag can hold the photo as a draft settles, and most of those say nothing when
+   * they let go. So the draft is tried again, for this frame only: Discard and a new request take the frame away, and
+   * `endReviewWait` ends it for Stop, which leaves the draft on the photo. After the quick tries, or a Stop, the bar says
+   * the draft is not checked.
+   */
+  const retryReview = (frameId: string) => {
+    if (waitingFrameId !== frameId) { waitingFrameId = frameId; reviewTries = 0; }
+    if (stoppedFrameId === frameId) return;
+    if (reviewTries >= REVIEW_QUICK_RETRY_MS.length + REVIEW_SLOW_RETRIES) return;
+    reviewTimer = setTimeout(() => {
+      reviewTimer = null; reviewTries++;
+      prepareReview();
+      if (reviewTimer !== null && reviewTries === REVIEW_QUICK_RETRY_MS.length) controller.host.notify({ type: 'publication-review-unavailable', frameId });
+    }, REVIEW_QUICK_RETRY_MS[reviewTries] ?? 1_000);
+  };
+  const endReviewWait = () => {
+    if (waitingFrameId === null) return;
+    stoppedFrameId = waitingFrameId;
+    controller.host.notify({ type: 'publication-review-unavailable', frameId: waitingFrameId });
+  };
   const prepareReview = () => {
-    if (disposed || preparingReview || publishing || currentRegion || !native || !environmentCurrent()) return;
+    if (reviewTimer !== null) { clearTimeout(reviewTimer); reviewTimer = null; }
+    if (disposed || preparingReview || publishing || currentRegion || !native) return;
     const view = controller.client.getView();
     // A partial draft is a real reviewable result: Keep Supported Changes publishes exactly the
     // proven supported subset and the assignment stays Partial Draft afterwards. It is offered
@@ -1745,16 +1774,21 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     if (!partial && (view.execution !== 'idle' || view.decision)) return;
     if (view.presentation !== 'exact-draft' || view.publicationReview
       || view.publication === 'uncertain' || view.publication === 'committing') return;
-    const raw = rawFrameFor(view.displayedFrame);
-    if (!raw || raw.frame.frameId === reviewFrameId) return;
-    preparingReview = true;
-    try {
-      const review = native.preparePublicationReview(raw.attempt, raw.frame.branchId);
-      if ('code' in review) return;
-      nativeReview = review;
-      controller.host.notify({ type: 'publication-review-prepared', review });
-      if (controller.client.getView().publicationReview) reviewFrameId = raw.frame.frameId;
-    } finally { preparingReview = false; }
+    const shown = view.displayedFrame;
+    if (!shown || shown.frameId === reviewFrameId) return;
+    const raw = rawFrameFor(shown);
+    if (raw) {
+      preparingReview = true;
+      try {
+        const review = native.preparePublicationReview(raw.attempt, raw.frame.branchId);
+        if (!('code' in review)) {
+          nativeReview = review;
+          controller.host.notify({ type: 'publication-review-prepared', review });
+        }
+      } finally { preparingReview = false; }
+      if (controller.client.getView().publicationReview) { reviewFrameId = shown.frameId; waitingFrameId = null; return; }
+    }
+    retryReview(shown.frameId);
   };
   const unsubscribeRuntime = controller.client.subscribe(() => {
     releaseReviewedPreview();
@@ -1774,6 +1808,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       || (bound && (next.document === null || creativePartnerDocumentModelV1(next.document) !== boundModel))) { notifyInvalidation(); invalidate(); }
     if (next.document !== previous.document || next.history !== previous.history || next.resourceBridge !== previous.resourceBridge
       || next.documentReplacementEpoch !== previous.documentReplacementEpoch) schedulePreparation();
+    // Every timed try is spent: the editor's next change is the remaining sign that the photo is free.
+    if (waitingFrameId !== null && reviewTimer === null) queueMicrotask(prepareReview);
   });
   const unsubscribeContext = ports.subscribeRuntimeInvalidation(() => {
     recovering = true; photoStatistics.invalidate(); notifyInvalidation();
@@ -2035,10 +2071,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (isAdmittedSubjectSource()) {
           const source = native!.getSource();
           const plain = creativePartnerDocumentWithoutSelectionV1(bound!.document);
+          // A crop leaves one photo layer larger than the canvas. The product is found on the canvas, so that is still a single photo.
+          const sourceTier = source.sourceTier === 'S4' && plain.layers.length === 1 ? 'S2' as const : source.sourceTier;
           const versionKey = typeof bound!.renderer.getSourceRevision === 'function' && typeof bound!.renderer.resources?.getMaskGeneration === 'function'
             ? askStarterPhotoContentKey(plain, bound!.renderer)
             : `${plain.revision}#${askStarterModelKey(plain)}`;
-          return { identity: bound!.document, width: source.width, height: source.height, revision: source.revision, sourceTier: source.sourceTier, versionKey, cacheScope: bound!.renderer };
+          return { identity: bound!.document, width: source.width, height: source.height, revision: source.revision, sourceTier, versionKey, cacheScope: bound!.renderer };
         }
         if (disposed || recovering || publishing) return null;
         const live = read();
@@ -2185,6 +2223,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       releaseReviewedPreview();
       const result = controller.client.dispatch(input);
       if (result.code !== 'refused' && input.type === 'stop') {
+        endReviewWait();
         publicationAbort?.abort(); nativeReview = null; reviewFrameId = null;
         provider.invalidate(); clearTaste(); clearProgressive();
       }
@@ -2222,7 +2261,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       },
     }),
     getTasteReview: decisionId => controller.client.getView().decision?.decisionId === decisionId && tasteReview?.decisionId === decisionId ? tasteReview : null,
-    async admitSource(expectedDocument) {
+    async admitSource(expectedDocument, wanted = () => true) {
       if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
       if (publishing) return refused('busy');
       reviewedWork++; admitting++; releaseReviewedPreview();
@@ -2232,6 +2271,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       // repeated. Anything else — no preparation, one for another photo or environment, one that
       // failed or went stale — falls through to the ordinary admission below.
       let next: CreativePartnerCandidateAdapterV1 | null = null;
+      let interrupted = false;
       const held = claimPrepared(expectedDocument);
       if (held) {
         const prepared = await held.adapter;
@@ -2250,10 +2290,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (disposed || sequence !== admission) return refused('stale-source');
         await yieldForLargePhotoPaint((expectedDocument?.width ?? 0) * (expectedDocument?.height ?? 0));
         if (disposed || sequence !== admission) return refused('stale-source');
-        next = await createCreativePartnerCandidateAdapterV1(adapterDependencies(expectedDocument, () => { recovering = true; }));
+        next = await createCreativePartnerCandidateAdapterV1({ ...adapterDependencies(expectedDocument, () => { recovering = true; }),
+          onSourceReadInterrupted: () => { interrupted = true; }, sourceReadWanted: wanted });
       }
       if (disposed || sequence !== admission) { next?.dispose(); return refused('stale-source'); }
       if (!next) {
+        if (!wanted()) return refused('cancelled');
+        // The photo never stayed still long enough to read, so nothing was learned about it or the request.
+        if (interrupted) return refused('internal-failure');
         if (translucentSource(expectedDocument)) return { ...refused('unsupported'), source: 'translucent' as const };
         const layered = layeredSource(expectedDocument);
         return layered ? { ...refused('unsupported'), ...layered } : refused('unsupported');
@@ -2508,6 +2552,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (outcome.code === 'committed') {
           const { historyCommand, ...publication } = outcome;
           provider.recordCommitted(outcome.anchor.currentSource);
+          // A Keep that replaced the photo's pixels or frame ends the product mask measured on the old ones.
+          if (view.currentDraft?.graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise'
+            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow')) { lightBackgroundRegion = null; lightBackgroundMask = null; }
           const live = read();
           if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
             bound = live; boundModel = creativePartnerDocumentModelV1(live.document);
@@ -2515,7 +2562,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           controller.host.notify({ type: 'publication-settled', outcome: publication });
           return { ...publication, historyCommand };
         }
-        controller.host.notify({ type: 'publication-settled', outcome });
+        // A draft still on the photo is offered to Keep again at once. One the Keep had already taken off is put back and
+        // checked first. Without either, the bar would wait for a check that never comes.
+        reviewFrameId = null;
+        controller.host.notify({ type: 'publication-settled', outcome, ...(outcome.code === 'refused' && !rawFrameFor(view.displayedFrame) ? { draftHidden: true as const } : {}) });
         return outcome;
       } catch {
         recovering = true;
@@ -2599,7 +2649,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       photoStatistics.invalidate();
       releaseReviewedPreview();
       if (disposed) return;
-      disposed = true; admission += 1; publicationAbort?.abort(); discardPrepared();
+      disposed = true; if (reviewTimer !== null) clearTimeout(reviewTimer); admission += 1; publicationAbort?.abort(); discardPrepared();
       unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
       releaseSeriesSource(); demonstration.dispose(); invalidationListeners.clear();
       progressive = null; progressiveListeners.clear();

@@ -181,6 +181,19 @@ export interface RecoveryLayerTileReferences {
   source: RecoveryTileReference | null;
 }
 
+/**
+ * A mask the checkpoint could not read when it was written, kept by reference so a later read can bring it
+ * back. The stored document has the layer as it was drawn, without the mask.
+ */
+export interface RecoveryUnreadMask {
+  readonly layerId: string;
+  readonly mask: RecoveryTileReference;
+  /** The document revision the mask was captured at. */
+  readonly documentRevision: number | undefined;
+  readonly maskEnabled: boolean;
+  readonly blendMode: Layer['blendMode'];
+}
+
 export interface StoredTiledSession extends SessionRecoveryMeta {
   /** Opaque per-write identity used to fence delayed cleanup retries. */
   checkpointId?: string;
@@ -189,6 +202,7 @@ export interface StoredTiledSession extends SessionRecoveryMeta {
   kind: 'tiled-v2';
   document: RecoveryDocumentMetadata;
   layerResources: RecoveryLayerTileReferences[];
+  unreadMasks?: readonly RecoveryUnreadMask[];
   /** Absent on older checkpoints; present payloads must restore as a complete set. */
   savedSelections?: readonly RecoverySavedSelectionDescriptor[];
   /** The project photo this tab was opened from; absent on older checkpoints and unlinked tabs. Re-checked on restore. */
@@ -253,6 +267,12 @@ export interface SaveTiledRecoverySessionOptions {
   /** Optional revision tokens letting unchanged GPU resources retain their stored tile manifests without readback. */
   readLayerPixelRevision?: (layer: Layer) => string | null;
   readMaskPixelRevision?: (layer: Layer) => string | null;
+  /** What to write when it differs from `document`, which stays the identity the checkpoint answers for. */
+  storedDocument?: Document;
+  /** Layers of `document` whose stored mask could not be read: their mask stays in the checkpoint by reference. */
+  unreadMaskLayers?: readonly Layer[];
+  /** Changes whenever a layer's mask is moved to other pixels (flip, turn, crop, resize), not when it is painted. */
+  readMaskGeometry?: (layer: Layer) => string;
   /** True when readback buffers are freshly allocated per call and may be transferred zero-copy to the compression worker. */
   transferReadbackBuffers?: boolean;
   /** Stored with the checkpoint so a restore can reconnect the tab to its project photo. */
@@ -306,6 +326,7 @@ interface RecoveryCaptureIdentity {
 interface SavedTabResourceState extends RecoveryCaptureIdentity {
   layerMaskRevisions: ReadonlyMap<string, string>;
   layerSourceRevisions: ReadonlyMap<string, string>;
+  maskGeometry: ReadonlyMap<string, string>;
   selectionData: WeakRef<Float32Array> | null;
   selectionHeight: number;
   selectionWidth: number;
@@ -674,6 +695,9 @@ async function readOriginStorageHeadroomBytes(): Promise<number | null> {
 
 async function runTiledRecoverySave({
   document,
+  storedDocument = document,
+  unreadMaskLayers = [],
+  readMaskGeometry,
   savedSelections = EMPTY_SAVED_SELECTIONS,
   isCurrent,
   readLayerPixels,
@@ -742,13 +766,26 @@ async function runTiledRecoverySave({
       if (!documentDimensionsHoldable(document)) {
         return { ...emptySaveResult('limit'), elapsedMs: elapsedMilliseconds(startedAt) };
       }
+      const unreadMasks: RecoveryUnreadMask[] = [];
+      for (const layer of unreadMaskLayers) {
+        const kept = previousSession?.document.id === document.id ? storedMaskOf(previousSession, layer.id) : null;
+        // Without its reference this checkpoint would delete the only copy, so the previous one stays.
+        if (!kept?.mask.contentHash) return { ...emptySaveResult('failed'), elapsedMs: elapsedMilliseconds(startedAt) };
+        unreadMasks.push({ ...kept, layerId: layer.id, maskEnabled: layer.maskEnabled, blendMode: layer.blendMode });
+      }
+      const maskGeometry = new Map<string, string>();
+      for (const layer of document.layers) {
+        // A mask kept by reference has the geometry it was captured with, not the layer's present one.
+        const geometry = unreadMaskLayers.includes(layer) ? previousCapture?.maskGeometry.get(layer.id) : readMaskGeometry?.(layer);
+        if (layer.hasMask && geometry !== undefined) maskGeometry.set(layer.id, geometry);
+      }
       // A parked inactive tab (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md) decodes its selection on
       // read and caches the copy weakly. Holding it for the whole write makes every read below, across the awaits,
       // see that one copy instead of decoding again.
       const heldSelection = document.selection;
 
-      const documentMetadata = cloneDocumentMetadata(document);
-      const placeholderLayerResources = buildLayerReferences(document);
+      const documentMetadata = cloneDocumentMetadata(storedDocument);
+      const placeholderLayerResources = buildLayerReferences(storedDocument);
       const placeholderSelectionResource = document.selection
         ? createTileReference(selectionResourceId(), document.selection.width, document.selection.height)
         : null;
@@ -767,6 +804,7 @@ async function runTiledRecoverySave({
         kind: TILED_PAYLOAD_KIND,
         document: documentMetadata,
         layerResources: placeholderLayerResources,
+        ...(unreadMasks.length > 0 ? { unreadMasks } : {}),
         savedSelections: capturedSavedSelections,
         ...(projectLink ? { projectLink } : {}),
         selectionResource: placeholderSelectionResource,
@@ -803,7 +841,7 @@ async function runTiledRecoverySave({
         : null;
 
       const captured = await captureContentAddressedResources({
-        document,
+        document: storedDocument,
         savedAt,
         isCurrent,
         readLayerPixels,
@@ -858,7 +896,7 @@ async function runTiledRecoverySave({
       }
 
       const requiredHashes = collectSessionResourceHashes(storedSession);
-      const unpin = tileStore.pinInFlightResources(requiredHashes);
+      const unpin = tileStore.pinInFlightResources([...requiredHashes, ...unreadMasks.map(({ mask }) => mask.contentHash!)]);
       let writtenResources = 0;
       let reusedResources = captured.reusedResources;
       let writtenBytes = 0;
@@ -915,6 +953,7 @@ async function runTiledRecoverySave({
         document,
         layerMaskRevisions: captured.layerMaskRevisions,
         layerSourceRevisions: captured.layerSourceRevisions,
+        maskGeometry,
         savedSelections: savedSelectionsRef,
         selectionData: heldSelection ? new WeakRef(heldSelection.data) : null,
         selectionHeight: heldSelection?.height ?? 0,
@@ -1565,6 +1604,77 @@ export async function loadTiledRecoveryMaskFloat32(
   if (snapshot?.[tiledRecoverySnapshotBrand] !== true) return null;
   try { return await snapshot[consumeRecoveryMaskFloat32Brand](reference); }
   catch { return null; }
+}
+
+/** What is stored for one mask. A failed or damaged read is `unreadable`, never taken for a mask that is not there. */
+export type RecoveryMaskAnswer = {
+  readonly documentRevision: number | undefined;
+  /** `readMaskGeometry` when the mask was captured; undefined when this page did not capture it. */
+  readonly geometry: string | undefined;
+} & ({ readonly kind: 'recovered'; readonly mask: RecoveryMaskFloat32Pixels } | { readonly kind: 'unreadable' });
+
+function storedMaskOf(session: StoredTiledSession, layerId: string): Pick<RecoveryUnreadMask, 'mask' | 'documentRevision'> | null {
+  const unread = unreadMasksOf(session).find(entry => entry.layerId === layerId);
+  if (unread) return unread;
+  const mask = session.layerResources.find(entry => entry.layerId === layerId)?.mask;
+  return mask ? { mask, documentRevision: session.document.revision } : null;
+}
+
+function unreadMasksOf(session: StoredTiledSession): readonly RecoveryUnreadMask[] {
+  return Array.isArray(session.unreadMasks) ? session.unreadMasks.filter(entry => isTileReference(entry?.mask)) : [];
+}
+
+async function readStoredMask({ contentHash, width, height }: RecoveryTileReference): Promise<RecoveryMaskFloat32Pixels | 'missing' | null> {
+  if (!contentHash) return null;
+  try {
+    const stored = await tileStore.loadRecoveryResource(contentHash);
+    if (stored === 'missing') return stored;
+    const raw = stored && await decodeRecoveryPixelResourceAsync({ ...stored, transferInput: true });
+    if (!raw || raw.width !== width || raw.height !== height) return null;
+    return { width, height, data: raw.format === 'mask8' ? mask8ToFloat32(raw.data) : rgba8MaskToFloat32(raw.data, width, height) };
+  } catch { return null; }
+}
+
+/**
+ * One answer per layer whose mask the tab's checkpoint names, at the size the layer still has. A layer is
+ * absent from the result only when the checkpoint is known not to hold its mask. Throws when the checkpoint
+ * itself cannot be read. Runs in the mutation queue, so no save can replace the checkpoint halfway.
+ */
+export async function loadRecoveryLayerMasks(
+  tabId: string,
+  documentId: string,
+  layers: readonly Layer[],
+): Promise<ReadonlyMap<string, RecoveryMaskAnswer>> {
+  const answers = new Map<string, RecoveryMaskAnswer>();
+  if (!idbAvailable()) return answers;
+  return enqueueRecoveryMutation(async () => {
+    const record = await tileStore.loadDocument<unknown>(recoveryTileDocumentId(tabId));
+    const session = record ? tiledSessionFromRecord(record) : null;
+    if (!session || session.document.id !== documentId) return answers;
+    const capture = lastSavedDocumentByTab.get(tabId);
+    for (const layer of layers) {
+      const stored = storedMaskOf(session, layer.id);
+      const size = layerSourceSize(layer);
+      if (!stored || stored.mask.width !== size.w || stored.mask.height !== size.h) continue;
+      const facts = {
+        documentRevision: stored.documentRevision,
+        geometry: capture && capture.checkpointId === session.checkpointId ? capture.maskGeometry.get(layer.id) : undefined,
+      };
+      const mask = await readStoredMask(stored.mask);
+      if (mask === 'missing') continue;
+      answers.set(layer.id, mask ? { kind: 'recovered', mask, ...facts } : { kind: 'unreadable', ...facts });
+    }
+    return answers;
+  });
+}
+
+/** Tries the masks a checkpoint kept by reference once more, for a restore. Null when one still cannot be read. */
+export async function loadUnreadRecoveryMasks(
+  session: StoredTiledSession,
+): Promise<ReadonlyArray<RecoveryUnreadMask & { readonly pixels: RecoveryMaskFloat32Pixels | 'missing' | null }>> {
+  const masks = [];
+  for (const entry of unreadMasksOf(session)) masks.push({ ...entry, pixels: await readStoredMask(entry.mask) });
+  return masks;
 }
 
 // ── 5. Exact cleanup ─────────────────────────────────────────
@@ -2237,6 +2347,7 @@ export function estimateTiledSessionBytes(session: StoredTiledSession): number {
     pixelBytes += countReference(refs.mask, { singleChannel: true });
   }
 
+  for (const { mask } of session.unreadMasks ?? []) pixelBytes += countReference(mask, { singleChannel: true });
   pixelBytes += countReference(session.selectionResource, { singleChannel: true });
   const embeddedProfileBytes = session.document.embeddedColorProfile?.byteLength ?? 0;
   // A record written before LUT assets existed carries no map and no LUT bytes.
