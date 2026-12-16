@@ -57,10 +57,19 @@ The existing install guards still apply to everything installed through one pred
 reachable from installed code. That second rule moved the area-mask and refinement workers and the canvas-extension
 chunk to background: only Ask and the refinement panel reach them.
 
-**An update keeps what a person already has.** A new worker copies every file of its build that an earlier build had
-stored and whose bytes prove to be this build's, before it downloads anything. An update downloads only what changed,
-and a part fetched on first use, the segmentation model included, survives a deploy that did not change it. The page is
-never copied; its own rule decides it.
+**People's work comes first.** Optional files (the background set, and anything beyond the install set that an update
+could copy) use only room that is clearly spare, and give it back:
+
+- The background download starts only when files are missing and a 40 MB test write into Cache Storage succeeds; the
+  test entry is deleted at once. `navigator.storage.estimate()` is not used: it has reported gigabytes free with
+  megabytes left. A refused test is noted in this build's cache and not repeated for a day; the next version tests
+  again. Its 40 MB is held for the moment of one write, once a day at most.
+- Storage filling up during the download deletes every background file again and notes the refusal.
+- An update copies the required (install) files an earlier build stored first, downloads the rest, and only then,
+  if the same test passes, copies the optional files a person had, the segmentation model included. Without the room
+  they stay behind and come back with a connection. Nothing of the old build is deleted before the new one is whole.
+
+An update still downloads only what changed. The page is never copied; its own rule decides it.
 
 ## Cost
 
@@ -85,3 +94,9 @@ reporting it, so the request never settles.
 - The subject cutouts refusing offline: the bootstrap reports a failed import to the page, the client rejects, and
   Select Subject says it needs a connection once.
 - A size cap per background file. Today the bundle check's first-use closure ceiling (1,500 kB) bounds it.
+- Giving optional files back when a save, autosave or recovery copy is refused for space, then trying once more. No one
+  place recognises that refusal: the pixels are written by several separate `readwrite` transactions in
+  `src/lib/platform/tileStore.ts`, the project records by `createIndexedDbEnvelope().transact` in
+  `src/lib/platform/indexedDb.ts`, and each caller (project save, recovery, drafts) classifies the error itself with
+  `isQuotaExceededError`. Doing it once means routing those two write paths through one helper that, on a refusal,
+  asks the worker to delete the background files and retries the write once.

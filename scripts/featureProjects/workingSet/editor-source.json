@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a414c60dbd9c72399799a9cdde499ff9b006c924",
-  "editorRevision": "a414c60dbd9c72399799a9cdde499ff9b006c924",
+  "qualifiedBase": "5efeab9e175c10c68aabc0f0f5182d91f2305f56",
+  "editorRevision": "5efeab9e175c10c68aabc0f0f5182d91f2305f56",
   "files": [
     {
       "path": "index.html",
@@ -91,8 +91,8 @@
     },
     {
       "path": "public/sw.js",
-      "sha256": "80120f701e0fac1ef9a1583619350f2d96b6f6aa2929f257c18c719fa574e92e",
-      "bytes": 11049
+      "sha256": "e99e79159bd6b9bb4eefe16fc94245496fb6dc0318c2b0c24db714d8ba0939c4",
+      "bytes": 15994
     },
     {
       "path": "scripts/agent-invariant-gemini-canary.ts",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "f01c977dda9a5afe5e00133a9488d75f6c6eca376b1938e3b32a6a762819dea3",
-      "bytes": 213290
+      "sha256": "4a076739c4cfcd81dfac269b31db44b498c67295971309a606a626758ebbaa49",
+      "bytes": 213584
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -2050,6 +2050,11 @@
       "bytes": 2840
     },
     {
+      "path": "scripts/offline-plan.ts",
+      "sha256": "55932ae368112c389bb635abc9ed04d27f34f64a6cfe60f703fe89588a2a9b09",
+      "bytes": 16586
+    },
+    {
       "path": "scripts/openai-automation-edit.ts",
       "sha256": "e7c341441fe7f51c4a997b469eb6c6e5804cdcdcf47585a954221d77388bab9f",
       "bytes": 18717
@@ -2446,8 +2451,8 @@
     },
     {
       "path": "scripts/sw-build.ts",
-      "sha256": "af5b2b2818d6a8a9390c5bfa20d0c59974fbf3714715af9eecfc13ad859dec1b",
-      "bytes": 46208
+      "sha256": "39518c4731415c38fd8504c88587c38dab629b62fd4b3ae4c5745db75251b3bc",
+      "bytes": 46837
     },
     {
       "path": "scripts/validate-automation.ts",
@@ -10235,6 +10240,11 @@
       "bytes": 6246
     },
     {
+      "path": "src/lib/platform/offlineWarm.ts",
+      "sha256": "99326db8f3a1c6f679d3eaf01e4c23a757ca9b09791be00743475917d5205292",
+      "bytes": 2630
+    },
+    {
       "path": "src/lib/platform/perfStats.ts",
       "sha256": "d1a184ceb59a635f85847e6730f313d217ed757052e2cbca95df5a9ddb340fb5",
       "bytes": 4436
@@ -11286,8 +11296,8 @@
     },
     {
       "path": "src/main.tsx",
-      "sha256": "2efb9e5c15b6c497e5a956b437aafb8db2450d8e1e059fdbf5e02d2c874f84ad",
-      "bytes": 4982
+      "sha256": "f36d7a5972fe73aedf9680cb33021c0059a0bd5448d8ea2c7a6b6e8a34b13361",
+      "bytes": 5216
     },
     {
       "path": "src/model/AdjustmentNode.ts",
