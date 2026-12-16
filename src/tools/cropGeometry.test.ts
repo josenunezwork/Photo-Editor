@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, horizonCorrection } from './cropGeometry';
 import { rotatePointAround, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 
 describe('constrained crop rotation', () => {
@@ -34,12 +34,24 @@ describe('constrained crop rotation', () => {
     expect(horizonCorrection({ x: 100, y: 10 }, { x: 0, y: 0 })).toBeCloseTo(-tilt);
     expect(horizonCorrection({ x: 0, y: 0 }, { x: -10, y: 100 })).toBeCloseTo(-tilt);
   });
-  it('refuses a rotated document-grid mask while plain crop remains available', () => {
-    const group = { ...createGroupLayer({ name: 'Masked group', width: 600, height: 400 }), hasMask: true };
-    const before = createDocument({ width: 600, height: 400, name: 'Mask', layers: [group] });
-    const crop = { kind: 'crop' as const, x: 50, y: 50, width: 500, height: 300 };
-    expect(planDocumentGeometry(before, crop).kind).toBe('planned');
-    expect(planDocumentGeometry(before, { ...crop, angle: .1 })).toEqual({ kind: 'refused', reason: 'invalid-operation' });
+  it('turns the mask of a look with the photo, and refuses one whose look was itself moved', () => {
+    const look = { ...createAdjustmentLayer({ id: 'look', name: 'Look', width: 600, height: 400, effects: [] }), hasMask: true, maskProperties: { inverted: true, offset: { x: 10, y: 0 } } };
+    const before = createDocument({ width: 600, height: 400, name: 'Mask', layers: [look] });
+    const crop = { kind: 'crop' as const, x: 50, y: 50, width: 500, height: 300, angle: Math.PI / 4 };
+    const planned = planDocumentGeometry(before, crop);
+    if (planned.kind !== 'planned') throw new Error('Expected crop plan');
+    expect(planned.resourceEntries[0]!.mask).toEqual({ from: { w: 600, h: 400 }, to: { w: 500, h: 300 }, documentGrid: true });
+    const preview = documentForCropRotation(before, crop.angle).layers[0]!;
+    expect(preview).toMatchObject({ offset: { x: 0, y: 0 }, rotation: crop.angle });
+    for (const layer of [planned.after.layers[0]!, preview]) {
+      expect(layer.maskProperties!.inverted).toBe(true);
+      expect(layer.maskProperties!.offset!.x).toBeCloseTo(Math.SQRT1_2 * 10);
+      expect(layer.maskProperties!.offset!.y).toBeCloseTo(Math.SQRT1_2 * 10);
+    }
+    for (const moved of [{ ...look, offset: { x: 4, y: 0 } }, { ...look, rotation: .2 }]) {
+      const document = createDocument({ width: 600, height: 400, name: 'Mask', layers: [moved] });
+      expect(planDocumentGeometry(document, crop)).toEqual({ kind: 'refused', reason: 'invalid-operation' });
+    }
     expect(planDocumentGeometry(before, { ...crop, angle: NaN }).kind).toBe('refused');
   });
   it('keeps native resources and matches preview corners to the committed crop', () => {

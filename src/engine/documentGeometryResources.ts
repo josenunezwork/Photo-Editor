@@ -238,6 +238,31 @@ function scaleSnapshot(snapshot: RawTextureSnapshot, width: number, height: numb
   return copyMetadata(snapshot, width, height, output);
 }
 
+/** Turns the snapshot about its middle and crops it. Between pixels and outside the old edges it reads as a photo layer's own mask does when drawn. */
+function turnedCropSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, crop: Extract<DocumentGeometryOperation, { readonly kind: 'crop' }>): RawTextureSnapshot {
+  const output = outputData(snapshot, width, height);
+  const float = output instanceof Float32Array;
+  const cosine = Math.cos(crop.angle ?? 0), sine = Math.sin(crop.angle ?? 0);
+  const centerX = snapshot.width / 2, centerY = snapshot.height / 2;
+  for (let y = 0; y < height; y += 1) {
+    const fromCenterY = (height - y - .5) * crop.height / height + crop.y - centerY;
+    for (let x = 0; x < width; x += 1) {
+      const fromCenterX = (x + .5) * crop.width / width + crop.x - centerX;
+      const sourceX = centerX + cosine * fromCenterX + sine * fromCenterY;
+      const sourceY = centerY - sine * fromCenterX + cosine * fromCenterY;
+      if (sourceX < 0 || sourceY < 0 || sourceX >= snapshot.width || sourceY >= snapshot.height) continue;
+      const left = Math.floor(sourceX - .5), bottom = Math.floor(snapshot.height - sourceY - .5);
+      const tx = sourceX - .5 - left, ty = snapshot.height - sourceY - .5 - bottom;
+      for (let channel = 0; channel < 4; channel += 1) {
+        const low = sample(snapshot, left, bottom, channel) * (1 - tx) + sample(snapshot, left + 1, bottom, channel) * tx;
+        const high = sample(snapshot, left, bottom + 1, channel) * (1 - tx) + sample(snapshot, left + 1, bottom + 1, channel) * tx;
+        writeSample(output, (y * width + x) * 4 + channel, low * (1 - ty) + high * ty, float);
+      }
+    }
+  }
+  return copyMetadata(snapshot, width, height, output);
+}
+
 function translatedSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, offsetX: number, offsetY: number): RawTextureSnapshot {
   const output = outputData(snapshot, width, height);
   const source = rgbaData(snapshot);
@@ -286,6 +311,7 @@ function resizeOffset(operation: Extract<DocumentGeometryOperation, { readonly k
 function transformSnapshot(snapshot: RawTextureSnapshot, operation: DocumentGeometryOperation, width: number, height: number): RawTextureSnapshot {
   if (operation.kind === 'scale-image') return scaleSnapshot(snapshot, width, height, operation.sampling ?? 'bilinear');
   if (operation.kind === 'crop') {
+    if (operation.angle) return turnedCropSnapshot(snapshot, width, height, operation);
     if (operation.outputSquarePixels === undefined || operation.outputSquarePixels === operation.width) {
       return translatedSnapshot(snapshot, width, height, -operation.x, -operation.y);
     }

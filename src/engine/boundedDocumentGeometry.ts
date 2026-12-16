@@ -98,6 +98,7 @@ uniform vec2 u_offset;
 uniform vec4 u_sample_window;
 uniform int u_kind;
 uniform int u_nearest;
+uniform vec2 u_turn;
 out vec4 outColor;
 vec4 at(ivec2 p) { return texelFetch(u_source, clamp(p, ivec2(0), ivec2(u_before)-1), 0); }
 void main() {
@@ -112,6 +113,16 @@ void main() {
     vec2 t = s-vec2(lo);
     vec4 a = at(origin+lo)*(1.0-t.x) + at(origin+ivec2(hi.x,lo.y))*t.x;
     vec4 b = at(origin+ivec2(lo.x,hi.y))*(1.0-t.x) + at(origin+hi)*t.x;
+    outColor = a*(1.0-t.y) + b*t.y;
+  } else if (u_kind == 7) {
+    // turnedCropSnapshot in documentGeometryResources.ts, with y counted from the bottom.
+    vec2 d = (vec2(p)+0.5)*u_sample_window.zw/u_after + u_sample_window.xy - u_before*0.5;
+    vec2 s = u_before*0.5 + vec2(u_turn.x*d.x - u_turn.y*d.y, u_turn.y*d.x + u_turn.x*d.y);
+    if (any(lessThan(s,vec2(0))) || any(greaterThanEqual(s,u_before))) { outColor = vec4(0); return; }
+    ivec2 lo = ivec2(floor(s-0.5));
+    vec2 t = s-0.5-vec2(lo);
+    vec4 a = at(lo)*(1.0-t.x) + at(lo+ivec2(1,0))*t.x;
+    vec4 b = at(lo+ivec2(0,1))*(1.0-t.x) + at(lo+ivec2(1,1))*t.x;
     outColor = a*(1.0-t.y) + b*t.y;
   } else {
     ivec2 s = p;
@@ -175,9 +186,10 @@ function operationShaderParams(
   operation: DocumentGeometryResourceWork['operation'],
   before: AgentDocumentGeometryResourcePlanEntry,
   after: AgentDocumentGeometryResourcePlanEntry,
-): { kind: number; nearest: number; offset: readonly [number, number]; window: readonly [number, number, number, number] } {
+): { kind: number; nearest: number; offset: readonly [number, number]; turn: readonly [number, number]; window: readonly [number, number, number, number] } {
   const sizedCrop = operation.kind === 'crop' && operation.outputSquarePixels !== undefined && operation.outputSquarePixels !== operation.width;
-  const kind = operation.kind === 'scale-image' || sizedCrop ? 0
+  const angle = operation.kind === 'crop' ? operation.angle ?? 0 : 0;
+  const kind = angle ? 7 : operation.kind === 'scale-image' || sizedCrop ? 0
     : operation.kind === 'flip-horizontal' ? 1
     : operation.kind === 'flip-vertical' ? 2
     : operation.kind === 'rotate-90-cw' ? 3
@@ -198,7 +210,8 @@ function operationShaderParams(
     kind,
     nearest: operation.kind === 'scale-image' && operation.sampling === 'nearest' ? 1 : 0,
     offset,
-    window: sizedCrop ? [operation.x, before.height - operation.y - operation.height, operation.width, operation.height]
+    turn: [Math.cos(angle), Math.sin(angle)],
+    window: operation.kind === 'crop' && (sizedCrop || angle) ? [operation.x, before.height - operation.y - operation.height, operation.width, operation.height]
       : [0, 0, before.width, before.height],
   };
 }
@@ -503,6 +516,7 @@ export class BoundedDocumentGeometry {
     program.setUniform('u_after', [after.width, after.height]);
     program.setUniform('u_offset', params.offset);
     program.setUniform('u_sample_window', params.window);
+    program.setUniform('u_turn', params.turn);
     program.setUniform('u_kind', { kind: 'int', value: params.kind });
     program.setUniform('u_nearest', { kind: 'int', value: params.nearest });
     quad.drawFullscreen(program);
