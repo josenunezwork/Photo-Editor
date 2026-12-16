@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b0a16e6e4259d401254fe2f3c5c3c52bb7610c19",
-  "editorRevision": "b0a16e6e4259d401254fe2f3c5c3c52bb7610c19",
+  "qualifiedBase": "48fcf89c50c4682b49fe849d74545b3cf52ccf8b",
+  "editorRevision": "48fcf89c50c4682b49fe849d74545b3cf52ccf8b",
   "files": [
     {
       "path": "index.html",
@@ -3216,8 +3216,8 @@
     },
     {
       "path": "src/engine/gl/rawTextureSnapshot.ts",
-      "sha256": "229a0bca5fb32a38b795eb013199a380a40d8559328d844e555d9a7cfac44272",
-      "bytes": 58992
+      "sha256": "34d8dbe090b4b86569974c596410dd6aa0e82dde1ab8bf59b803d7cee45e357a",
+      "bytes": 61193
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
@@ -6876,13 +6876,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/wholePhotoScale.ts",
-      "sha256": "5c6a6b4fc6b743068a1009a8f558e2b98aa5389f730cb1b73c4d6a959e50db62",
-      "bytes": 83650
+      "sha256": "58d0cb148ea4d4c8f3f082511c1ea995d7654067fd0e419a89ee471eda4b207c",
+      "bytes": 91079
     },
     {
       "path": "src/lib/automation/generalImage/wholePhotoScaleWorkerClient.ts",
-      "sha256": "47a0e9d4cd4731d086112a50fc0e01669333f4023607d177edeaeda2affc3b14",
-      "bytes": 68019
+      "sha256": "0d3453c339280d7f1e317faa91735513632b70b586c9c863debd5ba9dc289306",
+      "bytes": 81654
     },
     {
       "path": "src/lib/automation/generalImage/workingInputProtocol.ts",
@@ -9531,8 +9531,8 @@
     },
     {
       "path": "src/lib/library/projectGridThumbnails.ts",
-      "sha256": "f44756e45cc0f6eec8a030e3767ddaf48d4ea6180459132ce5ef503374c9e446",
-      "bytes": 4736
+      "sha256": "bc0c81b9c2f4583e147db449348cd67ea58850862b738beff1a4521dd46e810e",
+      "bytes": 5222
     },
     {
       "path": "src/lib/library/projectLifecycle.ts",
@@ -9641,8 +9641,8 @@
     },
     {
       "path": "src/lib/library/projectThumbnailRender.ts",
-      "sha256": "916dbc42b2b2825478d72fa2f349f70038328ec5078304507108537ac9ef9b26",
-      "bytes": 5863
+      "sha256": "234446dd2b272ba3fffc0a87fd86aeb771c2018b5ab1ffb53408479b5fe649bb",
+      "bytes": 17920
     },
     {
       "path": "src/lib/library/projectThumbnailWorkerClient.ts",

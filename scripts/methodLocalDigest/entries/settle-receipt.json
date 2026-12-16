@@ -1,23 +1,14 @@
 {
-  "base": "3a0d28597b82e9a34141a8fd716df13a442e89905f31660204b32b604468b131",
-  "accepted": "ad922180f333ef4de31f4b711d98505be6033220d62b35756392e5bf0d8d06ec",
+  "base": "ad922180f333ef4de31f4b711d98505be6033220d62b35756392e5bf0d8d06ec",
+  "accepted": "ac4b09eb3d3ad8bd10af219f57c16ac1abe83b3b3a955bbb8c3418d2b6464922",
   "declarations": [
     {
-      "lane": "pf-poolcaps",
+      "lane": "pf-stripscan",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts"
+        "src/lib/automation/generalImage/wholePhotoScale.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the number of workers a batch or Keep run may start changes (CPU cap now cores - 2, ceiling 16, memory budgets unchanged); each worker runs the same method code on one photo, so no saved Look's output or holds change."
-    },
-    {
-      "lane": "pf-silhouette",
-      "files": [
-        "src/lib/automation/generalImage/matteEdge.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "refineSilhouette performance only: plain loops, contour test before pixel reads, inlined ray offsets, exact 65,536-bucket encode table; output bit-identical to main on frozen-hash synthetic scenes (matteEdge.silhouette.test.ts) with and without backdrop and protection"
+      "reason": "Removed redundant outsideFeatherMaxDelta strip re-scan, inlined clamped Catmull-Rom sampling, skipped vertSource when rowHasDetail is false, and added opaque-row fast path and optional dy-band bounds in createWholePhotoStripDownsampler; all downsampled and composited outputs remain bit-identical (maxAbsDiff === 0)."
     }
   ],
   "legacyIdentity": []
