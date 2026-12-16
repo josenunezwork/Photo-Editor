@@ -36,7 +36,8 @@ left out, the request also called the object "the single defect".
   which is a second paid call. Before, that reply could go to the reviewer instead. No new allowance is added.
 - `nameObjectReplay.ts` rebuilds saved requests without a call; `nameObjectCompare.ts` runs the live comparison, stops
   at $3 and sends nothing without `--pay`.
-- Of the 219 saved calls, 218 name the object; one, with neither a find nor a label, says "what is marked".
+- Of the 219 saved calls, 218 name the object. One has neither a find nor a label; it travels without a mask picture, so
+  the worker turns "what is marked" into "the single defect" and its place in the crop.
 - Crop planning, image sizes and holds are untouched. The price check counts the request's bytes, so wording could in
   principle tip a crop: on the default model it cannot (a test covers every crop shape). On Nano Banana 2.1 the margin in
   2K crops three tiles long is 420 bytes, so there a
