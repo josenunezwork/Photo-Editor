@@ -144,7 +144,7 @@ function linearToSrgbByteUncached(value: number): number {
  */
 const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
   'retinexImage', 'denoiseImage', 'oilPaintImage', 'tvDenoise', 'anisotropicSmooth', 'inkSketch', 'surfaceBlur',
-  'superpixelMosaic', 'medianDenoise', 'match-color',
+  'superpixelMosaic', 'medianDenoise', 'adaptiveEqualize', 'match-color',
 ]);
 
 /** The preload key of a request: its method for a registry run/band, its kind for Match Color, else null. */

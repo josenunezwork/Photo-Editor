@@ -9,7 +9,7 @@
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
  * Same input, same bytes, all session: resize, retinex, NLM, Kuwahara, TV denoise, anisotropic
- * diffusion, XDoG, bilateral and Match Color are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
+ * diffusion, XDoG, bilateral, Match Color and CLAHE are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
  * read and instantiated synchronously at the first call, so batch runs use WASM
@@ -51,10 +51,11 @@ interface FiltersExports {
   bilateral_rgba(src: number, dst: number, w: number, h: number, radius: number, spatial: number, range: number): number;
   slic_rgba(src: number, dst: number, w: number, h: number, step: number, compactness: number, iterations: number): number;
   match_color_rgba(src: number, dst: number, w: number, h: number, reference: number, rw: number, rh: number): number;
+  clahe_rgba(src: number, dst: number, w: number, h: number, tilesX: number, tilesY: number, clipLimit: number): number;
 }
 
 const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'resize_rgba_band', 'nlm_rgba', 'kuwahara_rgba', 'tv_rgba',
-  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'match_color_rgba'] as const;
+  'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'match_color_rgba', 'clahe_rgba'] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
 
@@ -67,7 +68,7 @@ let sourceOverride = null as ModuleSource | null;
 let calls = 0;
 let anisotropicLanes = null as readonly [number, number] | null;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'matchColor';
+type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'matchColor' | 'clahe';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
@@ -634,6 +635,30 @@ export function matchColorWasm(
     const code = ex.match_color_rgba(src, dst, width, height, ref, referenceWidth, referenceHeight);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + len)) : null;
     freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/**
+ * WASM `clahe` (Adaptive Equalize) body (tilesX/tilesY already floored and clamped to 1..width / 1..height).
+ * Runs in-place on one linear-memory buffer (halving peak RAM to ~92 MiB at 24 MP) using exact f64 `lumaBin`
+ * and f32x4 ratio scaling, staying within 1/255 of JS; latched per session. Returns null to run the JS path.
+ */
+export function claheWasm(
+  data: Uint8ClampedArray, width: number, height: number, tilesX: number, tilesY: number, clipLimit: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || data.length !== width * height * 4) return null;
+  if (!Number.isInteger(tilesX) || tilesX < 1 || tilesX > width) return null;
+  if (!Number.isInteger(tilesY) || tilesY < 1 || tilesY > height) return null;
+  if (!Number.isFinite(clipLimit)) return null;
+  const len = data.length;
+  return run('clahe', (ex) => {
+    const buf = ex.alloc(len);
+    if (buf === 0) return null;
+    new Uint8Array(ex.memory.buffer, buf, len).set(data);
+    const code = ex.clahe_rgba(buf, buf, width, height, tilesX, tilesY, clipLimit);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(buf, buf + len)) : null;
+    ex.free(buf, len);
     return out;
   });
 }
