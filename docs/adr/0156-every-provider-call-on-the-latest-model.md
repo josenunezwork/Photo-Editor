@@ -106,5 +106,5 @@ OpenAI rows (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol`) stay at or above toda
 not yet trusted to omit `serviceTier` the way Argon does, so an omitted tier keeps the full hold until a live response
 shows it. The Gemini planner price window now ends 2027-01-01, when the Flash rows double.
 
-Amended 2026-12-16 by [the newer-model and price-date record](draft-mb-aiguard.md): each Gemini model has its own price dates,
+Amended 2026-12-16 by [the newer-model and price-date record](0281-a-newer-model-or-one-model-s-price-change-no-longer-stops.md): each Gemini model has its own price dates,
 and a newer listed model is reported, not a reason to refuse.

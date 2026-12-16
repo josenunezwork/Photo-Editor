@@ -1,4 +1,4 @@
-# ADR draft: A newer model or one model's price change no longer stops the engine
+# ADR 0281 — A newer model or one model's price change no longer stops the engine
 
 ## Status
 
