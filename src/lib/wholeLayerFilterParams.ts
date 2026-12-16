@@ -44,6 +44,11 @@ export interface WholeLayerFilterParamTable {
   readonly params: readonly EditorCommandParamSpec[];
   readonly defaults: EditorCommandParameters;
   /**
+   * What a caller that names no parameters gets, where that is no longer `defaults`. Only recipes and agent photo
+   * actions call without parameters, and a recipe must go on producing what it produced when it was saved.
+   */
+  readonly savedDefaults?: EditorCommandParameters & { readonly savedKernel: number };
+  /**
    * May this filter be clipped to the active selection?
    *
    * OPT-IN, and deliberately false for anything whose output depends on global statistics. Clipping
@@ -52,6 +57,11 @@ export interface WholeLayerFilterParamTable {
    * at the selection boundary. Shipping that would be a worse defect than the one IMP32 fixes.
    */
   readonly selectionClippable: boolean;
+  /**
+   * Does the filter really stay inside the active selection? `selectionClippable` is what its dialog says; until a
+   * filter sets this too, it changes the whole layer whatever is selected.
+   */
+  readonly clipsToSelection?: true;
 }
 
 const num = (
@@ -139,14 +149,15 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     selectionClippable: true, // Difference-of-Gaussians is local.
   },
   denoiseImage: {
-    // THE MOST EXPENSIVE FILTER IN THE SET. Cost is (2s+1)^2 displacements x (2p+1)^2 patch:
-    // the default (s=5, p=2) is 121 x 25 and already targets ~2.5e8 at the 1024 px cap.
-    // s=6 is 169 (1.4x); s=7 would be 225 (1.86x) but combines with p=3 (49, 1.96x) to 2.7x.
-    // Capped at s<=6, p<=3 so the worst legal pair is 169 x 49 / (121 x 25) = 2.7x... which fails
-    // the rule, so p is capped at 2 and only s moves. h is free — it is a weight, not a loop bound.
+    // THE MOST EXPENSIVE FILTER IN THE SET: (2s+1)^2 displacements per pixel, at the photo's full size.
+    // s=6 is 169 against the default's 121 (1.4x). Patch sums are running sums, so p costs little.
+    // h is a strength, not a loop bound: 32 cleans as much as the noise measured in the photo.
     params: Object.freeze([num('patchRadius', 1, 2, true), num('searchRadius', 1, 6, true), num('h', 1, 100, false)]),
     defaults: Object.freeze({ patchRadius: 2, searchRadius: 5, h: 32 }),
-    selectionClippable: true, // Patch similarity is local; the search window clips naturally.
+    // 1 is the kernel that cleaned a 1024 px copy and enlarged it (`nonLocalMeans`).
+    savedDefaults: Object.freeze({ patchRadius: 2, searchRadius: 5, h: 32, savedKernel: 1 }),
+    selectionClippable: true, // Patch similarity is local; matches are still looked for outside the selection.
+    clipsToSelection: true,
   },
   retinexImage: {
     // `scales` stays fixed at [15, 80, 250]: it is an array, and the descriptor union is scalar-only

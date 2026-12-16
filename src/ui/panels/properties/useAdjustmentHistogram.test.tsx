@@ -38,3 +38,21 @@ it('keeps raster histograms and non-tone adjustments on the existing path', () =
   const { result } = renderHook(() => useAdjustmentHistogram(true, 'raster', 'levels', histogram));
   expect(result.current).toEqual({ composite: false, histogram });
 });
+
+it('samples the composite for a threshold-track op on an adjustment layer, and not for ops that draw no histogram', async () => {
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  useEditorStore.getState().newDocument(40, 30, 'transparent');
+  useEditorStore.getState().addAdjustmentLayer('solarize');
+  const layerId = useEditorStore.getState().activeLayerId!;
+  const capture = vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array([0, 255, 0, 255]) }));
+  useEditorStore.getState().setResourceBridge({ captureCompositeSample: capture } as unknown as LayerResourceBridge);
+  const solarize = renderHook(() => useAdjustmentHistogram(true, layerId, 'solarize', null));
+  await waitFor(() => expect(solarize.result.current.histogram?.sampleCount).toBe(1));
+  expect(solarize.result.current.composite).toBe(false);
+  expect(capture).toHaveBeenCalledExactlyOnceWith(192);
+  const plain = renderHook(() => useAdjustmentHistogram(true, layerId, 'brightness-contrast', null));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(plain.result.current.histogram).toBeNull();
+  expect(capture).toHaveBeenCalledOnce();
+});
