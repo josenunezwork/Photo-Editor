@@ -1,1 +1,0 @@
-{ "lane": "pf-tonemask", "files": ["src/lib/marketplace/toneMatch.ts"], "kind": "identity-change", "reason": "blendToneRegion feathered pixels now use a 16,385-entry encode table: within 1 LSB of the old encodeLinear on ~0.1% of bytes; coverage 0 and 255 pixels are bit-identical." }
