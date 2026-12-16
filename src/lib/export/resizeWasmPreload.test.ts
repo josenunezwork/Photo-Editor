@@ -232,7 +232,10 @@ describe('exportEncode.worker: WASM preload before preview thumbnail resize', ()
       expect(loads).toBe(1);
       expect(wasm.filtersWasmCallCount()).toBe(1);
 
-      const thumbPixels = await decodePngPixels(new Uint8Array(await posted[1]!.blob!.arrayBuffer()));
+      const thumbMsg = posted[1]!;
+      expect('blob' in thumbMsg).toBe(true);
+      if (!('blob' in thumbMsg)) throw new Error('expected thumbnail blob response');
+      const thumbPixels = await decodePngPixels(new Uint8Array(await thumbMsg.blob.arrayBuffer()));
       expect([thumbPixels.width, thumbPixels.height]).toEqual([32, 24]);
 
       wasm.setFiltersWasmEnabled(false);
