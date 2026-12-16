@@ -131,7 +131,9 @@ describe('LocalSegmentationSelectionDialog copy and controls', () => {
     expect(screen.getByText('55%')).toBeTruthy();
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(slider.getAttribute('aria-valuenow')).toBe('0.6');
-    expect(screen.getByText('60%')).toBeTruthy();
+    // A key step also shows the Slider's own value bubble, which is paint; the readout beside the label must move too.
+    expect(screen.getByText('60%', { ignore: '[data-slider-bubble]' })).toBeTruthy();
+    expect(slider.querySelector('[data-slider-bubble]')?.textContent).toBe('60%');
 
     // What to select is a radiogroup of cards; the primary follows the choice.
     const cards = screen.getByRole('radiogroup', { name: 'What to select' });

@@ -1,4 +1,5 @@
 import type { Document } from '@/model/Document';
+import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import {
   classifyCreativePartnerExistingGraphV1,
@@ -23,7 +24,19 @@ export interface CreativePartnerExistingGraphAppendSlotsV1 {
 }
 
 const budget = Object.freeze({ maxDepth: 20, maxNodes: 100_000, maxStringCodeUnits: 1_048_576, maxUtf8Bytes: 2_097_152 });
-const canonical = (value: unknown): string => canonicalStableJson(value, budget);
+/** Only plain records and lists are rebuilt, so `canonicalStableJson` still refuses everything else. */
+function withoutUnsetFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutUnsetFields);
+  if (!isExactDataRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => entry === undefined ? [] : [[key, withoutUnsetFields(entry)]]));
+}
+/**
+ * Canonical text of native document data. Adding a mask, rasterizing and opening a project file write `undefined` to
+ * optional layer fields, which means the same as leaving them out. `canonicalStableJson` alone throws on that, and the
+ * photo then reads as changed.
+ */
+export const canonicalNativeModelV1 = (value: unknown): string => canonicalStableJson(withoutUnsetFields(value), budget);
+const canonical = canonicalNativeModelV1;
 
 function documentMetadata(document: Document): string {
   const { layers: _layers, revision: _revision, activeLayerId: _activeLayerId, embeddedColorProfile, ...metadata } = document;
