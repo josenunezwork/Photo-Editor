@@ -932,3 +932,207 @@ describe('windowed combineSelections & featherSelection parity', () => {
     }
   });
 });
+
+describe('column-tiled Van Herk morphSelection parity and edge cases', () => {
+  function scalarMorph(
+    src: Float32Array,
+    width: number,
+    height: number,
+    radius: number,
+    mode: 'max' | 'min',
+    edgeLock: boolean,
+  ): Float32Array {
+    const outside = mode === 'min' && edgeLock ? 1 : 0;
+    const horiz = new Float32Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width;
+      for (let x = 0; x < width; x += 1) {
+        let v = mode === 'max' ? 0 : 1;
+        for (let dx = -radius; dx <= radius; dx += 1) {
+          const nx = x + dx;
+          const s = nx < 0 || nx >= width ? outside : clamp01(src[row + nx]!);
+          v = mode === 'max' ? (s > v ? s : v) : (s < v ? s : v);
+        }
+        horiz[row + x] = v;
+      }
+    }
+    const vert = new Float32Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width;
+      for (let x = 0; x < width; x += 1) {
+        let v = mode === 'max' ? 0 : 1;
+        for (let dy = -radius; dy <= radius; dy += 1) {
+          const ny = y + dy;
+          const s = ny < 0 || ny >= height ? outside : horiz[ny * width + x]!;
+          v = mode === 'max' ? (s > v ? s : v) : (s < v ? s : v);
+        }
+        vert[row + x] = v > 0 ? v : 0;
+      }
+    }
+    return vert;
+  }
+
+  function assertMorphParity(
+    sel: ReturnType<typeof createSelectionFromMask>,
+    radius: number,
+    mode: 'max' | 'min',
+    edgeLock: boolean,
+    label: string,
+  ): void {
+    const actual = mode === 'max' ? growSelection(sel, radius) : shrinkSelection(sel, radius, edgeLock);
+    const expected = scalarMorph(sel.data, sel.width, sel.height, radius, mode, edgeLock);
+    expect(actual.data, `${label} data`).toEqual(expected);
+    expect(actual.bounds, `${label} bounds`).toEqual(boundsFromMask(sel.width, sel.height, expected));
+    const summary = getSelectionBlockSummary(actual);
+    expect(summary, `${label} summary`).not.toBeNull();
+    expect(Array.from(summary!.states), `${label} summary states`).toEqual(
+      Array.from(buildSelectionBlockSummary(sel.width, sel.height, actual.data, actual.bounds).states),
+    );
+  }
+
+  it('matches scalar reference bit-for-bit across multi-tile striped, soft, and interleaved uniform/mixed rows', () => {
+    // 290x145 spans >2 128-px vertical tiles and >18 16-px horizontal chunks.
+    const width = 290;
+    const height = 145;
+    const data = new Float32Array(width * height);
+
+    // Interleave all-0 bands, all-1 bands, multi-span striped bands, and smooth gradients
+    // so uniform and mixed rows occur within the same Van Herk vertical block.
+    for (let y = 6; y < 140; y += 1) {
+      const row = y * width;
+      if (y >= 10 && y < 22) {
+        // Uniform all-1 band across active width
+        data.fill(1, row + 8, row + width - 8);
+      } else if (y >= 22 && y < 34) {
+        // Mixed horizontal spans: zero | soft | solid-1 | soft | zero | soft
+        for (let x = 20; x < 68; x += 1) data[row + x] = ((x - 20) % 13) / 12;
+        data.fill(1, row + 68, row + 180);
+        for (let x = 180; x < 235; x += 1) data[row + x] = (235 - x) / 55;
+        for (let x = 250; x < 284; x += 1) data[row + x] = 0.25 + 0.5 * ((x + y) % 4) / 3;
+      } else if (y >= 34 && y < 44) {
+        // Interior all-0 gap between active bands
+        continue;
+      } else if (y >= 44 && y < 135) {
+        // Soft ellipse with solid core and feathered edge spanning multiple tiles
+        const cx = 145;
+        const cy = 90;
+        for (let x = 4; x < width - 4; x += 1) {
+          const d = Math.hypot((x - cx) / 110, (y - cy) / 42);
+          if (d <= 0.72) data[row + x] = 1;
+          else if (d < 1.0) data[row + x] = (1.0 - d) / 0.28;
+        }
+      }
+    }
+
+    const sel = createSelectionFromMask(width, height, data);
+    for (const radius of [1, 3, 7, 16, 17, 33, 64]) {
+      assertMorphParity(sel, radius, 'max', false, `multi-tile grow r=${radius}`);
+      assertMorphParity(sel, radius, 'min', true, `multi-tile shrink(lock) r=${radius}`);
+      assertMorphParity(sel, radius, 'min', false, `multi-tile shrink(nolock) r=${radius}`);
+    }
+  });
+
+  it('matches scalar reference for every border-touching configuration, empty-shrink, and radii >= dimensions', () => {
+    const width = 37;
+    const height = 29;
+    const makeRect = (x0: number, y0: number, x1: number, y1: number) => {
+      const data = new Float32Array(width * height);
+      for (let y = y0; y <= y1; y += 1) {
+        for (let x = x0; x <= x1; x += 1) {
+          data[y * width + x] = ((x + y) % 7 === 0) ? 0.5 : 1;
+        }
+      }
+      return createSelectionFromMask(width, height, data);
+    };
+
+    const shapes: Array<[string, ReturnType<typeof createSelectionFromMask>]> = [
+      ['top-edge', makeRect(5, 0, 28, 12)],
+      ['bottom-edge', makeRect(4, 15, 30, height - 1)],
+      ['left-edge', makeRect(0, 4, 14, 24)],
+      ['right-edge', makeRect(20, 3, width - 1, 25)],
+      ['top-left-corner', makeRect(0, 0, 0, 0)],
+      ['bottom-right-corner', makeRect(width - 1, height - 1, width - 1, height - 1)],
+      ['full-canvas', makeRect(0, 0, width - 1, height - 1)],
+      ['tiny-interior', makeRect(17, 13, 19, 15)],
+    ];
+
+    for (const [name, sel] of shapes) {
+      for (const radius of [1, 4, 15, 29, 37, 50, 50_000]) {
+        // Clamp reference radius to max(width, height) because radius >= dim is mathematically identical.
+        const refR = Math.min(radius, Math.max(width, height));
+        const grown = growSelection(sel, radius);
+        const expGrown = scalarMorph(sel.data, width, height, refR, 'max', false);
+        expect(grown.data, `${name} grow r=${radius}`).toEqual(expGrown);
+        expect(grown.bounds, `${name} grow bounds r=${radius}`).toEqual(boundsFromMask(width, height, expGrown));
+
+        for (const edgeLock of [true, false]) {
+          const shrunk = shrinkSelection(sel, radius, edgeLock);
+          const expShrunk = scalarMorph(sel.data, width, height, refR, 'min', edgeLock);
+          expect(shrunk.data, `${name} shrink(${edgeLock}) r=${radius}`).toEqual(expShrunk);
+          expect(shrunk.bounds, `${name} shrink(${edgeLock}) bounds r=${radius}`).toEqual(boundsFromMask(width, height, expShrunk));
+        }
+      }
+    }
+  });
+
+  it('caps vertical scratch cleanly at large radii (r=1024) and stays exact across tileWCap < 128', () => {
+    // height=2100 with r=1024 gives ry=1024, kSizeY=2049 -> tileWCap = floor(262144/2049) & ~15 = 112 < 128.
+    // width=260 spans 3 tiles of width 112, 112, 36.
+    const width = 260;
+    const height = 2100;
+    const data = new Float32Array(width * height);
+    // Place two known horizontal impulses at y=1050 (x=40 -> 0.5, x=200 -> 0.8) and y=0 (x=10 -> 0.3).
+    data[1050 * width + 40] = 0.5;
+    data[1050 * width + 200] = 0.8;
+    data[0 * width + 10] = 0.3;
+    const sel = createSelectionFromMask(width, height, data);
+
+    const grown = growSelection(sel, 1024);
+    expect(grown.bounds).toEqual({ x: 0, y: 0, w: width, h: 2075 });
+    // At y=1050, x=150: within 1024 of all three points -> max is 0.8.
+    expect(selectionValueAt(grown, 150, 1050)).toBeCloseTo(0.8, 6);
+    // At y=25: within 1024 of y=0 (0.3) and out of reach of y=1050 (1050-25 = 1025 > 1024) -> 0.3.
+    expect(selectionValueAt(grown, 150, 25)).toBeCloseTo(0.3, 6);
+    // At y=26: within 1024 of y=1050 -> 0.8.
+    expect(selectionValueAt(grown, 150, 26)).toBeCloseTo(0.8, 6);
+    // At y=2074: 2074 - 1050 = 1024 -> 0.8; at y=2075: 2075 - 1050 = 1025 -> 0.
+    expect(selectionValueAt(grown, 150, 2074)).toBeCloseTo(0.8, 6);
+    expect(selectionValueAt(grown, 150, 2075)).toBe(0);
+
+    // Full canvas shrunk with edgeLock=true at r=1024 stays all 1; with edgeLock=false becomes empty.
+    const full = createFullSelection(width, height);
+    expect(shrinkSelection(full, 1024, true).bounds).toEqual({ x: 0, y: 0, w: width, h: height });
+    expect(shrinkSelection(full, 1024, false).bounds).toBeNull();
+  });
+
+  it('preserves clamp01 semantics for out-of-range inputs and never leaks NaN into morphed results or bounds', () => {
+    const width = 20;
+    const height = 10;
+    const raw = new Float32Array(width * height);
+    raw[2 * width + 3] = -0.5;
+    raw[2 * width + 4] = -0;
+    raw[2 * width + 5] = Number.NEGATIVE_INFINITY;
+    raw[2 * width + 6] = 2.5;
+    raw[2 * width + 7] = Number.POSITIVE_INFINITY;
+    raw[5 * width + 10] = 0.4;
+    const unclampedSel = createSelectionFromNormalizedMask(width, height, raw, 0, { x: 0, y: 0, w: width, h: height });
+
+    assertMorphParity(unclampedSel, 2, 'max', false, 'unclamped grow');
+    assertMorphParity(unclampedSel, 1, 'min', true, 'unclamped shrink');
+
+    // Inject NaN directly into a selection and ensure result has no NaN and clean bounds.
+    const withNaNData = new Float32Array(width * height);
+    withNaNData[4 * width + 8] = Number.NaN;
+    withNaNData[4 * width + 9] = 0.6;
+    const nanSel = createSelectionFromNormalizedMask(width, height, withNaNData, 0, { x: 8, y: 4, w: 2, h: 1 });
+    for (const out of [growSelection(nanSel, 2), shrinkSelection(nanSel, 1, true), shrinkSelection(nanSel, 1, false)]) {
+      for (let i = 0; i < out.data.length; i += 1) {
+        const v = out.data[i]!;
+        expect(Number.isNaN(v)).toBe(false);
+        expect(v).toBeGreaterThanOrEqual(0);
+        expect(v).toBeLessThanOrEqual(1);
+      }
+      expect(out.bounds).toEqual(boundsFromMask(width, height, out.data));
+    }
+  });
+});

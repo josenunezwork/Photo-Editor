@@ -1,0 +1,6 @@
+{
+  "lane": "pf-morph",
+  "files": ["src/model/Selection.ts"],
+  "kind": "equivalent",
+  "reason": "Rewrote morphSelection to O(W*H) separable Van Herk (merged horizontal mixed spans + column-tiled row-major vertical Van Herk); bit-identical (maxAbsDiff = 0, exact FNV-1a hashes across 2000x2000 and 6000x4000 masks, and exact scalar parity across radii, borders, NaN/clamp01, and block summaries)."
+}
