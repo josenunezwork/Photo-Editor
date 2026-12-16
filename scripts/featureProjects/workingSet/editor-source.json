@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6065426f7057404fdaf7aca6761d8adda7bb9957",
-  "editorRevision": "6065426f7057404fdaf7aca6761d8adda7bb9957",
+  "qualifiedBase": "54c862d8aa2018beef6a0e287aa1db604583de2f",
+  "editorRevision": "54c862d8aa2018beef6a0e287aa1db604583de2f",
   "files": [
     {
       "path": "index.html",
@@ -3046,13 +3046,13 @@
     },
     {
       "path": "src/engine/Compositor.shaders.ts",
-      "sha256": "12e4ba0dd3a2a6db68d53f25ac4e3e54d2accc781369e00b95735dbd7eb0090c",
-      "bytes": 22677
+      "sha256": "faa1bf96215fe27fffd5c90c70fde4306143de8c6d1cf302f409515d4e6c874e",
+      "bytes": 23364
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "069adcae25fe4647386009492892715fcd52b264bbfe45117905386f130720c3",
-      "bytes": 275223
+      "sha256": "9c37ee8dcef3b0eac048c4e16a2abbb4eff7e7193446c61fe616cdadfb8dd76b",
+      "bytes": 276560
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -13906,8 +13906,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "234eed47ec3c44c88dafcc7e22a67607b9b5210e034d05fd5aa00b3830ff5e91",
-      "bytes": 571311
+      "sha256": "160e3d64ba6c53f29503adda865407bd366e6500985724cad6975b8f3ba4a754",
+      "bytes": 572631
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14776,8 +14776,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/quickMaskOverlay.ts",
-      "sha256": "a139950009aa73d14c61ac793ddf87949a0d103bed7e438be878df73e4a82020",
-      "bytes": 8841
+      "sha256": "171e4ced12d1baee89dd2603b16bb0cbc8585136347c75b7e618d0aef9d583e5",
+      "bytes": 16036
     },
     {
       "path": "src/ui/canvas/overlay/resultSplitCompareCopy.ts",
