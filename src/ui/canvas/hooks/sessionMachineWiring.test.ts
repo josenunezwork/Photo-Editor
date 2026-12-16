@@ -365,30 +365,32 @@ describe('raster session-machine behavior wiring', () => {
   });
 
   /**
-   * The scoped Clone frame is the one place where "faster" and "byte-identical"
-   * are the same claim, and both halves are structural: it is only equivalent to
-   * the restore-and-upload path while it composites over the gesture's BACKUP,
-   * over the stroke's CUMULATIVE footprint, and still falls back whole-drawable
-   * when the seam refuses. A pending-only rect leaves overlapped dabs stale, and
-   * a fallback that silently became permanent would make the whole change a
-   * no-op that still passes every pixel test.
+   * The scoped Clone frame composites `strokePendingDirtyRect` against the
+   * gesture's pristine BACKUP (`session.backupId`), then clears pending bounds:
+   * pixels inside the pending rect are recomposited with their full accumulated
+   * coverage over the backup while pixels outside it had unchanged coverage and
+   * already hold the exact earlier composite. Cumulative `strokeDirtyRect` is
+   * kept for mid-gesture GPU retirement / opacity changes, and whole-drawable
+   * fallback still catches any region-seam refusal.
    */
-  it('scopes the Clone frame to the cumulative dirty rect over the backup, keeping the whole-drawable fallback', () => {
+  it('scopes the Clone frame to the pending dirty rect over the backup, keeping the whole-drawable fallback', () => {
     const frame = sliceRequired(source, 'function applyCloneFrame', 'interface CloneBeginPorts');
 
     expectInOrder(frame, [
-      'const rect = session.mode === \'heal\' ? null : strokeDirtyRect(session.stroke)',
+      'scheduleRasterFrame(',
+      'strokeDirtyRect(session.stroke)',
+      'strokePendingDirtyRect(session.stroke)',
+      'clearPendingStrokeBounds([session.stroke])',
       'const scoped = cloneFramePixels(session, rect)',
       'ports.applyImageRegion(target, session.backupId, rect, scoped, opacity)',
       'session.outputPixels = scoped',
+      'session.hasVisiblePaint =',
       'return;',
       'healPixelsFromStroke(',
       'clonePixelsFromStroke(',
       'ports.restoreTarget(target, session.backupId)',
       'ports.applyImage(target, session.outputPixels, opacity)',
     ]);
-    // The resettable since-last-flush footprint is the wrong rect here.
-    expect(frame).not.toContain('strokePendingDirtyRect');
 
     // The reused buffer is grown and never shrunk, is handed over as a view of
     // exactly rect.w * rect.h * 4 bytes (any other length is refused, silently,
