@@ -1,4 +1,4 @@
-import { resizeExportPixels } from './resize';
+import { preloadExportResizeWasm, resizeExportPixels } from './resize';
 import { encodeExportSample } from './previewEstimate';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './encoding';
@@ -43,7 +43,12 @@ scope.onmessage = ({ data: request }) => {
         // Decode the encoded artifact here so the main thread never presents a 48 MP image element.
         const decoded = await decodeBlobPixels(blob);
         const scale = Math.min(1, request.previewMaxEdge / Math.max(decoded.width, decoded.height));
-        const preview = resizeExportPixels(decoded, Math.max(1, Math.round(decoded.width * scale)), Math.max(1, Math.round(decoded.height * scale)));
+        const targetWidth = Math.max(1, Math.round(decoded.width * scale));
+        const targetHeight = Math.max(1, Math.round(decoded.height * scale));
+        if (targetWidth !== decoded.width || targetHeight !== decoded.height) {
+          await preloadExportResizeWasm();
+        }
+        const preview = resizeExportPixels(decoded, targetWidth, targetHeight);
         scope.postMessage({ id: request.id, blob: await encodePixelsToBlob(preview, { format: 'png' }), thumbnail: true });
       }
     } catch (error) {
