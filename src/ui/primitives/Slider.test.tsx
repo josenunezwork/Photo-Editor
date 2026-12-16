@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Slider } from './Slider';
@@ -11,7 +12,15 @@ vi.stubGlobal('ResizeObserver', class {
   unobserve() {}
 });
 
-afterEach(cleanup);
+if (typeof window.PointerEvent === 'undefined') {
+  vi.stubGlobal('PointerEvent', class extends MouseEvent {});
+}
+Object.assign(Element.prototype, { hasPointerCapture: () => true, releasePointerCapture: () => {}, setPointerCapture: () => {} });
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('Slider', () => {
   it('names the enabled slider thumb and exposes a caller-supplied value description', () => {
@@ -63,17 +72,17 @@ describe('Slider', () => {
     expect(root?.className).toContain('h-5');
     expect(thumb.className).toContain('h-6');
     expect(thumb.className).toContain('w-6');
-    expect(dot?.className).toContain('h-3.5');
-    expect(dot?.className).toContain('w-3.5');
+    expect(dot?.className).toContain('h-4');
+    expect(dot?.className).toContain('w-4');
     // Radix's Root ignores a pointer-down on a thumb (it starts a drag) and jumps the value for
     // any other target. A hittable dot made a click on the thumb set a new value: 7.3 where 8 was,
     // measured at Exposure's maximum in `levels-slider.editor-canary.spec.ts`.
     expect(dot?.className).toContain('pointer-events-none');
     // Radix rests a thumb inset from the track's ends by its own width, so widening the box moved
     // the paint. The dot gives that width back: (box - dot) * (fraction - 0.5), zero at the middle
-    // and 5px at either end, and zero on a coarse pointer where box and dot are the same size.
+    // and 4px at either end, and zero on a coarse pointer where box and dot are the same size.
     expect(dot?.getAttribute('style')).toContain('translateX(calc(var(--slider-dot-shift) * 0.2200))');
-    expect(dot?.className).toContain('[--slider-dot-shift:10px]');
+    expect(dot?.className).toContain('[--slider-dot-shift:8px]');
     expect(dot?.className).toContain('[@media(pointer:coarse)]:[--slider-dot-shift:0px]');
 
     enabled.unmount();
@@ -103,7 +112,7 @@ describe('Slider', () => {
     expect(refusedDot?.className).toContain('[@media(pointer:coarse)]:h-6');
     expect(refusedDot?.className).toContain('[@media(pointer:coarse)]:w-6');
     expect(refusedThumb.className).toContain('h-6');
-    expect(refusedDot?.className).toContain('h-3.5');
+    expect(refusedDot?.className).toContain('h-4');
   });
 
   it('draws a centre-zero fill and tick, and keyboard steps from the origin are not snapped back', () => {
@@ -127,5 +136,111 @@ describe('Slider', () => {
     expect(thumb.getAttribute('aria-valuenow')).toBe('6');
     fireEvent.keyDown(thumb, { key: 'ArrowLeft' });
     expect(onChange).toHaveBeenLastCalledWith(5.95);
+  });
+  describe('value bubble', () => {
+    const bubbleOf = (container: HTMLElement) => container.querySelector('[data-slider-bubble]') as HTMLElement;
+
+    it('is hidden at rest, aria-hidden, and leaves the accessible value on the slider', () => {
+      const { container } = render(<Slider label="Hue" max={180} min={-180} onChange={() => {}} origin={0} value={24} valueText="+24 deg" />);
+      const bubble = bubbleOf(container);
+
+      expect(bubble.getAttribute('aria-hidden')).toBe('true');
+      expect(bubble.getAttribute('data-visible')).toBe('false');
+      expect(bubble.textContent).toBe('+24 deg');
+      expect(bubble.className).toContain('opacity-0');
+      expect(bubble.className).toContain('pointer-events-none');
+      const thumb = screen.getByRole('slider', { name: 'Hue' });
+      expect(thumb.getAttribute('aria-valuetext')).toBe('+24 deg');
+      expect(screen.queryByText('+24 deg', { ignore: '[aria-hidden]' })).toBeNull();
+    });
+
+    it('shows during a pointer drag and hides on release, without changing commit timing', () => {
+      const onChange = vi.fn();
+      const onCommit = vi.fn();
+      const { container } = render(<Slider label="Saturation" onChange={onChange} onCommit={onCommit} value={50} />);
+      const root = container.firstElementChild as HTMLElement;
+      vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, x: 0, y: 0, toJSON: () => ({}) });
+
+      fireEvent.pointerDown(root, { button: 0, clientX: 100, clientY: 10, pointerId: 1 });
+      expect(bubbleOf(container).getAttribute('data-visible')).toBe('true');
+      expect(onCommit).not.toHaveBeenCalled();
+
+      fireEvent.pointerUp(root, { button: 0, clientX: 100, clientY: 10, pointerId: 1 });
+      expect(bubbleOf(container).getAttribute('data-visible')).toBe('false');
+    });
+
+    it('shows while keyboard-stepping and lingers briefly after the key is released', () => {
+      vi.useFakeTimers();
+      const onChange = vi.fn();
+      const onCommit = vi.fn();
+      const { container } = render(<Slider label="Hue" onChange={onChange} onCommit={onCommit} value={50} />);
+      const thumb = screen.getByRole('slider', { name: 'Hue' });
+
+      fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+      expect(bubbleOf(container).getAttribute('data-visible')).toBe('true');
+      expect(onChange).toHaveBeenLastCalledWith(51);
+
+      fireEvent.keyUp(thumb, { key: 'ArrowRight' });
+      // Commit is immediate, as before; only the paint lingers, and its timer commits nothing.
+      const commitsAtKeyUp = onCommit.mock.calls.length;
+      expect(commitsAtKeyUp).toBeGreaterThan(0);
+      expect(bubbleOf(container).getAttribute('data-visible')).toBe('true');
+      act(() => { vi.advanceTimersByTime(800); });
+      expect(onCommit).toHaveBeenCalledTimes(commitsAtKeyUp);
+      expect(bubbleOf(container).getAttribute('data-visible')).toBe('false');
+    });
+
+    it('stays hidden on a refused slider and hides on blur', () => {
+      const { container, unmount } = render(<Slider label="Hue" onChange={() => {}} value={50} />);
+      const thumb = screen.getByRole('slider', { name: 'Hue' });
+      fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+      expect(bubbleOf(container).getAttribute('data-visible')).toBe('true');
+      fireEvent.blur(thumb);
+      expect(bubbleOf(container).getAttribute('data-visible')).toBe('false');
+      unmount();
+
+      const refused = render(
+        <TooltipProvider><Slider disabled disabledTooltip="Select a layer." label="Hue" value={50} /></TooltipProvider>,
+      );
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
+      expect(bubbleOf(refused.container).getAttribute('data-visible')).toBe('false');
+    });
+
+    it('sits over the dot: shifted by the same fraction the dot is', () => {
+      const { container } = render(<Slider label="Hue" max={100} min={0} onChange={() => {}} value={100} />);
+      expect(bubbleOf(container).getAttribute('style')).toContain('translateX(calc(-50% + var(--slider-dot-shift) * 0.5000))');
+    });
+  });
+
+  it('grows the dot 1.15x over 120ms on a fine pointer hover or press, with no motion under reduced motion', () => {
+    render(<Slider label="Hue" onChange={() => {}} value={50} />);
+    const dot = screen.getByRole('slider', { name: 'Hue' }).querySelector('span') as HTMLElement;
+    expect(dot.className).toContain('[@media(pointer:fine)]:group-hover:[scale:1.15]');
+    expect(dot.className).toContain('[@media(pointer:fine)]:group-active:[scale:1.15]');
+    expect(dot.className).toContain('duration-[120ms]');
+    expect(dot.className).toContain('motion-reduce:transition-none');
+    // A clearer keyboard focus: a ring around the dot itself, not only the 24px box.
+    expect(dot.className).toContain('group-focus-visible/thumb:[box-shadow:0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent-hover)');
+  });
+
+  it('jumps to the value under a track press and carries on as a drag', () => {
+    const onChange = vi.fn();
+    const onCommit = vi.fn();
+    function Host() {
+      const [value, setValue] = useState(10);
+      return <Slider label="Hue" max={100} min={0} onChange={(next) => { onChange(next); setValue(next); }} onCommit={onCommit} value={value} />;
+    }
+    const { container } = render(<Host />);
+    const root = container.firstElementChild as HTMLElement;
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, x: 0, y: 0, toJSON: () => ({}) });
+
+    fireEvent.pointerDown(root, { button: 0, clientX: 150, clientY: 10, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(75);
+    fireEvent.pointerMove(root, { clientX: 40, clientY: 10, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(20);
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.pointerUp(root, { button: 0, clientX: 40, clientY: 10, pointerId: 1 });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenLastCalledWith(20);
   });
 });
