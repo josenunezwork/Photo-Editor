@@ -1,6 +1,0 @@
-{
-  "lane": "pf-rawsimd",
-  "files": ["src/lib/image/rawImageDecode.ts"],
-  "kind": "equivalent",
-  "reason": "Updated RAW_WASM_SHA256 for the +simd128 3-row-ring Bayer develop() build of native/raw-wasm/raw_decoder.wasm and wrapped WebAssembly.instantiate failures as RawDecoderUnavailableError. Verified bit-identical output (maxAbsDiff = 0 across 56M+ synthetic pixels, all 8 EXIF orientations, all 4 Bayer CFAs, odd/even crops, 4-channel black levels, LinearRaw cpp=3, and 6x6 X-Trans) against the baseline binary and in src/lib/image/rawImageDecode.parity.test.ts."
-}
