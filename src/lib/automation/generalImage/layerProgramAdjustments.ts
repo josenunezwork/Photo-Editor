@@ -587,10 +587,6 @@ interface PixelKernel {
   readonly run: (r: number, g: number, b: number, rx: number, t: Float64Array) => boolean;
 }
 
-function luma01(r: number, g: number, b: number): number {
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
 function buildPixelKernel(
   node: AdjustmentNodeValue,
   source: Raster,
