@@ -896,6 +896,20 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     await waitFor(() => expect(useEditorStore.getState().savedColors).toEqual([]));
   });
 
+  it('marks the Clear saved colors menu item as destructive and no other palette action', async () => {
+    useEditorStore.setState({ foregroundColor: '#abcdef', recentColors: [], savedColors: ['#112233', '#445566'] });
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'More palette actions' }));
+    const clear = await screen.findByRole('menuitem', { name: /^Clear \d+ saved colors…$/ });
+    expect(clear.getAttribute('data-tone')).toBe('danger');
+    expect(clear.className).toContain('data-[highlighted]:bg-danger-surface');
+    const others = screen.getAllByRole('menuitem').filter((item) => item !== clear);
+    expect(others.length).toBeGreaterThan(0);
+    for (const item of others) expect(item.hasAttribute('data-tone')).toBe(false);
+  });
+
   it('keeps the remove badge reachable on a device with no hover, without stealing the select tap', async () => {
     useEditorStore.setState({
       document: createBlankDocument(8, 8, 'Palette source'),
