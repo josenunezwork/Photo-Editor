@@ -785,6 +785,66 @@ describe('kept transparent background re-admission', () => {
   });
 });
 
+describe('a photo whose own mask hides part of it', () => {
+  const photo = { hasMask: true, maskEnabled: true, maskLinked: true };
+  const hidden = { layer: photo, alphas: [0, 255, 255, 40], mask: true };
+  const draftOf = async (h: Awaited<ReturnType<typeof harness>>, operation?: Record<string, unknown>) => {
+    const r = await h.request(1);
+    if (!operation) return r;
+    const draft = (await createCreativeAssignmentDraftV1({ assignmentId: r.draft.assignmentId, branchId: r.draft.branchId, intentRevision: 1, parentBranchId: null,
+      graph: { ...r.draft.graph, operations: [{ instanceId: 'change', scope: { kind: 'whole-photo' }, ...operation } as typeof r.draft.graph.operations[number]] } }))!;
+    return { ...r, draft };
+  };
+  it('drafts and keeps a look above it, leaving the photo and its mask as they are through Undo and Redo', async () => {
+    const h = await harness({}, hidden);
+    expect(h.adapter.maskHidesPhoto).toBe(true);
+    const before = useEditorStore.getState().document!;
+    const r = await draftOf(h); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    expect((await pending).code).toBe('draft-ready');
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep(review)).code).toBe('committed');
+    const kept = useEditorStore.getState().document!;
+    expect(kept.layers.map(layer => layer.type)).toEqual(['raster', 'adjustment']);
+    expect(kept.layers[0]).toEqual(before.layers[0]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers).toEqual(kept.layers);
+    h.adapter.dispose();
+  });
+  it('still refuses a photo with nothing 16/255 visible, and see-through pixels from anything but its own mask', async () => {
+    const other = createRasterLayer({ id: 'other', name: 'Other', width: 2, height: 2 });
+    const base = { ...createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 }), ...photo };
+    for (const options of [
+      { ...hidden, alphas: [0, 15, 15, 0] }, { ...hidden, layer: { ...photo, opacity: 0.5 } }, { ...hidden, layer: { ...photo, locked: true } },
+      { ...hidden, layer: { ...photo, blendMode: 'screen' as const } }, { ...hidden, layer: { ...photo, maskEnabled: false } },
+      { alphas: hidden.alphas, mask: true, layers: [base, other] }, { alphas: hidden.alphas, mask: true, layers: [other, base] },
+    ]) await expect(harness({}, options)).rejects.toThrow('Source admission');
+    const h = await harness({}, { ...hidden, alphas: [0, 16, 0, 0] }); h.adapter.dispose();
+  });
+  it('refuses a draft once the mask has changed', async () => {
+    const h = await harness({}, hidden);
+    const r = await draftOf(h); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    const result = await pending; if (result.code !== 'draft-ready') throw new Error(result.reason);
+    h.mutateMask();
+    expect(h.adapter.isFrameCurrent(result.frame)).toBe(false);
+    h.adapter.dispose();
+  });
+  it.each([{ kind: 'denoise', denoisePermille: 500 }, { kind: 'frame-subject', marginPermille: 100, square: 1 },
+    { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, opacityPermille: 1000, transparentPermille: 0 }])('says the mask is why $kind is refused', async operation => {
+    const h = await harness({}, hidden); const r = await draftOf(h, operation);
+    expect(await h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal)).toEqual({ code: 'refused', reason: 'mask-hides-photo' });
+    expect(await h.adapter.admitDraftGraph(r, r.controller.signal)).toEqual({ code: 'refused', reason: 'mask-hides-photo' });
+    h.adapter.dispose();
+  });
+  it('does not blame a mask that hides nothing', async () => {
+    const h = await harness({}, { layer: photo, mask: true });
+    expect(h.adapter.maskHidesPhoto).toBe(false); h.adapter.dispose();
+  });
+});
+
 describe('single-layer transparent cutout admission', () => {
   it('admits a single-layer cutout PNG, drafts with 0 History steps, Keeps in 1 step, and restores on Undo', async () => {
     // Empty single-layer transparent raster (maxAlpha === 0) is still refused.

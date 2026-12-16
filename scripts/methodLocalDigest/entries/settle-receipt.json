@@ -1,14 +1,14 @@
 {
-  "base": "e77cee7b8fc385038af4c241ce7867f7a34fcc92ce8031e264b58bf06bd2dbc9",
-  "accepted": "319b3b33b16799b739d0d83ad2aaf9fa326c8b5047679dfe103e00fd0cf1150e",
+  "base": "319b3b33b16799b739d0d83ad2aaf9fa326c8b5047679dfe103e00fd0cf1150e",
+  "accepted": "d026c6f31f6ce2aa218280187e0e62ddb8fd2601bc74d186df4f26f41d281744",
   "declarations": [
     {
-      "lane": "mb-deploychecks",
+      "lane": "mb-askhandmask2",
       "files": [
-        "src/lib/automation/generalImage/matteEdge.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the ADR 0068 section map and its banner comments were added: esbuild output without comments is byte-identical before and after, so no saved Look can change."
+      "reason": "Only the refusal name mask-hides-photo was added to the accepted list. No parser, value range or pixel path changed, so no saved Look can change."
     }
   ],
   "legacyIdentity": []

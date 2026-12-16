@@ -176,6 +176,8 @@ export interface CreativePartnerCandidateAdapterV1 {
   }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
   adoptLocalMarkedRegion?(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; alpha8: Uint8Array }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
   getSubjectBackgroundCapability(): SubjectBackgroundCapabilityV1 | undefined;
+  /** The photo's own mask hides part of it: only looks, cropping and turning can be drafted. */
+  readonly maskHidesPhoto: boolean;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
   /** Looks a Keep left inside the photo along with a change to its pixels or frame. */
@@ -308,6 +310,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
     && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
 
+  // One photo whose own mask is on, with nothing but adjustment layers above it: what the mask hides may be see-through.
+  // Any other layered photo must still be opaque.
+  const photoWithOwnMask = (() => {
+    const [photo, ...above] = shape.layers;
+    return !!photo && photo.type === 'raster' && !photo.locked && photo.visible && photo.opacity === 1 && photo.blendMode === 'normal'
+      && photo.hasMask && photo.maskEnabled && above.every(layer => layer.type === 'adjustment');
+  })();
   const admittedTier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0';
   // What the photo is now. A Keep that replaces its pixels can leave a look, or a layer larger than the canvas, where there was one plain photo.
   let tier: CreativeAssignmentSourceV1['sourceTier'] = admittedTier;
@@ -376,8 +385,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     let interrupted = false;
     streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
       width: original.width, height: original.height, storage, localPreview: true,
-      allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
-      requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop,
+      allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask,
+      requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask,
       isCurrent: () => wanted() && ports.readEnvironment()?.document === original, onCaptureLost: () => { interrupted = true; } });
     if (streamedSource) break;
     if (!wanted() || !interrupted || !unchangedPhoto()) return null;
@@ -386,6 +395,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     if (!wanted()) return null;
   }
   let sourceDigest = streamedSource.nativeDigest;
+  const ownMaskHides = photoWithOwnMask && !keptTransparentBackdrop && streamedSource.seeThrough;
+  /** Work that rewrites the photo's pixels or fills behind the product would bake in, or cover, what its mask hides. */
+  const maskHidesWork = (split: SplitCreativeAssignmentGraphV1) => ownMaskHides
+    && (split.changesDocumentPixelsOrGeometry && !split.crop && !split.straighten || split.denoise !== null || split.frameSubject !== null
+      || split.floorShadow !== null || split.mappedGraph.operations.some(operation => operation.kind === 'color-fill'));
   const stableInitial = unchangedPhoto();
   if (!stableInitial) return null;
   let anchor: CreativePartnerNativeEnvironmentV1 = stableInitial;
@@ -882,7 +896,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // Keep, the native Keep and its ports are in `creativePartnerKeepCommits.ts`, in Ask's own chunk. They read the adapter through this object; what a Keep rebases is read and
   // written through its accessors.
   const keepAdapter: CreativePartnerAdapterKeepV1 = { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear,
-    localMaskedCrop, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, singleLayerCutoutCandidate,
+    localMaskedCrop, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, photoSeeThrough: singleLayerCutoutCandidate || ownMaskHides,
     reviews, refinedMasks, keptTransparentBackdrop, ports, denoiseRunner, initialDocumentEpoch: initial.documentEpoch, initialContextGeneration,
     rebaseGeometryKeep, get sourceDocument() { return sourceDocument; }, get source() { return source; }, get recovery() { return recovery; },
     get committedResources() { return committedResources; },
@@ -1043,6 +1057,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (accepted.some((m, i) => !m || !same(m.region, draft.graph.regions[i]))) return refused('stale-region');
         const split = splitCreativeAssignmentGraphV1(draft.graph);
         const markPatch = resolveMarkPatch(split.markRemoval);
+        if (maskHidesWork(split)) return refused('mask-hides-photo');
         if (split.markRemoval && (!markPatch || draft.graph.operations.length !== 1)) return refused('unsupported');
         if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
         const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
@@ -1356,6 +1371,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!same(draft.graph.protection, frozenProtection?.binding ?? null)) return refused('proof-unavailable');
       if (draft.graph.regions.some(region => !same(masks.get(region.acceptanceId)?.region, region))) return refused('stale-region');
       const split = splitCreativeAssignmentGraphV1(draft.graph);
+      if (maskHidesWork(split)) return refused('mask-hides-photo');
       if (split.markRemoval && (!resolveMarkPatch(split.markRemoval) || draft.graph.operations.length !== 1)) return refused('unsupported');
       if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
@@ -1427,6 +1443,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       return adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'drawn', undefined, signal);
     },
     getSubjectBackgroundCapability: () => subjectBackgroundCapability,
+    maskHidesPhoto: ownMaskHides,
     async freezeProtection(input, signal) {
       if (signal.aborted || !anchorCurrent() || pendingResources) return refused('unsupported');
       const mask = masks.get(input.region.acceptanceId);
