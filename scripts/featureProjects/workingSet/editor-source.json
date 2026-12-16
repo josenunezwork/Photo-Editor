@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cd8367340637a548cc8a0b226d306012666d96fb",
-  "editorRevision": "cd8367340637a548cc8a0b226d306012666d96fb",
+  "qualifiedBase": "df8d28bfd65a24c3f9e113ebc9c0c71c7367d07f",
+  "editorRevision": "df8d28bfd65a24c3f9e113ebc9c0c71c7367d07f",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "0ac40df117ec36c53faa34f1ffd160a8260120d9b60605288994c6e8af71ce20",
-      "bytes": 211775
+      "sha256": "b74df7fa578062ff7ba25449770e9b3aea6c022619818bd3f543f886277c94d0",
+      "bytes": 211845
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -5541,8 +5541,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/detailTransfer.ts",
-      "sha256": "72458b1bfecad7fa4c3a109a7c8b90028b222f259f391084a9ed1e083daa2b00",
-      "bytes": 64429
+      "sha256": "d83081147458a78e8d1b1cf24ffc0fb19fbb760bcca77010d719a1c6e46a5866",
+      "bytes": 66232
     },
     {
       "path": "src/lib/automation/generalImage/diagnosticCandidateProtocol.ts",
@@ -5981,8 +5981,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "4d395921d2d343b379e5e0130df84344009413a0e86e3e74d42e9f73058c278a",
-      "bytes": 19942
+      "sha256": "22cca90d1786428caa6095a7ce7409e980a8898c393c8cb2a18554ff5e0e7420",
+      "bytes": 19979
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -9966,8 +9966,8 @@
     },
     {
       "path": "src/lib/pixelOps/filtersWasm.ts",
-      "sha256": "da0995a16d80ca50cbe7fe30ba5225a4d8839c878f9bff4fbaad77ab13e2d6d6",
-      "bytes": 33508
+      "sha256": "cf214a86446775027de44d1c4961eae1773c77ae7d0edbdaee695414c04a50d7",
+      "bytes": 41865
     },
     {
       "path": "src/lib/pixelOps/floydSteinberg.ts",
