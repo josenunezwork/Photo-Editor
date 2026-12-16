@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -92,5 +93,31 @@ describe('Checkbox', () => {
   it('is natively disabled without a reason', () => {
     render(<Checkbox disabled label="Lock" onChange={() => {}} />);
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Lock' }).disabled).toBe(true);
+  });
+
+  it('makes the whole row at least 32 px (44 px on a coarse pointer) and tints it on hover', () => {
+    render(<Checkbox label="Include warnings" onChange={() => {}} />);
+    const row = screen.getByRole('checkbox', { name: 'Include warnings' }).closest('label')!;
+    const tokens = row.className.split(/\s+/u);
+    expect(tokens).toContain('min-h-8');
+    expect(tokens).toContain('[@media(pointer:coarse)]:min-h-11');
+    expect(tokens).toContain('hover:bg-[var(--control-fill-hover)]');
+    expect(tokens).not.toContain('min-h-7');
+  });
+
+  it('keeps a caller-supplied row size and leaves a disabled row untinted and inert', () => {
+    render(<Checkbox disabled label="Lock" onChange={() => {}} rowClassName="min-h-11" />);
+    const row = screen.getByRole('checkbox', { name: 'Lock' }).closest('label')!;
+    expect(row.className).toContain('min-h-11');
+    expect(row.className).not.toContain('min-h-8');
+    expect(row.className).not.toContain('hover:bg-');
+    expect(row.className).toContain('cursor-not-allowed');
+  });
+
+  it('draws the check in with a stroke wipe and springs the switch knob, in the control baseline', () => {
+    const css = readFileSync('src/index.css', 'utf8');
+    expect(css).toMatch(/@keyframes check-draw \{[^}]*clip-path: inset\(0 100% 0 0\)/);
+    expect(css).toMatch(/:indeterminate\)::before \{\s*animation: check-draw var\(--motion-base\)/);
+    expect(css).toMatch(/role='switch'\]\)::before \{[^}]*transition: transform var\(--motion-base\) cubic-bezier\(0\.34, 1\.45/);
   });
 });

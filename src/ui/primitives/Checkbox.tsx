@@ -18,7 +18,7 @@ export interface ChoiceControlProps extends Omit<InputHTMLAttributes<HTMLInputEl
   inputRef?: Ref<HTMLInputElement>;
   /** Extra classes for the outer wrapper. */
   className?: string;
-  /** Size classes for the row (the hit target). Defaults to 28 px on every pointer. */
+  /** Size classes for the row (the hit target). Defaults to 32 px, 44 px on a coarse pointer. */
   rowClassName?: string;
 }
 
@@ -37,7 +37,7 @@ export function ChoiceControl({
   onChange,
   onClick,
   role,
-  rowClassName = 'min-h-7',
+  rowClassName = DEFAULT_ROW_CLASS,
   type,
   ...props
 }: ChoiceControlProps & { type: 'checkbox' | 'radio' }) {
@@ -47,7 +47,7 @@ export function ChoiceControl({
   const describedBy = clsx(props['aria-describedby'], description ? descriptionId : null, reason ? reasonId : null) || undefined;
   const row = (
     <label
-      className={clsx('inline-flex items-center gap-2 text-[12px] text-primary', disabled ? 'cursor-not-allowed' : 'cursor-pointer', rowClassName)}
+      className={clsx('inline-flex items-center gap-2 text-[12px] text-primary', disabled ? 'cursor-not-allowed' : ['cursor-pointer', ROW_HOVER_CLASS], rowClassName)}
       data-disabled={disabled ? '' : undefined}
     >
       <input
@@ -83,6 +83,11 @@ export function ChoiceControl({
 }
 
 function refuseChange(): void {}
+
+/** The whole row is the hit target: 32 px on a fine pointer, 44 px on a coarse one. */
+export const DEFAULT_ROW_CLASS = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
+/** Hover tint on the row; the padding is cancelled by the negative margin so the box does not move. */
+export const ROW_HOVER_CLASS = '-mx-1.5 rounded-[6px] px-1.5 transition-colors duration-[var(--motion-fast)] hover:bg-[var(--control-fill-hover)]';
 
 export interface CheckboxProps extends ChoiceControlProps {
   /**
