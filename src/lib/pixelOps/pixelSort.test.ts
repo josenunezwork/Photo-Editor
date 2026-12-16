@@ -145,4 +145,18 @@ describe('pixelSort parity with the reference implementation', () => {
       }
     }
   });
+
+  it('orders pixels whose luma shares an integer key but differs exactly (radix fixup)', () => {
+    // (0,0,59) and (18,0,6) land in the same 1/4096 luma bucket yet differ exactly.
+    const pair: Array<[number, number, number, number]> = [[18, 0, 6, 255], [0, 0, 59, 255]];
+    const other: Array<[number, number, number, number]> = [[13, 3, 3, 255], [0, 0, 71, 255]];
+    const img = makeImage(80, 3, (x, y) => (y === 2 ? other : pair)[(x * 7 + y) % 2 === 0 ? 0 : 1]);
+    for (const direction of ['horizontal', 'vertical'] as const) {
+      for (const ascending of [true, false]) {
+        const got = pixelSort(img, { direction, low: 0, high: 255, ascending }).data;
+        const want = referenceSort(img, direction, 0, 255, ascending);
+        expect(Buffer.from(got).equals(Buffer.from(want))).toBe(true);
+      }
+    }
+  });
 });
