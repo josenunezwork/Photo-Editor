@@ -11,6 +11,7 @@ import {
   estimateTiledSessionBytes,
   isTiledRecoverySession,
   loadRecoverySession,
+  readRecoveryInventory,
   loadTiledRecoveryPixels,
   loadTiledRecoverySnapshot,
   saveTiledRecoverySession,
@@ -571,6 +572,43 @@ describe('512x512 tiled CAS delta recovery checkpoints (>= 4 MP)', () => {
 
     // Eager decode (15.26 MiB <= 16 MiB) refuses corrupted tile immediately at snapshot admission
     await expect(loadTiledRecoverySnapshot(offer)).resolves.toBeNull();
+  });
+
+  it('skips one corrupt stored tiled row (tileSize 1, 32768x32768) without allocating or blocking healthy tabs', async () => {
+    const healthyLayer = createRasterLayer({ name: 'Healthy', width: 64, height: 64 });
+    const healthyDoc = createDocument({ name: 'Healthy', width: 64, height: 64, layers: [healthyLayer] });
+    const bigLayer = createRasterLayer({ name: 'Big', width: W, height: H });
+    const bigDoc = createDocument({ name: 'Big', width: W, height: H, layers: [bigLayer] });
+    const pixels = makeSyntheticRaster(W, H, 7);
+    expect((await saveTiledRecoverySession({
+      document: healthyDoc,
+      tabId: 'tab-healthy',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => ({ width: 64, height: 64, data: new Uint8Array(64 * 64 * 4).fill(9) }),
+      readMaskPixels: () => null,
+    })).status).toBe('saved');
+    expect((await saveTiledRecoverySession({
+      document: bigDoc,
+      tabId: 'tab-corrupt-grid',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => ({ width: W, height: H, data: pixels.slice() }),
+      readMaskPixels: () => null,
+    })).status).toBe('saved');
+    const big = await loadRecoverySession('tab-corrupt-grid') as StoredTiledSession;
+    await rewriteDocumentRecord(big.tileDocumentId, (record) => {
+      const source = record.payload.layerResources[0]!.source!;
+      source.width = 32768;
+      source.height = 32768;
+      source.tileSize = 1;
+    });
+
+    const inventory = await readRecoveryInventory({ lockManager: null });
+    expect(inventory.status).toBe('read');
+    if (inventory.status !== 'read') return;
+    const tabs = inventory.sessions.map((session) => session.tabId);
+    expect(tabs).toContain('tab-healthy');
+    expect(tabs).not.toContain('tab-corrupt-grid');
+    await expect(loadRecoverySession('tab-corrupt-grid')).resolves.toBeNull();
   });
 });
 

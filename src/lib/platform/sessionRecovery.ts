@@ -1280,13 +1280,17 @@ function hasValidTiledCasGrid(
   tileSize: number,
   tiles: readonly RecoveryCasTileEntry[],
 ): boolean {
-  if (!validDimension(width) || !validDimension(height) || !validDimension(tileSize) || tileSize > 4096) {
+  // Validate everything before allocating: one corrupt stored row must not OOM recovery.
+  if (!validRecoveryResourceDimensions(width, height) || tileSize !== RECOVERY_CAS_TILE_SIZE
+    || !Array.isArray(tiles)) {
+    return false;
+  }
+  const columns = Math.ceil(width / tileSize);
+  const rows = Math.ceil(height / tileSize);
+  if (tiles.length !== columns * rows) {
     return false;
   }
   const expected = tilesForRect(width, height, { x: 0, y: 0, w: width, h: height }, tileSize);
-  if (tiles.length !== expected.length) {
-    return false;
-  }
   for (let index = 0; index < expected.length; index += 1) {
     const addr = expected[index]!;
     const entry = tiles[index];
