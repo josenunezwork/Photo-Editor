@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d5dc3def4c026844858d0838bc95639ed31126d1",
-  "editorRevision": "d5dc3def4c026844858d0838bc95639ed31126d1",
+  "qualifiedBase": "359771eedb10a678cfcef6a111aeadebf2fca28a",
+  "editorRevision": "359771eedb10a678cfcef6a111aeadebf2fca28a",
   "files": [
     {
       "path": "index.html",
@@ -17370,6 +17370,16 @@
       "bytes": 1521
     },
     {
+      "path": "src/ui/panels/properties/custom/AngleDial.tsx",
+      "sha256": "5891d8235f336dbf3197803715af35cb242d18da5c234567f361d9254acc36c1",
+      "bytes": 15868
+    },
+    {
+      "path": "src/ui/panels/properties/custom/ChannelMixerMatrix.tsx",
+      "sha256": "55acc3d327fb4c262c9fb2ac945b095bd29f7fd3ec0d9fbff39cb3acfc036590",
+      "bytes": 14657
+    },
+    {
       "path": "src/ui/panels/properties/custom/FillBar.tsx",
       "sha256": "61a176781207822063d4bcd040949d66903490656e4e53ccf816542e1c600d80",
       "bytes": 11620
@@ -17385,6 +17395,11 @@
       "bytes": 13260
     },
     {
+      "path": "src/ui/panels/properties/custom/NotchStepper.tsx",
+      "sha256": "fae6df68fe578500d085674a3d7fab88d141d82d5ddd5966971b684c062c63c3",
+      "bytes": 11020
+    },
+    {
       "path": "src/ui/panels/properties/custom/PointPad.tsx",
       "sha256": "39e451b3417b7ed12a39f13cf1ef16a3c3499a6033787fc58d22f0d6875b8b39",
       "bytes": 15890
@@ -17398,6 +17413,11 @@
       "path": "src/ui/panels/properties/custom/SeedControl.tsx",
       "sha256": "4d4d96c2e947bb1e0bf467148ed5d1381d075ea6bee3d68d407e889e14c950de",
       "bytes": 6097
+    },
+    {
+      "path": "src/ui/panels/properties/custom/SizePairPad.tsx",
+      "sha256": "78aad01fcdddc605c1f11a7846b68a18814d0c282e7981728bf19d4c246a99ee",
+      "bytes": 16909
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewCopy.ts",
