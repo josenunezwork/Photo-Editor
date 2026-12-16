@@ -14,6 +14,10 @@ interface FilterPreviewScaleSpec {
   readonly params: readonly SpatialParamScaleRule[];
 }
 
+/**
+ * `denoiseImage` is left out on purpose: its window is not scaled. Noise is measured again in the reduced picture, where
+ * shrinking has already averaged most of it away, and the full window on that matches a reduced full-size result best.
+ */
 const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Object.freeze({
   dehazeImage: {
     params: [
@@ -34,13 +38,6 @@ const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Ob
   },
   inkSketch: {
     params: [{ name: 'sigma', integer: false, min: 0.3, max: 5 }],
-  },
-  denoiseImage: {
-    workingEdge: 1024,
-    params: [
-      { name: 'patchRadius', integer: true, min: 1, max: 2 },
-      { name: 'searchRadius', integer: true, min: 1, max: 6 },
-    ],
   },
   anisotropicSmooth: {
     workingEdge: 2048,

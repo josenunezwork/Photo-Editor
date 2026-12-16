@@ -57,7 +57,7 @@ export function createWholeLayerFilterActions(run: RunWholeLayerPixelOp): WholeL
       async (options?: CanvasMutationOptions, params?: EditorCommandParameters) => run(
         WHOLE_LAYER_FILTER_CATALOG[method],
         method,
-        params ?? WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {},
+        params ?? WHOLE_LAYER_FILTER_PARAMS[method]?.savedDefaults ?? WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {},
         options,
       ),
     ]),

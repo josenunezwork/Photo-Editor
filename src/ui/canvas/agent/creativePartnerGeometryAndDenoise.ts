@@ -183,7 +183,8 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
         {
           identity,
           method: 'denoiseImage',
-          params: { patchRadius: 2, searchRadius, h },
+          // Keep still cleans a reduced copy, which is what this kernel is for.
+          params: { patchRadius: 2, searchRadius, h, savedKernel: 1 },
           width,
           height,
           pixels: copy,

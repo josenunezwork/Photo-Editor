@@ -1,0 +1,147 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { resampleBilinearUncached } from '@/lib/bilinearResample';
+import { filters2WasmCallCount, resetFilters2WasmForTests, setFilters2WasmEnabled } from './filters2Wasm';
+import { nonLocalMeans } from './nlm';
+import { photoDenoise } from './photoDenoise';
+import { decodeNoiseProfile, encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
+import type { RgbaImage } from './rgbaImage';
+
+const DEFAULTS = { patchRadius: 2, searchRadius: 5, strength: 1 } as const;
+
+function random(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+}
+
+/** A shaded wall, with a panel of print-like strokes two pixels wide. */
+function scene(width: number, height: number): RgbaImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4;
+      const print = x > width / 2 && y > height / 3 && y < height * 0.6 && (x >> 1) % 4 === 0 && (y >> 4) % 2 === 0;
+      const shade = 120 + (60 * x) / width + (20 * y) / height;
+      data.set(print ? [40, 40, 60, 255] : [shade, shade * 0.95, shade * 0.85, 255], at);
+    }
+  }
+  return { width, height, data };
+}
+
+function withNoise(image: RgbaImage, amount: number, seed: number): RgbaImage {
+  const next = random(seed);
+  const data = image.data.slice();
+  for (let i = 0; i < data.length; i += 1) {
+    if (i % 4 !== 3) data[i] = data[i]! + amount * Math.sqrt(-2 * Math.log(next() + 1e-9)) * Math.cos(2 * Math.PI * next());
+  }
+  return { ...image, data };
+}
+
+function error(a: RgbaImage, b: RgbaImage): number {
+  let total = 0;
+  for (let i = 0; i < a.data.length; i += 1) total += (a.data[i]! - b.data[i]!) ** 2;
+  return Math.sqrt(total / (a.width * a.height * 3));
+}
+
+/** How much darker the print's strokes are than the wall between them, on average. Blur closes the gap; noise cancels. */
+function printContrast({ width, height, data }: RgbaImage): number {
+  let gap = 0, rows = 0;
+  for (let y = Math.ceil(height / 3) + 2; y < height * 0.6 - 2; y += 1) {
+    if ((y >> 4) % 2 !== 0) continue;
+    for (let x = Math.ceil(width / 2 / 8) * 8 + 8; x < width - 8; x += 8) {
+      gap += data[(y * width + x + 4) * 4 + 1]! - data[(y * width + x) * 4 + 1]!;
+      rows += 1;
+    }
+  }
+  return gap / rows;
+}
+
+afterEach(() => { resetFilters2WasmForTests(null); setFilters2WasmEnabled(true); });
+
+describe('photoDenoise', () => {
+  it('cleans a large photo without blurring its print, where cleaning a reduced copy does worse than nothing', () => {
+    const clean = scene(1600, 1000);
+    const noisy = withNoise(clean, 9, 5);
+    const out = photoDenoise(noisy, DEFAULTS);
+
+    expect(error(out, clean)).toBeLessThan(error(noisy, clean) * 0.4);
+    expect(printContrast(out) / printContrast(clean)).toBeGreaterThan(0.9);
+
+    const small = nonLocalMeans(resampleBilinearUncached(noisy, 1024, 640), { patchRadius: 2, searchRadius: 5, h: 32 });
+    const enlarged = resampleBilinearUncached(small, 1600, 1000);
+    expect(error(enlarged, clean)).toBeGreaterThan(error(noisy, clean));
+    expect(printContrast(enlarged) / printContrast(clean)).toBeLessThan(0.8);
+  }, 30_000);
+
+  it('leaves a photo without noise as it is', () => {
+    const clean = scene(400, 300);
+    expect(error(photoDenoise(clean, DEFAULTS), clean)).toBeLessThan(0.3);
+  });
+
+  it('does not take grain that runs one way for noise', () => {
+    const next = random(3), image = scene(320, 320);
+    const grain = Array.from({ length: 320 }, () => (next() - 0.5) * 30);
+    for (let i = 0; i < image.data.length; i += 1) if (i % 4 !== 3) image.data[i] = 120 + grain[(i >> 2) % 320]!;
+    expect(error(photoDenoise(image, DEFAULTS), image)).toBeLessThan(1);
+  });
+
+  it.each([[1, 1], [2, 5], [2, 6]])('gives the same picture in WebAssembly and JavaScript, to one rounding step (patch %i, search %i)', (patchRadius, searchRadius) => {
+    const image = withNoise(scene(97, 71), 12, 8);
+    for (let i = 3; i < image.data.length; i += 4 * 13) image.data[i] = i % 3 === 0 ? 0 : 128;
+    for (const strength of [0.3, 1, 2]) {
+      resetFilters2WasmForTests(null);
+      const wasm = photoDenoise(image, { patchRadius, searchRadius, strength });
+      expect(filters2WasmCallCount()).toBe(1);
+      setFilters2WasmEnabled(false);
+      const script = photoDenoise(image, { patchRadius, searchRadius, strength }).data;
+      const steps = wasm.data.map((value, i) => Math.abs(value - script[i]!));
+      expect(steps.reduce((a, b) => Math.max(a, b))).toBeLessThanOrEqual(1);
+      expect(steps.filter(step => step > 0).length / steps.length).toBeLessThan(0.001);
+      setFilters2WasmEnabled(true);
+    }
+  });
+
+  it('gives a row the same bytes from a strip as from the whole photo, given the whole photo\'s noise', () => {
+    const image = withNoise(scene(180, 150), 10, 2);
+    const noise = encodeNoiseProfile(measurePhotoNoise(image));
+    const whole = photoDenoise(image, { ...DEFAULTS, noise }).data;
+    const strip = photoDenoise({ width: 180, height: 64, data: image.data.slice(40 * 720, 104 * 720) }, { ...DEFAULTS, noise }).data;
+    expect(strip.slice(7 * 720, 57 * 720)).toEqual(whole.slice(47 * 720, 97 * 720));
+  });
+
+  it('keeps every alpha, and the bytes of fully transparent pixels, whose colour never reaches a visible one', () => {
+    const image = withNoise(scene(120, 90), 8, 4);
+    const hidden = (p: number) => p % 120 < 30;
+    for (let p = 0; p < 120 * 90; p += 1) image.data[p * 4 + 3] = hidden(p) ? 0 : 90 + (p % 160);
+    const recoloured = { ...image, data: image.data.slice() };
+    for (let p = 0; p < 120 * 90; p += 1) if (hidden(p)) recoloured.data.set([255, 0, 255], p * 4);
+
+    const out = photoDenoise(image, DEFAULTS).data, other = photoDenoise(recoloured, DEFAULTS).data;
+    for (let p = 0; p < 120 * 90; p += 1) {
+      const bytes = [...out.slice(p * 4, p * 4 + 4)];
+      if (hidden(p)) expect(bytes).toEqual([...image.data.slice(p * 4, p * 4 + 4)]);
+      else {
+        expect(bytes[3]).toBe(image.data[p * 4 + 3]);
+        expect([...other.slice(p * 4, p * 4 + 4)]).toEqual(bytes);
+      }
+    }
+  });
+
+  it('keeps more of the noise at a lower strength', () => {
+    const noisy = withNoise(scene(200, 160), 9, 6);
+    const moved = [0.1, 0.5, 1].map(strength => error(photoDenoise(noisy, { ...DEFAULTS, strength }), noisy));
+    expect(moved[0]!).toBeLessThan(moved[1]! * 0.8);
+    expect(moved[1]!).toBeLessThan(moved[2]!);
+  });
+});
+
+describe('measurePhotoNoise', () => {
+  it('reads the noise that was added, and survives the trip to a worker', () => {
+    const profile = measurePhotoNoise(withNoise(scene(800, 600), 8, 9));
+    // Y = R + 2G + B, so a spread of 8 per byte is a variance of 6 * 64.
+    const middle = profile[9]!;
+    expect(Math.sqrt(middle / 6)).toBeGreaterThan(6.5);
+    expect(Math.sqrt(middle / 6)).toBeLessThan(9.5);
+    expect([...decodeNoiseProfile(encodeNoiseProfile(profile))!].map(value => Math.round(value))).toEqual([...profile].map(value => Math.round(value)));
+    expect(decodeNoiseProfile('1,2,nonsense')).toBeNull();
+  });
+});
