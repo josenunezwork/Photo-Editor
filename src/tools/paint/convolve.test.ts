@@ -135,6 +135,34 @@ describe('Convolve paint', () => {
     }
   });
 
+  it.each([
+    ['blur', 0],
+    ['blur', 50],
+    ['blur', 100],
+    ['sharpen', 0],
+    ['sharpen', 50],
+    ['sharpen', 100],
+  ] as const)('matches the per-pixel reference bit-for-bit on the unrolled opaque fast path (%s, rate %d)', (mode, rate) => {
+    const width = 41;
+    const height = 31;
+    const { pixels, coverage } = seededImage(width, height, rate * 13 + (mode === 'blur' ? 3 : 5));
+    // Force every pixel opaque (alpha = 255) to exercise the unrolled 8-tap opaque branch exclusively.
+    for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+    const whole = { x: 0, y: 0, w: width, h: height };
+    const expected = referenceConvolve(pixels, width, height, coverage, whole, mode, rate);
+    expect(convolveStroke(pixels, width, height, coverage, whole, mode, rate)).toEqual(expected);
+
+    for (const rect of [
+      { x: 0, y: 0, w: 7, h: 5 },
+      { x: width - 5, y: height - 5, w: 5, h: 5 },
+      { x: 8, y: 6, w: 19, h: 15 },
+    ]) {
+      const window = packedWindow(pixels, width, convolveSourceRect(rect, width, height));
+      const frame = convolveRegion(window, width, height, packedCoverage(coverage, width, rect), rect, mode, rate);
+      expect(frame).toEqual(packedWindow(expected, width, rect).data);
+    }
+  });
+
   it('reuses a larger output buffer and returns a view of exactly the rect', () => {
     const width = 8;
     const height = 6;

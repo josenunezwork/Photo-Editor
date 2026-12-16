@@ -1,24 +1,15 @@
 {
-  "base": "39b97390aca964bb64d49a14e485e2d23bb78493af5123c7d36cbcc5de043242",
-  "accepted": "91f6c845076cd929852fc496499e4b911d2241d8b98086584dc9e732ff511b66",
+  "base": "0adb688add307081becdf3c7be900a47b726f0d0d0631727e571cbabbaf3d616",
+  "accepted": "2412ced20d49015ebb494cb070a84217ec59ff7844ecd3e21f6cca8df3cc994e",
   "declarations": [
     {
-      "lane": "mb-mattespeck",
+      "lane": "pf-inpaint",
       "files": [
-        "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts",
-        "src/lib/automation/generalImage/methodLocalFraming.ts",
-        "src/lib/automation/generalImage/methodLocalSubject.ts",
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/selection/subjectBackgroundFill.ts",
-        "src/lib/automation/generalImage/methodLocalPixels.ts",
-        "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
-        "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/automation/generalImage/localFrameRunner.ts",
-        "src/lib/library/projectPhotoPrepSubject.ts",
-        "src/lib/marketplace/brandMarks.ts"
+        "src/lib/automation/generalImage/sources/inpaintSource.ts",
+        "src/lib/pixelOps/filtersWasm.ts"
       ],
-      "kind": "identity-change",
-      "reason": "On plain backdrops a Look now leaves compression specks out of the outline: a tiny detached piece goes only when it is nearly the backdrop's colour and lies right beside ink or an erased logo strong enough to have caused it, and the receipt counts them (noiseCleared); any other detached piece stays. It gives back tiny name plates the cut-out punched out (enough for a photo to finish only on a background like the photo's own), and its position and fill checks measure the visible product. Some photos that landed off centre are centred, some held photos finish, and a photo whose product is off centre because of specks is held instead of passed. Plates and cards with lettering on them keep their own pixels on every background. Large gaps the outline missed show the new background up to their edge, dust included; small ones are painted as before, except in a product nearly as pale as the backdrop, which is left whole. A small blank rectangle that could be a plate or a gap is kept as it is in the photo, and the photo is held as \"Old background left over\" where it would show. Old backdrop left in edge pixels is cleared where the new background would show it, small bits floating clear of the product included, and the photo is held when enough of it stays; a review draft measures this on the full-size pixels, so it says so before Keep. A stray mark the outline kept holds the photo on every background, also one whose colour nearly hides it. The editable pixels made at Keep now match the preview: plates, labels and pale surfaces keep their own colour there too."
+      "kind": "equivalent",
+      "reason": "Accelerate runDeviceDonorInpaint (harmonicSolveLinear, consensus-delta SOR, exemplarInpaint) via integral-image validSrc discovery, explicit active frontier with exact idx tie-break, Float64Array luma cache, 1-px zero-padded stride SOR, and latched WASM SIMD exports (harmonic_sor_solve, exemplar_pack_patches, exemplar_best_patch) in native/filters-wasm. Outputs are bit-identical (maxDiff = 0) to the JS reference across periodic-donor, flat-harmonic, textured-exemplar, and edge-touching synthetic rasters (verified in inpaintSource.wasm.test.ts, runSource.test.ts, and bevelRimCleanup.test.ts)."
     }
   ],
   "legacyIdentity": []

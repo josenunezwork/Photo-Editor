@@ -86,11 +86,14 @@ function StatefulHarness({ initialQueue }: { initialQueue: ExportQueueDraft }) {
   );
 }
 
+// The quiet unit suffix ("px") is the one deliberate 10 px label, shared by every number field.
+const withoutUnitSuffix = (html: string) => html.replace(/<span[^>]*data-number-unit[^>]*>.*?<\/span>/g, '');
+
 describe('ExportQueuePanel dialogParts redesign', () => {
   it('uses >= 11 px typography, zero legacy bg-input wells, and accent-surface selection', () => {
     const { container } = renderQueuePanel({ error: 'Check duplicate file names.' });
     const html = container.innerHTML;
-    expect(html).not.toMatch(/text-\[(?:[0-9]|10)px\]/);
+    expect(withoutUnitSuffix(html)).not.toMatch(/text-\[(?:[0-9]|10)px\]/);
     expect(html).not.toContain('bg-input');
 
     const rows = screen.getAllByRole('listitem');
@@ -107,7 +110,7 @@ describe('ExportQueuePanel dialogParts redesign', () => {
 
   it('keeps simple mode at >= 11 px typography without legacy recessed wells', () => {
     const { container } = renderQueuePanel({ simple: true, error: 'Duplicate scale.' });
-    expect(container.innerHTML).not.toMatch(/text-\[(?:[0-9]|10)px\]/);
+    expect(withoutUnitSuffix(container.innerHTML)).not.toMatch(/text-\[(?:[0-9]|10)px\]/);
     expect(container.innerHTML).not.toContain('bg-input');
   });
 

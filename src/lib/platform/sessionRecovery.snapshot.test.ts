@@ -5,8 +5,8 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import {
-  isTiledRecoverySession, loadRecoverySession, loadTiledRecoveryPixels, readRecoveryInventory,
-  loadTiledRecoverySnapshot, saveTiledRecoverySession, saveRecoverySession, clearRecoverySession,
+  isTiledRecoverySession, loadRecoveryLayerMasks, loadRecoverySession, loadTiledRecoveryPixels, readRecoveryInventory,
+  loadTiledRecoverySnapshot, loadUnreadRecoveryMasks, saveTiledRecoverySession, saveRecoverySession, clearRecoverySession,
   type StoredTiledSession,
 } from './sessionRecovery';
 import { IndexedDbTileStore, type TileDocumentRecord } from './tileStore';
@@ -71,6 +71,84 @@ describe('recovery inventory with corrupt original sources', () => {
     const inventory = await readRecoveryInventory({ lockManager: null });
     expect(inventory.status).toBe('read');
     if (inventory.status === 'read') expect(inventory.sessions.map(session => session.tabId)).toContain('healthy');
+  });
+});
+
+describe('a layer whose mask is gone', () => {
+  const layer = { ...createRasterLayer({ name: 'Layer', width: 2, height: 1 }), hasMask: true };
+  const photo = (name: string) => createDocument({ id: 'photo', name, width: 2, height: 1, layers: [layer] });
+  const save = (tabId: string, document: ReturnType<typeof photo>, mask: number | null, storedDocument?: ReturnType<typeof photo>) => saveTiledRecoverySession({
+    document, storedDocument, tabId, viewport: { zoom: 1, panX: 0, panY: 0 },
+    readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array(8).fill(9) }),
+    readMaskPixels: () => mask === null ? null : { width: 2, height: 1, data: new Uint8Array(8).fill(mask) },
+  });
+
+  it('is written as the caller prepared it, and the checkpoint still answers for the live document', async () => {
+    const live = photo('first');
+    expect(await save('gone', live, null, { ...live, layers: [{ ...layer, hasMask: false }] })).toMatchObject({ status: 'saved' });
+    const stored = await loadRecoverySession('gone');
+    expect(stored && isTiledRecoverySession(stored) && [stored.document.layers[0]!.hasMask, stored.layerResources[0]!.mask]).toEqual([false, null]);
+    expect(await save('gone', live, null)).toMatchObject({ status: 'unchanged' });
+  });
+
+  const answer = async (tabId: string, documentId = 'photo', asked = layer) => {
+    const found = (await loadRecoveryLayerMasks(tabId, documentId, [asked])).get(asked.id);
+    return found?.kind === 'recovered' ? Math.round(found.mask.data[1]! * 255) : found?.kind;
+  };
+  const unreadable = (run: () => Promise<unknown>) => {
+    const spy = vi.spyOn(IndexedDbTileStore.prototype, 'loadRecoveryResource').mockRejectedValue(new Error('busy'));
+    return run().finally(() => { spy.mockRestore(); });
+  };
+
+  it('finds its last mask in the checkpoint of the same document, at the same size', async () => {
+    await save('kept', photo('first'), 51);
+    expect(await answer('kept')).toBe(51);
+    expect(await answer('kept', 'another photo')).toBeUndefined();
+    expect(await answer('kept', 'photo', { ...layer, sourceSize: { w: 1, h: 2 } })).toBeUndefined();
+    expect(await answer('another tab')).toBeUndefined();
+  });
+
+  it('leaves the last checkpoint alone when its mask cannot be read at all', async () => {
+    await save('lost', photo('first'), 77);
+    expect(await save('lost', photo('later'), null)).toMatchObject({ status: 'failed' });
+    expect((await loadRecoverySession('lost'))?.name).toBe('first');
+    expect(await answer('lost')).toBe(77);
+  });
+
+  it('keeps an unreadable mask through any number of later checkpoints, and drops it once it is left out', async () => {
+    await save('unread', photo('first'), 88);
+    const group = { ...layer, maskEnabled: false, blendMode: 'multiply' as const };
+    for (const name of ['second', 'third', 'fourth', 'fifth']) {
+      const live = createDocument({ id: 'photo', name, width: 2, height: 1, layers: [group] });
+      expect((await saveTiledRecoverySession({
+        document: live, storedDocument: { ...live, layers: [{ ...group, hasMask: false }] }, unreadMaskLayers: [group],
+        tabId: 'unread', viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array(8).fill(9) }), readMaskPixels: () => null,
+      })).status).toBe('saved');
+      await unreadable(async () => { expect(await answer('unread')).toBe('unreadable'); });
+      expect(await answer('unread')).toBe(88);
+    }
+    const stored = await loadRecoverySession('unread') as StoredTiledSession;
+    expect([stored.name, stored.document.layers[0]!.hasMask, stored.layerResources[0]!.mask]).toEqual(['fifth', false, null]);
+    // The photo restores whatever the mask does, and the mask is offered with what the layer needs to take it back.
+    expect(await loadTiledRecoverySnapshot(stored)).not.toBeNull();
+    expect(await loadUnreadRecoveryMasks(stored)).toMatchObject([{ layerId: layer.id, maskEnabled: false, blendMode: 'multiply', pixels: { width: 2, height: 1 } }]);
+    await unreadable(async () => { expect(await loadUnreadRecoveryMasks(stored)).toMatchObject([{ pixels: null }]); });
+    const damaged = vi.spyOn(IndexedDbTileStore.prototype, 'loadRecoveryResource').mockResolvedValue(null);
+    expect(await answer('unread')).toBe('unreadable');
+    damaged.mockRestore();
+    const live = photo('mask removed');
+    await save('unread', live, null, { ...live, layers: [{ ...layer, hasMask: false }] });
+    expect(await loadUnreadRecoveryMasks(stored)).toMatchObject([{ pixels: 'missing' }]);
+  });
+
+  it('writes nothing over a checkpoint that does not hold the mask it was told to keep', async () => {
+    const live = photo('later');
+    await save('never', { ...photo('first'), layers: [{ ...layer, hasMask: false }] }, null);
+    expect(await saveTiledRecoverySession({ document: live, storedDocument: { ...live, layers: [{ ...layer, hasMask: false }] }, unreadMaskLayers: [layer],
+      tabId: 'never', viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array(8) }), readMaskPixels: () => null })).toMatchObject({ status: 'failed' });
+    expect((await loadRecoverySession('never'))?.name).toBe('first');
   });
 });
 

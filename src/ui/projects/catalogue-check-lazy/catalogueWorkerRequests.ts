@@ -6,6 +6,12 @@ import type { CatalogueMeasurement } from './catalogueFindings';
 
 const ANALYSIS_EDGE = 320;
 
+/** The analysis raster for a probed (orientation-applied) size: longest edge capped at ANALYSIS_EDGE, never enlarged. */
+export function catalogueRasterSize(size: { readonly width: number; readonly height: number }) {
+  const scale = Math.min(1, ANALYSIS_EDGE / Math.max(size.width, size.height));
+  return { width: Math.round(size.width * scale), height: Math.round(size.height * scale) };
+}
+
 type PreviewPixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
 
 export type CatalogueRequest =
@@ -23,16 +29,17 @@ async function measure(request: Extract<CatalogueRequest, { kind: 'snapshot' | '
   }
   const size = await probeImageMetadataDimensionsFast(request.file);
   if (!size || size.width * size.height > 64_000_000) return null;
-  const bitmap = await createImageBitmap(request.file);
+  const target = catalogueRasterSize(size);
+  if (Math.min(target.width, target.height) < 3) return null;
+  // Decode at analysis size: the probed size already has EXIF orientation applied, as the bitmap does.
+  const bitmap = await createImageBitmap(request.file, { resizeWidth: target.width, resizeHeight: target.height, resizeQuality: 'high' });
   try {
-    const scale = Math.min(1, ANALYSIS_EDGE / Math.max(bitmap.width, bitmap.height));
-    const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
-    if (Math.min(width, height) < 3) return null;
+    const { width, height } = target;
     const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
     if (!context) return null;
     context.drawImage(bitmap, 0, 0, width, height);
     const { data } = context.getImageData(0, 0, width, height);
-    return measureCataloguePhoto({ width, height, data: new Uint8Array(data.buffer) }, bitmap.width, bitmap.height);
+    return measureCataloguePhoto({ width, height, data: new Uint8Array(data.buffer) }, size.width, size.height);
   } finally { bitmap.close(); }
 }
 

@@ -27,6 +27,7 @@ import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 }
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { describeCreativeAssignmentProgramV1, isAdmittedCreativeAssignmentProgramV1, readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1, type CreativeAssignmentLayerProgramV1 } from './assignmentProgram';
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
@@ -96,13 +97,11 @@ export function creativeAssignmentClauseBudgetOverflowV1(value: unknown): readon
 }
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
-const order = Object.keys(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1);
+const order: readonly string[] = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
 const sortOperations = (graph: Pick<CreativeAssignmentGraphV1, 'regions'>, operations: CreativeAssignmentOperationV1[]): void => {
   const rank = (scope: CreativeAssignmentScopeV1): number => scope.kind === 'whole-photo' ? -1 : graph.regions.findIndex(region => region.regionId === scope.regionId);
   operations.sort((a, b) => rank(a.scope) - rank(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
 };
-/** Canonical operation order, shared with regional draft relocation. */
-export const CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 = Object.freeze(order) as readonly OperationKind[];
 
 /**
  * MAGIC1 L1: what the conversation has done so far, as the coordinator records it, carried on the

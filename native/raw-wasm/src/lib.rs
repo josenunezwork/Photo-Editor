@@ -11,12 +11,15 @@
 //! Status: 1 decoded, 2 larger than `max_pixels` (refused from the header, before the sensor data is unpacked),
 //! 0 not a RAW this decoder reads. A panic aborts (traps); the host then drops the instance.
 
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+use core::arch::wasm32::*;
 use rawloader::{RawImage, RawImageData};
 use std::alloc::{alloc as raw_alloc, dealloc, Layout};
 use std::io::Cursor;
 
 static mut OUT: Vec<u8> = Vec::new();
 static mut DIMS: (u32, u32) = (0, 0);
+static mut SRGB_TABLE: Option<Box<[u8; 16385]>> = None;
 
 fn out() -> &'static mut Vec<u8> {
     // Single-threaded wasm instance; the host never calls in re-entrantly.
@@ -172,6 +175,464 @@ fn srgb_encode(linear: f32) -> u8 {
     (v * 255.0 + 0.5) as u8
 }
 
+const SRGB_STEPS: usize = 16384;
+
+fn srgb_table() -> &'static [u8; SRGB_STEPS + 1] {
+    // Single-threaded wasm instance; initialized once and reused across decodes.
+    unsafe {
+        let slot = &mut *core::ptr::addr_of_mut!(SRGB_TABLE);
+        slot.get_or_insert_with(|| {
+            let mut tbl = Box::new([0u8; SRGB_STEPS + 1]);
+            for (i, entry) in tbl.iter_mut().enumerate() {
+                *entry = srgb_encode(i as f32 / SRGB_STEPS as f32);
+            }
+            tbl
+        })
+    }
+}
+
+#[inline(always)]
+fn encode_srgb(linear: f32, table: &[u8; SRGB_STEPS + 1]) -> u8 {
+    if linear <= 0.0 {
+        0
+    } else if linear >= 1.0 {
+        255
+    } else {
+        table[(linear * SRGB_STEPS as f32 + 0.5) as usize]
+    }
+}
+
+#[inline(always)]
+fn write_rgb_pixel(out: &mut [u8], o: usize, cam: [f32; 3], matrix: &[[f32; 3]; 3], table: &[u8; SRGB_STEPS + 1]) {
+    let lr = (matrix[0][0] * cam[0] + matrix[0][1] * cam[1]) + matrix[0][2] * cam[2];
+    let lg = (matrix[1][0] * cam[0] + matrix[1][1] * cam[1]) + matrix[1][2] * cam[2];
+    let lb = (matrix[2][0] * cam[0] + matrix[2][1] * cam[1]) + matrix[2][2] * cam[2];
+    out[o] = encode_srgb(lr, table);
+    out[o + 1] = encode_srgb(lg, table);
+    out[o + 2] = encode_srgb(lb, table);
+    out[o + 3] = 255;
+}
+
+#[derive(Clone, Copy)]
+struct PhaseNorm {
+    black: f32,
+    range: f32,
+    wb: f32,
+}
+
+#[inline]
+fn normalize_bayer_row(src: &[u16], dst: &mut [f32], p0: PhaseNorm, p1: PhaseNorm) {
+    let w = src.len();
+    debug_assert_eq!(dst.len(), w);
+    let mut x = 0usize;
+
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    unsafe {
+        let black_v = f32x4(p0.black, p1.black, p0.black, p1.black);
+        let range_v = f32x4(p0.range, p1.range, p0.range, p1.range);
+        let wb_v = f32x4(p0.wb, p1.wb, p0.wb, p1.wb);
+        let zero = f32x4_splat(0.0);
+        let one = f32x4_splat(1.0);
+        let sp = src.as_ptr();
+        let dp = dst.as_mut_ptr();
+        while x + 8 <= w {
+            let raw8 = v128_load(sp.add(x) as *const v128);
+            let lo = f32x4_convert_u32x4(u32x4_extend_low_u16x8(raw8));
+            let hi = f32x4_convert_u32x4(u32x4_extend_high_u16x8(raw8));
+            let n0 = f32x4_div(f32x4_sub(lo, black_v), range_v);
+            let n1 = f32x4_div(f32x4_sub(hi, black_v), range_v);
+            let c0 = f32x4_pmin(one, f32x4_pmax(zero, n0));
+            let c1 = f32x4_pmin(one, f32x4_pmax(zero, n1));
+            v128_store(dp.add(x) as *mut v128, f32x4_mul(c0, wb_v));
+            v128_store(dp.add(x + 4) as *mut v128, f32x4_mul(c1, wb_v));
+            x += 8;
+        }
+    }
+
+    while x < w {
+        let p = if (x & 1) == 0 { p0 } else { p1 };
+        dst[x] = ((src[x] as f32 - p.black) / p.range).clamp(0.0, 1.0) * p.wb;
+        x += 1;
+    }
+}
+
+/// Exact 3x3 clamped bilinear demosaic for border pixels (matches the generic `camera_at` stencil).
+#[inline]
+fn demosaic_border(
+    prev: &[f32],
+    curr: &[f32],
+    next: &[f32],
+    y: usize,
+    x: usize,
+    w: usize,
+    h: usize,
+    rgb_c: &[[usize; 2]; 2],
+) -> [f32; 3] {
+    let mut sum = [0.0f32; 3];
+    let mut count = [0u32; 3];
+    let own = rgb_c[y & 1][x & 1];
+    let ny0 = y.saturating_sub(1);
+    let ny1 = (y + 1).min(h - 1);
+    let nx0 = x.saturating_sub(1);
+    let nx1 = (x + 1).min(w - 1);
+    for ny in ny0..=ny1 {
+        let row = if ny + 1 == y {
+            prev
+        } else if ny == y {
+            curr
+        } else {
+            next
+        };
+        let r_row = rgb_c[ny & 1];
+        for nx in nx0..=nx1 {
+            let c = r_row[nx & 1];
+            if c == own && (nx != x || ny != y) {
+                continue;
+            }
+            sum[c] += row[nx];
+            count[c] += 1;
+        }
+    }
+    let mut rgb = [0.0f32; 3];
+    for c in 0..3 {
+        if count[c] > 0 {
+            rgb[c] = sum[c] / count[c] as f32;
+        }
+    }
+    rgb
+}
+
+fn develop_bayer_row(
+    prev: &[f32],
+    curr: &[f32],
+    next: &[f32],
+    y: usize,
+    w: usize,
+    h: usize,
+    rgb_c: &[[usize; 2]; 2],
+    matrix: &[[f32; 3]; 3],
+    table: &[u8; SRGB_STEPS + 1],
+    out: &mut [u8],
+) {
+    debug_assert!(w >= 3 && h >= 3);
+    debug_assert_eq!(out.len(), w * 4);
+    if y == 0 || y + 1 == h {
+        for x in 0..w {
+            let cam = demosaic_border(prev, curr, next, y, x, w, h, rgb_c);
+            write_rgb_pixel(out, x * 4, cam, matrix, table);
+        }
+        return;
+    }
+
+    // Left border pixel (x = 0)
+    write_rgb_pixel(out, 0, demosaic_border(prev, curr, next, y, 0, w, h, rgb_c), matrix, table);
+
+    let g_even = rgb_c[y & 1][0] == 1;
+    let row_is_r = rgb_c[y & 1][0] == 0 || rgb_c[y & 1][1] == 0;
+    let mut x = 1usize;
+
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    if x + 6 < w {
+        unsafe {
+            let half = f32x4_splat(0.5);
+            let quarter = f32x4_splat(0.25);
+            let zero = f32x4_splat(0.0);
+            let one = f32x4_splat(1.0);
+            let v_steps = f32x4_splat(SRGB_STEPS as f32);
+            let m00 = f32x4_splat(matrix[0][0]);
+            let m01 = f32x4_splat(matrix[0][1]);
+            let m02 = f32x4_splat(matrix[0][2]);
+            let m10 = f32x4_splat(matrix[1][0]);
+            let m11 = f32x4_splat(matrix[1][1]);
+            let m12 = f32x4_splat(matrix[1][2]);
+            let m20 = f32x4_splat(matrix[2][0]);
+            let m21 = f32x4_splat(matrix[2][1]);
+            let m22 = f32x4_splat(matrix[2][2]);
+
+            let pp = prev.as_ptr();
+            let cp = curr.as_ptr();
+            let np = next.as_ptr();
+            let tp = table.as_ptr();
+            let op = out.as_mut_ptr();
+
+            let mut p0 = v128_load(pp as *const v128);
+            let mut c0 = v128_load(cp as *const v128);
+            let mut n0 = v128_load(np as *const v128);
+
+            while x + 6 < w {
+                let p1 = v128_load(pp.add(x + 3) as *const v128);
+                let c1 = v128_load(cp.add(x + 3) as *const v128);
+                let n1 = v128_load(np.add(x + 3) as *const v128);
+
+                let tl = p0;
+                let tc = i32x4_shuffle::<1, 2, 3, 4>(p0, p1);
+                let tr = i32x4_shuffle::<2, 3, 4, 5>(p0, p1);
+
+                let ml = c0;
+                let mc = i32x4_shuffle::<1, 2, 3, 4>(c0, c1);
+                let mr = i32x4_shuffle::<2, 3, 4, 5>(c0, c1);
+
+                let bl = n0;
+                let bc = i32x4_shuffle::<1, 2, 3, 4>(n0, n1);
+                let br = i32x4_shuffle::<2, 3, 4, 5>(n0, n1);
+
+                p0 = p1;
+                c0 = c1;
+                n0 = n1;
+
+                let h_avg = f32x4_mul(f32x4_add(ml, mr), half);
+                let v_avg = f32x4_mul(f32x4_add(tc, bc), half);
+                let cross_avg = f32x4_mul(f32x4_add(f32x4_add(f32x4_add(tc, ml), mr), bc), quarter);
+                let diag_avg = f32x4_mul(f32x4_add(f32x4_add(f32x4_add(tl, tr), bl), br), quarter);
+
+                // x is odd (1, 5, 9, ...), so lanes (0, 2) have px = 1 and lanes (1, 3) have px = 0.
+                let (row_ch, green, col_ch) = if g_even {
+                    (
+                        i32x4_shuffle::<0, 5, 2, 7>(mc, h_avg),
+                        i32x4_shuffle::<0, 5, 2, 7>(cross_avg, mc),
+                        i32x4_shuffle::<0, 5, 2, 7>(diag_avg, v_avg),
+                    )
+                } else {
+                    (
+                        i32x4_shuffle::<0, 5, 2, 7>(h_avg, mc),
+                        i32x4_shuffle::<0, 5, 2, 7>(mc, cross_avg),
+                        i32x4_shuffle::<0, 5, 2, 7>(v_avg, diag_avg),
+                    )
+                };
+                let (r, b) = if row_is_r { (row_ch, col_ch) } else { (col_ch, row_ch) };
+
+                let lr = f32x4_add(f32x4_add(f32x4_mul(m00, r), f32x4_mul(m01, green)), f32x4_mul(m02, b));
+                let lg = f32x4_add(f32x4_add(f32x4_mul(m10, r), f32x4_mul(m11, green)), f32x4_mul(m12, b));
+                let lb = f32x4_add(f32x4_add(f32x4_mul(m20, r), f32x4_mul(m21, green)), f32x4_mul(m22, b));
+
+                let ir = u32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(f32x4_pmin(one, f32x4_pmax(zero, lr)), v_steps), half));
+                let ig = u32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(f32x4_pmin(one, f32x4_pmax(zero, lg)), v_steps), half));
+                let ib = u32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(f32x4_pmin(one, f32x4_pmax(zero, lb)), v_steps), half));
+
+                let px0 = (*tp.add(u32x4_extract_lane::<0>(ir) as usize) as u32)
+                    | ((*tp.add(u32x4_extract_lane::<0>(ig) as usize) as u32) << 8)
+                    | ((*tp.add(u32x4_extract_lane::<0>(ib) as usize) as u32) << 16)
+                    | 0xff00_0000;
+                let px1 = (*tp.add(u32x4_extract_lane::<1>(ir) as usize) as u32)
+                    | ((*tp.add(u32x4_extract_lane::<1>(ig) as usize) as u32) << 8)
+                    | ((*tp.add(u32x4_extract_lane::<1>(ib) as usize) as u32) << 16)
+                    | 0xff00_0000;
+                let px2 = (*tp.add(u32x4_extract_lane::<2>(ir) as usize) as u32)
+                    | ((*tp.add(u32x4_extract_lane::<2>(ig) as usize) as u32) << 8)
+                    | ((*tp.add(u32x4_extract_lane::<2>(ib) as usize) as u32) << 16)
+                    | 0xff00_0000;
+                let px3 = (*tp.add(u32x4_extract_lane::<3>(ir) as usize) as u32)
+                    | ((*tp.add(u32x4_extract_lane::<3>(ig) as usize) as u32) << 8)
+                    | ((*tp.add(u32x4_extract_lane::<3>(ib) as usize) as u32) << 16)
+                    | 0xff00_0000;
+
+                v128_store(op.add(x * 4) as *mut v128, u32x4(px0, px1, px2, px3));
+                x += 4;
+            }
+        }
+    }
+
+    // Scalar interior tail
+    while x + 1 < w {
+        let is_green = ((x & 1) == 0) == g_even;
+        let (row_ch, green, col_ch) = if is_green {
+            (
+                (curr[x - 1] + curr[x + 1]) * 0.5,
+                curr[x],
+                (prev[x] + next[x]) * 0.5,
+            )
+        } else {
+            (
+                curr[x],
+                (((prev[x] + curr[x - 1]) + curr[x + 1]) + next[x]) * 0.25,
+                (((prev[x - 1] + prev[x + 1]) + next[x - 1]) + next[x + 1]) * 0.25,
+            )
+        };
+        let cam = if row_is_r { [row_ch, green, col_ch] } else { [col_ch, green, row_ch] };
+        write_rgb_pixel(out, x * 4, cam, matrix, table);
+        x += 1;
+    }
+
+    // Right border pixel (x = w - 1)
+    write_rgb_pixel(out, (w - 1) * 4, demosaic_border(prev, curr, next, y, w - 1, w, h, rgb_c), matrix, table);
+}
+
+fn reverse_rgba_row(row: &mut [u8]) {
+    let w = row.len() / 4;
+    let mut lo = 0usize;
+    let mut hi = w.saturating_sub(1);
+    while lo < hi {
+        let a = lo * 4;
+        let b = hi * 4;
+        for c in 0..4 {
+            row.swap(a + c, b + c);
+        }
+        lo += 1;
+        hi -= 1;
+    }
+}
+
+/// Cache-friendly tiled transpose of a horizontal strip of `strip_h` developed source rows
+/// (`sy0..sy0 + strip_h`) into the rotated output buffer (`ow = h`, `oh = w`).
+fn transpose_strip(
+    strip: &[u8],
+    strip_h: usize,
+    w: usize,
+    h: usize,
+    sy0: usize,
+    orientation: u16,
+    rgba: &mut [u8],
+) {
+    const TILE_X: usize = 32;
+    let sy1 = sy0 + strip_h;
+    let sp = strip.as_ptr();
+    let dp = rgba.as_mut_ptr();
+    let mut bx = 0usize;
+    while bx < w {
+        let bx_end = (bx + TILE_X).min(w);
+        match orientation {
+            // 5: ox = sy, oy = sx
+            5 => {
+                for sx in bx..bx_end {
+                    let dst_row = (sx * h + sy0) * 4;
+                    for dy in 0..strip_h {
+                        unsafe {
+                            let px = core::ptr::read_unaligned(sp.add((dy * w + sx) * 4) as *const u32);
+                            core::ptr::write_unaligned(dp.add(dst_row + dy * 4) as *mut u32, px);
+                        }
+                    }
+                }
+            }
+            // 6: ox = h - 1 - sy, oy = sx  =>  k = 0..strip_h writes contiguously from ox = h - sy1
+            6 => {
+                let ox_start = h - sy1;
+                for sx in bx..bx_end {
+                    let dst_row = (sx * h + ox_start) * 4;
+                    for k in 0..strip_h {
+                        let dy = strip_h - 1 - k;
+                        unsafe {
+                            let px = core::ptr::read_unaligned(sp.add((dy * w + sx) * 4) as *const u32);
+                            core::ptr::write_unaligned(dp.add(dst_row + k * 4) as *mut u32, px);
+                        }
+                    }
+                }
+            }
+            // 7: ox = h - 1 - sy, oy = w - 1 - sx
+            7 => {
+                let ox_start = h - sy1;
+                for sx in bx..bx_end {
+                    let dst_row = ((w - 1 - sx) * h + ox_start) * 4;
+                    for k in 0..strip_h {
+                        let dy = strip_h - 1 - k;
+                        unsafe {
+                            let px = core::ptr::read_unaligned(sp.add((dy * w + sx) * 4) as *const u32);
+                            core::ptr::write_unaligned(dp.add(dst_row + k * 4) as *mut u32, px);
+                        }
+                    }
+                }
+            }
+            // 8: ox = sy, oy = w - 1 - sx
+            _ => {
+                for sx in bx..bx_end {
+                    let dst_row = ((w - 1 - sx) * h + sy0) * 4;
+                    for dy in 0..strip_h {
+                        unsafe {
+                            let px = core::ptr::read_unaligned(sp.add((dy * w + sx) * 4) as *const u32);
+                            core::ptr::write_unaligned(dp.add(dst_row + dy * 4) as *mut u32, px);
+                        }
+                    }
+                }
+            }
+        }
+        bx = bx_end;
+    }
+}
+
+/// Fast 2x2 Bayer develop using a 3-row sliding f32 ring buffer, precomputed per-phase affine
+/// normalization, wasm32 f32x4 SIMD demosaic + 3x3 colour matrix, and tiled orientation transpose.
+fn develop_bayer_2x2(
+    raw: &RawImage,
+    data: &[u16],
+    w: usize,
+    h: usize,
+    top: usize,
+    left: usize,
+    full_w: usize,
+    wb: [f32; 3],
+    matrix: &[[f32; 3]; 3],
+    table: &[u8; SRGB_STEPS + 1],
+    rgb_c: [[usize; 2]; 2],
+    raw_c: [[usize; 2]; 2],
+    orientation: u16,
+) -> (usize, usize, Vec<u8>) {
+    let mut phases = [[PhaseNorm { black: 0.0, range: 1.0, wb: 1.0 }; 2]; 2];
+    for py in 0..2 {
+        for px in 0..2 {
+            let rc = raw_c[py][px].min(3);
+            let black = raw.blacklevels[rc] as f32;
+            let white = raw.whitelevels[rc] as f32;
+            let range = (white - black).max(1.0);
+            phases[py][px] = PhaseNorm { black, range, wb: wb[rgb_c[py][px]] };
+        }
+    }
+
+    // 3-row sliding ring buffer: 3 * w * 4 bytes (72 KB at w = 6000), stays in L1/L2 cache.
+    let mut ring = [vec![0.0f32; w], vec![0.0f32; w], vec![0.0f32; w]];
+    let load_row = |sy: usize, dst: &mut [f32]| {
+        let base = (top + sy) * full_w + left;
+        let py = sy & 1;
+        normalize_bayer_row(&data[base..base + w], dst, phases[py][0], phases[py][1]);
+    };
+
+    // Prime row 0 and row 1 (h >= 3 guaranteed by caller).
+    load_row(0, &mut ring[0]);
+    load_row(1, &mut ring[1]);
+
+    let swap = matches!(orientation, 5..=8);
+    let (ow, oh) = if swap { (h, w) } else { (w, h) };
+    let mut rgba = vec![0u8; ow * oh * 4];
+
+    if !swap {
+        for sy in 0..h {
+            if sy + 1 < h && sy > 0 {
+                load_row(sy + 1, &mut ring[(sy + 1) % 3]);
+            }
+            let oy = if orientation == 3 || orientation == 4 { h - 1 - sy } else { sy };
+            let out_row = &mut rgba[oy * w * 4..(oy + 1) * w * 4];
+            let prev = &ring[if sy == 0 { 0 } else { (sy - 1) % 3 }];
+            let curr = &ring[sy % 3];
+            let next = &ring[(sy + 1) % 3];
+            develop_bayer_row(prev, curr, next, sy, w, h, &rgb_c, matrix, table, out_row);
+            if orientation == 2 || orientation == 3 {
+                reverse_rgba_row(out_row);
+            }
+        }
+    } else {
+        // Develop in 32-row strips and transpose in 32x32 cache-friendly blocks.
+        const STRIP_H: usize = 32;
+        let mut strip = vec![0u8; STRIP_H.min(h) * w * 4];
+        let mut sy0 = 0usize;
+        while sy0 < h {
+            let strip_h = STRIP_H.min(h - sy0);
+            for dy in 0..strip_h {
+                let sy = sy0 + dy;
+                if sy + 1 < h && sy > 0 {
+                    load_row(sy + 1, &mut ring[(sy + 1) % 3]);
+                }
+                let out_row = &mut strip[dy * w * 4..(dy + 1) * w * 4];
+                let prev = &ring[if sy == 0 { 0 } else { (sy - 1) % 3 }];
+                let curr = &ring[sy % 3];
+                let next = &ring[(sy + 1) % 3];
+                develop_bayer_row(prev, curr, next, sy, w, h, &rgb_c, matrix, table, out_row);
+            }
+            transpose_strip(&strip, strip_h, w, h, sy0, orientation, &mut rgba);
+            sy0 += strip_h;
+        }
+    }
+
+    (ow, oh, rgba)
+}
+
 /// Upright RGBA8 sRGB pixels of the decoded RAW, or None for a layout this develop step does not handle.
 fn develop(raw: &RawImage) -> Option<(usize, usize, Vec<u8>)> {
     let RawImageData::Integer(ref data) = raw.data else { return None };
@@ -181,33 +642,56 @@ fn develop(raw: &RawImage) -> Option<(usize, usize, Vec<u8>)> {
     if data.len() < full_w * raw.height || w == 0 || h == 0 {
         return None;
     }
-    let wb = white_balance(raw);
-    let matrix = camera_to_srgb(raw);
-    // sRGB transfer through a 16384-step table: powf per channel dominated the develop time.
-    const STEPS: usize = 16384;
-    let table: Vec<u8> = (0..=STEPS).map(|i| srgb_encode(i as f32 / STEPS as f32)).collect();
-    let encode = |linear: f32| -> u8 {
-        if linear <= 0.0 { 0 } else if linear >= 1.0 { 255 } else { table[(linear * STEPS as f32 + 0.5) as usize] }
-    };
-    let norm = |value: u16, colour: usize| -> f32 {
-        let black = raw.blacklevels[colour.min(3)] as f32;
-        let white = raw.whitelevels[colour.min(3)] as f32;
-        let range = (white - black).max(1.0);
-        ((value as f32 - black) / range).clamp(0.0, 1.0)
-    };
     if raw.cpp != 1 && raw.cpp != 3 {
         return None;
     }
-    // Colour index of the sensor pixel at cropped (x, y); the fourth CFA colour is read as green.
+    let wb = white_balance(raw);
+    let matrix = camera_to_srgb(raw);
+    let table = srgb_table();
+    let orientation = raw.orientation.to_u16();
+
+    // Fast path for standard 2x2 Bayer mosaics (RGGB/BGGR/GRBG/GBRG) at >= 3x3.
+    if raw.cpp == 1 && raw.cfa.width == 2 && raw.cfa.height == 2 && w >= 3 && h >= 3 {
+        let mut raw_c = [[0usize; 2]; 2];
+        let mut rgb_c = [[0usize; 2]; 2];
+        for py in 0..2 {
+            for px in 0..2 {
+                let rc = raw.cfa.color_at(top + py, left + px);
+                raw_c[py][px] = rc;
+                rgb_c[py][px] = if rc > 2 { 1 } else { rc };
+            }
+        }
+        let is_bayer = matches!(
+            rgb_c,
+            [[0, 1], [1, 2]] | [[2, 1], [1, 0]] | [[1, 0], [2, 1]] | [[1, 2], [0, 1]]
+        );
+        if is_bayer {
+            return Some(develop_bayer_2x2(
+                raw, data, w, h, top, left, full_w, wb, &matrix, table, rgb_c, raw_c, orientation,
+            ));
+        }
+    }
+
+    // Generic fallback: linear DNG (cpp == 3), non-2x2 CFAs (e.g. X-Trans), or tiny (< 3x3) images.
+    let mut blacks = [0.0f32; 4];
+    let mut ranges = [1.0f32; 4];
+    for c in 0..4 {
+        blacks[c] = raw.blacklevels[c] as f32;
+        ranges[c] = (raw.whitelevels[c] as f32 - blacks[c]).max(1.0);
+    }
+    let norm = |value: u16, colour: usize| -> f32 {
+        let ci = colour.min(3);
+        ((value as f32 - blacks[ci]) / ranges[ci]).clamp(0.0, 1.0)
+    };
     let colour = |x: usize, y: usize| -> usize {
         let c = raw.cfa.color_at(top + y, left + x);
         if c > 2 { 1 } else { c }
     };
     let sample = |x: usize, y: usize| -> f32 {
-        norm(data[(top + y) * full_w + left + x], raw.cfa.color_at(top + y, left + x)) * wb[colour(x, y)]
+        let rc = raw.cfa.color_at(top + y, left + x);
+        let rgb = if rc > 2 { 1 } else { rc };
+        norm(data[(top + y) * full_w + left + x], rc) * wb[rgb]
     };
-    // White-balanced linear camera RGB at cropped (x, y). A mosaic is demosaiced bilinearly: each missing colour is
-    // the mean of that colour in the 3x3 neighbourhood. Computed per output pixel, so no full-size float copy exists.
     let camera_at = |x: usize, y: usize| -> [f32; 3] {
         if raw.cpp == 3 {
             let at = (top + y) * full_w + (left + x) * 3;
@@ -234,30 +718,70 @@ fn develop(raw: &RawImage) -> Option<(usize, usize, Vec<u8>)> {
         }
         rgb
     };
-    // Orientation (EXIF numbering): output (x, y) reads source (sx, sy).
-    let orientation = raw.orientation.to_u16();
+
     let swap = matches!(orientation, 5..=8);
     let (ow, oh) = if swap { (h, w) } else { (w, h) };
     let mut rgba = vec![0u8; ow * oh * 4];
-    for y in 0..oh {
-        for x in 0..ow {
-            let (sx, sy) = match orientation {
-                2 => (w - 1 - x, y),
-                3 => (w - 1 - x, h - 1 - y),
-                4 => (x, h - 1 - y),
-                5 => (y, x),
-                6 => (y, h - 1 - x),
-                7 => (w - 1 - y, h - 1 - x),
-                8 => (w - 1 - y, x),
-                _ => (x, y),
-            };
-            let cam = camera_at(sx, sy);
-            let o = (y * ow + x) * 4;
-            for c in 0..3 {
-                let linear = matrix[c][0] * cam[0] + matrix[c][1] * cam[1] + matrix[c][2] * cam[2];
-                rgba[o + c] = encode(linear);
+    let write_at = |rgba: &mut [u8], ox: usize, oy: usize, sx: usize, sy: usize| {
+        let cam = camera_at(sx, sy);
+        write_rgb_pixel(rgba, (oy * ow + ox) * 4, cam, &matrix, table);
+    };
+    match orientation {
+        2 => {
+            for y in 0..oh {
+                for x in 0..ow {
+                    write_at(&mut rgba, x, y, w - 1 - x, y);
+                }
             }
-            rgba[o + 3] = 255;
+        }
+        3 => {
+            for y in 0..oh {
+                for x in 0..ow {
+                    write_at(&mut rgba, x, y, w - 1 - x, h - 1 - y);
+                }
+            }
+        }
+        4 => {
+            for y in 0..oh {
+                for x in 0..ow {
+                    write_at(&mut rgba, x, y, x, h - 1 - y);
+                }
+            }
+        }
+        5 => {
+            for y in 0..oh {
+                for x in 0..ow {
+                    write_at(&mut rgba, x, y, y, x);
+                }
+            }
+        }
+        6 => {
+            for y in 0..oh {
+                for x in 0..ow {
+                    write_at(&mut rgba, x, y, y, h - 1 - x);
+                }
+            }
+        }
+        7 => {
+            for y in 0..oh {
+                for x in 0..ow {
+                    write_at(&mut rgba, x, y, w - 1 - y, h - 1 - x);
+                }
+            }
+        }
+        8 => {
+            for y in 0..oh {
+                for x in 0..ow {
+                    write_at(&mut rgba, x, y, w - 1 - y, x);
+                }
+            }
+        }
+        _ => {
+            for y in 0..oh {
+                for x in 0..ow {
+                    write_at(&mut rgba, x, y, x, y);
+                }
+            }
         }
     }
     Some((ow, oh, rgba))

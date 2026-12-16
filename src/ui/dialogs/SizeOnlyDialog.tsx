@@ -176,7 +176,9 @@ function CanvasAnchorPreview({
           rx={3}
           stroke={crops ? 'var(--warn)' : 'var(--accent)'}
           strokeDasharray={expands || crops ? '3 2' : undefined}
-          strokeWidth={1.25}
+          strokeLinejoin="round"
+          strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
           width={tgtW}
           x={tgtX}
           y={tgtY}
@@ -187,8 +189,10 @@ function CanvasAnchorPreview({
           height={srcH}
           rx={2}
           stroke="var(--text-muted)"
-          strokeOpacity={0.55}
+          strokeLinejoin="round"
+          strokeOpacity={0.7}
           strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
           width={srcW}
           x={srcX}
           y={srcY}
@@ -198,6 +202,9 @@ function CanvasAnchorPreview({
           cy={anchorDotY}
           fill={crops ? 'var(--warn)' : 'var(--accent)'}
           r={2.5}
+          stroke="var(--bg-elevated)"
+          strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
         />
       </svg>
       <div className="min-w-0 flex-1 space-y-0.5">

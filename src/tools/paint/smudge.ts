@@ -57,6 +57,8 @@ export interface SmudgeStroke {
   bounds: SmudgeStrokeBounds | null;
   /** Pixels modified since the last GPU region upload. */
   pendingBounds?: SmudgeStrokeBounds | null;
+  /** Keys (row-major, 256-px grid) of every history tile a dab actually wrote a pixel into. */
+  writtenTiles: Set<number>;
   pixels: Uint8Array;
   tiles?: Map<number, Uint8Array>;
   tilesX?: number;
@@ -94,6 +96,7 @@ export function beginSmudgeStroke(
     height,
     bounds: null,
     pendingBounds: null,
+    writtenTiles: new Set<number>(),
     pixels: output,
     ...(useTiledBacking
       ? {
@@ -202,6 +205,8 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
   const accumulatorSet = stroke.accumulatorSet;
   const useTiles = stroke.tiles !== undefined;
   const flatPixels = stroke.pixels;
+  const writtenTiles = stroke.writtenTiles;
+  const writtenTilesX = Math.max(1, Math.ceil(stroke.width / SMUDGE_TILE_SIZE));
 
   let dabX0 = Infinity;
   let dabY0 = Infinity;
@@ -337,6 +342,10 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
     }
 
     if (rowWroteX1 >= 0) {
+      const writtenRowBase = ty * writtenTilesX;
+      for (let tx = rowWroteX0 >>> SMUDGE_TILE_SHIFT, txEnd = rowWroteX1 >>> SMUDGE_TILE_SHIFT; tx <= txEnd; tx += 1) {
+        writtenTiles.add(writtenRowBase + tx);
+      }
       if (rowWroteX0 < dabX0) dabX0 = rowWroteX0;
       if (rowWroteX1 > dabX1) dabX1 = rowWroteX1;
       if (dabY0 === Infinity) dabY0 = y;
@@ -383,6 +392,30 @@ export function smudgeStrokeDirtyRect(stroke: SmudgeStroke): { x: number; y: num
   const y1 = Math.min(stroke.height - 1, bounds.y1);
 
   return x1 < x0 || y1 < y0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+/**
+ * The 256x256 history-grid tiles a stroke actually wrote into, in grid order, or
+ * `null` when it wrote nothing. A diagonal stroke touches far fewer tiles than its
+ * bounding box covers; history built from these keeps the retained bytes (and the
+ * async commit path) proportional to the work done. Every written pixel lies in
+ * one of the returned tiles.
+ */
+export function smudgeStrokeTouchedTileRects(
+  stroke: SmudgeStroke,
+): Array<{ x: number; y: number; width: number; height: number }> | null {
+  if (stroke.writtenTiles.size === 0 || stroke.width <= 0 || stroke.height <= 0) return null;
+  const tilesX = Math.max(1, Math.ceil(stroke.width / SMUDGE_TILE_SIZE));
+  return [...stroke.writtenTiles].sort((a, b) => a - b).map((key) => {
+    const x = (key % tilesX) * SMUDGE_TILE_SIZE;
+    const y = Math.floor(key / tilesX) * SMUDGE_TILE_SIZE;
+    return {
+      x,
+      y,
+      width: Math.min(SMUDGE_TILE_SIZE, stroke.width - x),
+      height: Math.min(SMUDGE_TILE_SIZE, stroke.height - y),
+    };
+  });
 }
 
 function packSmudgeRect(stroke: SmudgeStroke, rect: { x: number; y: number; w: number; h: number }): Uint8Array {

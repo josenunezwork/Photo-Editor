@@ -278,7 +278,7 @@ void main() {
   vec2 imageUv = vec2(imagePx.x / uDocumentSize.x, 1.0 - imagePx.y / uDocumentSize.y);
   vec4 linearColor = texture(uAccumulator, imageUv);
 
-  if (uMaskView != 0) {
+  if (uMaskView == 1 || uMaskView == 2) {
     vec3 mapped = uDocumentToMask * vec3(imagePx, 1.0);
     vec2 px = mapped.xy / mapped.z;
     bool inside = mapped.z > 0.0 && all(greaterThanEqual(px, vec2(0.0))) && all(lessThan(px, uMaskSize));
@@ -290,6 +290,7 @@ void main() {
     return;
   }
 
+  vec3 display;
   if (uChannelMode != 0) {
     // A channel is inspected in DISPLAY values — the same space the Histogram plots and the same
     // numbers Photoshop shows — so the encode happens before the component is picked. Channels are
@@ -297,23 +298,32 @@ void main() {
     vec3 srgb = linear_to_srgb(clamp(linearColor.rgb, 0.0, 1.0));
 
     if (uChannelMode == 3) {
-      outColor = vec4(vec3(clamp(linearColor.a, 0.0, 1.0)), 1.0);
-      return;
+      display = vec3(clamp(linearColor.a, 0.0, 1.0));
+    } else if (uChannelMode == 1) {
+      display = vec3(dot(srgb, uChannelMask));
+    } else {
+      display = srgb * uChannelMask;
     }
+  } else {
+    vec3 checkerSrgb = checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio);
+    vec3 checkerLinear = srgb_to_linear(checkerSrgb);
+    vec3 compositedLinear = mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0));
+    display = linear_to_srgb(compositedLinear);
+  }
 
-    if (uChannelMode == 1) {
-      outColor = vec4(vec3(dot(srgb, uChannelMask)), 1.0);
-      return;
-    }
-
-    outColor = vec4(srgb * uChannelMask, 1.0);
+  if (uMaskView == 3) {
+    // Quick Mask: pure red at (1 - coverage) * 0.5 over the display colour, kept distinct from
+    // uMaskView == 2 (layer-mask ruby). Selection rows live in top-down document order (y = 0 is
+    // the top row), and floor(imagePx) matches quickMaskOverlay.ts pixel alignment.
+    ivec2 docPx = ivec2(floor(imagePx));
+    ivec2 selSize = ivec2(uMaskSize);
+    bool insideSel = docPx.x >= 0 && docPx.y >= 0 && docPx.x < selSize.x && docPx.y < selSize.y;
+    float coverage = insideSel ? clamp(texelFetch(uInspectMask, docPx, 0).r, 0.0, 1.0) : 0.0;
+    outColor = vec4(mix(display, vec3(1.0, 0.0, 0.0), (1.0 - coverage) * 0.5), 1.0);
     return;
   }
 
-  vec3 checkerSrgb = checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio);
-  vec3 checkerLinear = srgb_to_linear(checkerSrgb);
-  vec3 compositedLinear = mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0));
-  outColor = vec4(linear_to_srgb(compositedLinear), 1.0);
+  outColor = vec4(display, 1.0);
 }
 `;
 

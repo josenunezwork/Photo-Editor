@@ -28,7 +28,10 @@ const compactionStats = () => (editorStoreModule as {
 const WIDTH = 96;
 const HEIGHT = 64;
 const MASK_BYTES = WIDTH * HEIGHT * 4;
-const SNAPSHOT_BYTES = WIDTH * HEIGHT;
+/** The cropped snapshot length: the bounds window when it covers under 3/4 of the raster, else the full mask. */
+function croppedBytes(bounds: { w: number; h: number } | null): number {
+  return bounds && bounds.w * bounds.h < WIDTH * HEIGHT * 0.75 ? bounds.w * bounds.h : WIDTH * HEIGHT;
+}
 
 function forceGc(): () => void {
   try {
@@ -83,6 +86,12 @@ function paint(kind: Paint, index: number): void {
 function select(at: number, label: string): void {
   store().setSelectionDirect(rasterizeEllipse(
     { x: WIDTH * at, y: HEIGHT * at, w: WIDTH * 0.5, h: HEIGHT * 0.5 }, { width: WIDTH, height: HEIGHT, antialias: true }), label);
+}
+
+/** Cropped snapshot length of the 50% selection `select(at)` makes. */
+function selectedSnapshotBytes(at: number): number {
+  return croppedBytes(rasterizeEllipse(
+    { x: WIDTH * at, y: HEIGHT * at, w: WIDTH * 0.5, h: HEIGHT * 0.5 }, { width: WIDTH, height: HEIGHT, antialias: true }).bounds);
 }
 
 interface Step {
@@ -147,7 +156,7 @@ describe('older selections deeper in History are held as 8-bit snapshots', () =>
     await collect();
     expect(replaced.map((ref) => ref.deref() === undefined)).toEqual([true, true]);
     // Billed: the live Float32 once, plus one snapshot per replaced selection.
-    expect(store().history.estimatedMemoryBytes).toBe(MASK_BYTES + 2 * SNAPSHOT_BYTES);
+    expect(store().history.estimatedMemoryBytes).toBe(MASK_BYTES + selectedSnapshotBytes(0.1) + selectedSnapshotBytes(0.2));
     const live = store().document!;
     for (const step of steps) {
       if (step.bytes !== 'none' && step.document.selection !== live.selection) {
@@ -207,7 +216,7 @@ describe('older selections deeper in History are held as 8-bit snapshots', () =>
 
     // Redo re-parked the decoded copies on their snapshots: nothing regrew to Float32 in History.
     await collect();
-    expect(store().history.estimatedMemoryBytes).toBe(MASK_BYTES + 2 * SNAPSHOT_BYTES);
+    expect(store().history.estimatedMemoryBytes).toBe(MASK_BYTES + selectedSnapshotBytes(0.1) + selectedSnapshotBytes(0.2));
     const live = store().document!;
     for (const step of steps) {
       if (step.bytes !== 'none' && step.document !== live && step.bytes !== capture().bytes) {
@@ -231,7 +240,7 @@ describe('older selections deeper in History are held as 8-bit snapshots', () =>
     expect(documentSelectionIsParked(restored)).toBe(true);
     expect(Buffer.from(encodeSelectionMask8(restored.selection!).bytes).toString('base64')).toBe(bytesB);
     await collect();
-    expect(store().history.estimatedMemoryBytes).toBe(MASK_BYTES + 2 * SNAPSHOT_BYTES);
+    expect(store().history.estimatedMemoryBytes).toBe(MASK_BYTES + selectedSnapshotBytes(0.1) + selectedSnapshotBytes(0.2));
   });
 });
 

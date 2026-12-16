@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
+import { Link2, Unlink2 } from 'lucide-react';
 
 import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
@@ -10,7 +11,11 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { transformGeometryCopy as copy } from '@/lib/shell/transformGeometryCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { LayerTransformNumberInput } from './LayerTransformNumberInput';
+
+/** Shown beside the link toggle between W and H. */
+const KEEP_PROPORTIONS = 'Keep proportions';
 
 /** An angle is accepted modulo 360 and shown in (-180, 180], so 400 reads 40. */
 export function normalizedDegrees(degrees: number): number {
@@ -81,6 +86,8 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
                 aria-label={copy.corners[index] + ' ' + axis.toUpperCase()}
                 key={axis}
                 label={axis.toUpperCase()}
+                math
+                unit="px"
                 onCommit={(value) => guard(() => useEditorStore.getState().setLayerCorner(layer.id, index, { ...corner, [axis]: value }))}
                 value={corner[axis]}
               />
@@ -99,37 +106,59 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           aria-label={axis === 'x' ? copy.x : copy.y}
           key={axis}
           label={axis.toUpperCase()}
+          math
+          unit="px"
           onCommit={(value) => guard(() => useEditorStore.getState().setLayerPosition(layer.id, axis, value))}
           value={position[axis]}
         />)}
         <LayerTransformNumberInput
           {...common}
           aria-label={copy.angle}
-          label="°"
+          label="Rot"
+          math
+          unit="deg"
           onCommit={(value) => guard(() => useEditorStore.getState().setLayerRotation(layer.id, normalizedDegrees(value) * Math.PI / 180))}
           value={normalizedDegrees(layer.rotation * 180 / Math.PI)}
         />
       </div> : null}
-      <div className={inline ? 'flex w-[320px] items-center gap-2' : 'grid grid-cols-[1fr_1fr_1fr_24px] items-center gap-1'}>
-        {(['w', 'h'] as const).map((axis) => (
+      <div className={inline ? 'flex w-[320px] items-center gap-2' : 'grid grid-cols-[1.3fr_24px_1.3fr_0.9fr] items-center gap-1'}>
+        {(['w', 'h'] as const).map((axis) => [
+          axis === 'h' ? (
+            <TooltipIconButton
+              active={linked}
+              activeMarkOutside
+              className="h-7 w-6"
+              key="link"
+              label={copy.linked}
+              onClick={() => setLinked((value) => !value)}
+              side="bottom"
+              size="sm"
+              tooltip={KEEP_PROPORTIONS}
+            >
+              {linked ? <Link2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlink2 aria-hidden="true" className="h-3.5 w-3.5" />}
+            </TooltipIconButton>
+          ) : null,
           <LayerTransformNumberInput
             {...common}
             {...invalid(axis)}
             aria-label={axis === 'w' ? copy.width : copy.height}
             key={axis}
             label={axis === 'w' ? 'W' : 'H'}
+            math
             min={1}
             onCommit={(value) => resize(axis, value)}
             onRefuseMin={() => refuse(axis, copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, 1, 'px'))}
             tooltip={axis === 'w' ? copy.widthPixels : copy.heightPixels}
+            unit="px"
             value={size[axis]}
-          />
-        ))}
+          />,
+        ])}
         <LayerTransformNumberInput
           {...common}
           {...invalid('scale')}
           aria-label={copy.scalePercent}
           label="%"
+          math
           min={scaleMin}
           onRefuseMin={() => refuse('scale', copy.belowMin(copy.scaleName, Math.ceil(scaleMin * 10) / 10, '%'))}
           onCommit={(value) => guard(() => {
@@ -139,14 +168,6 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           tooltip={copy.scalePercentHint}
           value={size.w / original.w * 100}
         />
-        <button
-          aria-label={copy.linked}
-          aria-pressed={linked}
-          className="focus-ring h-7 w-6 shrink-0 rounded border border-border text-[11px] text-secondary hover:bg-hover"
-          onClick={() => setLinked((value) => !value)}
-          title={copy.linked}
-          type="button"
-        >{linked ? '↔' : '↮'}</button>
       </div>
       {layer.quad || mode === 'distort' ? inline ? <Popover.Root>
         <Popover.Trigger className="focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] text-secondary">{copy.cornerDisclosure}</Popover.Trigger>

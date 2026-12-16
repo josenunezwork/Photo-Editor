@@ -707,7 +707,7 @@ describe('Ask production workspace host', () => {
     expect(admitSource).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
-    expect(admitSource).toHaveBeenCalledExactlyOnceWith(document);
+    expect(admitSource).toHaveBeenCalledExactlyOnceWith(document, expect.any(Function));
     expect(dispatch).toHaveBeenCalledWith({ type: 'submit', text: 'Warmer overall', context: null });
     expect((composer as HTMLTextAreaElement).value).toBe('');
   });
@@ -1489,7 +1489,7 @@ describe('Ask production workspace host', () => {
     await act(async () => { resolveHydration(hydrationSucceeded); });
     if (hydrationSucceeded) {
       await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledOnce());
-      expect(fixture.admitSource).toHaveBeenCalledExactlyOnceWith(uncropped);
+      expect(fixture.admitSource).toHaveBeenCalledExactlyOnceWith(uncropped, expect.any(Function));
     } else {
       expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).toBeNull();
       expect(screen.getByText(HOST_COPY.undoUnavailable)).toBeTruthy();
@@ -1822,7 +1822,7 @@ describe('Ask production workspace host', () => {
     await host.keep();
     host.fixture.admitSource.mockClear();
     act(() => useEditorStore.getState().undo());
-    await waitFor(() => expect(host.fixture.admitSource).toHaveBeenCalledExactlyOnceWith(original));
+    await waitFor(() => expect(host.fixture.admitSource).toHaveBeenCalledExactlyOnceWith(original, expect.any(Function)));
     const { document, history } = useEditorStore.getState();
     expect(document).toBe(original);
     expect(history.undoStack).toHaveLength(0);

@@ -1086,6 +1086,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-run'],
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts': ['agent-leaf', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/operationOrder.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts': ['agent-leaf', 'agent-run'],

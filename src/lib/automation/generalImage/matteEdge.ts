@@ -199,7 +199,7 @@ function neutralBackdropContinues(
 /** Finds an endpoint beyond the uncertain strip using consecutive core samples on the same ray. */
 function backdropEndpoint(
   crop: PixelRect, data: Uint8Array, alpha: Uint8Array, x: number, y: number, dx: number, dy: number,
-  foreground: boolean, distance: number, depth: number, sourceOffset: (x: number, y: number) => number,
+  foreground: boolean, distance: number, depth: number, origin: number, stride: number,
 ): number {
   let run = 0;
   for (let step = 1; step <= distance; step++) {
@@ -207,7 +207,7 @@ function backdropEndpoint(
     if (xx < 0 || xx >= crop.width || yy < 0 || yy >= crop.height) break;
     const i = yy * crop.width + xx;
     const solid = foreground ? alpha[i]! <= 5 : alpha[i]! >= 250;
-    run = solid && data[sourceOffset(xx, yy) + 3] === 255 ? run + 1 : 0;
+    run = solid && data[origin + (yy * stride + xx) * 4 + 3] === 255 ? run + 1 : 0;
     if (run >= depth) return i;
   }
   return -1;
@@ -236,8 +236,19 @@ export function refineSilhouette(
   const origin = source.width === width && source.height === height ? 0 : (roi.y * source.width + roi.x) * 4;
   const sourceOffset = (x: number, y: number) => origin + (y * source.width + x) * 4;
   const sampleOffset = (i: number) => sourceOffset(i % width, Math.floor(i / width));
-  const coverageMap = approved ? null : Uint16Array.from(alpha, (value, i) =>
-    backdrop ? 255 - value : destination.data[((roi.y + Math.floor(i / width)) * destination.width + roi.x + i % width) * 4 + 3]!);
+  let coverageMap = null as Uint16Array | null;
+  if (!approved) {
+    coverageMap = new Uint16Array(alpha.length);
+    if (backdrop) {
+      for (let i = 0; i < alpha.length; i++) coverageMap[i] = 255 - alpha[i]!;
+    } else {
+      const dd = destination.data;
+      for (let y = 0, i = 0; y < height; y++) {
+        let d = ((roi.y + y) * destination.width + roi.x) * 4 + 3;
+        for (let x = 0; x < width; x++, i++, d += 4) coverageMap[i] = dd[d]!;
+      }
+    }
+  }
   const target = backdrop?.map(value => SRGB8_TO_LINEAR[value]!) ?? [0, 0, 0];
   const backdropPixel = backdrop ? [...backdrop, 255] : [0, 0, 0, 0];
   const sx = approved ? approved.size.width / destination.width : 1;
@@ -257,6 +268,7 @@ export function refineSilhouette(
     const destRow = (roi.y + y) * destination.width + roi.x;
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
+      if (!approved && !protection?.[i] && !contour![i]) continue;
       const p = sourceOffset(x, y), dest = (destRow + x) * 4;
       if (protection?.[i]) {
         for (let channel = 0; channel < 4; channel++) destination.data[dest + channel] = data[p + channel]!;
@@ -293,8 +305,8 @@ export function refineSilhouette(
           const [ux, uy] = EDGE_DIRECTIONS[direction >> 1]!;
           const sign = direction % 2 ? 1 : -1;
           const dx = ux * sign, dy = uy * sign;
-          const frontIndex = backdropEndpoint(roi, data, alpha, x, y, dx, dy, true, distance, depth, sourceOffset);
-          const backIndex = frontIndex < 0 ? -1 : backdropEndpoint(roi, data, alpha, x, y, -dx, -dy, false, distance, depth, sourceOffset);
+          const frontIndex = backdropEndpoint(roi, data, alpha, x, y, dx, dy, true, distance, depth, origin, source.width);
+          const backIndex = frontIndex < 0 ? -1 : backdropEndpoint(roi, data, alpha, x, y, -dx, -dy, false, distance, depth, origin, source.width);
           fronts[direction] = frontIndex;
           backs[direction] = backIndex;
           const f = frontIndex < 0 ? -1 : sampleOffset(frontIndex);
@@ -418,7 +430,7 @@ export function refineSilhouette(
           straight = useCoreColour ? f
             : Math.max(0, Math.min(1, f + coverage * residual / (coverage ** 2 + 0.01 * (1 - coverage) ** 2)));
         }
-        destination.data[dest + c] = encodeLinear(backdrop ? a * straight + (1 - a) * target[c]! : straight);
+        destination.data[dest + c] = encodeLinearFast(backdrop ? a * straight + (1 - a) * target[c]! : straight);
       }
     }
   }
@@ -624,132 +636,480 @@ export interface MatteDecontaminationResult {
 }
 
 const DT_INF = 1e18;
+const EDT_NO_SITE = 2_147_483_647;
 const RIM_SEG_CELL = 16;
+const LINEAR_ENCODE_BUCKETS = 65_536;
 
-function dt1d(
-  f: Float32Array,
-  n: number,
-  outD: Float32Array,
-  outIdx: Int32Array,
-  v: Int32Array,
-  z: Float32Array,
-): void {
-  let k = 0;
-  let hasSeed = false;
-  for (let q = 0; q < n; q++) {
-    const fq = f[q]!;
-    if (fq >= DT_INF * 0.5) continue;
-    if (!hasSeed) {
-      v[0] = q;
-      z[0] = -Infinity;
-      z[1] = Infinity;
-      hasSeed = true;
-      continue;
+let linearEncodeBytes: Uint8Array | undefined;
+let srgb8ToLinearF32: Float32Array | undefined;
+
+function getLinearEncodeBytes(): Uint8Array {
+  if (!linearEncodeBytes) {
+    const table = new Uint8Array(LINEAR_ENCODE_BUCKETS + 1);
+    for (let index = 0; index <= LINEAR_ENCODE_BUCKETS; index++) {
+      table[index] = encodeLinear(index / LINEAR_ENCODE_BUCKETS);
     }
-    while (true) {
-      const vk = v[k]!;
-      const s = ((fq + q * q) - (f[vk]! + vk * vk)) / (2 * (q - vk));
-      if (s > z[k]!) {
-        k++;
-        v[k] = q;
-        z[k] = s;
-        z[k + 1] = Infinity;
-        break;
-      }
-      if (k === 0) {
-        v[0] = q;
-        z[0] = -Infinity;
-        z[1] = Infinity;
-        break;
-      }
-      k--;
-    }
+    linearEncodeBytes = table;
   }
-  if (!hasSeed) {
-    outD.fill(DT_INF, 0, n);
-    outIdx.fill(-1, 0, n);
-    return;
-  }
-  let idx = 0;
-  for (let q = 0; q < n; q++) {
-    while (z[idx + 1]! < q) idx++;
-    const best = v[idx]!;
-    const dq = q - best;
-    outD[q] = dq * dq + f[best]!;
-    outIdx[q] = best;
-  }
+  return linearEncodeBytes;
 }
 
-/** Exact 2D Euclidean distance transform and nearest-seed index lookup in O(W * H). */
-function euclideanDistanceAndNearest(
+/** Exact monotonic bracket cache over encodeLinear; falls back on boundary buckets. */
+function encodeLinearFast(linear: number): number {
+  if (!(linear > 0)) return 0;
+  if (linear >= 1) return 255;
+  const table = getLinearEncodeBytes();
+  const bucket = (linear * LINEAR_ENCODE_BUCKETS) >>> 0;
+  const lower = table[bucket]!;
+  if (lower === table[bucket + 1]!) return lower;
+  return encodeLinear(linear);
+}
+
+/** Float32-rounded SRGB8_TO_LINEAR lookup preserving original Float32Array buffer parity. */
+function getSrgb8ToLinearF32(): Float32Array {
+  if (!srgb8ToLinearF32) {
+    srgb8ToLinearF32 = new Float32Array(SRGB8_TO_LINEAR);
+  }
+  return srgb8ToLinearF32;
+}
+
+interface EdtScratch {
+  readonly useInt32: boolean;
+  readonly colDistI32: Int32Array | null;
+  readonly colDistF64: Float64Array | null;
+  readonly colSeedY: Int32Array;
+  readonly last: Int32Array;
+  readonly v: Int32Array;
+  readonly fvI32: Int32Array | null;
+  readonly fvF64: Float64Array | null;
+  readonly hI32: Int32Array | null;
+  readonly hF64: Float64Array | null;
+  readonly z: Float64Array;
+}
+
+function createEdtScratch(width: number, height: number): EdtScratch {
+  const count = width * height;
+  // Same squared-distance range guard as squaredDistanceTransformInto in src/lib/marketplace/morphology.ts:
+  // (width - 1)^2 + (height - 1)^2 must stay below EDT_NO_SITE so both colDist and h = colDist + q^2 fit Int32.
+  const useInt32 = width > 0 && height > 0
+    && (width - 1) * (width - 1) + (height - 1) * (height - 1) < EDT_NO_SITE;
+  return {
+    useInt32,
+    colDistI32: useInt32 ? new Int32Array(count) : null,
+    colDistF64: useInt32 ? null : new Float64Array(count),
+    colSeedY: new Int32Array(count),
+    last: new Int32Array(width),
+    v: new Int32Array(width),
+    fvI32: useInt32 ? new Int32Array(width) : null,
+    fvF64: useInt32 ? null : new Float64Array(width),
+    hI32: useInt32 ? new Int32Array(width) : null,
+    hF64: useInt32 ? null : new Float64Array(width),
+    z: new Float64Array(width + 1),
+  };
+}
+
+/**
+ * Exact 2D Euclidean distance transform and nearest-seed index lookup in O(W * H) using
+ * row-major two-sweep vertical distances (matching morphology.ts) followed by the row lower envelope.
+ * Preserves upper-then-left tie-breaking identical to 1D Felzenszwalb-Huttenlocher.
+ */
+function euclideanDistanceAndNearestInto(
   seeds: Uint8Array,
   width: number,
   height: number,
-): { readonly dist: Float32Array; readonly nearest: Int32Array } {
-  const count = width * height;
-  const maxDim = Math.max(width, height);
-  const f = new Float32Array(maxDim);
-  const dTmp = new Float32Array(maxDim);
-  const idxTmp = new Int32Array(maxDim);
-  const v = new Int32Array(maxDim);
-  const z = new Float32Array(maxDim + 1);
-  const colDist = new Float32Array(count);
-  const colSeedY = new Int32Array(count);
+  scratch: EdtScratch,
+  invertSeeds: boolean,
+  distOut: Float32Array | null,
+  nearestOut: Int32Array | null,
+  rowMask?: Uint8Array,
+): void {
+  const { colSeedY, last, v, z } = scratch;
+  const needNearest = nearestOut !== null;
 
-  for (let x = 0; x < width; x++) {
-    for (let y = 0; y < height; y++) {
-      f[y] = seeds[y * width + x]! ? 0 : DT_INF;
+  if (scratch.useInt32) {
+    const NO_SITE = 2_147_483_647;
+    const colDist = scratch.colDistI32!;
+    const fv = scratch.fvI32!;
+    const h = scratch.hI32!;
+
+    // Row-major down sweep then up sweep for vertical distance to nearest seed in each column.
+    // Strict `<` on the upward sweep keeps the upper seed on vertical ties, matching `while (z[idx + 1] < q)`.
+    last.fill(-1);
+    if (invertSeeds) {
+      if (needNearest) {
+        for (let y = 0; y < height; y++) {
+          const row = y * width;
+          for (let x = 0; x < width; x++) {
+            const i = row + x;
+            if (!seeds[i]) {
+              last[x] = y;
+              colDist[i] = 0;
+              colSeedY[i] = y;
+            } else {
+              const l = last[x]!;
+              colDist[i] = l < 0 ? NO_SITE : y - l;
+              colSeedY[i] = l;
+            }
+          }
+        }
+        last.fill(-1);
+        for (let y = height - 1; y >= 0; y--) {
+          const row = y * width;
+          for (let x = 0; x < width; x++) {
+            const i = row + x;
+            if (!seeds[i]) {
+              last[x] = y;
+              continue;
+            }
+            const above = colDist[i]!;
+            const l = last[x]!;
+            if (l >= 0) {
+              const below = l - y;
+              if (below < above) {
+                colDist[i] = below * below;
+                colSeedY[i] = l;
+                continue;
+              }
+            }
+            if (above !== NO_SITE) colDist[i] = above * above;
+          }
+        }
+      } else {
+        for (let y = 0; y < height; y++) {
+          const row = y * width;
+          for (let x = 0; x < width; x++) {
+            const i = row + x;
+            if (!seeds[i]) {
+              last[x] = y;
+              colDist[i] = 0;
+            } else {
+              const l = last[x]!;
+              colDist[i] = l < 0 ? NO_SITE : y - l;
+            }
+          }
+        }
+        last.fill(-1);
+        for (let y = height - 1; y >= 0; y--) {
+          const row = y * width;
+          for (let x = 0; x < width; x++) {
+            const i = row + x;
+            if (!seeds[i]) {
+              last[x] = y;
+              continue;
+            }
+            const above = colDist[i]!;
+            const l = last[x]!;
+            const nearest = l < 0 ? above : (l - y < above ? l - y : above);
+            if (nearest !== NO_SITE) colDist[i] = nearest * nearest;
+          }
+        }
+      }
+    } else if (needNearest) {
+      for (let y = 0; y < height; y++) {
+        const row = y * width;
+        for (let x = 0; x < width; x++) {
+          const i = row + x;
+          if (seeds[i]) {
+            last[x] = y;
+            colDist[i] = 0;
+            colSeedY[i] = y;
+          } else {
+            const l = last[x]!;
+            colDist[i] = l < 0 ? NO_SITE : y - l;
+            colSeedY[i] = l;
+          }
+        }
+      }
+      last.fill(-1);
+      for (let y = height - 1; y >= 0; y--) {
+        const row = y * width;
+        for (let x = 0; x < width; x++) {
+          const i = row + x;
+          if (seeds[i]) {
+            last[x] = y;
+            continue;
+          }
+          const above = colDist[i]!;
+          const l = last[x]!;
+          if (l >= 0) {
+            const below = l - y;
+            if (below < above) {
+              colDist[i] = below * below;
+              colSeedY[i] = l;
+              continue;
+            }
+          }
+          if (above !== NO_SITE) colDist[i] = above * above;
+        }
+      }
+    } else {
+      for (let y = 0; y < height; y++) {
+        const row = y * width;
+        for (let x = 0; x < width; x++) {
+          const i = row + x;
+          if (seeds[i]) {
+            last[x] = y;
+            colDist[i] = 0;
+          } else {
+            const l = last[x]!;
+            colDist[i] = l < 0 ? NO_SITE : y - l;
+          }
+        }
+      }
+      last.fill(-1);
+      for (let y = height - 1; y >= 0; y--) {
+        const row = y * width;
+        for (let x = 0; x < width; x++) {
+          const i = row + x;
+          if (seeds[i]) {
+            last[x] = y;
+            continue;
+          }
+          const above = colDist[i]!;
+          const l = last[x]!;
+          const nearest = l < 0 ? above : (l - y < above ? l - y : above);
+          if (nearest !== NO_SITE) colDist[i] = nearest * nearest;
+        }
+      }
     }
-    dt1d(f, height, dTmp, idxTmp, v, z);
+
     for (let y = 0; y < height; y++) {
-      const i = y * width + x;
-      colDist[i] = dTmp[y]!;
-      colSeedY[i] = idxTmp[y]!;
+      if (rowMask && !rowMask[y]) continue;
+      const row = y * width;
+      let k = -1;
+      for (let q = 0; q < width; q++) {
+        const c = colDist[row + q]!;
+        if (c === NO_SITE) continue;
+        const hq = c + q * q;
+        if (k < 0) {
+          k = 0;
+          v[0] = q;
+          fv[0] = c;
+          h[0] = hq;
+          z[0] = -Infinity;
+          continue;
+        }
+        let s = (hq - h[k]!) / (2 * (q - v[k]!));
+        while (s <= z[k]!) {
+          k--;
+          s = (hq - h[k]!) / (2 * (q - v[k]!));
+        }
+        k++;
+        v[k] = q;
+        fv[k] = c;
+        h[k] = hq;
+        z[k] = s;
+      }
+      if (k < 0) {
+        if (distOut) distOut.fill(DT_INF, row, row + width);
+        if (nearestOut) nearestOut.fill(-1, row, row + width);
+        continue;
+      }
+      z[k + 1] = Infinity;
+      let q = 0;
+      if (distOut && nearestOut) {
+        for (let j = 0; j <= k && q < width; j++) {
+          const vj = v[j]!;
+          const fj = fv[j]!;
+          const seedIdx = colSeedY[row + vj]! * width + vj;
+          const bound = z[j + 1]!;
+          const end = bound >= width - 1 ? width - 1 : Math.floor(bound);
+          for (; q <= end; q++) {
+            const dq = q - vj;
+            distOut[row + q] = Math.sqrt(dq * dq + fj);
+            nearestOut[row + q] = seedIdx;
+          }
+        }
+      } else if (nearestOut) {
+        for (let j = 0; j <= k && q < width; j++) {
+          const vj = v[j]!;
+          const seedIdx = colSeedY[row + vj]! * width + vj;
+          const bound = z[j + 1]!;
+          const end = bound >= width - 1 ? width - 1 : Math.floor(bound);
+          for (; q <= end; q++) {
+            nearestOut[row + q] = seedIdx;
+          }
+        }
+      } else if (distOut) {
+        for (let j = 0; j <= k && q < width; j++) {
+          const vj = v[j]!;
+          const fj = fv[j]!;
+          const bound = z[j + 1]!;
+          const end = bound >= width - 1 ? width - 1 : Math.floor(bound);
+          for (; q <= end; q++) {
+            const dq = q - vj;
+            distOut[row + q] = Math.sqrt(dq * dq + fj);
+          }
+        }
+      }
     }
+    return;
   }
 
-  const dist = new Float32Array(count);
-  const nearest = new Int32Array(count);
+  // Float64 fallback when (width - 1)^2 + (height - 1)^2 exceeds Int32 range.
+  const colDist = scratch.colDistF64!;
+  const fv = scratch.fvF64!;
+  const h = scratch.hF64!;
+  last.fill(-1);
   for (let y = 0; y < height; y++) {
     const row = y * width;
-    for (let x = 0; x < width; x++) f[x] = colDist[row + x]!;
-    dt1d(f, width, dTmp, idxTmp, v, z);
     for (let x = 0; x < width; x++) {
       const i = row + x;
-      const sx = idxTmp[x]!;
-      const sy = sx >= 0 ? colSeedY[row + sx]! : -1;
-      dist[i] = sx >= 0 && sy >= 0 ? Math.sqrt(dTmp[x]!) : DT_INF;
-      nearest[i] = sx >= 0 && sy >= 0 ? sy * width + sx : -1;
+      const isSeed = invertSeeds ? !seeds[i] : Boolean(seeds[i]);
+      if (isSeed) {
+        last[x] = y;
+        colDist[i] = 0;
+        if (needNearest) colSeedY[i] = y;
+      } else {
+        const l = last[x]!;
+        colDist[i] = l < 0 ? DT_INF : y - l;
+        if (needNearest) colSeedY[i] = l;
+      }
     }
   }
-  return { dist, nearest };
+  last.fill(-1);
+  for (let y = height - 1; y >= 0; y--) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const i = row + x;
+      const isSeed = invertSeeds ? !seeds[i] : Boolean(seeds[i]);
+      if (isSeed) {
+        last[x] = y;
+        continue;
+      }
+      const above = colDist[i]!;
+      const l = last[x]!;
+      if (l >= 0) {
+        const below = l - y;
+        if (below < above) {
+          colDist[i] = below * below;
+          if (needNearest) colSeedY[i] = l;
+          continue;
+        }
+      }
+      if (above < DT_INF * 0.5) colDist[i] = above * above;
+    }
+  }
+
+  for (let y = 0; y < height; y++) {
+    if (rowMask && !rowMask[y]) continue;
+    const row = y * width;
+    let k = -1;
+    for (let q = 0; q < width; q++) {
+      const c = colDist[row + q]!;
+      if (c >= DT_INF * 0.5) continue;
+      const hq = c + q * q;
+      if (k < 0) {
+        k = 0;
+        v[0] = q;
+        fv[0] = c;
+        h[0] = hq;
+        z[0] = -Infinity;
+        continue;
+      }
+      let s = (hq - h[k]!) / (2 * (q - v[k]!));
+      while (s <= z[k]!) {
+        k--;
+        s = (hq - h[k]!) / (2 * (q - v[k]!));
+      }
+      k++;
+      v[k] = q;
+      fv[k] = c;
+      h[k] = hq;
+      z[k] = s;
+    }
+    if (k < 0) {
+      if (distOut) distOut.fill(DT_INF, row, row + width);
+      if (nearestOut) nearestOut.fill(-1, row, row + width);
+      continue;
+    }
+    z[k + 1] = Infinity;
+    let q = 0;
+    for (let j = 0; j <= k && q < width; j++) {
+      const vj = v[j]!;
+      const fj = fv[j]!;
+      const seedIdx = needNearest ? colSeedY[row + vj]! * width + vj : -1;
+      const bound = z[j + 1]!;
+      const end = bound >= width - 1 ? width - 1 : Math.floor(bound);
+      for (; q <= end; q++) {
+        if (distOut) {
+          const dq = q - vj;
+          distOut[row + q] = Math.sqrt(dq * dq + fj);
+        }
+        if (nearestOut) nearestOut[row + q] = seedIdx;
+      }
+    }
+  }
+}
+
+/** Exact radius-2 Euclidean disk check (`dx^2 + dy^2 <= 4`, i.e. `dOut <= 2.0`) for frame-border pixels. */
+function hasInsideWithin2Border(
+  inside: Uint8Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  i: number,
+): boolean {
+  if (x >= 1 && inside[i - 1]) return true;
+  if (x + 1 < width && inside[i + 1]) return true;
+  if (y >= 1) {
+    const up = i - width;
+    if (inside[up]) return true;
+    if (x >= 1 && inside[up - 1]) return true;
+    if (x + 1 < width && inside[up + 1]) return true;
+    if (y >= 2 && inside[up - width]) return true;
+  }
+  if (y + 1 < height) {
+    const down = i + width;
+    if (inside[down]) return true;
+    if (x >= 1 && inside[down - 1]) return true;
+    if (x + 1 < width && inside[down + 1]) return true;
+    if (y + 2 < height && inside[down + width]) return true;
+  }
+  if (x >= 2 && inside[i - 2]) return true;
+  if (x + 2 < width && inside[i + 2]) return true;
+  return false;
 }
 
 /** Local 3x3 average of linear RGB restricted to known clean samples so sensor noise does not bias endpoints. */
 function sampleCleanLinear(
-  lin: Float32Array,
+  data: Uint8Array,
+  srgbF32: Float32Array,
+  modifiedLin: Map<number, [number, number, number]> | null,
   known: Uint8Array,
   width: number,
   height: number,
   index: number,
   out: Float64Array,
 ): void {
-  const x = index % width;
-  const y = Math.floor(index / width);
+  const y = (index / width) | 0;
+  const x = index - y * width;
+  const hasMod = modifiedLin !== null && modifiedLin.size > 0;
   let sr = 0, sg = 0, sb = 0, count = 0;
-  for (let dy = -1; dy <= 1; dy++) {
-    const yy = y + dy;
-    if (yy < 0 || yy >= height) continue;
+  const y0 = y > 0 ? y - 1 : 0;
+  const y1 = y + 1 < height ? y + 1 : height - 1;
+  const x0 = x > 0 ? x - 1 : 0;
+  const x1 = x + 1 < width ? x + 1 : width - 1;
+  for (let yy = y0; yy <= y1; yy++) {
     const row = yy * width;
-    for (let dx = -1; dx <= 1; dx++) {
-      const xx = x + dx;
-      if (xx < 0 || xx >= width) continue;
+    for (let xx = x0; xx <= x1; xx++) {
       const j = row + xx;
       if (!known[j]) continue;
-      const p = j * 3;
-      sr += lin[p]!;
-      sg += lin[p + 1]!;
-      sb += lin[p + 2]!;
+      if (hasMod) {
+        const mod = modifiedLin.get(j);
+        if (mod !== undefined) {
+          sr += mod[0];
+          sg += mod[1];
+          sb += mod[2];
+          count++;
+          continue;
+        }
+      }
+      const p4 = j * 4;
+      sr += srgbF32[data[p4]!]!;
+      sg += srgbF32[data[p4 + 1]!]!;
+      sb += srgbF32[data[p4 + 2]!]!;
       count++;
     }
   }
@@ -758,10 +1118,19 @@ function sampleCleanLinear(
     out[1] = sg / count;
     out[2] = sb / count;
   } else {
-    const p = index * 3;
-    out[0] = lin[p]!;
-    out[1] = lin[p + 1]!;
-    out[2] = lin[p + 2]!;
+    if (hasMod) {
+      const mod = modifiedLin.get(index);
+      if (mod !== undefined) {
+        out[0] = mod[0];
+        out[1] = mod[1];
+        out[2] = mod[2];
+        return;
+      }
+    }
+    const p4 = index * 4;
+    out[0] = srgbF32[data[p4]!]!;
+    out[1] = srgbF32[data[p4 + 1]!]!;
+    out[2] = srgbF32[data[p4 + 2]!]!;
   }
 }
 
@@ -790,16 +1159,22 @@ export function decontaminateMatteRim(
   const alphaHat = subjectAlpha.slice();
   let reached = 0, triggered = 0, colorLineUnmixed = 0, chromaPulledBack = 0, adversarialRejected = 0;
 
+  if (!runChroma && !runColorLine) {
+    return {
+      raster: { width, height, data: outData },
+      alpha: alphaHat,
+      foreground: { ...crop, data: fgData },
+      counters: { reached, triggered, colorLineUnmixed, chromaPulledBack, adversarialRejected },
+    };
+  }
+
   const inside = new Uint8Array(count);
-  const outside = new Uint8Array(count);
   let insideCount = 0, softCount = 0;
   for (let i = 0; i < count; i++) {
     const a = subjectAlpha[i]!;
     if (a >= 128) {
       inside[i] = 1;
       insideCount++;
-    } else {
-      outside[i] = 1;
     }
     if (a > 5 && a < 250) softCount++;
   }
@@ -813,45 +1188,77 @@ export function decontaminateMatteRim(
     };
   }
 
+  const edtScratch = createEdtScratch(width, height);
   // dIn is distance from outside (0 outside, >=1 inside); nearOutside maps each rim pixel to its contour cell.
-  const { dist: dIn, nearest: nearOutside } = euclideanDistanceAndNearest(outside, width, height);
-  const { dist: dOut } = euclideanDistanceAndNearest(inside, width, height);
+  const dIn = new Float32Array(count);
+  const nearOutside = runColorLine ? new Int32Array(count) : null;
+  euclideanDistanceAndNearestInto(inside, width, height, edtScratch, true, dIn, nearOutside);
 
-  const lin = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    const p4 = i * 4, p3 = i * 3;
-    lin[p3] = SRGB8_TO_LINEAR[data[p4]!]!;
-    lin[p3 + 1] = SRGB8_TO_LINEAR[data[p4 + 1]!]!;
-    lin[p3 + 2] = SRGB8_TO_LINEAR[data[p4 + 2]!]!;
-  }
-
+  const maxProbe = rimRadius + 4;
   const coarseFg = new Uint8Array(count);
   const knownBg = new Uint8Array(count);
+  const rimInside: number[] = [];
+  const rimBoundaryOut: number[] = [];
+  const rimRows = new Uint8Array(height);
   let coarseFgCount = 0, knownBgCount = 0;
-  for (let i = 0; i < count; i++) {
-    if (data[i * 4 + 3] !== 255) continue;
-    if (inside[i] && dIn[i]! > rimRadius + 0.5) {
-      coarseFg[i] = 1;
-      coarseFgCount++;
-    } else if (!inside[i] && dOut[i]! > 2.0) {
-      knownBg[i] = 1;
-      knownBgCount++;
+
+  // Build coarseFg, knownBg (using exact radius-2 disk check equivalent to dOut > 2.0),
+  // and collect sorted rimInside / rimBoundaryOut lists in a single pass.
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    const innerY = y >= 2 && y + 2 < height;
+    for (let x = 0; x < width; x++) {
+      const i = row + x;
+      if (data[i * 4 + 3] !== 255) continue;
+      if (inside[i]) {
+        const di = dIn[i]!;
+        if (di > rimRadius + 0.5) {
+          coarseFg[i] = 1;
+          coarseFgCount++;
+        }
+        if (di <= maxProbe + 0.5) {
+          rimInside.push(i);
+          rimRows[y] = 1;
+        }
+      } else {
+        let within2: boolean;
+        if (innerY && x >= 2 && x + 2 < width) {
+          const up = i - width;
+          const down = i + width;
+          within2 = (
+            inside[i - 1]! | inside[i + 1]! | inside[up]! | inside[down]!
+            | inside[up - 1]! | inside[up + 1]! | inside[down - 1]! | inside[down + 1]!
+            | inside[i - 2]! | inside[i + 2]! | inside[up - width]! | inside[down + width]!
+          ) !== 0;
+        } else {
+          within2 = hasInsideWithin2Border(inside, width, height, x, y, i);
+        }
+        if (within2) {
+          rimBoundaryOut.push(i);
+          rimRows[y] = 1;
+        } else {
+          knownBg[i] = 1;
+          knownBgCount++;
+        }
+      }
     }
   }
-  if (coarseFgCount < 16) {
-    for (let i = 0; i < count; i++) {
-      if (inside[i] && dIn[i]! > 2.5 && data[i * 4 + 3] === 255) {
+
+  const initialCoarseFgFull = coarseFgCount >= 16;
+  if (!initialCoarseFgFull) {
+    for (let r = 0; r < rimInside.length; r++) {
+      const i = rimInside[r]!;
+      if (dIn[i]! > 2.5 && !coarseFg[i]) {
         coarseFg[i] = 1;
         coarseFgCount++;
       }
     }
   }
   if (knownBgCount < 16) {
-    for (let i = 0; i < count; i++) {
-      if (!inside[i] && data[i * 4 + 3] === 255) {
-        knownBg[i] = 1;
-        knownBgCount++;
-      }
+    for (let r = 0; r < rimBoundaryOut.length; r++) {
+      const i = rimBoundaryOut[r]!;
+      knownBg[i] = 1;
+      knownBgCount++;
     }
   }
   if (coarseFgCount === 0 || knownBgCount === 0) {
@@ -863,28 +1270,33 @@ export function decontaminateMatteRim(
     };
   }
 
-  const { nearest: nearCoarseFg } = euclideanDistanceAndNearest(coarseFg, width, height);
-  const { nearest: nearBg } = euclideanDistanceAndNearest(knownBg, width, height);
+  const nearCoarseFg = new Int32Array(count);
+  const nearBg = new Int32Array(count);
+  euclideanDistanceAndNearestInto(coarseFg, width, height, edtScratch, false, null, nearCoarseFg, rimRows);
+  euclideanDistanceAndNearestInto(knownBg, width, height, edtScratch, false, null, nearBg, rimRows);
+
+  const srgbF32 = getSrgb8ToLinearF32();
   const fBuf = new Float64Array(3);
   const bBuf = new Float64Array(3);
-  const modified = new Uint8Array(count);
+  const modifiedLin = new Map<number, [number, number, number]>();
 
   // Pass 1: 2..4 px baked 4:2:0 JPEG chroma-bleed inward pullback (strictly gated on chroma > luma spill).
+  // Reads unmodified sRGB->linear values and commits updates into modifiedLin so Pass 1 never reads its own writes.
   if (runChroma) {
-    const linNext = lin.slice();
-    for (let i = 0; i < count; i++) {
-      if (!inside[i] || dIn[i]! > chromaRadius + 0.25) continue;
+    const chromaLimit = chromaRadius + 0.25;
+    for (let r = 0; r < rimInside.length; r++) {
+      const i = rimInside[r]!;
+      if (dIn[i]! > chromaLimit) continue;
       if (permission && !permission[i]) continue;
-      if (data[i * 4 + 3] !== 255) continue;
       const nf = nearCoarseFg[i]!, nb = nearBg[i]!;
       if (nf < 0 || nb < 0) continue;
       reached++;
-      sampleCleanLinear(lin, coarseFg, width, height, nf, fBuf);
-      sampleCleanLinear(lin, knownBg, width, height, nb, bBuf);
+      sampleCleanLinear(data, srgbF32, null, coarseFg, width, height, nf, fBuf);
+      sampleCleanLinear(data, srgbF32, null, knownBg, width, height, nb, bBuf);
       const fr = fBuf[0]!, fg = fBuf[1]!, fb = fBuf[2]!;
       const br = bBuf[0]!, bg = bBuf[1]!, bb = bBuf[2]!;
-      const p3 = i * 3;
-      const ir = lin[p3]!, ig = lin[p3 + 1]!, ib = lin[p3 + 2]!;
+      const p4 = i * 4;
+      const ir = srgbF32[data[p4]!]!, ig = srgbF32[data[p4 + 1]!]!, ib = srgbF32[data[p4 + 2]!]!;
 
       const yF = 0.2126 * fr + 0.7152 * fg + 0.0722 * fb;
       const yB = 0.2126 * br + 0.7152 * bg + 0.0722 * bb;
@@ -910,14 +1322,14 @@ export function decontaminateMatteRim(
       if (betaExcess < 0.08 || beta > 0.90) continue;
 
       const pull = Math.min(0.85, betaExcess);
-      linNext[p3] = Math.max(0, Math.min(1, ir + pull * dcr));
-      linNext[p3 + 1] = Math.max(0, Math.min(1, ig + pull * dcg));
-      linNext[p3 + 2] = Math.max(0, Math.min(1, ib + pull * dcb));
-      modified[i] = 1;
+      modifiedLin.set(i, [
+        Math.fround(Math.max(0, Math.min(1, ir + pull * dcr))),
+        Math.fround(Math.max(0, Math.min(1, ig + pull * dcg))),
+        Math.fround(Math.max(0, Math.min(1, ib + pull * dcb))),
+      ]);
       chromaPulledBack++;
       triggered++;
     }
-    if (chromaPulledBack > 0) lin.set(linNext);
   }
 
   // Pass 2: 2..5 px joint linear 2-side colour-line unmixing (alpha_hat, F_hat).
@@ -925,46 +1337,55 @@ export function decontaminateMatteRim(
     const segCols = Math.ceil(width / RIM_SEG_CELL);
     const segRows = Math.ceil(height / RIM_SEG_CELL);
     const nSeg = segCols * segRows;
-    const maxProbe = rimRadius + 4;
     const stride = maxProbe + 1;
     const tSum = new Float64Array(nSeg * stride);
     const tCnt = new Int32Array(nSeg * stride);
+    const nearOut = nearOutside!;
 
     const segOf = (i: number): number => {
-      const nb = nearOutside[i]!;
+      const nb = nearOut[i]!;
       const idx = nb >= 0 ? nb : i;
-      const sx = Math.floor((idx % width) / RIM_SEG_CELL);
-      const sy = Math.floor(Math.floor(idx / width) / RIM_SEG_CELL);
-      return sy * segCols + sx;
+      const sy = (idx / width) | 0;
+      const sx = idx - sy * width;
+      return ((sy / RIM_SEG_CELL) | 0) * segCols + ((sx / RIM_SEG_CELL) | 0);
     };
 
-    for (let y = 0; y < height; y++) {
-      const row = y * width;
-      for (let x = 0; x < width; x++) {
-        const i = row + x;
-        const di = dIn[i]!;
-        if (!inside[i] || di > maxProbe + 0.5 || data[i * 4 + 3] !== 255) continue;
-        const nf = nearCoarseFg[i]!, nb = nearBg[i]!;
-        if (nf < 0 || nb < 0) continue;
-        sampleCleanLinear(lin, coarseFg, width, height, nf, fBuf);
-        sampleCleanLinear(lin, knownBg, width, height, nb, bBuf);
-        const dr = fBuf[0]! - bBuf[0]!, dg = fBuf[1]! - bBuf[1]!, db = fBuf[2]! - bBuf[2]!;
-        const sep = dr * dr + dg * dg + db * db;
-        if (sep < MIN_SEPARATION_SQUARED) continue;
-        const p3 = i * 3;
-        const cr = lin[p3]! - bBuf[0]!, cg = lin[p3 + 1]! - bBuf[1]!, cb = lin[p3 + 2]! - bBuf[2]!;
-        const aRaw = (cr * dr + cg * dg + cb * db) / sep;
-        const aObs = Math.max(0, Math.min(1, aRaw));
-        const perpSq = (cr - aObs * dr) ** 2 + (cg - aObs * dg) ** 2 + (cb - aObs * db) ** 2;
-        if (aRaw < -0.08 || aRaw > 1.08 || perpSq > Math.min(0.005, sep * 0.08)) continue;
-        const aTarget = hasSoft ? subjectAlpha[i]! / 255 : 1;
-        if (aTarget < 0.08) continue;
-        const spill = Math.max(0.12, Math.min(1, aObs / aTarget));
-        const dBin = Math.max(1, Math.min(maxProbe, Math.ceil(di - 1e-6)));
-        const key = segOf(i) * stride + dBin;
-        tSum[key]! += spill;
-        tCnt[key]! += 1;
+    const hasPass1Mod = modifiedLin.size > 0;
+    const probeMod = hasPass1Mod ? modifiedLin : null;
+    for (let r = 0; r < rimInside.length; r++) {
+      const i = rimInside[r]!;
+      const di = dIn[i]!;
+      const nf = nearCoarseFg[i]!, nb = nearBg[i]!;
+      if (nf < 0 || nb < 0) continue;
+      sampleCleanLinear(data, srgbF32, probeMod, coarseFg, width, height, nf, fBuf);
+      sampleCleanLinear(data, srgbF32, probeMod, knownBg, width, height, nb, bBuf);
+      const dr = fBuf[0]! - bBuf[0]!, dg = fBuf[1]! - bBuf[1]!, db = fBuf[2]! - bBuf[2]!;
+      const sep = dr * dr + dg * dg + db * db;
+      if (sep < MIN_SEPARATION_SQUARED) continue;
+      const mod = hasPass1Mod ? modifiedLin.get(i) : undefined;
+      let ir: number, ig: number, ib: number;
+      if (mod !== undefined) {
+        ir = mod[0];
+        ig = mod[1];
+        ib = mod[2];
+      } else {
+        const p4 = i * 4;
+        ir = srgbF32[data[p4]!]!;
+        ig = srgbF32[data[p4 + 1]!]!;
+        ib = srgbF32[data[p4 + 2]!]!;
       }
+      const cr = ir - bBuf[0]!, cg = ig - bBuf[1]!, cb = ib - bBuf[2]!;
+      const aRaw = (cr * dr + cg * dg + cb * db) / sep;
+      const aObs = Math.max(0, Math.min(1, aRaw));
+      const perpSq = (cr - aObs * dr) ** 2 + (cg - aObs * dg) ** 2 + (cb - aObs * db) ** 2;
+      if (aRaw < -0.08 || aRaw > 1.08 || perpSq > Math.min(0.005, sep * 0.08)) continue;
+      const aTarget = hasSoft ? subjectAlpha[i]! / 255 : 1;
+      if (aTarget < 0.08) continue;
+      const spill = Math.max(0.12, Math.min(1, aObs / aTarget));
+      const dBin = Math.max(1, Math.min(maxProbe, Math.ceil(di - 1e-6)));
+      const key = segOf(i) * stride + dBin;
+      tSum[key]! += spill;
+      tCnt[key]! += 1;
     }
 
     const activeDepth = new Uint8Array(nSeg);
@@ -1031,115 +1452,159 @@ export function decontaminateMatteRim(
       }
     }
 
-    const tightFg = new Uint8Array(count);
-    let tightFgCount = 0;
-    for (let i = 0; i < count; i++) {
-      if (!inside[i] || data[i * 4 + 3] !== 255) continue;
-      const guard = Math.max(1, guardDepth[segOf(i)]!);
-      if (dIn[i]! > guard + 1e-6) {
-        tightFg[i] = 1;
-        tightFgCount++;
+    let fgSeeds: Uint8Array;
+    if (initialCoarseFgFull) {
+      // Every coarseFg pixel has dIn > rimRadius + 0.5 > guard + 1e-6, so coarseFg is a strict
+      // subset of tightFg and tightFgCount >= 16; upgrade coarseFg in place over rimInside only.
+      let added = 0;
+      for (let r = 0; r < rimInside.length; r++) {
+        const i = rimInside[r]!;
+        const di = dIn[i]!;
+        if (di > rimRadius + 0.5 || di <= 1 + 1e-6) continue;
+        const guard = Math.max(1, guardDepth[segOf(i)]!);
+        if (di > guard + 1e-6) {
+          coarseFg[i] = 1;
+          added++;
+        }
+      }
+      fgSeeds = coarseFg;
+      if (added > 0) {
+        euclideanDistanceAndNearestInto(coarseFg, width, height, edtScratch, false, null, nearCoarseFg, rimRows);
+      }
+    } else {
+      const tightFg = new Uint8Array(count);
+      let tightFgCount = 0;
+      for (let i = 0; i < count; i++) {
+        if (!inside[i] || data[i * 4 + 3] !== 255) continue;
+        const guard = Math.max(1, guardDepth[segOf(i)]!);
+        if (dIn[i]! > guard + 1e-6) {
+          tightFg[i] = 1;
+          tightFgCount++;
+        }
+      }
+      const useTight = tightFgCount >= 16;
+      fgSeeds = useTight ? tightFg : coarseFg;
+      if (useTight) {
+        euclideanDistanceAndNearestInto(tightFg, width, height, edtScratch, false, null, nearCoarseFg, rimRows);
       }
     }
-    const useTight = tightFgCount >= 16;
-    const fgSeeds = useTight ? tightFg : coarseFg;
-    const nearTightFg = useTight ? euclideanDistanceAndNearest(tightFg, width, height).nearest : nearCoarseFg;
+    const nearTightFg = nearCoarseFg;
 
-    for (let y = 0; y < height; y++) {
-      const row = y * width;
-      for (let x = 0; x < width; x++) {
-        const i = row + x;
-        if (data[i * 4 + 3] !== 255) continue;
-        const isIn = inside[i] === 1;
-        const segDepth = activeDepth[segOf(i)]!;
-        const inSpillRim = isIn && segDepth > 0 && dIn[i]! <= segDepth + 1e-6;
-        const inBoundary = (isIn && dIn[i]! <= 2.0) || (!isIn && dOut[i]! <= 2.0);
-        if (!inSpillRim && !inBoundary) continue;
-        const nf = nearTightFg[i]!, nb = nearBg[i]!;
-        if (nf < 0 || nb < 0) continue;
-        reached++;
-        sampleCleanLinear(lin, fgSeeds, width, height, nf, fBuf);
-        sampleCleanLinear(lin, knownBg, width, height, nb, bBuf);
-        const fr = fBuf[0]!, fg = fBuf[1]!, fb = fBuf[2]!;
-        const br = bBuf[0]!, bg = bBuf[1]!, bb = bBuf[2]!;
-        const dr = fr - br, dg = fg - bg, db = fb - bb;
-        const sep = dr * dr + dg * dg + db * db;
-        if (sep < MIN_SEPARATION_SQUARED) continue;
-
-        const p3 = i * 3;
-        const ir = lin[p3]!, ig = lin[p3 + 1]!, ib = lin[p3 + 2]!;
-        const cr = ir - br, cg = ig - bg, cb = ib - bb;
-        const aRaw = (cr * dr + cg * dg + cb * db) / sep;
-        const aObs = Math.max(0, Math.min(1, aRaw));
-        const er = cr - aObs * dr, eg = cg - aObs * dg, eb = cb - aObs * db;
-        const perpSq = er * er + eg * eg + eb * eb;
-        if (aRaw < -0.08 || aRaw > 1.08 || perpSq > Math.min(0.005, sep * 0.08)) {
-          adversarialRejected++;
-          continue;
-        }
-        if (permission && !permission[i]) {
-          adversarialRejected++;
-          continue;
-        }
-        if (!hasSoft && !isIn && inBoundary) {
-          // A cast shadow attenuates the backdrop along its own RGB direction.
-          // When that explains the sample as well as foreground mixing, keep the supplied coverage.
-          const bgEnergy = br * br + bg * bg + bb * bb;
-          const transmission = (ir * br + ig * bg + ib * bb) / bgEnergy;
-          const shadowResidual = (ir - transmission * br) ** 2 + (ig - transmission * bg) ** 2 + (ib - transmission * bb) ** 2;
-          if (transmission < 0.99 && shadowResidual <= Math.min(0.0001, perpSq + 0.00002)) {
-            adversarialRejected++;
-            continue;
-          }
-        }
-        // With authored fractional coverage, a drop along the colour line
-        // can be foreground spill at the same alpha. Only infer alpha for a coarse matte.
-        if (inBoundary && !hasSoft) {
-          const snapped = aObs < 0.015 ? 0 : aObs > 0.985 ? 1 : aObs;
-          alphaHat[i] = Math.round(snapped * 255);
-        }
-        const aTarget = hasSoft ? subjectAlpha[i]! / 255 : (isIn ? 1 : 0);
-        if (aTarget < 0.08) continue;
-        if (!inSpillRim && !(hasSoft && subjectAlpha[i]! > 5 && subjectAlpha[i]! < 250)) continue;
-        const spill = Math.max(0.12, Math.min(1, aObs / aTarget));
-        if (spill >= 0.95) continue;
-
-        triggered++;
-        const aEff = Math.max(0.08, Math.min(1, aObs));
-        const gain = (aEff * aEff) / (aEff * aEff + 1.5 * (1 - aEff) ** 2);
-        const fhr = Math.max(0, Math.min(1, fr + gain * er));
-        const fhg = Math.max(0, Math.min(1, fg + gain * eg));
-        const fhb = Math.max(0, Math.min(1, fb + gain * eb));
-        const rr = Math.max(0, Math.min(1, aTarget * fhr + (1 - aTarget) * br));
-        const rg = Math.max(0, Math.min(1, aTarget * fhg + (1 - aTarget) * bg));
-        const rb = Math.max(0, Math.min(1, aTarget * fhb + (1 - aTarget) * bb));
-
-        const idealR = aTarget * fr + (1 - aTarget) * br;
-        const idealG = aTarget * fg + (1 - aTarget) * bg;
-        const idealB = aTarget * fb + (1 - aTarget) * bb;
-        const dBefore = (ir - idealR) ** 2 + (ig - idealG) ** 2 + (ib - idealB) ** 2;
-        const dAfter = (rr - idealR) ** 2 + (rg - idealG) ** 2 + (rb - idealB) ** 2;
-        if (dAfter >= dBefore) continue;
-
-        lin[p3] = rr;
-        lin[p3 + 1] = rg;
-        lin[p3 + 2] = rb;
-        const p4 = i * 4;
-        fgData[p4] = encodeLinear(fhr);
-        fgData[p4 + 1] = encodeLinear(fhg);
-        fgData[p4 + 2] = encodeLinear(fhb);
-        modified[i] = 1;
-        colorLineUnmixed++;
+    // Two-pointer merge of rimInside and rimBoundaryOut preserves exact row-major scan order.
+    let ri = 0, ro = 0;
+    const riLen = rimInside.length, roLen = rimBoundaryOut.length;
+    while (ri < riLen || ro < roLen) {
+      let i: number;
+      let isIn: boolean;
+      if (ro >= roLen || (ri < riLen && rimInside[ri]! < rimBoundaryOut[ro]!)) {
+        i = rimInside[ri++]!;
+        isIn = true;
+      } else {
+        i = rimBoundaryOut[ro++]!;
+        isIn = false;
       }
+      let inSpillRim = false;
+      let inBoundary: boolean;
+      if (isIn) {
+        const di = dIn[i]!;
+        if (di > rimRadius + 1e-6) continue;
+        const segDepth = activeDepth[segOf(i)]!;
+        inSpillRim = segDepth > 0 && di <= segDepth + 1e-6;
+        inBoundary = di <= 2.0;
+        if (!inSpillRim && !inBoundary) continue;
+      } else {
+        inBoundary = true;
+      }
+      const nf = nearTightFg[i]!, nb = nearBg[i]!;
+      if (nf < 0 || nb < 0) continue;
+      reached++;
+      sampleCleanLinear(data, srgbF32, modifiedLin, fgSeeds, width, height, nf, fBuf);
+      sampleCleanLinear(data, srgbF32, modifiedLin, knownBg, width, height, nb, bBuf);
+      const fr = fBuf[0]!, fg = fBuf[1]!, fb = fBuf[2]!;
+      const br = bBuf[0]!, bg = bBuf[1]!, bb = bBuf[2]!;
+      const dr = fr - br, dg = fg - bg, db = fb - bb;
+      const sep = dr * dr + dg * dg + db * db;
+      if (sep < MIN_SEPARATION_SQUARED) continue;
+
+      const mod = modifiedLin.size > 0 ? modifiedLin.get(i) : undefined;
+      let ir: number, ig: number, ib: number;
+      if (mod !== undefined) {
+        ir = mod[0];
+        ig = mod[1];
+        ib = mod[2];
+      } else {
+        const p4 = i * 4;
+        ir = srgbF32[data[p4]!]!;
+        ig = srgbF32[data[p4 + 1]!]!;
+        ib = srgbF32[data[p4 + 2]!]!;
+      }
+      const cr = ir - br, cg = ig - bg, cb = ib - bb;
+      const aRaw = (cr * dr + cg * dg + cb * db) / sep;
+      const aObs = Math.max(0, Math.min(1, aRaw));
+      const er = cr - aObs * dr, eg = cg - aObs * dg, eb = cb - aObs * db;
+      const perpSq = er * er + eg * eg + eb * eb;
+      if (aRaw < -0.08 || aRaw > 1.08 || perpSq > Math.min(0.005, sep * 0.08)) {
+        adversarialRejected++;
+        continue;
+      }
+      if (permission && !permission[i]) {
+        adversarialRejected++;
+        continue;
+      }
+      if (!hasSoft && !isIn && inBoundary) {
+        // A cast shadow attenuates the backdrop along its own RGB direction.
+        // When that explains the sample as well as foreground mixing, keep the supplied coverage.
+        const bgEnergy = br * br + bg * bg + bb * bb;
+        const transmission = (ir * br + ig * bg + ib * bb) / bgEnergy;
+        const shadowResidual = (ir - transmission * br) ** 2 + (ig - transmission * bg) ** 2 + (ib - transmission * bb) ** 2;
+        if (transmission < 0.99 && shadowResidual <= Math.min(0.0001, perpSq + 0.00002)) {
+          adversarialRejected++;
+          continue;
+        }
+      }
+      // With authored fractional coverage, a drop along the colour line
+      // can be foreground spill at the same alpha. Only infer alpha for a coarse matte.
+      if (inBoundary && !hasSoft) {
+        const snapped = aObs < 0.015 ? 0 : aObs > 0.985 ? 1 : aObs;
+        alphaHat[i] = Math.round(snapped * 255);
+      }
+      const aTarget = hasSoft ? subjectAlpha[i]! / 255 : (isIn ? 1 : 0);
+      if (aTarget < 0.08) continue;
+      if (!inSpillRim && !(hasSoft && subjectAlpha[i]! > 5 && subjectAlpha[i]! < 250)) continue;
+      const spill = Math.max(0.12, Math.min(1, aObs / aTarget));
+      if (spill >= 0.95) continue;
+
+      triggered++;
+      const aEff = Math.max(0.08, Math.min(1, aObs));
+      const gain = (aEff * aEff) / (aEff * aEff + 1.5 * (1 - aEff) ** 2);
+      const fhr = Math.max(0, Math.min(1, fr + gain * er));
+      const fhg = Math.max(0, Math.min(1, fg + gain * eg));
+      const fhb = Math.max(0, Math.min(1, fb + gain * eb));
+      const rr = Math.max(0, Math.min(1, aTarget * fhr + (1 - aTarget) * br));
+      const rg = Math.max(0, Math.min(1, aTarget * fhg + (1 - aTarget) * bg));
+      const rb = Math.max(0, Math.min(1, aTarget * fhb + (1 - aTarget) * bb));
+
+      const idealR = aTarget * fr + (1 - aTarget) * br;
+      const idealG = aTarget * fg + (1 - aTarget) * bg;
+      const idealB = aTarget * fb + (1 - aTarget) * bb;
+      const dBefore = (ir - idealR) ** 2 + (ig - idealG) ** 2 + (ib - idealB) ** 2;
+      const dAfter = (rr - idealR) ** 2 + (rg - idealG) ** 2 + (rb - idealB) ** 2;
+      if (dAfter >= dBefore) continue;
+
+      modifiedLin.set(i, [Math.fround(rr), Math.fround(rg), Math.fround(rb)]);
+      const p4 = i * 4;
+      fgData[p4] = encodeLinearFast(fhr);
+      fgData[p4 + 1] = encodeLinearFast(fhg);
+      fgData[p4 + 2] = encodeLinearFast(fhb);
+      colorLineUnmixed++;
     }
   }
 
-  for (let i = 0; i < count; i++) {
-    if (!modified[i]) continue;
-    const p4 = i * 4, p3 = i * 3;
-    outData[p4] = encodeLinear(lin[p3]!);
-    outData[p4 + 1] = encodeLinear(lin[p3 + 1]!);
-    outData[p4 + 2] = encodeLinear(lin[p3 + 2]!);
+  for (const [i, rgb] of modifiedLin) {
+    const p4 = i * 4;
+    outData[p4] = encodeLinearFast(rgb[0]);
+    outData[p4 + 1] = encodeLinearFast(rgb[1]);
+    outData[p4 + 2] = encodeLinearFast(rgb[2]);
   }
 
   return {

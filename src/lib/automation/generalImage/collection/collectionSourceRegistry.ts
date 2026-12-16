@@ -29,6 +29,8 @@ export class CollectionSourceRequiredError extends Error {
 class CollectionInspectionError extends Error {
   constructor(readonly originalSha256: string, readonly reason: CollectionSourceFailure) { super(reason); }
 }
+/** Photos inspected at once during a census; each holds one decoded raster until its digest is taken. */
+const CENSUS_CONCURRENCY = 4;
 function sameIdentity(left: CollectionSourceIdentity, right: CollectionSourceIdentity): boolean {
   return left.originalSha256 === right.originalSha256 && left.encodedBytes === right.encodedBytes && left.sourcePixelDigest === right.sourcePixelDigest && left.width === right.width && left.height === right.height && left.decodeRevision === right.decodeRevision;
 }
@@ -93,29 +95,61 @@ export class CollectionSourceRegistry {
       const seen = new Map<string, string>();
       const attached = new Map<string, CollectionSelectedSource>();
       let metadataBytes = 2;
-      for (const source of selected) {
-        assertCollectionSourceCurrent(current);
-        const base = { memberId: source.memberId, ordinal: source.ordinal, name: source.file.name.slice(0, 240) };
-        let entry: CollectionCensusEntry;
-        try {
-          const { identity } = await this.#inspect(source, current);
-          assertCollectionSourceCurrent(current);
-          const descriptor = Object.freeze({ memberId: source.memberId, ordinal: source.ordinal, sourceIdentity: identity });
-          const key = JSON.stringify([identity.width, identity.height, identity.decodeRevision, identity.sourcePixelDigest]);
-          const duplicateOf = seen.get(key);
-          entry = Object.freeze(duplicateOf === undefined ? { ...base, status: 'ready', descriptor } : { ...base, status: 'duplicate', descriptor, duplicateOf });
-          if (duplicateOf === undefined) seen.set(key, source.memberId);
-          attached.set(source.memberId, source);
-        } catch (error) {
-          assertCollectionSourceCurrent(current);
-          entry = Object.freeze({ ...base, status: 'failed', reason: error instanceof CollectionSourceError || error instanceof CollectionInspectionError ? error.reason : 'decode', originalSha256: error instanceof CollectionInspectionError ? error.originalSha256 : null, encodedBytes: source.file.size });
+      const inspected: Array<{ identity: CollectionSourceIdentity } | { error: unknown } | undefined> = new Array(selected.length);
+      let next = 0;
+      let drained = 0;
+      let stopped = false;
+      let failure = null as { error: unknown } | null;
+      const fail = (error: unknown) => { stopped = true; failure ??= { error }; };
+      /** Entries are folded strictly in selection order, so duplicates and progress match the serial census. */
+      const drain = () => {
+        while (!stopped && inspected[drained] !== undefined) {
+          const source = selected[drained]!;
+          const result = inspected[drained]!;
+          inspected[drained] = undefined;
+          drained += 1;
+          try {
+            assertCollectionSourceCurrent(current);
+            const base = { memberId: source.memberId, ordinal: source.ordinal, name: source.file.name.slice(0, 240) };
+            let entry: CollectionCensusEntry;
+            if ('identity' in result) {
+              const identity = result.identity;
+              const descriptor = Object.freeze({ memberId: source.memberId, ordinal: source.ordinal, sourceIdentity: identity });
+              const key = JSON.stringify([identity.width, identity.height, identity.decodeRevision, identity.sourcePixelDigest]);
+              const duplicateOf = seen.get(key);
+              entry = Object.freeze(duplicateOf === undefined ? { ...base, status: 'ready', descriptor } : { ...base, status: 'duplicate', descriptor, duplicateOf });
+              if (duplicateOf === undefined) seen.set(key, source.memberId);
+              attached.set(source.memberId, source);
+            } else {
+              const error = result.error;
+              entry = Object.freeze({ ...base, status: 'failed', reason: error instanceof CollectionSourceError || error instanceof CollectionInspectionError ? error.reason : 'decode', originalSha256: error instanceof CollectionInspectionError ? error.originalSha256 : null, encodedBytes: source.file.size });
+            }
+            entries.push(entry);
+            metadataBytes += new TextEncoder().encode(JSON.stringify(entry)).byteLength + (entries.length > 1 ? 1 : 0);
+            if (metadataBytes > 4 * 1024 * 1024) throw new Error('collection-metadata-limit');
+            options.onProgress?.(entry, entries.length, selected.length);
+            assertCollectionSourceCurrent(current);
+          } catch (error) { fail(error); }
         }
-        entries.push(entry);
-        metadataBytes += new TextEncoder().encode(JSON.stringify(entry)).byteLength + (entries.length > 1 ? 1 : 0);
-        if (metadataBytes > 4 * 1024 * 1024) throw new Error('collection-metadata-limit');
-        options.onProgress?.(entry, entries.length, selected.length);
-        assertCollectionSourceCurrent(current);
-      }
+      };
+      const runner = async () => {
+        while (!stopped) {
+          const index = next++;
+          if (index >= selected.length) return;
+          try {
+            assertCollectionSourceCurrent(current);
+            const { identity } = await this.#inspect(selected[index]!, current);
+            inspected[index] = { identity };
+          } catch (error) {
+            // An abort or a superseded registry ends the census; any other failure is that photo's own entry.
+            try { assertCollectionSourceCurrent(current); } catch (abort) { fail(abort); return; }
+            inspected[index] = { error };
+          }
+          drain();
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(CENSUS_CONCURRENCY, selected.length) }, runner));
+      if (failure) throw failure.error;
       for (const [id, source] of attached) this.#sources.set(id, source);
       return Object.freeze(entries);
     });
@@ -208,7 +242,7 @@ export class CollectionSourceRegistry {
       assertCollectionSourceCurrent(current);
       if (!sameIdentity(identity, expected.sourceIdentity)) throw new CollectionSourceRequiredError(memberId);
       let png: Uint8Array;
-      try { png = await preparePixelsInWorker({ kind: 'collectionEncodePng', width: pixels.width, height: pixels.height, rgba: pixels.data }); }
+      try { png = await preparePixelsInWorker({ kind: 'collectionEncodePng', width: pixels.width, height: pixels.height, rgba: pixels.data }, [pixels.data.buffer]); }
       finally { pixels.data.fill(0); }
       assertCollectionSourceCurrent(current);
       let held: Blob | null = new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' });

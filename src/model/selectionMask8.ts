@@ -20,7 +20,39 @@ export interface SelectionMask8Snapshot {
   readonly feather: number;
   /** The source selection's marching-ants block summary, when it had one; the `>= 0.5` threshold survives rounding. */
   readonly blockSummary: SelectionBlockSummary | null;
+  /**
+   * The raster window `bytes` covers, row-major at its own width. Absent or null means the full mask (width * height).
+   * Set when the selection's bounds cover under 3/4 of the raster: everything outside the bounds is zero by contract
+   * and is not stored.
+   */
+  readonly storage?: SelectionBounds | null;
   readonly bytes: Uint8Array;
+}
+
+/** Bytes a snapshot must hold: the storage window's area, else the full raster. */
+export function selectionMask8ExpectedLength(snapshot: Pick<SelectionMask8Snapshot, 'width' | 'height' | 'storage'>): number {
+  const { storage } = snapshot;
+  if (!storage) return snapshot.width * snapshot.height;
+  return isValidStorageWindow(storage, snapshot.width, snapshot.height) ? storage.w * storage.h : -1;
+}
+
+/** True for an integer window that lies wholly inside the raster and has area. */
+function isValidStorageWindow(window: SelectionBounds, width: number, height: number): boolean {
+  const { x, y, w, h } = window;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(w) || !Number.isInteger(h)) return false;
+  return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height;
+}
+
+const CROP_AREA_FRACTION = 0.75;
+
+function cropWindow(selection: Selection): SelectionBounds | null {
+  const { bounds, width, height } = selection;
+  if (!bounds) return null;
+  const { x, y, w, h } = bounds;
+  if (selection.data.length !== width * height) return null;
+  if (!isValidStorageWindow(bounds, width, height)) return null;
+  if (w * h >= width * height * CROP_AREA_FRACTION) return null;
+  return { x, y, w, h };
 }
 
 const DECODE_TABLE = (() => {
@@ -36,11 +68,25 @@ function createDecodedSelectionId(): string {
 
 export function encodeSelectionMask8(selection: Selection): SelectionMask8Snapshot {
   const { data } = selection;
-  const bytes = new Uint8Array(data.length);
-  for (let index = 0; index < data.length; index += 1) {
-    const value = data[index]!;
-    // NaN fails both comparisons and rounds to NaN, which a Uint8Array stores as 0, exactly as maskToR8 does.
-    bytes[index] = value <= 0 ? 0 : value >= 1 ? 255 : Math.round(value * 255);
+  const storage = cropWindow(selection);
+  let bytes: Uint8Array;
+  if (storage) {
+    bytes = new Uint8Array(storage.w * storage.h);
+    let out = 0;
+    for (let row = storage.y; row < storage.y + storage.h; row += 1) {
+      const end = row * selection.width + storage.x + storage.w;
+      for (let index = row * selection.width + storage.x; index < end; index += 1) {
+        const value = data[index]!;
+        // (v * 255 + 0.5) | 0 equals Math.round for 0 < v < 1; NaN becomes 0, exactly as maskToR8 does.
+        bytes[out++] = value <= 0 ? 0 : value >= 1 ? 255 : (value * 255 + 0.5) | 0;
+      }
+    }
+  } else {
+    bytes = new Uint8Array(data.length);
+    for (let index = 0; index < data.length; index += 1) {
+      const value = data[index]!;
+      bytes[index] = value <= 0 ? 0 : value >= 1 ? 255 : (value * 255 + 0.5) | 0;
+    }
   }
   return {
     width: selection.width,
@@ -48,15 +94,29 @@ export function encodeSelectionMask8(selection: Selection): SelectionMask8Snapsh
     bounds: selection.bounds ? { ...selection.bounds } : null,
     feather: selection.feather,
     blockSummary: getSelectionBlockSummary(selection),
+    ...(storage ? { storage } : {}),
     bytes,
   };
 }
 
 /** A new Selection (new id) whose mask is the snapshot's bytes through the decode table. */
 export function decodeSelectionMask8(snapshot: SelectionMask8Snapshot): Selection {
-  const { bytes } = snapshot;
-  const data = new Float32Array(bytes.length);
-  for (let index = 0; index < bytes.length; index += 1) data[index] = DECODE_TABLE[bytes[index]!]!;
+  const { bytes, storage } = snapshot;
+  const data = new Float32Array(snapshot.width * snapshot.height);
+  if (storage) {
+    if (!isValidStorageWindow(storage, snapshot.width, snapshot.height)) return finishDecode(snapshot, data);
+    let read = 0;
+    for (let row = storage.y; row < storage.y + storage.h; row += 1) {
+      const end = row * snapshot.width + storage.x + storage.w;
+      for (let index = row * snapshot.width + storage.x; index < end; index += 1) data[index] = DECODE_TABLE[bytes[read++] ?? 0]!;
+    }
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) data[index] = DECODE_TABLE[bytes[index]!]!;
+  }
+  return finishDecode(snapshot, data);
+}
+
+function finishDecode(snapshot: SelectionMask8Snapshot, data: Float32Array): Selection {
   const selection: Selection = {
     id: createDecodedSelectionId(),
     width: snapshot.width,
@@ -159,6 +219,12 @@ export class SelectionHistoryEndpoint {
   /** True when this endpoint stands for this exact document object. */
   holds(document: Document | null): boolean {
     return document !== null && (this.strong === document || this.weak?.deref() === document);
+  }
+
+  /** The storage window of the compacted snapshot (null when it holds the full mask or is not compacted). */
+  get snapshotStorage(): SelectionBounds | null {
+    const storage = this.snapshot?.storage;
+    return storage ? { ...storage } : null;
   }
 
   /** The bytes this endpoint keeps alive for history: the Uint8 snapshot once compacted, else the Float32 mask. */

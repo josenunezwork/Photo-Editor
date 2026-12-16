@@ -1,6 +1,6 @@
 import { hexToRgba, srgbToLinearChannel } from '@/lib/color/color';
-import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
-import { selectionValueAt, type Selection } from '@/model/Selection';
+import { prepareSourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
+import type { Selection } from '@/model/Selection';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop } from '@/model/ToolValueTypes';
 
 export type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop } from '@/model/ToolValueTypes';
@@ -108,34 +108,129 @@ export function createGradientPixels(
       }
     : rotationOrGeometry;
 
+  // Decode colours once. Stops live in flat arrays so the pixel loop never
+  // sorts, parses hex or allocates.
+  const table = options.colorMode === 'custom'
+    ? decodeStopTable(customStops ?? [])
+    : decodeEndpointTable(fg, bg);
+  const stopCount = table.offsets.length;
+  const isCustom = options.colorMode === 'custom';
+  const linearBlend = options.blendSpace === 'linear';
+  const shape = options.shape;
+  const reverse = options.reverse;
+  const dither = options.dither;
+  const { offsets, r: stopR, g: stopG, b: stopB, a: stopA, lr, lg, lb } = table;
+  const lastIndex = stopCount - 1;
+  const firstOffset = offsets[0] ?? 0;
+  const lastOffset = offsets[lastIndex] ?? 0;
+  const startX = line.start.x;
+  const startY = line.start.y;
+  const toDocument = selection ? prepareSourceToDocumentPoint(geometry) : null;
+  const scratch = { x: 0, y: 0 };
+  const selectionData = selection?.data ?? null;
+  const selectionWidth = selection?.width ?? 0;
+  const selectionHeight = selection?.height ?? 0;
+
   for (let y = 0; y < height; y += 1) {
+    const py = y + 0.5;
+    const ry = py - startY;
+    const rowDot = ry * vy;
+    const rowSin = y * 78.233;
+    let offset = y * width * 4;
+
     for (let x = 0; x < width; x += 1) {
       const px = x + 0.5;
-      const py = y + 0.5;
-      const documentPoint = sourceToDocumentPoint(geometry, { x: x + 0.5, y: y + 0.5 });
-      const docX = documentPoint.x;
-      const docY = documentPoint.y;
-      const selectionValue = selectionValueAt(selection, docX, docY);
-      const rx = px - line.start.x;
-      const ry = py - line.start.y;
-      let ratio = shapeRatio(options.shape, rx, ry, vx, vy, dist, dist2, axis);
+      let selectionValue = 1;
 
-      if (options.reverse) {
+      if (toDocument && selectionData) {
+        if (toDocument(px, py, scratch)) {
+          const ix = Math.floor(scratch.x);
+          const iy = Math.floor(scratch.y);
+          selectionValue = ix < 0 || iy < 0 || ix >= selectionWidth || iy >= selectionHeight
+            ? 0
+            : selectionData[iy * selectionWidth + ix] ?? 0;
+        } else {
+          selectionValue = 0;
+        }
+      }
+
+      const rx = px - startX;
+      let ratio: number;
+
+      if (shape === 'radial') {
+        ratio = Math.hypot(rx, ry) / dist;
+      } else if (shape === 'conical') {
+        let angle = Math.atan2(ry, rx) - axis;
+
+        while (angle < 0) {
+          angle += Math.PI * 2;
+        }
+
+        ratio = angle / (Math.PI * 2);
+      } else {
+        const linear = (rx * vx + rowDot) / dist2;
+        ratio = shape === 'reflected' ? Math.abs(linear) : linear;
+      }
+
+      if (reverse) {
         ratio = 1 - ratio;
       }
 
       // Gradient paint RGBA8 is stored as linear-light bytes; applyImageToDrawable samples it directly into layer storage.
-      const clampedRatio = Math.min(1, Math.max(0, ratio));
-      const color = customStops
-        ? sampleGradientStops(customStops, clampedRatio, options.blendSpace)
-        : interpolate(fg, bg, clampedRatio, options.blendSpace);
-      const noise = options.dither ? ditherNoise(x, y) : 0;
-      const offset = (y * width + x) * 4;
+      const t = Math.min(1, Math.max(0, ratio));
+      let cr: number;
+      let cg: number;
+      let cb: number;
+      let ca: number;
 
-      pixels[offset] = toByte(color.r + noise);
-      pixels[offset + 1] = toByte(color.g + noise);
-      pixels[offset + 2] = toByte(color.b + noise);
-      pixels[offset + 3] = toByte(color.a * selectionValue);
+      if (isCustom && t <= firstOffset) {
+        cr = lr[0]!;
+        cg = lg[0]!;
+        cb = lb[0]!;
+        ca = stopA[0]!;
+      } else if (isCustom && t >= lastOffset) {
+        cr = lr[lastIndex]!;
+        cg = lg[lastIndex]!;
+        cb = lb[lastIndex]!;
+        ca = stopA[lastIndex]!;
+      } else {
+        let index = 1;
+
+        if (isCustom) {
+          while (index < lastIndex && t > offsets[index]!) {
+            index += 1;
+          }
+        }
+
+        const left = index - 1;
+        const span = isCustom ? Math.max(0.000001, offsets[index]! - offsets[left]!) : 1;
+        const u = isCustom ? (t - offsets[left]!) / span : t;
+
+        if (linearBlend) {
+          cr = lr[left]! + (lr[index]! - lr[left]!) * u;
+          cg = lg[left]! + (lg[index]! - lg[left]!) * u;
+          cb = lb[left]! + (lb[index]! - lb[left]!) * u;
+        } else {
+          cr = srgbToLinearChannel(stopR[left]! + (stopR[index]! - stopR[left]!) * u);
+          cg = srgbToLinearChannel(stopG[left]! + (stopG[index]! - stopG[left]!) * u);
+          cb = srgbToLinearChannel(stopB[left]! + (stopB[index]! - stopB[left]!) * u);
+        }
+
+        ca = stopA[left]! + (stopA[index]! - stopA[left]!) * u;
+      }
+
+      let noise = 0;
+
+      if (dither) {
+        const hash = Math.sin(x * 12.9898 + rowSin) * 43758.5453;
+        noise = (hash - Math.floor(hash) - 0.5) / 256;
+      }
+
+      pixels[offset] = toByte(cr + noise);
+      pixels[offset + 1] = toByte(cg + noise);
+      pixels[offset + 2] = toByte(cb + noise);
+      pixels[offset + 3] = toByte(ca * selectionValue);
+      offset += 4;
     }
   }
 
@@ -199,6 +294,60 @@ export function sampleGradientStops(
   return linearStopColor(last);
 }
 
+interface StopTable {
+  offsets: Float64Array;
+  r: Float64Array;
+  g: Float64Array;
+  b: Float64Array;
+  a: Float64Array;
+  lr: Float64Array;
+  lg: Float64Array;
+  lb: Float64Array;
+}
+
+function allocateStopTable(count: number): StopTable {
+  return {
+    offsets: new Float64Array(count),
+    r: new Float64Array(count),
+    g: new Float64Array(count),
+    b: new Float64Array(count),
+    a: new Float64Array(count),
+    lr: new Float64Array(count),
+    lg: new Float64Array(count),
+    lb: new Float64Array(count),
+  };
+}
+
+function setTableEntry(table: StopTable, index: number, offset: number, color: ReturnType<typeof hexToRgba>, alpha: number): void {
+  table.offsets[index] = offset;
+  table.r[index] = color.r;
+  table.g[index] = color.g;
+  table.b[index] = color.b;
+  table.a[index] = alpha;
+  table.lr[index] = srgbToLinearChannel(color.r);
+  table.lg[index] = srgbToLinearChannel(color.g);
+  table.lb[index] = srgbToLinearChannel(color.b);
+}
+
+/** Two-stop table for the fg-bg and fg-transparent modes (no endpoint special case, matching interpolate()). */
+function decodeEndpointTable(fg: ReturnType<typeof hexToRgba>, bg: ReturnType<typeof hexToRgba>): StopTable {
+  const table = allocateStopTable(2);
+  setTableEntry(table, 0, 0, fg, fg.a);
+  setTableEntry(table, 1, 1, bg, bg.a);
+  return table;
+}
+
+/** Decode already-normalized stops once, with the same alpha rule as stopColor(). */
+function decodeStopTable(stops: readonly GradientStop[]): StopTable {
+  const table = allocateStopTable(stops.length);
+
+  stops.forEach((stop, index) => {
+    setTableEntry(table, index, stop.offset, hexToRgba(stop.color), clamp01(stop.opacity));
+  });
+
+  return table;
+}
+
 function stopColor(stop: GradientStop): ReturnType<typeof hexToRgba> {
   return { ...hexToRgba(stop.color), a: clamp01(stop.opacity) };
 }
@@ -218,39 +367,6 @@ function linearStopColor(stop: GradientStop): ReturnType<typeof hexToRgba> {
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
-}
-
-function shapeRatio(
-  shape: GradientShape,
-  rx: number,
-  ry: number,
-  vx: number,
-  vy: number,
-  dist: number,
-  dist2: number,
-  axis: number,
-): number {
-  if (shape === 'radial') {
-    return Math.hypot(rx, ry) / dist;
-  }
-
-  if (shape === 'conical') {
-    let angle = Math.atan2(ry, rx) - axis;
-
-    while (angle < 0) {
-      angle += Math.PI * 2;
-    }
-
-    return angle / (Math.PI * 2);
-  }
-
-  const linear = (rx * vx + ry * vy) / dist2;
-
-  if (shape === 'reflected') {
-    return Math.abs(linear);
-  }
-
-  return linear;
 }
 
 function interpolate(
@@ -277,12 +393,6 @@ function interpolate(
     b: srgbToLinearChannel(mix(a.b, b.b)),
     a: alpha,
   };
-}
-
-function ditherNoise(x: number, y: number): number {
-  const hash = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
-  const random = hash - Math.floor(hash);
-  return (random - 0.5) / 256;
 }
 
 function toByte(linearValue: number): number {

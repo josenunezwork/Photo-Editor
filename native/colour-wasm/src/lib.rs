@@ -30,16 +30,16 @@ pub enum Fail {
     TooLarge = -6,
 }
 
-struct Output {
+#[cfg(feature = "codecs")] struct Output {
     bytes: Vec<u8>,
     width: u32,
     height: u32,
     flags: u32,
 }
 
-static mut OUT: Output = Output { bytes: Vec::new(), width: 0, height: 0, flags: 0 };
+#[cfg(feature = "codecs")] static mut OUT: Output = Output { bytes: Vec::new(), width: 0, height: 0, flags: 0 };
 
-fn out() -> &'static mut Output {
+#[cfg(feature = "codecs")] fn out() -> &'static mut Output {
     // Single-threaded wasm instance; the host never calls in re-entrantly.
     unsafe { &mut *core::ptr::addr_of_mut!(OUT) }
 }
@@ -47,7 +47,7 @@ fn out() -> &'static mut Output {
 /// Pixels converted per transform call: bounds the scratch copy to 256 KiB whatever the photo size.
 const CHUNK_PIXELS: usize = 65_536;
 /// The host refuses larger photos before calling; this only bounds a malformed header.
-const MAX_PIXELS: u64 = 64_000_000;
+#[cfg(feature = "codecs")] const MAX_PIXELS: u64 = 64_000_000;
 
 #[no_mangle]
 pub extern "C" fn alloc(len: usize) -> *mut u8 {
@@ -70,34 +70,34 @@ pub extern "C" fn free(ptr: *mut u8, len: usize) {
     }
 }
 
-#[no_mangle]
+#[cfg(feature = "codecs")] #[no_mangle]
 pub extern "C" fn out_ptr() -> *const u8 {
     out().bytes.as_ptr()
 }
 
-#[no_mangle]
+#[cfg(feature = "codecs")] #[no_mangle]
 pub extern "C" fn out_len() -> usize {
     out().bytes.len()
 }
 
-#[no_mangle]
+#[cfg(feature = "codecs")] #[no_mangle]
 pub extern "C" fn out_width() -> u32 {
     out().width
 }
 
-#[no_mangle]
+#[cfg(feature = "codecs")] #[no_mangle]
 pub extern "C" fn out_height() -> u32 {
     out().height
 }
 
 /// Bit 0: the decoded image has an alpha channel.
-#[no_mangle]
+#[cfg(feature = "codecs")] #[no_mangle]
 pub extern "C" fn out_flags() -> u32 {
     out().flags
 }
 
 /// Drops the output buffer's capacity (linear memory does not shrink, but the allocator can reuse it).
-#[no_mangle]
+#[cfg(feature = "codecs")] #[no_mangle]
 pub extern "C" fn release_output() {
     *out() = Output { bytes: Vec::new(), width: 0, height: 0, flags: 0 };
 }
@@ -205,7 +205,7 @@ pub extern "C" fn transform_rgba8(icc_ptr: *const u8, icc_len: usize, px_ptr: *m
 }
 
 /// Decodes a WebP to straight-alpha RGBA8 (first frame of an animation). Returns (rgba, width, height, has_alpha).
-pub fn decode_webp(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, bool), Fail> {
+#[cfg(feature = "codecs")] pub fn decode_webp(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, bool), Fail> {
     let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|_| Fail::Decode)?;
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
@@ -228,7 +228,7 @@ pub fn decode_webp(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32, bool), Fail> {
     Ok((rgba, width, height, has_alpha))
 }
 
-#[no_mangle]
+#[cfg(feature = "codecs")] #[no_mangle]
 pub extern "C" fn decode_webp_rgba(ptr: *const u8, len: usize) -> i32 {
     let Some(bytes) = slice(ptr, len) else { return Fail::BadArgs as i32 };
     match decode_webp(bytes) {
@@ -241,7 +241,7 @@ pub extern "C" fn decode_webp_rgba(ptr: *const u8, len: usize) -> i32 {
 }
 
 /// True when the JPEG carries an Adobe APP14 segment before its first scan (Adobe stores CMYK inverted).
-pub fn has_adobe_marker(bytes: &[u8]) -> bool {
+#[cfg(feature = "codecs")] pub fn has_adobe_marker(bytes: &[u8]) -> bool {
     let mut at = 2usize;
     while at + 4 <= bytes.len() {
         if bytes[at] != 0xff {
@@ -269,7 +269,7 @@ pub fn has_adobe_marker(bytes: &[u8]) -> bool {
     false
 }
 
-fn clamp_u8(v: f32) -> u8 {
+#[cfg(feature = "codecs")] fn clamp_u8(v: f32) -> u8 {
     if v <= 0.0 {
         0
     } else if v >= 255.0 {
@@ -282,7 +282,7 @@ fn clamp_u8(v: f32) -> u8 {
 /// True when an EOI marker follows the first scan. Entropy-coded data never holds FF D9 (an FF is always followed by
 /// 00 or a restart marker), so its absence means the scan was cut short. zune-jpeg fills a truncated scan; the old
 /// Pillow route (and libjpeg) refuse it, and so does this decoder.
-pub fn has_complete_scan(bytes: &[u8]) -> bool {
+#[cfg(feature = "codecs")] pub fn has_complete_scan(bytes: &[u8]) -> bool {
     let mut at = 2usize;
     // Find the first SOS by walking marker segments.
     loop {
@@ -311,7 +311,7 @@ pub fn has_complete_scan(bytes: &[u8]) -> bool {
 }
 
 /// Decodes a 4-component JPEG to ink amounts (ICC convention: 0 = no ink), one CMYK quadruple per pixel.
-pub fn decode_cmyk_ink(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), Fail> {
+#[cfg(feature = "codecs")] pub fn decode_cmyk_ink(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), Fail> {
     use zune_jpeg::zune_core::bytestream::ZCursor;
     use zune_jpeg::zune_core::colorspace::ColorSpace;
     use zune_jpeg::zune_core::options::DecoderOptions;
@@ -363,7 +363,7 @@ pub fn decode_cmyk_ink(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), Fail> {
 }
 
 /// A profiled 4-component JPEG to sRGB RGBA8 (alpha 255). Returns (rgba, width, height).
-pub fn decode_cmyk_jpeg(bytes: &[u8], icc: &[u8], intent: u32) -> Result<(Vec<u8>, u32, u32), Fail> {
+#[cfg(feature = "codecs")] pub fn decode_cmyk_jpeg(bytes: &[u8], icc: &[u8], intent: u32) -> Result<(Vec<u8>, u32, u32), Fail> {
     let profile = ColorProfile::new_from_slice(icc).map_err(|_| Fail::BadProfile)?;
     if profile.color_space != DataColorSpace::Cmyk {
         return Err(Fail::UnsupportedProfile);
@@ -385,7 +385,7 @@ pub fn decode_cmyk_jpeg(bytes: &[u8], icc: &[u8], intent: u32) -> Result<(Vec<u8
     Ok((pixels, width, height))
 }
 
-#[no_mangle]
+#[cfg(feature = "codecs")] #[no_mangle]
 pub extern "C" fn decode_cmyk_jpeg_to_srgb(ptr: *const u8, len: usize, icc_ptr: *const u8, icc_len: usize, intent: u32) -> i32 {
     let (Some(bytes), Some(icc)) = (slice(ptr, len), slice(icc_ptr, icc_len)) else {
         return Fail::BadArgs as i32;
@@ -397,4 +397,109 @@ pub extern "C" fn decode_cmyk_jpeg_to_srgb(ptr: *const u8, len: usize, icc_ptr: 
         }
         Err(code) => code as i32,
     }
+}
+
+#[cfg(not(feature = "codecs"))]
+struct PreparedTransform {
+    is_gray: bool,
+    executor: std::sync::Arc<dyn moxcms::TransformExecutor<u8> + Send + Sync>,
+}
+
+#[cfg(not(feature = "codecs"))]
+static mut PREPARED: Option<PreparedTransform> = None;
+
+/// True when the profile's tag table carries any `A2B0`/`A2B1`/`A2B2` LUT tag. The slim build has no `moxcms/lut`, so
+/// it would silently ignore the table on a dual-tag (matrix/TRC or kTRC plus LUT) profile and return wrong colours.
+#[cfg(not(feature = "codecs"))]
+fn has_a2b_tag(icc: &[u8]) -> bool {
+    let Some(count) = icc.get(128..132).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize) else {
+        return false;
+    };
+    (0..count.min(1024)).any(|i| {
+        let at = 132 + i * 12;
+        matches!(icc.get(at..at + 4), Some(sig) if sig == b"A2B0" || sig == b"A2B1" || sig == b"A2B2")
+    })
+}
+
+/// Parses `icc` and builds its 8-bit transform to sRGB once, so the host can stream large photos in fixed-size
+/// chunks without re-parsing the profile or exceeding a few megabytes of linear memory. Clears any prior transform
+/// first so a failure never leaves a stale one active.
+#[cfg(not(feature = "codecs"))]
+#[no_mangle]
+pub extern "C" fn prepare_transform(icc_ptr: *const u8, icc_len: usize, intent: u32) -> i32 {
+    unsafe { *core::ptr::addr_of_mut!(PREPARED) = None; }
+    let Some(icc) = slice(icc_ptr, icc_len) else {
+        return Fail::BadArgs as i32;
+    };
+    let Ok(profile) = ColorProfile::new_from_slice(icc) else {
+        return Fail::BadProfile as i32;
+    };
+    if has_a2b_tag(icc) {
+        return Fail::UnsupportedProfile as i32;
+    }
+    let srgb = ColorProfile::new_srgb();
+    let opts = options(&profile, intent);
+    let prepared = match profile.color_space {
+        DataColorSpace::Rgb => profile
+            .create_transform_8bit(Layout::Rgba, &srgb, Layout::Rgba, opts)
+            .map(|executor| PreparedTransform { is_gray: false, executor }),
+        DataColorSpace::Gray => profile
+            .create_transform_8bit(Layout::GrayAlpha, &srgb, Layout::Rgba, opts)
+            .map(|executor| PreparedTransform { is_gray: true, executor }),
+        _ => return Fail::UnsupportedProfile as i32,
+    };
+    match prepared {
+        Ok(p) => {
+            unsafe { *core::ptr::addr_of_mut!(PREPARED) = Some(p); }
+            1
+        }
+        Err(_) => Fail::UnsupportedProfile as i32,
+    }
+}
+
+/// Applies the prepared transform in place to a straight-alpha RGBA8 chunk.
+#[cfg(not(feature = "codecs"))]
+#[no_mangle]
+pub extern "C" fn apply_transform_rgba8(px_ptr: *mut u8, px_len: usize) -> i32 {
+    let Some(pixels) = slice_mut(px_ptr, px_len) else {
+        return Fail::BadArgs as i32;
+    };
+    if pixels.len() % 4 != 0 {
+        return Fail::BadArgs as i32;
+    }
+    let prepared = unsafe { (*core::ptr::addr_of!(PREPARED)).as_ref() };
+    let Some(prepared) = prepared else {
+        return Fail::BadArgs as i32;
+    };
+    if !prepared.is_gray {
+        let mut scratch = vec![0u8; CHUNK_PIXELS.min(pixels.len() / 4) * 4];
+        for chunk in pixels.chunks_mut(CHUNK_PIXELS * 4) {
+            let src = &mut scratch[..chunk.len()];
+            src.copy_from_slice(chunk);
+            if prepared.executor.transform(src, chunk).is_err() {
+                return Fail::Transform as i32;
+            }
+        }
+    } else {
+        let mut scratch = vec![0u8; CHUNK_PIXELS.min(pixels.len() / 4) * 2];
+        for chunk in pixels.chunks_mut(CHUNK_PIXELS * 4) {
+            let n = chunk.len() / 4;
+            let src = &mut scratch[..n * 2];
+            for i in 0..n {
+                src[i * 2] = chunk[i * 4];
+                src[i * 2 + 1] = chunk[i * 4 + 3];
+            }
+            if prepared.executor.transform(src, chunk).is_err() {
+                return Fail::Transform as i32;
+            }
+        }
+    }
+    1
+}
+
+/// Drops the prepared transform so its LUT memory can be reused.
+#[cfg(not(feature = "codecs"))]
+#[no_mangle]
+pub extern "C" fn clear_transform() {
+    unsafe { *core::ptr::addr_of_mut!(PREPARED) = None; }
 }

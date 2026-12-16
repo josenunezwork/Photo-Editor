@@ -40,31 +40,33 @@ const DEPTH_PADDING_CLASS = ['pl-2.5', 'pl-7', 'pl-11', 'pl-14', 'pl-[72px]'] as
 const SUBMIT_DISABLED_REASON_CLASS =
   'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
-/** 16x16 stack diagram inside DialogChoiceCards: solid bar is the moved layer, translucent bar is the target. */
+const MOVE_ICON_PROPS = { 'aria-hidden': true, fill: 'none', height: 16, stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 1.75, viewBox: '0 0 24 24', width: 16 } as const;
+
+/** Stack diagram inside DialogChoiceCards (lucide grid): the solid bar is the moved layer, the outlined bar is the target. */
 const PositionAboveIcon: LucideIcon = forwardRef<SVGSVGElement, LucideProps>(function PositionAboveIcon(props, ref) {
   return (
-    <svg aria-hidden="true" fill="none" height="16" ref={ref} viewBox="0 0 16 16" width="16" {...props}>
-      <rect fill="currentColor" height="4" rx="1.25" width="12" x="2" y="2.5" />
-      <rect fill="currentColor" fillOpacity="0.35" height="4" rx="1.25" width="12" x="2" y="9.5" />
+    <svg {...MOVE_ICON_PROPS} ref={ref} {...props}>
+      <rect fill="currentColor" height="6" rx="1.5" width="16" x="4" y="4" />
+      <rect height="6" rx="1.5" width="16" x="4" y="14" />
     </svg>
   );
 });
 
 const PositionBelowIcon: LucideIcon = forwardRef<SVGSVGElement, LucideProps>(function PositionBelowIcon(props, ref) {
   return (
-    <svg aria-hidden="true" fill="none" height="16" ref={ref} viewBox="0 0 16 16" width="16" {...props}>
-      <rect fill="currentColor" fillOpacity="0.35" height="4" rx="1.25" width="12" x="2" y="2.5" />
-      <rect fill="currentColor" height="4" rx="1.25" width="12" x="2" y="9.5" />
+    <svg {...MOVE_ICON_PROPS} ref={ref} {...props}>
+      <rect height="6" rx="1.5" width="16" x="4" y="4" />
+      <rect fill="currentColor" height="6" rx="1.5" width="16" x="4" y="14" />
     </svg>
   );
 });
 
 const PositionInsideIcon: LucideIcon = forwardRef<SVGSVGElement, LucideProps>(function PositionInsideIcon(props, ref) {
   return (
-    <svg aria-hidden="true" fill="none" height="16" ref={ref} viewBox="0 0 16 16" width="16" {...props}>
-      <rect fill="none" height="13" rx="2.5" stroke="currentColor" strokeOpacity="0.55" strokeWidth="1.4" width="14" x="1" y="1.5" />
-      <rect fill="currentColor" height="3.2" rx="1" width="9" x="3.5" y="4.4" />
-      <rect fill="currentColor" fillOpacity="0.35" height="3.2" rx="1" width="9" x="3.5" y="9.2" />
+    <svg {...MOVE_ICON_PROPS} ref={ref} {...props}>
+      <rect height="18" rx="3" strokeOpacity="0.55" width="18" x="3" y="3" />
+      <rect fill="currentColor" height="4" rx="1" width="10" x="7" y="7" />
+      <rect height="4" rx="1" width="10" x="7" y="13" />
     </svg>
   );
 });
