@@ -2195,6 +2195,7 @@ export class OpExecutor {
       program.setUniform('uColor', colorParam(node, 'color', '#ffffff'));
       program.setUniform('uOpacity', numberParam(node, 'opacity', 1));
       program.setUniform('uTransparent', { kind: 'int', value: booleanParam(node, 'transparent', false) ? 1 : 0 });
+      program.setUniform('uGroundShadow', { kind: 'int', value: booleanParam(node, 'groundShadow', false) ? 1 : 0 });
       this.quad.drawFullscreen(program);
     });
   }

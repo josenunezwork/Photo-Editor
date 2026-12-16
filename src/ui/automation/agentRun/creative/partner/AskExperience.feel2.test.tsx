@@ -65,18 +65,19 @@ describe('Ask feel: the working line can be read', () => {
     expect(line()).toBeNull();
   });
 
-  it('shows no working line for a run that answers within 150 ms of starting', () => {
+  it('shows no working line for a run that answers within 400 ms of starting', () => {
     vi.useFakeTimers();
     const line = () => document.querySelector('[data-ask-working="true"]');
     const view = render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
     view.rerender(<AskExperience {...props({ view: running('interpreting') })} />);
-    act(() => { vi.advanceTimersByTime(120); });
+    act(() => { vi.advanceTimersByTime(380); });
     expect(line()).toBeNull();
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
     act(() => { vi.advanceTimersByTime(600); });
     expect(line()).toBeNull();
     view.rerender(<AskExperience {...props({ view: running('interpreting') })} />);
-    act(() => { vi.advanceTimersByTime(160); });
+    // Work that does last is said, and its line leaves with the answer.
+    act(() => { vi.advanceTimersByTime(410); });
     expect(line()).not.toBeNull();
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
     expect(line()).toBeNull();

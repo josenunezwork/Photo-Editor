@@ -175,8 +175,8 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
 
 /** How long a working line stays before the next one replaces it. */
 const ASK_WORKING_LINE_HOLD_MS = 400;
-/** A request that answers faster than this never shows a working line: a line that flashes reads as a glitch. */
-const ASK_WORKING_LINE_DELAY_MS = 150;
+/** A request that answers faster than this never shows a working line: one that came and went would read as a glitch. Edits made on the device answer in under 400 ms. */
+const ASK_WORKING_LINE_DELAY_MS = 400;
 
 /**
  * The working line as shown. A run that starts while Ask is open shows it only after `ASK_WORKING_LINE_DELAY_MS`, then each sentence

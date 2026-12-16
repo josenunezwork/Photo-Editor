@@ -1,22 +1,22 @@
-import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/lib/marketplace/morphology';
+import { labelComponents, squaredDistanceTransform } from '@/lib/marketplace/morphology';
+import { fitBackdrop, LINEAR, type BackdropSurface } from './replacementBackdropSurface';
+import { floorRows, markCastShadow, readFloorShadow } from './replacementFloorShadow';
 
 // What a background replacement takes back from the shared subject matte. The matte also drives selections, recipes and
-// saved Looks, where a closed gap is harmless or handled later, so the correction lives here and not in the matte.
+// saved Looks, so the correction lives here and not in the matte. Product lost is far worse than backdrop kept: what
+// the colours do not settle stays product.
 
-/** Every channel at or above this is clipped white: a white label and a white backdrop then read the same. */
+/** At this code and above a backdrop is clipped white, where white paper, paint and backdrop all read the same. */
 const CLIPPED = 250;
-/** Most a gap may differ, across the part that encloses it, from the backdrop on the other side: the same lit surface. */
-const SAME_SURFACE = 1.8;
-/** A part this thin for the size of its opening is a ring, strap or frame, not a panel with a label on it. */
-const THIN_PART = 0.2;
-/** A neutral part passing more of the backdrop's light than this can be a glass wall. */
-const GLASS_LIGHT = 0.45;
+/** Least and most a gap may differ from the backdrop, as a share of its light; between them the backdrop's own noise decides. */
+const CLOSEST = 0.006, FURTHEST = 0.015;
 /** Least share of the product an opening covers; a smaller patch is a name plate, a sticker or a glint. */
 const LEAST_OPENING = 0.01;
 /** An opening filling more of its box than this is a rectangle, the shape of labels, windows and screens. */
 const RECTANGLE = 0.9;
+/** A neutral part passing more of the backdrop's light than this can be a glass wall. */
+const GLASS_LIGHT = 0.18;
 
-/** `span` is the shorter side of the whole photo: sizes follow the photo, also where only part of it is searched. */
 interface Matte { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly alpha: Uint8Array; readonly span: number }
 
 /** A 0/1 plane; a plain loop, because `Uint8Array.from` with a callback is several times slower on a full photo. */
@@ -46,56 +46,6 @@ function meanAround(matte: Matte, at: number, radius: number, wanted: (i: number
 const apart = (rgba: Uint8Array, i: number, j: number): number => Math.max(Math.abs(rgba[i * 4]! - rgba[j * 4]!),
   Math.abs(rgba[i * 4 + 1]! - rgba[j * 4 + 1]!), Math.abs(rgba[i * 4 + 2]! - rgba[j * 4 + 2]!));
 
-/**
- * The backdrop as it would look behind the product: the photo outside the matte, averaged in cells and carried inwards
- * from the nearest cells. A fit over the whole photo is several levels off where the product's own shadow falls.
- */
-function backdropBehind({ width, height, rgba, alpha, span }: Matte): (i: number, c: number) => number {
-  const cell = Math.max(4, Math.round(span / 128)), gw = Math.ceil(width / cell), gh = Math.ceil(height / cell);
-  let level = { w: gw, h: gh, sum: new Float32Array(gw * gh * 3), count: new Float32Array(gw * gh) };
-  const held = new Uint8Array(gw * gh);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const i = y * width + x, g = Math.floor(y / cell) * gw + Math.floor(x / cell);
-    if (alpha[i]! > 0) { held[g] = 1; continue; }
-    level.count[g]! += 1;
-    for (let c = 0; c < 3; c += 1) level.sum[g * 3 + c]! += rgba[i * 4 + c]!;
-  }
-  // A cell the outline crosses holds blurred product edge, so it is filled like the ones inside.
-  for (let g = 0; g < held.length; g += 1) {
-    const n = held[g] ? 0 : level.count[g]!;
-    for (let c = 0; c < 3; c += 1) level.sum[g * 3 + c] = n ? level.sum[g * 3 + c]! / n : 0;
-    level.count[g] = n ? 1 : 0;
-  }
-  const levels = [level];
-  while (level.w > 1 || level.h > 1) {
-    const w = Math.ceil(level.w / 2), h = Math.ceil(level.h / 2), next = { w, h, sum: new Float32Array(w * h * 3), count: new Float32Array(w * h) };
-    for (let y = 0; y < level.h; y += 1) for (let x = 0; x < level.w; x += 1) {
-      const from = y * level.w + x, to = (y >> 1) * w + (x >> 1), n = level.count[from]!;
-      next.count[to]! += n;
-      for (let c = 0; c < 3; c += 1) next.sum[to * 3 + c]! += level.sum[from * 3 + c]! * n;
-    }
-    for (let g = 0; g < next.count.length; g += 1) if (next.count[g]!) {
-      for (let c = 0; c < 3; c += 1) next.sum[g * 3 + c]! /= next.count[g]!;
-      next.count[g] = Math.min(1, next.count[g]!);
-    }
-    levels.push(next); level = next;
-  }
-  const read = (from: typeof level, x: number, y: number, c: number): number => {
-    const x0 = Math.max(0, Math.min(from.w - 1, Math.floor(x))), y0 = Math.max(0, Math.min(from.h - 1, Math.floor(y)));
-    const x1 = Math.min(from.w - 1, x0 + 1), y1 = Math.min(from.h - 1, y0 + 1), fx = Math.max(0, Math.min(1, x - x0)), fy = Math.max(0, Math.min(1, y - y0));
-    const at = (px: number, py: number): number => from.sum[(py * from.w + px) * 3 + c]!;
-    return (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
-  };
-  for (let n = levels.length - 2; n >= 0; n -= 1) {
-    const fine = levels[n]!, coarse = levels[n + 1]!;
-    for (let y = 0; y < fine.h; y += 1) for (let x = 0; x < fine.w; x += 1) {
-      const g = y * fine.w + x;
-      if (!fine.count[g]) for (let c = 0; c < 3; c += 1) fine.sum[g * 3 + c] = read(coarse, (x - 0.5) / 2, (y - 0.5) / 2, c);
-    }
-  }
-  return (i, c) => { const x = i % width; return read(levels[0]!, (x + 0.5) / cell - 0.5, ((i - x) / width + 0.5) / cell - 0.5, c); };
-}
-
 /** Whether two colours are one surface in more or less light: every channel changes by nearly the same share. */
 function sameTint(r: number, g: number, b: number, toR: number, toG: number, toB: number): boolean {
   const x = r / Math.max(1, toR), y = g / Math.max(1, toG), z = b / Math.max(1, toB);
@@ -107,17 +57,19 @@ function sameTint(r: number, g: number, b: number, toR: number, toG: number, toB
 interface Patch { readonly id: number; readonly box: Readonly<{ x: number; y: number; width: number; height: number }>; readonly pixels: number }
 
 /**
- * Patches of the matte that have the backdrop's colour, in more or less light, with clearly different product all round.
- * The colour carried in from outside only seeds a patch: where a tinted shadow lies on one side it is too far off to
- * bound one, so each patch grows by its own colour.
+ * Patches of the matte near the backdrop's colour, with clearly different product all round. The surface only seeds a
+ * patch; it grows by its own colour, because one side of a gap may lie in the product's shadow.
  */
-function backdropPatches(matte: Matte): Readonly<{ patches: readonly Patch[]; labels: Int32Array }> | null {
-  const { width, height, rgba, alpha } = matte, behind = backdropBehind(matte);
+function backdropPatches(matte: Matte, backdrop: BackdropSurface, left: number, top: number): Readonly<{ patches: readonly Patch[]; labels: Int32Array }> | null {
+  const { width, height, rgba, alpha } = matte;
   let product = 0;
   const like = planeWhere(alpha.length, i => {
     if (alpha[i]! < 128) return false;
     product += 1;
-    return sameTint(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!, behind(i, 0), behind(i, 1), behind(i, 2));
+    const x = i % width, y = (i - x) / width;
+    let least = 9, most = 0;
+    for (let c = 0; c < 3; c += 1) { const share = LINEAR[rgba[i * 4 + c]!]! / backdrop.at(left + x, top + y, c); if (share < least) least = share; if (share > most) most = share; }
+    return least >= 0.8 && most <= 1.25 && most - least <= 0.12;
   });
   const least = product * LEAST_OPENING;
   const seeds = labelComponents(like, width, height, 4), labels = new Int32Array(alpha.length), patches: Patch[] = [];
@@ -188,187 +140,55 @@ function hasPrint(labels: Int32Array, id: number, box: Readonly<{ x: number; y: 
   return w * h - outside - pixels > pixels * 0.01;
 }
 
-/**
- * Whether the part enclosing a patch stands off the product, as a handle does: just past both ends of that part there is
- * backdrop level with the patch, and the product's body behind it. Past a label or a window the panel either carries on
- * level with the patch or ends altogether. `ux, uy` points from the patch out through its thin part.
- */
-function standsOff({ width, height, alpha }: Matte, patch: readonly number[], ux: number, uy: number, part: number): boolean {
-  let cx = 0, cy = 0;
-  for (const i of patch) { const x = i % width; cx += x; cy += (i - x) / width; }
-  cx /= patch.length; cy /= patch.length;
-  let out = 0, back = 0, low = 0, high = 0;
-  for (const i of patch) {
-    const x = i % width - cx, y = Math.floor(i / width) - cy, s = x * ux + y * uy, t = y * ux - x * uy;
-    out = Math.max(out, s); back = Math.min(back, s); low = Math.min(low, t); high = Math.max(high, t);
-  }
-  const covered = (s: number, t: number): boolean => {
-    const x = Math.round(cx + s * ux - t * uy), y = Math.round(cy + s * uy + t * ux);
-    return x >= 0 && y >= 0 && x < width && y < height && alpha[y * width + x]! >= 128;
-  };
-  const look = Math.max(4, Math.round((high - low) * 0.25)), behind = back - (out - back);
-  return ([[low, -1], [high, 1]] as const).every(([end, way]) => {
-    let body = 0;
-    for (let n = 0; n < look; n += 1) {
-      const t = end + way * (part * 1.3 + n);
-      let s = out + part;
-      while (s >= behind && !covered(s, t)) s -= 1;
-      if (s < 0 && s >= behind) body += 1;
+/** Whether a patch is the backdrop itself: the fitted surface, carried on behind the product, has its colour within the backdrop's noise. */
+function isBackdrop({ width, height, rgba }: Matte, labels: Int32Array, { id, box }: Patch, backdrop: BackdropSurface, left: number, top: number): boolean {
+  const off: number[] = [], tint: number[] = [], level: number[] = [], pitch = Math.max(2, Math.round(Math.sqrt(box.width * box.height) / 40));
+  for (let y = Math.max(box.y, 2); y < Math.min(box.y + box.height, height - 2); y += pitch) for (let x = Math.max(box.x, 2); x < Math.min(box.x + box.width, width - 2); x += pitch) {
+    const i = y * width + x, log = [0, 0, 0];
+    if ([i, i - 4, i + 4, i - 4 * width, i + 4 * width].some(j => labels[j] !== id)) continue;
+    for (let c = 0; c < 3; c += 1) {
+      let sum = 0;
+      for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) sum += LINEAR[rgba[(i + dy * width + dx) * 4 + c]!]!;
+      log[c] = Math.log(Math.max(1e-4, sum / 25) / backdrop.at(left + x, top + y, c));
     }
-    return body >= look * 0.6;
-  });
+    off.push((log[0]! + log[1]! + log[2]!) / 3); tint.push(Math.max(...log) - Math.min(...log));
+    level.push(Math.min(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!));
+  }
+  if (off.length < 12 || quantile(ascending(level), 0.5) >= CLIPPED) return false;
+  return Math.abs(quantile(ascending(off), 0.5)) <= Math.min(FURTHEST, Math.max(CLOSEST, backdrop.noise * 1.25)) && quantile(ascending(tint), 0.5) <= 0.025;
 }
 
 /**
- * Marks the openings that show the backdrop. A patch of backdrop colour ringed by product also describes a blank label,
- * a pale window and a clear tumbler. Two things set a real opening apart: the backdrop carries on unchanged on the far
- * side of a thin part, or the part stands off the product's body (a handle) with the same colour on both sides, shaded
- * on one of them. A patch with neither keeps its pixels.
+ * Marks the gaps that show the backdrop. A blank label, a pale panel and a toy's ear are also patches near the
+ * backdrop's colour ringed by product, so a gap needs the colour itself. Shapes that only an equal colour would open
+ * stay: a rectangle, the middle of an even rim, and what thin clear walls enclose.
  */
-function markOpenings(matte: Matte, released: Uint8Array): void {
-  const { width, height, alpha } = matte;
-  const found = backdropPatches(matte);
-  if (!found) return;
-  const { patches, labels } = found;
-  const exterior = planeWhere(alpha.length, i => alpha[i]! < 128);
-  const distance = squaredDistanceTransform(exterior, width, height);
-  const nearest = nearestSiteIndex(exterior, width, height, Math.max(width, height));
-  let product = 0;
-  for (let i = 0; i < exterior.length; i += 1) if (!exterior[i]) product += 1;
-
-  for (const { id, box, pixels } of patches) {
-    const rim: number[] = [];
-    for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
-      const i = y * width + x;
-      if (labels[i] === id && (labels[i - 1] !== id || labels[i + 1] !== id || labels[i - width] !== id || labels[i + width] !== id)) rim.push(i);
-    }
-    const depths = ascending(rim.map(i => Math.sqrt(distance[i]!)));
-    const part = quantile(depths, 0.1), thin = 1.5 * part + 2;
-    const across: number[] = [], shading: number[] = [], tint: number[] = [], light: number[] = [], partTint: number[] = [];
-    let clipped = 0, towardsX = 0, towardsY = 0;
-    for (const i of rim) {
-      const depth = Math.sqrt(distance[i]!);
-      if (depth > thin) continue;
-      const far = nearest[i]!, x = i % width, y = (i - x) / width;
-      const ux = (far % width - x) / Math.max(1, depth), uy = (Math.floor(far / width) - y) / Math.max(1, depth);
-      const at = (step: number): number => Math.max(0, Math.min(height - 1, Math.round(y + uy * step))) * width
-        + Math.max(0, Math.min(width - 1, Math.round(x + ux * step)));
-      const inside = meanAround(matte, at(-5), 2, j => labels[j] === id);
-      const outside = meanAround(matte, at(depth + 5), 2, j => alpha[j] === 0);
-      const between = meanAround(matte, at(depth / 2), 1, () => true);
-      if (!inside || !outside || !between) continue;
-      const shade = inside.map((value, c) => value / Math.max(1, outside[c]!)), pass = between.map((value, c) => value / Math.max(1, outside[c]!));
-      across.push(Math.max(...inside.map((value, c) => Math.abs(value - outside[c]!))));
-      shading.push(Math.max(...shade)); tint.push(Math.max(...shade) - Math.min(...shade));
-      light.push(Math.max(...pass)); partTint.push(Math.max(...pass) - Math.min(...pass));
-      if (Math.min(...outside) >= CLIPPED) clipped += 1;
-      towardsX += ux; towardsY += uy;
-    }
-    if (across.length < 8) continue;
-    for (const values of [across, shading, tint, light, partTint]) ascending(values);
-    // A glass body is mostly its own clear middle; an opaque grey wire round a small opening is not.
-    const glassWall = quantile(partTint, 0.5) < 0.1 && quantile(light, 0.5) > GLASS_LIGHT && part / Math.sqrt(pixels) < 0.1;
-    if (glassWall && pixels > product * 0.2) continue;
-    const thinShare = depths.filter(depth => depth <= thin).length / depths.length;
-    const sameSurface = clipped < across.length / 2 && quantile(across, 0.8) <= SAME_SURFACE;
-    // An even rim all the way round is a ring or a plate with a coloured edge; nothing here tells them apart.
-    if (thinShare > 0.8) continue;
-    let open: boolean;
-    if (pixels > box.width * box.height * RECTANGLE) {
-      // Legs and stretchers: thin on most sides, and the rest deep in the seat or body they carry.
-      open = sameSurface && thinShare >= 0.58 && quantile(depths, 0.9) >= part * 2.5;
-    } else if (sameSurface && part / Math.sqrt(pixels) <= THIN_PART) {
-      open = true;
-    } else {
-      // The far side may lie in the product's shadow, which takes on some of the product's own colour.
-      const shadedOnly = quantile(shading, 0.8) <= 1.15 && quantile(shading, 0.2) >= 0.8 && quantile(tint, 0.5) <= 0.03 && quantile(tint, 0.8) <= 0.06;
-      const patch: number[] = [];
-      for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) if (labels[y * width + x] === id) patch.push(y * width + x);
-      const length = Math.hypot(towardsX, towardsY);
-      open = shadedOnly && !glassWall && thinShare >= 0.4 && length > 0 && standsOff(matte, patch, towardsX / length, towardsY / length, part);
-    }
-    if (!open) continue;
-    for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
-      const i = y * width + x;
-      if (labels[i] === id) released[i] = 1;
-    }
-  }
-}
-
-/** A colour without its brightness: green and blue as shares of red. */
-const hueOf = (r: number, g: number, b: number): readonly [number, number] => [g / Math.max(6, r), b / Math.max(6, r)];
-const hueGap = (a: readonly [number, number], b: readonly [number, number]): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
-
-/**
- * Marks the darkest part of the floor shadow where the matte took it for product. Walks in from the outside through
- * colour that only darkens, without crossing an edge, while the hue stays nearer the floor just outside than the product
- * further in. The floor is read next to the outline, not from the whole backdrop: a shadow beside clay is itself warm.
- * The walk counts only when it stays small and stops at a clear edge all along.
- */
-function markShadow(matte: Matte, released: Uint8Array): void {
+function markOpenings(matte: Matte, backdrop: BackdropSurface, left: number, top: number, released: Uint8Array): void {
   const { width, height, rgba, alpha } = matte;
-  let top = height, bottom = -1, product = 0;
-  for (let i = 0; i < alpha.length; i += 1) if (alpha[i]! >= 128) {
-    const y = Math.floor(i / width);
-    top = Math.min(top, y); bottom = Math.max(bottom, y); product += 1;
-  }
-  if (bottom < 0) return;
-  const backdrop = [0, 1, 2].map(c => {
-    const border: number[] = [];
-    for (let x = 0; x < width; x += 1) for (const y of [0, height - 1]) if (alpha[y * width + x] === 0) border.push(rgba[(y * width + x) * 4 + c]!);
-    for (let y = 0; y < height; y += 1) for (const x of [0, width - 1]) if (alpha[y * width + x] === 0) border.push(rgba[(y * width + x) * 4 + c]!);
-    return border.length ? quantile(ascending(border), 0.5) : 0;
-  });
-  if (Math.min(...backdrop) < 60) return;
-  // Dark pixels are mostly noise one by one, so colour is read over 3x3 of them.
-  const colourAt = (i: number): [number, number, number] => meanAround(matte, i, 1, () => true)!;
-  const hueAt = (i: number): readonly [number, number] => hueOf(...colourAt(i));
-  const inside = Math.max(8, Math.round(matte.span / 64));
-  const first = Math.max(inside + 1, top + Math.floor((bottom - top) * 0.72)) * width, last = (height - inside - 1) * width;
-  const walked = new Int32Array(alpha.length), queue: number[] = [];
-  const floors: { readonly hue: readonly [number, number]; readonly most: number }[] = [];
-  const visit = (from: number, i: number, floor: number): void => {
-    if (walked[i] || released[i] || i < first || i >= last || alpha[i]! < 128) return;
-    const here = colourAt(i), before = colourAt(from);
-    // Without a difference in hue only brightness is left to show where a dark product begins.
-    if (here.some((value, c) => Math.abs(value - before[c]!) > (floors[floor - 1]!.most > 0.07 ? 12 : 7))) return;
-    const light = Math.max(...here.map((value, c) => value / backdrop[c]!));
-    if (light >= 0.75 || light <= 0.12 || hueGap(hueOf(...here), floors[floor - 1]!.hue) > floors[floor - 1]!.most) return;
-    walked[i] = floor; queue.push(i);
-  };
-  const neighbours = [-1, 1, -width, width];
-  for (let i = first; i < last; i += 1) if (alpha[i]! < 128) for (const d of neighbours) {
-    if (alpha[i + d]! < 128) continue;
-    const floor = meanAround(matte, i - d * 2, 2, j => alpha[j]! < 128);
-    if (!floor) continue;
-    const hue = hueOf(...floor);
-    // Twice as deep too: where the matte holds a wide band of shadow, the nearer sample is still shadow.
-    const apartInside = Math.max(...[inside, inside * 2].map(deep => {
-      const at = i + d * deep, body = at >= 0 && at < alpha.length ? meanAround(matte, at, 2, j => alpha[j]! >= 128) : undefined;
-      return body ? hueGap(hue, hueOf(...body)) : 0;
-    }));
-    floors.push({ hue, most: Math.max(0.05, Math.min(0.24, apartInside / 2)) });
-    visit(i, i + d, floors.length);
-  }
-  for (let n = 0; n < queue.length; n += 1) for (const d of neighbours) visit(queue[n]!, queue[n]! + d, walked[queue[n]!]!);
-  if (!queue.length) return;
-  const { components, labels } = labelComponents(planeWhere(walked.length, i => walked[i]! > 0), width, height, 4);
-  for (const { id, box, pixels } of components) {
-    if (pixels > product * 0.03) continue;
-    let met = 0, clear = 0;
-    const own: number[] = [];
+  const found = backdropPatches(matte, backdrop, left, top);
+  if (!found) return;
+  const { labels } = found, patches = found.patches.filter(patch => patch.pixels <= patch.box.width * patch.box.height * RECTANGLE && isBackdrop(matte, labels, patch, backdrop, left, top));
+  if (!patches.length) return;
+  const distance = squaredDistanceTransform(planeWhere(alpha.length, i => alpha[i]! < 128), width, height);
+  let product = 0;
+  for (let i = 0; i < alpha.length; i += 1) if (alpha[i]! >= 128) product += 1;
+  for (const { id, box, pixels } of patches) {
+    const depths: number[] = [];
+    let walls = 0, clear = 0;
     for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
       const i = y * width + x;
       if (labels[i] !== id) continue;
-      own.push(i);
-      for (const d of neighbours) {
-        if (walked[i + d] || alpha[i + d]! < 128) continue;
-        met += 1;
-        // A round base turns away from the camera, so its edge in shadow is several pixels soft.
-        for (let n = 3; n <= 8; n += 1) if (apart(rgba, i, i + d * n) >= 40 || hueGap(hueAt(i), hueAt(i + d * n)) >= 0.12) { clear += 1; break; }
-      }
+      const d = [-1, 1, -width, width].find(step => labels[i + step] !== id);
+      if (d === undefined) continue;
+      depths.push(Math.sqrt(distance[i]!));
+      const wall = i + d * 4, shares = [0, 1, 2].map(c => LINEAR[rgba[wall * 4 + c]!]! / backdrop.at(left + x, top + y, c));
+      walls += 1;
+      if (Math.min(...shares) > GLASS_LIGHT && Math.max(...shares) - Math.min(...shares) < 0.15) clear += 1;
     }
-    if (met > 0 && clear >= met * 0.8) for (const i of own) released[i] = 1;
+    const part = quantile(ascending(depths), 0.1);
+    if (depths.filter(depth => depth <= 1.5 * part + 2).length > depths.length * 0.8) continue;
+    if (clear > walls * 0.5 && pixels > product * 0.2 && part < Math.sqrt(pixels) * 0.1) continue;
+    for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) if (labels[y * width + x] === id) released[y * width + x] = 1;
   }
 }
 
@@ -401,81 +221,18 @@ function markFringe(matte: Matte, released: Uint8Array): void {
   }
 }
 
-/**
- * Marks small pockets of untouched backdrop open to the outside: the corner where a handle meets the body, and what
- * {@link markFringe} leaves at steps of the outline. Larger areas stay: a pale sole or trim can look the same.
- */
-function markPockets(matte: Matte, released: Uint8Array): void {
-  const { width, height, rgba, alpha } = matte, margin = 7, outside = outsideOf(matte);
-  let product = 0;
-  for (let i = 0; i < alpha.length; i += 1) if (alpha[i]! >= 128) product += 1;
-  const walked = new Uint8Array(alpha.length), queue: number[] = [], floors: number[] = [];
-  const visit = (i: number, r: number, g: number, b: number): void => {
-    const x = i % width, y = (i - x) / width;
-    if (walked[i] || released[i] || alpha[i]! < 128 || x < margin || y < margin || x >= width - margin || y >= height - margin) return;
-    if (Math.max(Math.abs(rgba[i * 4]! - r), Math.abs(rgba[i * 4 + 1]! - g), Math.abs(rgba[i * 4 + 2]! - b)) > 12) return;
-    walked[i] = 1; queue.push(i); floors.push(r, g, b);
-  };
-  const neighbours = [-1, 1, -width, width];
-  for (let y = margin; y < height - margin; y += 1) for (let x = margin; x < width - margin; x += 1) {
-    const i = y * width + x;
-    if (alpha[i]! < 128) continue;
-    for (const d of neighbours) {
-      if (!outside[i + d] || walked[i]) continue;
-      const floor = meanAround(matte, i + d * 3, 2, j => outside[j] === 1);
-      if (floor) visit(i, ...floor);
-    }
-  }
-  for (let n = 0; n < queue.length; n += 1) for (const d of neighbours) visit(queue[n]! + d, floors[n * 3]!, floors[n * 3 + 1]!, floors[n * 3 + 2]!);
-  if (!queue.length) return;
-  const { components, labels } = labelComponents(walked, width, height, 4);
-  for (const { id, box, pixels } of components) {
-    if (pixels > product * 0.003) continue;
-    let met = 0, clear = 0;
-    const own: number[] = [];
-    for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
-      const i = y * width + x;
-      if (labels[i] !== id) continue;
-      own.push(i);
-      for (const d of neighbours) {
-        if (walked[i + d] || alpha[i + d]! < 128 || released[i + d]) continue;
-        met += 1;
-        // A sharpened photo has a bright line several pixels wide just outside the product.
-        for (let n = 3; n <= 6; n += 1) if (apart(rgba, i, i + d * n) >= 40) { clear += 1; break; }
-      }
-    }
-    if (clear >= met * 0.8) for (const i of own) released[i] = 1;
-  }
-}
-
-/** Releases the few pixels the steps above cut loose from the product. Bits the matte already held apart are not touched. */
-function dropCrumbs({ width, height, alpha }: Matte, released: Uint8Array): void {
-  const { components, labels } = labelComponents(planeWhere(alpha.length, i => alpha[i]! >= 128 && !released[i]), width, height, 8);
-  for (const { id, box, pixels } of components) {
-    if (pixels > 24) continue;
-    const own: number[] = [];
-    let cut = false;
-    for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
-      const i = y * width + x;
-      if (labels[i] !== id) continue;
-      own.push(i);
-      cut ||= (x > 0 && released[i - 1] === 1) || (x < width - 1 && released[i + 1] === 1) || released[i - width] === 1 || released[i + width] === 1;
-    }
-    if (cut) for (const i of own) released[i] = 1;
-  }
-}
-
 /** {@link findBackdropInMatte} on the part of the photo around the product. */
-function correct(matte: Matte): Readonly<{ most: Uint8Array; openings: Uint8Array; lifted: Uint8Array }> | null {
-  const { width, height, rgba, alpha } = matte;
+function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | null, left: number, top: number): Readonly<{ most: Uint8Array; openings: Uint8Array; lifted: Uint8Array }> | null {
+  const { width, height, rgba, alpha } = whole;
+  const released = new Uint8Array(alpha.length);
+  if (floorTop !== null) markCastShadow(whole, backdrop, floorTop, left, top, released);
+  // Gaps are looked for without that shadow: a handle stands free of the body only once the floor beside it is clear.
+  const matte: Matte = released.includes(1) ? { ...whole, alpha: alpha.map((value, i) => released[i] ? 0 : value) } : whole;
   const openings = new Uint8Array(alpha.length);
-  markOpenings(matte, openings);
-  const released = openings.slice();
-  markShadow(matte, released);
+  markOpenings(matte, backdrop, left, top, openings);
+  for (let i = 0; i < openings.length; i += 1) if (openings[i]) released[i] = 1;
   markFringe(matte, released);
-  markPockets(matte, released);
   if (!released.includes(1)) return null;
-  dropCrumbs(matte, released);
   const most = new Uint8Array(alpha.length).fill(255);
   for (let y = 4; y < height - 4; y += 1) for (let x = 4; x < width - 4; x += 1) {
     const i = y * width + x;
@@ -502,13 +259,13 @@ function correct(matte: Matte): Readonly<{ most: Uint8Array; openings: Uint8Arra
 }
 
 /**
- * The most of each pixel that a background replacement may keep as product, on the matte's grid: 0 where the matte
- * covers backdrop, a share along the new edge, 255 elsewhere. Null when the matte covers no backdrop. `openings` marks
- * the gaps, which get the new background clean; `lifted` is the matte without the shadow it took for product, so the
- * shadow can be laid on the new background.
+ * What a background replacement takes back from the matte, on the matte's grid. `most` is the most of each pixel it may
+ * keep as product: 0 where the matte covers backdrop, a share along the new edge, 255 elsewhere; null when the matte
+ * covers none. `openings` marks the gaps, which get the new background clean. `shadow` is the light the product takes
+ * from its floor, or null where it throws none. Null as a whole where the backdrop is not one smooth surface.
  */
 export function findBackdropInMatte(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array):
-  Readonly<{ most: Uint8Array; openings: Uint8Array; lifted: Uint8Array }> | null {
+  Readonly<{ most: Uint8Array | null; openings: Uint8Array | null; lifted: Uint8Array; shadow: Uint8Array | null }> | null {
   if (width < 16 || height < 16 || rgba.length !== width * height * 4 || alpha.length !== width * height) return null;
   // Nothing far from the product matters, and the search costs by the pixel.
   let left = width, right = -1, top = height, bottom = -1;
@@ -529,15 +286,15 @@ export function findBackdropInMatte(width: number, height: number, rgba: Uint8Ar
     part.rgba.set(rgba.subarray(from * 4, (from + w) * 4), y * w * 4);
     part.alpha.set(alpha.subarray(from, from + w), y * w);
   }
-  const found = correct({ width: w, height: h, span, ...part });
-  if (!found) return null;
+  const backdrop = fitBackdrop(width, height, rgba, alpha);
+  if (!backdrop) return null;
+  const floorTop = floorRows(width, height, alpha), found = correct({ width: w, height: h, span, ...part }, backdrop, floorTop, left, top);
   const whole = (plane: Uint8Array, into: Uint8Array): Uint8Array => {
     for (let y = 0; y < h; y += 1) into.set(plane.subarray(y * w, (y + 1) * w), (top + y) * width + left);
     return into;
   };
-  return {
-    most: whole(found.most, new Uint8Array(alpha.length).fill(255)),
-    openings: whole(found.openings, new Uint8Array(alpha.length)),
-    lifted: whole(found.lifted, alpha.slice()),
-  };
+  const openings = found && whole(found.openings, new Uint8Array(alpha.length)), lifted = found ? whole(found.lifted, alpha.slice()) : alpha;
+  const shadow = floorTop === null ? null : readFloorShadow(width, height, rgba, lifted, backdrop, floorTop);
+  if (shadow && openings) for (let i = 0; i < shadow.length; i += 1) if (openings[i]) shadow[i] = 0;
+  return { most: found && whole(found.most, new Uint8Array(alpha.length).fill(255)), openings, lifted, shadow };
 }

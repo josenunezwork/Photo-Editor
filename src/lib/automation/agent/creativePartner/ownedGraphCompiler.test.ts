@@ -807,7 +807,7 @@ describe('document-relative on-device nodes', () => {
     expect(solid.document.layers[1]!.effects).toEqual([{
       id: 'bg-effect',
       type: 'color-fill',
-      params: { color: '#e2e4e7', opacity: 1, subjectSafeMask: true },
+      params: { color: '#e2e4e7', opacity: 1, subjectSafeMask: true, groundShadow: true },
       enabled: true,
       opacity: 1,
     }]);
@@ -828,7 +828,7 @@ describe('document-relative on-device nodes', () => {
     expect(transparent.document.layers[1]!.effects).toEqual([{
       id: 'bg-effect',
       type: 'color-fill',
-      params: { color: '#000000', opacity: 1, subjectSafeMask: true, transparent: true },
+      params: { color: '#000000', opacity: 1, subjectSafeMask: true, groundShadow: true, transparent: true },
       enabled: true,
       opacity: 1,
     }]);

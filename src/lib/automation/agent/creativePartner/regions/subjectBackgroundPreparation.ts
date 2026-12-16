@@ -51,22 +51,33 @@ export interface WorkingSubjectCutout {
   readonly backgroundFeatureless: boolean;
 }
 
+type ReplacementMatteDetails = Readonly<{ tightened: Uint8Array; shadow: Uint8Array | null; most: Uint8Array | null }>;
+/** By the working matte, which belongs to one version of one photo: trying a second colour then costs no second search. */
+const replacementDetails = new WeakMap<Uint8Array, ReplacementMatteDetails>();
+
 async function replacementMatteDetails(
   work: WorkingSubjectCutout,
   pixels: Uint8Array | null,
   hasFace: boolean,
-) {
+): Promise<ReplacementMatteDetails> {
   if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null, most: null };
+  const known = replacementDetails.get(work.alpha);
+  if (known) return known;
   // Arms and hair around a face enclose skin-toned and blurred background that colour cannot settle.
   const backdrop = hasFace ? null
     : (await import('./replacementSubjectMatte')).findBackdropInMatte(work.width, work.height, pixels, work.alpha);
-  const shadow = extractGroundedContactShadowAlpha8(work.width, work.height, pixels, backdrop?.lifted ?? work.alpha, { hasFace });
-  if (shadow && backdrop) for (let i = 0; i < shadow.length; i += 1) if (backdrop.openings[i]) shadow[i] = 0;
-  return {
+  const details = {
     tightened: tightenSubjectEdgeSpill(work.width, work.height, pixels, work.alpha),
-    shadow,
+    shadow: backdrop ? backdrop.shadow : extractGroundedContactShadowAlpha8(work.width, work.height, pixels, work.alpha, { hasFace }),
     most: backdrop?.most ?? null,
   };
+  replacementDetails.set(work.alpha, details);
+  return details;
+}
+
+/** Lays the shadow under the product: an edge pixel that is half product shows half of the shaded background. */
+function groundSubject(subject: Uint8Array, shadow: Uint8Array): void {
+  for (let i = 0; i < subject.length; i += 1) if (shadow[i]!) subject[i] = Math.round(subject[i]! + (255 - subject[i]!) * shadow[i]! / 255);
 }
 
 /** Lowers the product's share to `most`, where the matte covered backdrop. */
@@ -643,9 +654,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         const { tightened, shadow, most } = await replacementMatteDetails(work, pixels, faceGrid !== null);
         if (!current()) return null;
         subject = releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most);
-        if (shadow) {
-          for (let i = 0; i < subject.length; i += 1) subject[i] = Math.max(subject[i]!, shadow[i]!);
-        }
+        if (shadow) groundSubject(subject, shadow);
       }
       const alpha = regionComplementMaskV1(subject);
       return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha } : null;
@@ -678,12 +687,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const tightenedFull = upsampleAlpha8Bilinear(tightened, work.width, work.height, expected.width, expected.height);
       subjectFull = subjectFull ? limitReplacementSpill(subjectFull, tightenedFull) : tightenedFull;
       releaseBackdrop(subjectFull, most && upsampleAlpha8Bilinear(most, work.width, work.height, expected.width, expected.height));
-      if (shadow) {
-        const shadowFull = upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height);
-        for (let i = 0; i < subjectFull.length; i += 1) {
-          if (shadowFull[i]! > subjectFull[i]!) subjectFull[i] = shadowFull[i]!;
-        }
-      }
+      if (shadow) groundSubject(subjectFull, upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height));
       const bgMask = regionComplementMaskV1(subjectFull);
       if (!regionMaskIsAdmittedV1(bgMask, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) return null;
       replacementBackgroundMask = bgMask;

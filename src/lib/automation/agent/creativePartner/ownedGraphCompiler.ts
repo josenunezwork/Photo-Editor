@@ -144,6 +144,7 @@ function mappedStage(
       node.params = {
         ...node.params,
         subjectSafeMask: true,
+        groundShadow: true,
         ...(operation.transparentPermille >= 500 ? { transparent: true } : {}),
       };
     }
