@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4af93aacc4fd7ca810c1a07d84316c29671cf532",
-  "editorRevision": "4af93aacc4fd7ca810c1a07d84316c29671cf532",
+  "qualifiedBase": "8c477084d6a9ec24ef78bad5a70a70d6e916c61e",
+  "editorRevision": "8c477084d6a9ec24ef78bad5a70a70d6e916c61e",
   "files": [
     {
       "path": "index.html",
@@ -13796,8 +13796,8 @@
     },
     {
       "path": "src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx",
-      "sha256": "8825d26ae963c03d975d54526b401ba6ca05ae287e9e6ccc108559700e019f16",
-      "bytes": 33964
+      "sha256": "80403984100dd614c819f733f4204546ba46e224c5b6d7e16dbcac2f2bb82be1",
+      "bytes": 34186
     },
     {
       "path": "src/ui/automation/projectMission/projectAutomationModel.ts",
