@@ -25,7 +25,7 @@ function pad(overrides: Partial<PointPadProps> = {}) {
   const gestures = recorder();
   const props: PointPadProps = { label: 'Centre', value: { x: 0.5, y: 0.5 }, min: 0, max: 1, step: 0.01, createGesture: gestures.createGesture, ...overrides };
   const view = render(<PointPad {...props} />);
-  const area = view.container.querySelector<HTMLElement>('[data-point-pad] > div')!;
+  const area = view.container.querySelector<HTMLElement>('[data-point-pad-area]')!;
   area.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
   return { ...gestures, area, rerender: (next: Partial<PointPadProps>) => view.rerender(<PointPad {...props} {...next} />) };
 }
@@ -58,11 +58,14 @@ describe('PointPad', () => {
     expect(sliderX().getAttribute('aria-valuenow')).toBe('0.25');
     expect(sliderX().getAttribute('aria-valuemin')).toBe('0');
     expect(sliderX().getAttribute('aria-valuemax')).toBe('1');
-    expect(sliderX().getAttribute('aria-valuetext')).toBe('0.25');
+    expect(sliderX().getAttribute('aria-valuetext')).toBe('25%');
     expect(sliderY().getAttribute('aria-valuenow')).toBe('0.75');
     expect(sliderY().getAttribute('aria-orientation')).toBe('vertical');
     expect(screen.getByLabelText('Centre X value')).toBeTruthy();
     expect(screen.getByLabelText('Centre Y value')).toBeTruthy();
+    expect(screen.getByText('Centre', { selector: '[data-point-pad-label]' })).toBeTruthy();
+    expect((screen.getByLabelText('Centre X value') as HTMLInputElement).value).toBe('25');
+    expect((screen.getByLabelText('Centre Y value') as HTMLInputElement).value).toBe('75');
   });
 
   it('takes its shape from the aspect prop and defaults to 4:3', () => {

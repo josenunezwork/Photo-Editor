@@ -229,7 +229,7 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
     if (!handle) return null;
     const start = live.current;
     return {
-      preview: n => emit(handle, { ...start, [axis]: n }),
+      preview: n => emit(handle, { ...start, [axis]: tidy(n / unitScale(axis)) }),
       commit: () => handle.commit(),
       cancel: () => handle.cancel(),
     };
@@ -240,6 +240,9 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
   };
 
   const r = (axis: Axis) => range(axis);
+  // A 0..1 axis reads as whole percents, so both figures always carry the same precision.
+  const unitScale = (axis: Axis) => (r(axis).lo === 0 && r(axis).hi === 1 && r(axis).step >= 0.01 ? 100 : 1);
+  const unitSuffix = (axis: Axis) => (unitScale(axis) === 100 ? '%' : suffix);
   const motion = reduced ? undefined : EASE;
   const easing = dragging ? undefined : motion;
   const sliderProps = (axis: Axis) => ({
@@ -248,7 +251,7 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
     'aria-valuemax': r(axis).hi,
     'aria-valuemin': r(axis).lo,
     'aria-valuenow': value[axis],
-    'aria-valuetext': formatNumber(value[axis], r(axis).step) + (suffix ? ' ' + suffix : ''),
+    'aria-valuetext': unitScale(axis) === 100 ? tidy(value[axis] * 100) + '%' : formatNumber(value[axis], r(axis).step) + (suffix ? ' ' + suffix : ''),
     className: 'pointer-events-none absolute inset-0 rounded-floating outline-none',
     'data-point-pad-axis': axis,
     onBlur: () => { setFocused(null); finishKeys(); },
@@ -258,10 +261,11 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
     role: 'slider' as const,
     tabIndex: 0,
   });
-  const lineStyle = (axis: Axis) => ({ stroke: 'var(--accent)', strokeOpacity: focused === axis ? 0.9 : 0.45, strokeWidth: focused === axis ? 1.5 : 1 });
+  const lineStyle = (axis: Axis) => ({ stroke: 'var(--accent)', strokeOpacity: focused === axis ? 0.7 : 0.35, strokeWidth: 1 });
 
   return (
     <div aria-label={label} className="space-y-1.5" data-point-pad="" role="group">
+      <div className="text-[11px] text-muted" data-point-pad-label="">{label}</div>
       <div
         ref={padRef}
         className={clsx(
@@ -269,6 +273,7 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
           focused ? 'ring-2 ring-accent' : '',
           dragging ? 'cursor-grabbing' : 'cursor-crosshair',
         )}
+        data-point-pad-area=""
         data-dragging={dragging ? '' : undefined}
         data-motion={reduced ? 'off' : 'on'}
         onDoubleClick={resetToCentre}
@@ -279,9 +284,13 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
         onPointerUp={event => settle(false, event)}
       >
         <svg aria-hidden="true" className="block h-auto w-full" preserveAspectRatio="none" viewBox={'0 0 ' + width + ' ' + PAD_HEIGHT}>
-          <g className="text-muted" stroke="currentColor" strokeOpacity="0.2" strokeWidth="1">
-            {[0.25, 0.5, 0.75].map(f => <line key={'v' + f} vectorEffect="non-scaling-stroke" x1={f * width} x2={f * width} y1="0" y2={PAD_HEIGHT} />)}
-            {[0.25, 0.5, 0.75].map(f => <line key={'h' + f} vectorEffect="non-scaling-stroke" x1="0" x2={width} y1={f * PAD_HEIGHT} y2={f * PAD_HEIGHT} />)}
+          <g className="text-primary" stroke="currentColor" strokeOpacity="0.08" strokeWidth="1">
+            {[1 / 3, 2 / 3].map(f => <line key={'v' + f} vectorEffect="non-scaling-stroke" x1={f * width} x2={f * width} y1="0" y2={PAD_HEIGHT} />)}
+            {[1 / 3, 2 / 3].map(f => <line key={'h' + f} vectorEffect="non-scaling-stroke" x1="0" x2={width} y1={f * PAD_HEIGHT} y2={f * PAD_HEIGHT} />)}
+          </g>
+          <g className="text-primary" data-point-pad-centre="" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1">
+            <line vectorEffect="non-scaling-stroke" x1={width / 2 - 3} x2={width / 2 + 3} y1={PAD_HEIGHT / 2} y2={PAD_HEIGHT / 2} />
+            <line vectorEffect="non-scaling-stroke" x1={width / 2} x2={width / 2} y1={PAD_HEIGHT / 2 - 3} y2={PAD_HEIGHT / 2 + 3} />
           </g>
           {trailFrom ? <line data-point-pad-trail="" stroke="var(--accent)" strokeDasharray="3 3" strokeOpacity="0.5" strokeWidth="1" vectorEffect="non-scaling-stroke"
             x1={place(trailFrom).x} x2={here.x} y1={place(trailFrom).y} y2={here.y} /> : null}
@@ -303,8 +312,9 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
           <label key={axis} className="flex min-w-0 items-center gap-1" data-point-pad-readout={axis}>
             <span className="text-muted">{axis === 'x' ? xLabel : yLabel}</span>
             <EffectNumberInput createGesture={axisGesture(axis)} inline label={label + ' ' + (axis === 'x' ? xLabel : yLabel) + ' value'}
-              max={r(axis).hi} min={r(axis).lo} onSet={n => setAxis(axis, n)} step={r(axis).step} value={value[axis]} />
-            {suffix ? <span aria-hidden="true">{suffix}</span> : null}
+              max={tidy(r(axis).hi * unitScale(axis))} min={tidy(r(axis).lo * unitScale(axis))} onSet={n => setAxis(axis, n)}
+              step={tidy(r(axis).step * unitScale(axis))} value={tidy(value[axis] * unitScale(axis))} />
+            {unitSuffix(axis) ? <span aria-hidden="true">{unitSuffix(axis)}</span> : null}
           </label>
         ))}
       </div>
