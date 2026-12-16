@@ -54,10 +54,10 @@ function offCentre(candidate) {
 
 /** Draws what Keep writes from the full-size product pixels, at the preview's size, to compare with the preview. */
 function keptPicture(B, candidate, background) {
-  const native = B.prepareProjectMethodNativePixels(candidate), { width: W, height: H, source: { width: w, height: h } } = candidate, { scale, translateX, translateY } = candidate.transform, bg = background.map(v => LIN[v]), out = new Uint8Array(W * H * 3), sum = new Float64Array(4), step = Math.max(1, 1 / scale);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { sum.fill(0); let weight = 0; const u = (x + .5 - translateX) / scale - .5, v = (y + .5 - translateY) / scale - .5;
-    for (let j = Math.ceil(v - step); j < v + step; j++) for (let i = Math.ceil(u - step); i < u + step; i++) { const k = (1 - Math.abs(i - u) / step) * (1 - Math.abs(j - v) / step); weight += k; if (i < 0 || j < 0 || i >= w || j >= h) continue; const s = j * w + i, a = native.alpha[s] * k; sum[3] += a; for (let c = 0; c < 3; c++) sum[c] += LIN[native.foreground[s * 4 + c]] * a; }
-    for (let c = 0; c < 3; c++) out[(y * W + x) * 3 + c] = toSrgb((sum[c] + (weight - sum[3]) * bg[c]) / weight) + .5; }
+  const native = B.prepareProjectMethodNativePixels(candidate), { width: W, height: H, source: { width: w, height: h } } = candidate, { scale, translateX, translateY } = candidate.transform, bg = background.map(v => LIN[v]), out = new Uint8Array(W * H * 3), sum = new Float64Array(4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { sum.fill(0); const u = (x + .5 - translateX) / scale - .5, v = (y + .5 - translateY) / scale - .5, x0 = Math.floor(u), y0 = Math.floor(v);
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const X = x0 + i, Y = y0 + j; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const s = Y * w + X, a = native.alpha[s] * (i ? u - x0 : 1 - u + x0) * (j ? v - y0 : 1 - v + y0); sum[3] += a; for (let c = 0; c < 3; c++) sum[c] += LIN[native.foreground[s * 4 + c]] * a; }
+    for (let c = 0; c < 3; c++) out[(y * W + x) * 3 + c] = toSrgb(sum[c] + (1 - sum[3]) * bg[c]) + .5; }
   return out;
 }
 
@@ -99,6 +99,11 @@ async function shader(side, w, h, photo, mask, colour) {
 }
 /** Ask's outline and fill. Above 3 MP Ask previews on a smaller copy and Keep redraws at full size, so both are drawn. */
 async function runAsk(side, im, unit, cases) {
+  if (unit.outline) { // only the shader, given the scene's true outline: a cut-out fault cannot hide or cause a colour fault
+    const cover = Uint8Array.from(im.truth.cover, v => Math.round(255 * v)), drawn = [];
+    for (const one of cases) drawn.push({ state: 'done', why: '', w: im.w, h: im.h, mask: pack(cover), out: pack(await shader(side, im.w, im.h, im.d, cover.map(v => 255 - v), rgb(one.colour))) });
+    return drawn;
+  }
   const B = await load(side, 'ask'), large = im.w * im.h > 3e6, small = large ? shrink(im, 1500) : null, signal = new AbortController().signal;
   const source = { identity: {}, width: im.w, height: im.h, revision: 1, sourceTier: large ? 'S1' : 'S0' };
   const preparation = B.createSubjectBackgroundPreparation({ read: () => source, capture: () => im.d.slice(), ...(large ? { capturePreview: () => ({ width: small.w, height: small.h, data: small.d.slice() }) } : {}),

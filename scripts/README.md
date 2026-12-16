@@ -326,3 +326,57 @@ original dimensions. Flags are review hints, including intentional colour change
 | `engine-eval/replayAb.ts` | `engine:replay-ab` | Paired frozen replay A/B at $0: runs the frozen solver on two revisions over the same bank captures (read through the bank's `manifest.json`) and writes a deterministic report of what changed; ties are decided on raster digests. No planner, critic, judge or paid image call. Run `npm run engine:replay-ab -- --arm A=<rev> --arm B=<rev> --bank <dir> --out <private dir> --docker-image <tag>`. |
 | `engine-eval/run.ts` | *(direct: `VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir>`)* | Headless resumable evaluation bench that runs `engine-eval/tasks.json` under cumulative and per-task spend caps, retains full-size results and traces, and builds judged contact sheets. Select the image service with `--image-provider gemini\|openai` and the rubric judge with `--judge-provider gemini\|codex-cli` (Gemini by default). Also supports `--only <id>`, `--run-tag <tag>`, and `--dry-run`. |
 | `engine-eval/sheet.ts`, `engine-eval/judge.ts`, `engine-eval/budget.ts`, `engine-eval/tasks.ts`, `engine-eval/imageIo.ts`, `engine-eval/types.ts`, `engine-eval/tasks.json` | *(imported / task set; `sheet.ts` also runs directly)* | Task-set parser, fail-closed cumulative budget ledger, multimodal rubric judge, pixel-diff and PNG/JPEG/WebP I/O, and contact sheet + summary table builder. |
+
+## Checking photos against main
+
+`laneCheck/photo.mjs` says what a change to product preparation or to Ask's background replacement makes worse, photo
+by photo, against another commit. Run it by hand whenever such a change looks right to you, fix what it lists, and run
+it again. No gate or test runs it.
+
+```sh
+node scripts/laneCheck/photo.mjs --base main --set quick   # your working tree against main, a few minutes
+node scripts/laneCheck/photo.mjs --base main --set full    # every photo, scene and change, before a review
+node scripts/laneCheck/photo.mjs --base main --head <commit> --part ask --only 'handle gap'
+```
+
+It prints a table, the cases that got worse, the ones now held, a one-line replay for each, and one sheet (original,
+base, branch, then a close-up of each, worst first). It exits 1 when anything is worse. Results are kept per version of
+the code and photo under `.tmp/laneCheck/`, so a second run only computes the branch.
+
+| Verdict | Means |
+|---|---|
+| WORSE | The branch loses a part the base keeps, leaves more old background, draws edges or hair in a colour further off, streaks the new background, finishes off centre, differs between preview and Keep, refuses first at Keep, or fails. |
+| HELD | The base finishes and the branch asks for a look. Judge each one: holding can be right. |
+| LOOK | The branch takes out a patch of a real photo that could be a gap or shadow (right) or a pale part (wrong). |
+| BETTER, SAME | An improvement past the same margins, or no difference past them. |
+
+Generated scenes have a known outline, colours and shadow, so they are judged by what is true. Real photos have no true
+answer, so there the base stands in for it: a fault both sides share is not reported.
+
+The photo list is a file outside git, because names can name a shop: `~/.gimpshop-tools/photo-check/photos.json`, or
+`--photos`. Each entry is one photo by exact path, relative to `tests/fixtures/photos` of the main checkout or starting
+with `~/`; no folder is listed. Without the file only generated scenes are checked.
+
+```json
+[{ "path": "folder/name.jpg", "product": true, "batch": "a set whose shared logo is learnt together", "ask": true, "quick": true }]
+```
+
+Every measure is a share of the product's area, except edge colour (levels out of 255) and centring (share of the canvas).
+`--noise` prints how far main's own measures move when a photo is only saved again as JPEG or cropped by one pixel. The
+margins come from that, on the full set (about 650 pairs, 2026-12-16); a rise counts past the margin plus a tenth of
+what the base already had.
+
+| Margin | Value | Why |
+|---|---|---|
+| Old background left | 0.2% | 95% of main's own moves are under 0.18%. |
+| Edge colour, whole outline | 3 levels | 95% are under 2.9. |
+| Edge colour, one 32 px square | 12 levels | Above 99% of the whole-outline moves (10.2). |
+| Streaks | 0.05% | 99% are under 0.002%; below this they are a few pixels. |
+| Lost part | 0.05%, 30 px, 5 px thick | Chosen, not measured: half of the smallest real loss so far, a metal rail at 0.1%. Thinner is a moved outline. |
+| Off centre | 2% | Chosen: about where it shows. Main's own moves are larger, because it misplaces some photos. |
+| Keep against preview | 0.05% of pixels 40 levels apart, 5 px thick | 99% of main's own moves are under 0.008%; main itself shows up to 0.16% on striped metal. |
+
+What it cannot tell: a fault main has too, on a real photo; whether a pale patch on a real photo is label or gap (LOOK);
+product parts under 5 px thick that vanish, unless they are a scene's edge or hair; what Ask does after a person picks
+the product by hand; photos of people; and the app's own screens, layers and tiling. When Ask holds on both sides there
+is no picture to compare.

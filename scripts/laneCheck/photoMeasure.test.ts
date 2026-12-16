@@ -77,10 +77,10 @@ describe('photo check verdicts', () => {
     expect(judge(gap, gap, null).verdict).toBe('SAME');
   });
 
-  it('counts a margin as allowed and anything past it as worse', () => {
+  it('allows a margin plus a tenth of what was there, and calls anything past it worse', () => {
     const m = compare(side(photo()));
-    expect(judge(done, done, { ...m, edge: [2, 2 + MARGINS.edge] }).verdict).toBe('SAME');
-    expect(judge(done, done, { ...m, edge: [2, 2.01 + MARGINS.edge] }).verdict).toBe('WORSE');
+    expect(judge(done, done, { ...m, edge: [2, 2.19 + MARGINS.edge] }).verdict).toBe('SAME');
+    expect(judge(done, done, { ...m, edge: [2, 2.21 + MARGINS.edge] }).verdict).toBe('WORSE');
   });
 
   it('measures Keep against the preview in solid parts', () => {

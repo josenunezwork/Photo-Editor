@@ -70,6 +70,12 @@ export function measure({ src, w, h, truth, background, base, branch }) {
     if (!cut && !spoiled) continue;
     if (truth ? truth.cover[i] > .99 : far[i] >= 24) lost[i] = 1; else if (!truth && !isBackdrop[i]) unclear[i] = 1;
   }
+  // On a photo, a taken-out piece is most likely shadow the base had kept when it fades into the backdrop without an edge, or,
+  // with no backdrop beside it to tell by, when it is smooth and the backdrop's own colour, only darker. A person looks at those.
+  if (!truth) { const gap = (i, j) => Math.max(...[0, 1, 2].map(c => Math.abs(src[i * 4 + c] - src[j * 4 + c]))), median = v => v.sort((a, b) => a - b)[v.length >> 1], cast = i => Math.max(...[0, 1, 2].map(c => Math.abs(src[i * 4 + c] / Math.max(1, frame[c]) - src[i * 4 + 1] / Math.max(1, frame[1]))));
+    pieces(Uint8Array.from(lost), w, h, got => { const border = [], within = [], tint = [];
+      for (const i of got) { if (src[i * 4 + 1] < frame[1]) tint.push(cast(i)); else tint.push(1); for (const [dx, dy] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) { const X = i % w + dx, Y = (i / w | 0) + dy, j = Y * w + X; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; if (base.mask[j] <= 40) border.push(gap(i, j)); else if (lost[j]) within.push(gap(i, j)); } }
+      if (border.length >= 20 ? median(border) < 20 : median(tint) < .06 && median(within) < 6) for (const i of got) { lost[i] = 0; unclear[i] = 1; } }); }
   const gone = solidPiece(lost, w, h), pale = solidPiece(unclear, w, h);
 
   // Old backdrop left: a backdrop pixel drawn more than a third of the way from the new colour to the old one.
@@ -77,21 +83,24 @@ export function measure({ src, w, h, truth, background, base, branch }) {
     for (let c = 0; c < 3; c++) { const now = truth ? srgb(LIN[background[c]] * truth.light[i]) : background[c], gap = src[i * 4 + c] - now; dot += (side.out[i * 3 + c] - now) * gap; long += gap * gap; most = Math.max(most, Math.abs(gap)); }
     if (most >= 60 && dot / long > .35) px++; } return share(px); };
 
-  // Edge colour: how far an edge pixel is from its true mix, or, on a photo, from any mix of the product just inside and the new colour.
+  // Edge colour: how far an edge pixel is from its true mix, or, on a photo, from any mix of the product's colours just inside and the new colour.
   const STEP = 32, across = Math.ceil(w / STEP), tiles = new Float64Array(across * Math.ceil(h / STEP) * 2), count = new Float64Array(tiles.length / 2), total = [0, 0]; let edges = 0;
-  const inside = (i, x, y) => { let best = 0, at = -1; for (const r of [3, 6]) for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const j = Y * w + X; if (Math.min(base.mask[j], branch.mask[j]) > best) { best = Math.min(base.mask[j], branch.mask[j]); at = j; } } return best >= 250 ? at : -1; };
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; let a, b;
+  const inside = (x, y) => { const got = []; for (const r of [2, 3, 6]) for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r]]) { const X = x + dx, Y = y + dy, j = Y * w + X; if (X >= 0 && Y >= 0 && X < w && Y < h && Math.min(base.mask[j], branch.mask[j]) >= 250) got.push([src[j * 4], src[j * 4 + 1], src[j * 4 + 2]]); } return got; };
+  // How much light the photo's own shadow leaves just outside the product: a side may keep that shadow, darkest at the product, on the new colour.
+  const light = i => LIN[src[i * 4 + 1]] / Math.max(.01, LIN[frame[1]]), outside = (i, x, y) => { let least = 1; for (const r of [3, 6]) for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r]]) { const X = x + dx, Y = y + dy, j = Y * w + X; if (X >= 0 && Y >= 0 && X < w && Y < h && Math.max(base.mask[j], branch.mask[j]) < 10) least = Math.min(least, light(j)); } return least; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; let a, b, near, shade = 1;
     if (truth) { const m = truth.cover[i]; if (m <= .03 || m >= .97) continue; a = []; b = []; for (let c = 0; c < 3; c++) { const f = truth.fg[i * 3 + c], g = (1 - m) * LIN[background[c]]; a.push(srgb(f + g)); b.push(srgb(f + g * truth.light[i])); } }
-    else { const soft = v => v > 10 && v < 245; if (!soft(base.mask[i]) && !soft(branch.mask[i])) continue; const j = inside(i, x, y); if (j < 0) continue; a = [src[j * 4], src[j * 4 + 1], src[j * 4 + 2]]; b = background; }
+    else { const soft = v => v > 10 && v < 245; if (!soft(base.mask[i]) && !soft(branch.mask[i])) continue; near = inside(x, y); if (!near.length) continue; b = background; shade = outside(i, x, y); }
     const tile = (y / STEP | 0) * across + (x / STEP | 0); edges++; count[tile]++;
-    [base, branch].forEach((side, k) => { const e = offLine([side.out[i * 3], side.out[i * 3 + 1], side.out[i * 3 + 2]], a, b); total[k] += e; tiles[tile * 2 + k] += e; }); }
+    [base, branch].forEach((side, k) => { const p = [side.out[i * 3], side.out[i * 3 + 1], side.out[i * 3 + 2]]; let e = truth ? offLine(p, a, b) : 255; if (!truth) for (const light of shade < .97 ? [1, (1 + shade) / 2, shade, shade * shade] : [1]) for (const colour of near) e = Math.min(e, offLine(p, colour, light === 1 ? b : b.map(v => srgb(LIN[v] * light)))); total[k] += e; tiles[tile * 2 + k] += e; }); }
   let patch = { rise: 0, at: null };
-  for (let t = 0; t < count.length; t++) if (count[t] >= 40) { const rise = (tiles[t * 2 + 1] - tiles[t * 2]) / count[t]; if (rise > patch.rise) patch = { rise, at: [(t % across + .5) * STEP | 0, ((t / across | 0) + .5) * STEP | 0] }; }
+  for (let t = 0; t < count.length; t++) if (count[t] >= 24) { const rise = (tiles[t * 2 + 1] - tiles[t * 2]) / count[t]; if (rise > patch.rise) patch = { rise, at: [(t % across + .5) * STEP | 0, ((t / across | 0) + .5) * STEP | 0] }; }
 
   // Streaks: backdrop that is smooth in the photo and not in the result.
-  const clear = boxSums(i => truth ? isBackdrop[i] : Math.max(base.mask[i], branch.mask[i]) < 200 ? 1 : 0, w, h), R = 4, full = (2 * R + 1) ** 2;
+  // On a photo it keeps 2 px off the outline, which a moved or resized product redraws a little softer or sharper.
+  const R = 4, reach = truth ? R : R + 2, full = (2 * R + 1) ** 2, clear = boxSums(i => truth ? isBackdrop[i] : Math.max(base.mask[i], branch.mask[i]) < 40 ? 1 : 0, w, h);
   const lum = (p, i, step) => .3 * p[i * step] + .59 * p[i * step + 1] + .11 * p[i * step + 2], calm = boxSums(i => lum(src, i, 4), w, h);
-  const streaks = side => { const mean = boxSums(i => lum(side.out, i, 3), w, h); let px = 0, worst = 0, at = null; for (let y = R; y < h - R; y++) for (let x = R; x < w - R; x++) { if (clear(x, y, R) !== full) continue; const i = y * w + x;
+  const streaks = side => { const mean = boxSums(i => lum(side.out, i, 3), w, h); let px = 0, worst = 0, at = null; for (let y = reach; y < h - reach; y++) for (let x = reach; x < w - reach; x++) { if (clear(x, y, reach) !== (2 * reach + 1) ** 2) continue; const i = y * w + x;
     const rough = Math.abs(lum(side.out, i, 3) - mean(x, y, R) / full); if (rough <= 8 || Math.abs(lum(src, i, 4) - calm(x, y, R) / full) > 6) continue; px++; if (rough > worst) { worst = rough; at = [x, y]; } } return { pct: share(px), at }; };
   const streak = [base, branch].map(streaks);
   return { lost: { pct: share(gone.px), px: gone.px, at: gone.at }, unclear: { pct: share(pale.px), px: pale.px, at: pale.at }, left: [leftover(base), leftover(branch)],
@@ -105,9 +114,10 @@ export function keepGap(preview, kept, w, h, product) {
 }
 
 /** What a rise must pass before it counts. See the README for how each was set. */
-export const MARGINS = { lostPct: .05, lostPx: 30, leftPct: .15, edge: 1.5, patch: 12, streakPct: .05, centre: .02, keepPct: .05 };
+export const MARGINS = { lostPct: .05, lostPx: 30, leftPct: .2, edge: 3, patch: 12, streakPct: .05, centre: .02, keepPct: .05 };
 
-const rise = (pair, margin) => pair && pair[1] - pair[0] > margin;
+/** A rise counts past the margin plus a tenth of what was there: where the base is already far off, its own noise is larger too. */
+const rise = (pair, margin) => pair && pair[1] - pair[0] > margin + .1 * pair[0];
 /**
  * One verdict for one case. A side is { state: 'done' | 'held' | 'failed', why?, refusedAtKeep?, centre?, keepGap? };
  * `m` is `measure`'s answer, or null when a side has no picture to compare.
@@ -119,7 +129,7 @@ export function judge(base, branch, m, margins = MARGINS) {
   if (branch.state === 'done') {
     if (m) {
       if (m.lost.pct > margins.lostPct && m.lost.px >= margins.lostPx) worse.push([50 + m.lost.pct, `loses a part of the product (${m.lost.pct}%)`, m.lost.at]);
-      if (m.unclear.pct > margins.lostPct && m.unclear.px >= margins.lostPx) look.push([m.unclear.pct, `takes out a backdrop-coloured patch inside the product (${m.unclear.pct}%)`, m.unclear.at]);
+      if (m.unclear.pct > margins.lostPct && m.unclear.px >= margins.lostPx) look.push([m.unclear.pct, `takes out a patch that may be backdrop or shadow (${m.unclear.pct}%)`, m.unclear.at]);
       if (rise(m.left, margins.leftPct)) worse.push([30 + m.left[1] - m.left[0], `more old background left (${m.left[0]}% -> ${m.left[1]}%)`]);
       if (rise(m.edge, margins.edge)) worse.push([20 + m.edge[1] - m.edge[0], `edge colour further off (${m.edge[0]} -> ${m.edge[1]} levels)`, m.patch.at]);
       else if (m.patch.rise > margins.patch) worse.push([10 + m.patch.rise / 10, `edge colour further off in one place (+${m.patch.rise} levels)`, m.patch.at]);
@@ -132,7 +142,7 @@ export function judge(base, branch, m, margins = MARGINS) {
     if (base.state === 'done' && base.centre > margins.centre && branch.centre <= margins.centre) better.push('centred');
     if (rise([base.keepGap ?? 0, branch.keepGap ?? 0], margins.keepPct)) worse.push([35, `Keep differs from the preview (${base.keepGap ?? 0}% -> ${branch.keepGap}%)`]);
   }
-  if (worse.length) { worse.sort((a, b) => b[0] - a[0]); return { verdict: 'WORSE', score: worse[0][0], why: worse.map(v => v[1]).join('; '), at: worse.find(v => v[2])?.[2] ?? null }; }
+  if (worse.length) { worse.sort((a, b) => b[0] - a[0]); return { verdict: 'WORSE', score: worse[0][0], why: worse.map(v => v[1]).join('; ') + (better.length ? `; but ${better.join(', ')}` : ''), at: worse.find(v => v[2])?.[2] ?? null }; }
   if (base.state === 'done' && branch.state === 'held') return { verdict: 'HELD', score: 5, why: `held: ${branch.why}`, at: null };
   if (look.length) return { verdict: 'LOOK', score: 4, why: look[0][1], at: look[0][2] };
   if (base.state !== 'done' && branch.state === 'done') better.push(base.state === 'held' ? `now finishes (base held: ${base.why})` : 'now finishes');

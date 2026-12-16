@@ -39,18 +39,19 @@ function plan(photos) {
   const units = [], add = (part, name, rest, kind, colours, frames = [null]) => units.push({ part, name, ...rest, cases: frames.flatMap(frame => colours.map(colour => ({ frame, colour, id: [part, name, kind, frame, colour].filter(Boolean).join('/') }))) });
   photos.filter(p => p.product).forEach((p, i) => {
     const rest = { file: p.file, batch: p.batch };
-    if (p.batch || full || p.quick) add('product', p.name, rest, 'as-is', SHOP, p.batch ? ['own', 'shop'] : ['own']);
+    if (p.batch || full || p.quick) add('product', p.name, rest, 'as-is', p.batch ? SHOP : ['ffffff', 'c8102e'], p.batch ? ['own', 'shop'] : ['own']);
     for (const [k, change] of CHANGES.entries()) if (p.batch && (full || p.quick || i % 25 === k * 5)) add('product', p.name, { ...rest, change }, change, ['ffffff', 'c8102e'], ['own']);
   });
   photos.filter(p => p.ask).forEach((p, i) => {
-    if (full || p.quick) add('ask', p.name, { file: p.file, longest: 1200 }, 'as-is', ASK);
+    if (full || p.quick) add('ask', p.name, { file: p.file, longest: 1000 }, 'as-is', ASK);
     for (const [k, change] of CHANGES.entries()) if (full || p.quick && i % CHANGES.length === k) add('ask', p.name, { file: p.file, longest: 1000, change }, change, full ? ASK.slice(1) : ASK.slice(2));
     if (!p.batch && full) add('ask', p.name, { file: p.file, longest: 2400 }, 'large', ASK.slice(1));
   });
   SCENE_NAMES.forEach((scene, i) => { for (const [b, backdrop] of ['white', 'cream', 'grey'].entries()) {
     const rest = { scene, backdrop }, name = `${scene} on ${backdrop}`;
-    if (full || b < 2) add('ask', name, { ...rest, scale: 2 }, 'as-is', ASK);
+    if (full || b < 2) add('ask', name, { ...rest, scale: 1.6 }, 'as-is', ASK);
     for (const [k, change] of CHANGES.entries()) if (full ? b < 2 : b === 1 && i % CHANGES.length === k) add('ask', name, { ...rest, scale: 1.6, change }, change, ASK.slice(1));
+    if (b !== 1 || full) add('ask', name, { ...rest, scale: 1.6, outline: true }, 'true outline', ASK);
     if (b === 1 || full && b === 0) add('ask', name, { ...rest, scale: 4 }, 'large', full ? ASK : ASK.slice(2));
   } });
   return units.filter(u => args.part === 'both' || u.part === args.part).map(u => args.only ? { ...u, cases: u.cases.filter(c => c.id.includes(args.only)) } : u).filter(u => u.cases.length);
@@ -62,7 +63,7 @@ async function pool(jobs, setup, onDone) {
   await Promise.all(Array.from({ length: size }, async () => { while (next < jobs.length) await new Promise(finished => {
     const child = fork(path.join(import.meta.dirname, 'photoWorker.mjs'), [], { serialization: 'advanced', execArgv: ['--max-old-space-size=4096'], env: { ...process.env, GIMPSHOP_OBJECT_MODEL_THREADS: '2', PHOTO_CHECK_SETUP: JSON.stringify(setup), ...(fs.existsSync(setup.models) ? { GIMPSHOP_MODEL_CACHE: setup.models } : {}) } });
     let job = null, side = 'base', timer;
-    const give = () => { job = jobs[next++] ?? null; side = 'base'; if (!job) { child.send({ end: true }); return; } clearTimeout(timer); timer = setTimeout(() => child.kill('SIGKILL'), 300_000); child.send(job); };
+    const give = () => { job = jobs[next++] ?? null; if (job) job.at = Date.now(); side = 'base'; if (!job) { child.send({ end: true }); return; } clearTimeout(timer); timer = setTimeout(() => child.kill('SIGKILL'), 300_000); child.send(job); };
     child.on('message', message => { if (message.doing) side = message.doing; else if (message.ready) give(); else { onDone(job, message.done, message.failed, side); job = null; give(); } });
     child.on('exit', code => { clearTimeout(timer); if (job) onDone(job, null, `the process stopped (${code ?? 'killed after five minutes'})`, side); finished(); });
   }); }));
@@ -84,7 +85,8 @@ try {
   await pool(used.flatMap(batch => ['base', 'branch'].map(side => ({ learn: { side, batch } }))), setup, (job, done, failed) => { if (!done) throw new Error(`Could not learn the shared logos: ${failed}`); });
   let told = Date.now(), finished = 0;
   await pool(units.map(unit => ({ unit })), setup, (job, done, failed, side) => {
-    finished++; if (done) rows.push(...done);
+    finished++; if (process.env.PHOTO_CHECK_TIMES) console.log(((Date.now() - job.at) / 1000).toFixed(1), job.unit.cases[0].id, job.unit.cases.length);
+    if (done) rows.push(...done);
     else for (const one of job.unit.cases) (side === 'branch' ? rows : broken).push({ id: one.id, verdict: 'WORSE', score: 100, why: `fails: ${failed.split('\n')[0]}`, base: {}, branch: {}, m: null });
     if (Date.now() - told > 60_000) { told = Date.now(); console.log(`  ${finished} of ${units.length} photos, ${seconds()} s, ${rows.filter(r => r.verdict === 'WORSE').length} worse so far`); }
   });
@@ -104,13 +106,15 @@ function list(verdict, title) {
   if (groups.size > 60) console.log(`- and ${groups.size - 60} more photos in results.json`);
 }
 list('WORSE', 'WORSE'); list('HELD', 'HELD: base finishes these, the branch asks for a look. That can be right.');
-list('LOOK', 'LOOK: a patch the colour of the backdrop was taken out. A gap is right, a pale label is not.');
+list('LOOK', 'LOOK: the branch takes out a patch the base kept. A gap or a shadow is right, a pale label is not.');
 if (broken.length) console.log(`\nNot checked, because the base itself failed: ${broken.map(r => `${r.id} (${r.why})`).slice(0, 10).join('; ')}`);
 const off = side => rows.filter(r => r[side].state === 'done' && r[side].centre > .02), keepOnly = side => rows.filter(r => r[side].refusedAtKeep).length;
 if (parts.includes('product') && !idle.includes('product')) console.log(`\nFinished off centre: base ${off('base').length}, branch ${off('branch').length} of ${rows.filter(r => r.id.startsWith('product')).length}. First refused at Keep: base ${keepOnly('base')}, branch ${keepOnly('branch')}.${off('base').length ? ` Base, for example: ${[...new Set(off('base').map(r => r.id.split('/')[1]))].slice(0, 5).join(', ')}.` : ''}`);
-if (args.noise) { // the spread a margin has to clear
-  const at = (values, q) => { const v = values.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.min(v.length - 1, v.length * q | 0)] : 0; }, of = f => { const v = rows.filter(r => r.m).map(r => f(r.m)); return `99% under ${at(v, .99)}, most ${at(v, 1)}`; };
-  console.log(`\nRise from base to branch. lost: ${of(m => m.lost.pct)}; left: ${of(m => m.left[1] - m.left[0])}; edge: ${of(m => m.edge[1] - m.edge[0])}; one place: ${of(m => m.patch.rise)}; streaks: ${of(m => m.streak[1] - m.streak[0])}`);
+if (args.noise) { // how much the base's own measures move when a photo is only saved again or cropped by a pixel: what a margin has to clear
+  const asIs = new Map(rows.filter(r => r.m && r.id.includes('/as-is/')).map(r => [r.id, r])), read = { left: r => r.m.left[0], edge: r => r.m.edge[0], streaks: r => r.m.streak[0], centre: r => r.base.centre, keep: r => r.base.keepGap };
+  for (const part of parts) { console.log(`\n${part}: base against itself on photos saved again or cropped by 1 px, less a tenth of the value`);
+    for (const [k, f] of Object.entries(read)) { const moved = []; for (const r of rows) { const still = r.m && r.id.startsWith(part) && /\/(crop1|q85)\//.test(r.id) && asIs.get(r.id.replace(/\/(crop1|q85)\//, '/as-is/')); if (still && f(r) !== undefined && f(still) !== undefined) moved.push([Math.abs(f(r) - f(still)) - (k === 'centre' ? 0 : .1 * Math.min(f(r), f(still))), r.id]); }
+      moved.sort((x, y) => x[0] - y[0]); if (moved.length) console.log(`  ${k.padEnd(8)} of ${moved.length}: ${[.9, .95, .99].map(q => `${q * 100}% under ${Math.max(0, moved[moved.length * q | 0][0]).toFixed(3)}`).join(', ')}; most: ${moved.slice(-3).reverse().map(([v, id]) => `${v.toFixed(3)} ${id}`).join(', ')}`); } }
 }
 if (shown.length) { // one sheet, worst first, numbered as in the lists
   const FONT = ['7555557', '2622227', '7117447', '7117117', '5557111', '7447117', '7447557', '7111111', '7557557', '7557117'];
