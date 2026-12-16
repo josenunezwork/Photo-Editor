@@ -13,7 +13,7 @@ import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/prot
 import type { GeneralImageImageReceipt, GeneralImagePartialPreviewListener, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { runWorkerRaster } from './computePool';
 import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
-import { capPaidCarrierMeasurements, composePaidCarrierResult } from './composePaidCarrierResult';
+import { capPaidCarrierMeasurements, composePaidCarrierResult, pasteBackArea, softZonePastePlane } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, openAIPaidPatchPrompt, paidPatchPrompt, PaidPatchSubjectError } from './paidPatchPrompt';
 import { requestTargetRects } from './targetBoxes';
 import { openAIImageActualCost, openAIImageCostBound, openAIImageInputTokenBound, openAIImagePricingBasis, openAIImageTextTokenEstimate, openAIImageUsage, OPENAI_IMAGE_MODELS } from './imagePrices';
@@ -297,6 +297,10 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       ? { source: windowSource, mask: windowMask, width: focus.width, height: focus.height }
       : { source: sourcePixels, mask: localMask, width, height };
     const compose = (candidate: Uint8Array) => {
+      // Read only here, after the reply: the mask, crop, size and quote never depend on where the reply may be written.
+      const softZoneRgba = request.softZone?.width === width && request.softZone.height === height ? decodeGeneralImagePixels(request.softZone) : null;
+      const paste = pasteBackArea({ mask: localMask, target, focus, width },
+        softZoneRgba && softZonePastePlane(focus ? cropGeminiFocusWindow(softZoneRgba, focus) : softZoneRgba));
       const providerAlphaPixels = flattenProviderAlpha(candidate, uploadSource);
       if (!focus) assertSourceFrame(candidate, sourcePixels, width, height, geometry);
       const mapping = focus?.mapping ?? null;
@@ -312,7 +316,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         }) : null;
         const frame = registration?.pixels ?? cropAndRestore(candidate, sourcePixels, null, width, height, geometry);
         const composed = composePaidCarrierResult({
-          frame, source: sourcePixels, mask: localMask, width, height, target, focus,
+          frame, source: sourcePixels, mask: paste.mask, width, height, target: paste.target, focus,
           fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), regionalPatch: request.cropOnly,
           registrationReference, carrierRegistration: registration,
           checkpoint: () => signal.throwIfAborted(),

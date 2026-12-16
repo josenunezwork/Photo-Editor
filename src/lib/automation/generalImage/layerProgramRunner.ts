@@ -5,7 +5,7 @@ import {
   extractStructuralLineProtectionConstraint,
   type StructuralLineProtectionConstraint,
 } from './structuralLineProtection';
-import { paidMarkSourceScope, paidRemovalZone } from './paidMarkFootprint';
+import { paidMarkSourceScope, paidRemovalZone, registerPaidRequestMask } from './paidMarkFootprint';
 import { workerRefusalBehaviour } from './sources/workerRefusalReasons';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
@@ -1980,6 +1980,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           ? writeLimit
           : undefined;
       const clampedEffectiveAlpha = effectiveLimit ? limitWriteAlpha(permittedMatte.alpha, effectiveLimit) : null;
+      if (paidZone && layer.kind === 'patch') {
+        // What is sent keeps the request scope; only the paste-back of the reply uses the wider `effectiveLimit`.
+        const asked = paidZoneWriteScope(layer, sectionAtlas, [writePermission, permission], 'request')(matteGrid, permittedMatte.roi, undefined, softEdges);
+        const limited = productLimit ? limitWriteAlpha(asked, productLimit) : asked;
+        registerPaidRequestMask(layer.source, limitWriteAlpha(permittedMatte.alpha, structuralConstraint
+          ? excludeProtectedStructuralLines(limited, permittedMatte.roi, current, structuralConstraint) : limited));
+      }
       const assetScopeNarrowed = Boolean(assetPatch && clampedEffectiveAlpha
         && clampedEffectiveAlpha.some((value, i) => value !== permittedMatte.alpha[i]));
       let effectiveMatte = clampedEffectiveAlpha

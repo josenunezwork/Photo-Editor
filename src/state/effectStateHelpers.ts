@@ -1,5 +1,6 @@
 import { getOpDefinition } from '@/engine/ops/registry';
 import { EDGE_SAFE_DETAIL_PARAM } from '@/engine/ops/edgeSafeDetail';
+import { isSeedLocked } from '@/lib/effect/seedLock';
 import {
   INITIAL_TRANSIENT_RENDER_REVISION,
   isTransientRenderRevision,
@@ -107,7 +108,9 @@ export function resetEffectParamsValue(document: Document, layerId: string, node
   const params: AdjustmentNode['params'] = {};
 
   for (const spec of definition.params) {
-    params[spec.name] = spec.defaultValue;
+    // A locked seed is the one value Reset keeps: the person pinned it so the look stays reproducible.
+    params[spec.name] = spec.name === 'seed' && isSeedLocked(nodeId) && typeof node.params.seed === 'number'
+      ? node.params.seed : spec.defaultValue;
   }
   // Reset returns the settings, not an older rule: a node made with the edge-safe rule keeps it.
   if (node.params[EDGE_SAFE_DETAIL_PARAM] === 1) params[EDGE_SAFE_DETAIL_PARAM] = 1;
@@ -115,7 +118,7 @@ export function resetEffectParamsValue(document: Document, layerId: string, node
   const opacityAtDefault = (node.opacity ?? 1) === 1;
   const paramsAtDefault =
     Object.keys(node.params).length === Object.keys(params).length &&
-    definition.params.every((spec) => node.params[spec.name] === spec.defaultValue);
+    definition.params.every((spec) => node.params[spec.name] === params[spec.name]);
 
   if (paramsAtDefault && opacityAtDefault) {
     return document;

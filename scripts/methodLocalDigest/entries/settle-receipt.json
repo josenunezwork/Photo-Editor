@@ -1,15 +1,18 @@
 {
-  "base": "04ac1d67deef4e5c4acbf546612b4902297e77eda6fff136894a40d79a3b9deb",
-  "accepted": "d2da435b81cb1951fc57a214d98e0e4bc5d25a85e35b3fba70db61612f4f6eb1",
+  "base": "d2da435b81cb1951fc57a214d98e0e4bc5d25a85e35b3fba70db61612f4f6eb1",
+  "accepted": "74c7feede92ec81fcd88218033e3522b9ef6e7ff33462e7139474621df709c2d",
   "declarations": [
     {
-      "lane": "revert-61856b902",
+      "lane": "mb-pasteback",
       "files": [
-        "src/lib/marketplace/resample.ts",
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "src/lib/automation/generalImage/layerProgramRunner.ts",
+        "src/lib/automation/generalImage/matteExpr.ts",
+        "src/lib/automation/generalImage/matteWriteScope.ts",
+        "src/lib/automation/generalImage/paidMarkFootprint.ts",
+        "src/lib/automation/generalImage/sources/types.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of 61856b902 (Merge branch cx/mb-resample) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "Every changed line runs only for a paid removal zone (paidRemovalZone(layer.source)), which a saved Look never has: matteExpr.ts only exports evaluateExpr, matteWriteScope.ts adds targetWalls behind paidZoneWriteScope, layerProgramRunner.ts records the request mask inside `if (paidZone)`, paidMarkFootprint.ts adds a WeakMap it reads for that, and sources/types.ts adds one optional field. matteWriteScope and every local write scope are the same code as before."
     }
   ],
   "legacyIdentity": []

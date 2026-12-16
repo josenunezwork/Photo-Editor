@@ -299,7 +299,7 @@ interface ProtectionMode {
  * Evaluates a `MatteExpr` on the requested grid (full working grid or a bounded native ROI).
  * Leaves are grounded `PartRef`s and, only from a saved role method's fixed place, a hard `{ rect }`.
  */
-function evaluateExpr(
+export function evaluateExpr(
   expr: MatteExpr,
   atlas: PartAtlas,
   grid: MatteGrid,

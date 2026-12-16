@@ -32,6 +32,10 @@ export interface HueRangeRingProps {
   createGesture: EffectGestureFactory<number[]>;
   /** Live tick with the whole array while a gesture previews; the gesture owns history. */
   onChange?: (value: number[]) => void;
+  /** Controlled selection (a range index). Leave out and the ring keeps its own. Selection is view state, never history. */
+  selected?: number;
+  /** Called when a node is picked (press, focus or double-click). */
+  onSelect?: (index: number) => void;
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -71,8 +75,13 @@ function arcPath(index: number, shiftDegrees: number): string {
  * A hue ring for the seven hue-shift ranges. Each node sits at its range's base hue; dragging it around the ring
  * shifts that range and draws the arc travelled. Every change goes through one gesture, so a drag is one Undo step.
  */
-export function HueRangeRing({ label, value, min, max, step, defaultValue, createGesture, onChange }: HueRangeRingProps) {
-  const [selected, setSelected] = useState(0);
+export function HueRangeRing({ label, value, min, max, step, defaultValue, createGesture, onChange, selected: controlledSelected, onSelect }: HueRangeRingProps) {
+  const [ownSelected, setOwnSelected] = useState(0);
+  const selected = controlledSelected ?? ownSelected;
+  const setSelected = (index: number) => {
+    if (controlledSelected === undefined) setOwnSelected(index);
+    onSelect?.(index);
+  };
   const [dragging, setDragging] = useState(null as number | null);
   const reduced = usePrefersReducedMotion();
   const ring = useRef<HTMLDivElement>(null);

@@ -381,6 +381,22 @@ export function registerPaidRemovalZone(source: Source, zone: PaidRemovalZone): 
   admittedRemovalZones.set(source, zone);
 }
 
+const paidRequestMasks = new WeakMap<Source, Uint8Array>();
+
+/**
+ * Records the mask this paid removal sends, on its zone's grid, when the runner may write more or less than that
+ * (`paidZoneWriteScope`). The crop, the image size and the hold are all planned from the mask that is sent, so the
+ * wider paste-back zone must never reach a provider as the mask.
+ */
+export function registerPaidRequestMask(source: Source, mask: Uint8Array): void {
+  paidRequestMasks.set(source, mask);
+}
+
+/** The mask this paid Source sends; undefined when it sends exactly what it may write. */
+export function paidRequestMask(source: Source): Uint8Array | undefined {
+  return paidRequestMasks.get(source);
+}
+
 /** The zone a paid Source was admitted with; the flow passes it to Keep and to the carrier blend's soft zone. */
 export function paidRemovalZone(source: Source): PaidRemovalZone | undefined {
   return admittedRemovalZones.get(source);
