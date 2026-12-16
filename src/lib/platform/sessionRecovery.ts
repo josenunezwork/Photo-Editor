@@ -37,7 +37,9 @@ import {
 import {
   decodeRecoveryPixelResourceAsync,
   encodeRecoveryPixelResourceAsync,
+  getRecoveryResourcePoolSize,
 } from './recoveryResourceClient';
+export { getRecoveryResourcePoolSize };
 import {
   expandMask8ToRgba8,
   mask8ToFloat32,
@@ -338,7 +340,7 @@ const STORE = 'session';
 const KEY = 'current';
 const TILED_DOCUMENT_PREFIX = 'recovery-v2/';
 const TILED_PAYLOAD_KIND = 'tiled-v2';
-const tileStore = new IndexedDbTileStore();
+const tileStore = new IndexedDbTileStore({ reuseConnection: true });
 const lastSavedDocumentByTab = new Map<string, SavedTabResourceState>();
 let pendingRecoveryCapture: (RecoveryCaptureIdentity & { tabId: string }) | null = null;
 let recoveryMutationQueue: Promise<void> = Promise.resolve();
@@ -903,14 +905,12 @@ async function runTiledRecoverySave({
       let committed = false;
 
       try {
-        for (const pending of captured.pendingWrites.values()) {
-          const writeResult = await tileStore.putResource(pending);
-          if (writeResult.written) {
-            writtenResources += 1;
-            writtenBytes += writeResult.byteLength;
-          } else {
-            reusedResources += 1;
-          }
+        const pendingList = [...captured.pendingWrites.values()];
+        if (pendingList.length > 0) {
+          const batchResult = await tileStore.putResources(pendingList);
+          writtenResources += batchResult.writtenResources;
+          reusedResources += batchResult.reusedResources;
+          writtenBytes += batchResult.writtenBytes;
         }
 
         if (isCurrent && !isCurrent()) {
@@ -1431,9 +1431,12 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
 
     const specsByResourceId = new Map<string, RecoveryResourceReadSpec>();
     const refCountByHash = new Map<string, number>();
+    const initialRefCountByHash = new Map<string, number>();
     for (const spec of capturedResources.specs) {
       specsByResourceId.set(spec.resourceId, spec);
-      refCountByHash.set(spec.contentHash, (refCountByHash.get(spec.contentHash) ?? 0) + 1);
+      const nextCount = (refCountByHash.get(spec.contentHash) ?? 0) + 1;
+      refCountByHash.set(spec.contentHash, nextCount);
+      initialRefCountByHash.set(spec.contentHash, nextCount);
     }
 
     const resourcesByHash = capturedResources.resourcesByHash;
@@ -1526,6 +1529,9 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
       if (remainingAfter === 0) {
         resourcesByHash.delete(spec.contentHash);
       }
+      // Only transfer ownership when this hash has a single reference in the snapshot:
+      // concurrent decodes of shared hashes must never detach a sibling's backing buffer.
+      const singleReference = (initialRefCountByHash.get(spec.contentHash) ?? 0) === 1;
       return decodeRecoveryPixelResourceAsync({
         contentHash: stored.contentHash,
         format: stored.format,
@@ -1535,7 +1541,7 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
         compression: stored.compression,
         compressedChecksum: stored.compressedChecksum,
         compressed: stored.compressed,
-        transferInput: remainingAfter === 0,
+        transferInput: remainingAfter === 0 && singleReference,
       });
     };
 
@@ -2181,111 +2187,230 @@ async function captureContentAddressedResources({
     });
   };
 
-  for (const layer of document.layers) {
-    const sourceSize = layerSourceSize(layer);
-    const previousRefs = previousByLayerId.get(layer.id);
-    let sourceRef: RecoveryTileReference | null = null;
-    let maskRef: RecoveryTileReference | null = null;
+  const maxInFlight = getRecoveryResourcePoolSize();
+  type PendingCaptureSlot =
+    | {
+        readonly kind: 'reused';
+        readonly resourceId: string;
+        readonly apply: () => void;
+      }
+    | {
+        readonly kind: 'encode';
+        readonly resourceId: string;
+        readonly width: number;
+        readonly height: number;
+        readonly promise: Promise<Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>>;
+        readonly apply: (ref: RecoveryTileReference) => void;
+      };
+  const pendingSlots: PendingCaptureSlot[] = [];
+  let uncommittedEncodes = 0;
 
-    if (layer.type === 'raster') {
-      const resourceId = layerSourceResourceId(layer.id);
-      const sourceRevision = readLayerPixelRevision?.(layer) ?? null;
-      if (
-        sourceRevision !== null
-        && committedState?.state.layerSourceRevisions.get(layer.id) === sourceRevision
-        && hasRetainableCommittedResource(previousRefs?.source, resourceId, sourceSize.w, sourceSize.h, knownHashes)
-      ) {
-        layerSourceRevisions.set(layer.id, sourceRevision);
-        resourceIds.push(resourceId);
-        reusedResources += 1;
-        sourceRef = { ...previousRefs!.source! };
-      } else {
-        if (isCurrent && !isCurrent()) return aborted();
-        const pixels = await readLayerPixels(layer);
-        if (isCurrent && !isCurrent()) return aborted();
-        assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
-        if (sourceRevision !== null) {
-          layerSourceRevisions.set(layer.id, sourceRevision);
-        }
-        const encoded = await encodeRecoveryPixelResourceAsync({
-          kind: 'rgba8',
-          width: sourceSize.w,
-          height: sourceSize.h,
-          pixels: pixels.data,
-          knownHashes,
-          transferInput: transferReadbackBuffers,
-        });
-        sourceRef = recordEncodedResource(resourceId, sourceSize.w, sourceSize.h, encoded);
+  const silencePendingSlots = (): void => {
+    for (const slot of pendingSlots) {
+      if (slot.kind === 'encode') {
+        void slot.promise.catch(() => undefined);
       }
     }
+    pendingSlots.length = 0;
+    uncommittedEncodes = 0;
+  };
 
-    if (layer.hasMask) {
-      const resourceId = layerMaskResourceId(layer.id);
-      const maskRevision = readMaskPixelRevision?.(layer) ?? null;
-      if (
-        maskRevision !== null
-        && committedState?.state.layerMaskRevisions.get(layer.id) === maskRevision
-        && hasRetainableCommittedResource(previousRefs?.mask, resourceId, sourceSize.w, sourceSize.h, knownHashes)
-      ) {
-        layerMaskRevisions.set(layer.id, maskRevision);
-        resourceIds.push(resourceId);
-        reusedResources += 1;
-        maskRef = { ...previousRefs!.mask! };
-      } else {
-        if (isCurrent && !isCurrent()) return aborted();
-        const pixels = await readMaskPixels(layer);
-        if (isCurrent && !isCurrent()) return aborted();
-        assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `mask "${layer.name}"`);
-        if (maskRevision !== null) {
-          layerMaskRevisions.set(layer.id, maskRevision);
-        }
-        const encoded = await encodeRecoveryPixelResourceAsync({
-          kind: 'mask-rgba8',
-          width: sourceSize.w,
-          height: sourceSize.h,
-          pixels: pixels.data,
-          knownHashes,
-          transferInput: transferReadbackBuffers,
-        });
-        maskRef = recordEncodedResource(resourceId, sourceSize.w, sourceSize.h, encoded);
-      }
+  const abortCapture = () => {
+    silencePendingSlots();
+    return aborted();
+  };
+
+  const commitSlot = async (slot: PendingCaptureSlot): Promise<void> => {
+    if (slot.kind === 'reused') {
+      resourceIds.push(slot.resourceId);
+      reusedResources += 1;
+      slot.apply();
+      return;
     }
+    uncommittedEncodes -= 1;
+    const encoded = await slot.promise;
+    slot.apply(recordEncodedResource(slot.resourceId, slot.width, slot.height, encoded));
+  };
 
-    layerResources.push({
-      layerId: layer.id,
-      source: sourceRef,
-      mask: maskRef,
-    });
-  }
+  const drainOneEncodeSlot = async (): Promise<void> => {
+    while (pendingSlots.length > 0) {
+      const slot = pendingSlots.shift()!;
+      await commitSlot(slot);
+      if (slot.kind === 'encode') return;
+    }
+  };
+
+  const drainAllSlots = async (): Promise<void> => {
+    while (pendingSlots.length > 0) {
+      const slot = pendingSlots.shift()!;
+      await commitSlot(slot);
+    }
+  };
 
   let selectionResource: RecoveryTileReference | null = null;
-  if (document.selection) {
-    const resourceId = selectionResourceId();
-    const selWidth = document.selection.width;
-    const selHeight = document.selection.height;
-    if (
-      committedState
-      && committedState.state.selectionData?.deref() === document.selection.data
-      && committedState.state.selectionWidth === selWidth
-      && committedState.state.selectionHeight === selHeight
-      && hasRetainableCommittedResource(committedState.previousSession.selectionResource, resourceId, selWidth, selHeight, knownHashes)
-    ) {
-      resourceIds.push(resourceId);
-      reusedResources += 1;
-      selectionResource = { ...committedState.previousSession.selectionResource };
-    } else {
-      if (isCurrent && !isCurrent()) return aborted();
-      const mask8 = quantizeSelectionToMask8(selWidth, selHeight, document.selection.data);
-      const encoded = await encodeRecoveryPixelResourceAsync({
-        kind: 'mask8',
-        width: selWidth,
-        height: selHeight,
-        pixels: mask8,
-        knownHashes,
-        transferInput: true,
-      });
-      selectionResource = recordEncodedResource(resourceId, selWidth, selHeight, encoded);
+  try {
+    for (const layer of document.layers) {
+      const sourceSize = layerSourceSize(layer);
+      const previousRefs = previousByLayerId.get(layer.id);
+      const layerEntry: RecoveryLayerTileReferences = {
+        layerId: layer.id,
+        source: null,
+        mask: null,
+      };
+      layerResources.push(layerEntry);
+
+      if (layer.type === 'raster') {
+        const resourceId = layerSourceResourceId(layer.id);
+        const sourceRevision = readLayerPixelRevision?.(layer) ?? null;
+        if (
+          sourceRevision !== null
+          && committedState?.state.layerSourceRevisions.get(layer.id) === sourceRevision
+          && hasRetainableCommittedResource(previousRefs?.source, resourceId, sourceSize.w, sourceSize.h, knownHashes)
+        ) {
+          layerSourceRevisions.set(layer.id, sourceRevision);
+          const retained = { ...previousRefs!.source! };
+          pendingSlots.push({
+            kind: 'reused',
+            resourceId,
+            apply: () => { layerEntry.source = retained; },
+          });
+        } else {
+          while (uncommittedEncodes >= maxInFlight) {
+            await drainOneEncodeSlot();
+            if (isCurrent && !isCurrent()) return abortCapture();
+          }
+          if (isCurrent && !isCurrent()) return abortCapture();
+          const pixels = await readLayerPixels(layer);
+          if (isCurrent && !isCurrent()) return abortCapture();
+          assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
+          if (sourceRevision !== null) {
+            layerSourceRevisions.set(layer.id, sourceRevision);
+          }
+          const promise = encodeRecoveryPixelResourceAsync({
+            kind: 'rgba8',
+            width: sourceSize.w,
+            height: sourceSize.h,
+            pixels: pixels.data,
+            knownHashes,
+            transferInput: transferReadbackBuffers,
+          });
+          // Rejections surface in order when the slot is drained; mark handled now so a
+          // later encode failing first is not an unhandled rejection.
+          promise.catch(() => undefined);
+          uncommittedEncodes += 1;
+          pendingSlots.push({
+            kind: 'encode',
+            resourceId,
+            width: sourceSize.w,
+            height: sourceSize.h,
+            promise,
+            apply: (ref) => { layerEntry.source = ref; },
+          });
+        }
+      }
+
+      if (layer.hasMask) {
+        const resourceId = layerMaskResourceId(layer.id);
+        const maskRevision = readMaskPixelRevision?.(layer) ?? null;
+        if (
+          maskRevision !== null
+          && committedState?.state.layerMaskRevisions.get(layer.id) === maskRevision
+          && hasRetainableCommittedResource(previousRefs?.mask, resourceId, sourceSize.w, sourceSize.h, knownHashes)
+        ) {
+          layerMaskRevisions.set(layer.id, maskRevision);
+          const retained = { ...previousRefs!.mask! };
+          pendingSlots.push({
+            kind: 'reused',
+            resourceId,
+            apply: () => { layerEntry.mask = retained; },
+          });
+        } else {
+          while (uncommittedEncodes >= maxInFlight) {
+            await drainOneEncodeSlot();
+            if (isCurrent && !isCurrent()) return abortCapture();
+          }
+          if (isCurrent && !isCurrent()) return abortCapture();
+          const pixels = await readMaskPixels(layer);
+          if (isCurrent && !isCurrent()) return abortCapture();
+          assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `mask "${layer.name}"`);
+          if (maskRevision !== null) {
+            layerMaskRevisions.set(layer.id, maskRevision);
+          }
+          const promise = encodeRecoveryPixelResourceAsync({
+            kind: 'mask-rgba8',
+            width: sourceSize.w,
+            height: sourceSize.h,
+            pixels: pixels.data,
+            knownHashes,
+            transferInput: transferReadbackBuffers,
+          });
+          // Rejections surface in order when the slot is drained; mark handled now so a
+          // later encode failing first is not an unhandled rejection.
+          promise.catch(() => undefined);
+          uncommittedEncodes += 1;
+          pendingSlots.push({
+            kind: 'encode',
+            resourceId,
+            width: sourceSize.w,
+            height: sourceSize.h,
+            promise,
+            apply: (ref) => { layerEntry.mask = ref; },
+          });
+        }
+      }
     }
+
+    if (document.selection) {
+      const resourceId = selectionResourceId();
+      const selWidth = document.selection.width;
+      const selHeight = document.selection.height;
+      if (
+        committedState
+        && committedState.state.selectionData?.deref() === document.selection.data
+        && committedState.state.selectionWidth === selWidth
+        && committedState.state.selectionHeight === selHeight
+        && hasRetainableCommittedResource(committedState.previousSession.selectionResource, resourceId, selWidth, selHeight, knownHashes)
+      ) {
+        const retained = { ...committedState.previousSession.selectionResource };
+        pendingSlots.push({
+          kind: 'reused',
+          resourceId,
+          apply: () => { selectionResource = retained; },
+        });
+      } else {
+        while (uncommittedEncodes >= maxInFlight) {
+          await drainOneEncodeSlot();
+          if (isCurrent && !isCurrent()) return abortCapture();
+        }
+        if (isCurrent && !isCurrent()) return abortCapture();
+        const mask8 = quantizeSelectionToMask8(selWidth, selHeight, document.selection.data);
+        const promise = encodeRecoveryPixelResourceAsync({
+          kind: 'mask8',
+          width: selWidth,
+          height: selHeight,
+          pixels: mask8,
+          knownHashes,
+          transferInput: true,
+        });
+        // Rejections surface in order when the slot is drained; mark handled now so a
+        // later encode failing first is not an unhandled rejection.
+        promise.catch(() => undefined);
+        uncommittedEncodes += 1;
+        pendingSlots.push({
+          kind: 'encode',
+          resourceId,
+          width: selWidth,
+          height: selHeight,
+          promise,
+          apply: (ref) => { selectionResource = ref; },
+        });
+      }
+    }
+
+    await drainAllSlots();
+  } catch (error) {
+    silencePendingSlots();
+    throw error;
   }
 
   return {

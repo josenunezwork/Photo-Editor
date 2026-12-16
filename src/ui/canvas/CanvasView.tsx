@@ -48,7 +48,8 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
-import { CloneCursorPreview } from './overlay/cloneCursorPreview';
+import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
+import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import {
   drawLassoDragOverlay,
@@ -110,6 +111,7 @@ import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, cont
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
+  getRecoveryResourcePoolSize,
   isTiledRecoverySession,
   loadTiledRecoveryMaskFloat32,
   loadTiledRecoveryPixels,
@@ -3711,6 +3713,7 @@ export function CanvasView() {
       return undefined;
     }
 
+    const cloneCursorPreview = cloneCursorPreviewRef.current;
     let viewport = viewportRef.current;
     let boundaryViewport = viewport;
 
@@ -4427,7 +4430,7 @@ export function CanvasView() {
       const boundaryAdvanced = (committedSelectionBoundary ? advanceSelectionBoundary(committedSelectionBoundary) : false)
         || (wandPreviewBoundary ? advanceSelectionBoundary(wandPreviewBoundary) : false)
         || (overlayPreviewBoundary ? advanceSelectionBoundary(overlayPreviewBoundary) : false);
-      if (boundaryAdvanced) {
+      if (boundaryAdvanced || cloneCursorPreviewRef.current.consumeDirty()) {
         paintedOverlaySignature = null;
       }
 
@@ -4715,15 +4718,38 @@ export function CanvasView() {
             if (sourceIsValid) {
               const preview = toScreen(previewSource);
               const diameter = Math.max(1, Math.round(metrics.outerRadius * 2 / viewport.zoom));
+              const swatchSize = cloneCursorPreviewResolution(diameter, metrics.outerRadius, canvasSize.dpr);
               const sampleCenter = toolOptions.cloneSampleMerged ? previewSource : documentToSourcePoint(layer, previewSource);
               const sampleSize = toolOptions.cloneSampleMerged ? { w: document.width, h: document.height } : layer.sourceSize;
               const sampleRect = { x: Math.floor(sampleCenter.x - diameter / 2), y: Math.floor(sampleCenter.y - diameter / 2), w: diameter, h: diameter };
               if (sampleRect.x >= 0 && sampleRect.y >= 0 && sampleRect.x + diameter <= sampleSize.w && sampleRect.y + diameter <= sampleSize.h) {
-                const key = `${document.id}:${document.revision}:${layer.id}:${toolOptions.cloneSampleMerged}:${sampleRect.x}:${sampleRect.y}:${diameter}`;
-                cloneCursorPreviewRef.current.draw(context, key, () => toolOptions.cloneSampleMerged
-                  ? compositorRef.current?.readCompositeRegionPixelsSrgb(document, sampleRect) ?? null
-                  : compositorRef.current?.readLayerRegionPixelsSrgb(layer, sampleRect) ?? null,
-                cursor.x, cursor.y, metrics.outerRadius);
+                const contextKey = `${document.id}:${document.revision}:${layer.id}:${toolOptions.cloneSampleMerged}`;
+                const sampleKey = `${sampleRect.x}:${sampleRect.y}:${diameter}:${swatchSize}`;
+                const requestRect: RegionReadbackRect = {
+                  x: sampleRect.x,
+                  y: sampleRect.y,
+                  w: sampleRect.w,
+                  h: sampleRect.h,
+                  outputWidth: swatchSize,
+                  outputHeight: swatchSize,
+                };
+                cloneCursorPreviewRef.current.draw(
+                  context,
+                  sampleKey,
+                  (signal) => {
+                    const compositor = compositorRef.current;
+                    if (!compositor) return null;
+                    if (toolOptions.cloneSampleMerged) {
+                      return compositor.readCompositeRegionPixelsSrgbAsync(document, requestRect, signal);
+                    }
+                    if (layer.quad) return null;
+                    return compositor.readLayerRegionPixelsSrgbAsync(layer, requestRect);
+                  },
+                  cursor.x,
+                  cursor.y,
+                  metrics.outerRadius,
+                  contextKey,
+                );
               }
 
               if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
@@ -4770,6 +4796,8 @@ export function CanvasView() {
         context.font = '10px Inter, system-ui, sans-serif';
         context.fillStyle = '#a6a6b0';
         context.fillText(coordText, panelX + 35, panelY + 28);
+      } else {
+        cloneCursorPreviewRef.current.reset();
       }
 
       // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
@@ -4818,6 +4846,7 @@ export function CanvasView() {
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
+      cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
   }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
@@ -5742,63 +5771,100 @@ export function CanvasView() {
       const createdResourceIds: string[] = [];
 
       try {
-        for (const layer of runtimeProject.document.layers) {
+        const layers = runtimeProject.document.layers;
+        for (const layer of layers) {
           const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
           const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
-          const sourceSize = layerSourceSize(layer);
-          let source: Uint8Array | null = null;
-          let mask: Float32Array | null = null;
-
-          if (layer.type === 'raster') {
-            if (!references?.source) {
-              throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
-            }
-
-            const pixels = await loadTiledRecoveryPixels(snapshot, references.source);
-
-            if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
-              throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
-            }
-
-            source = pixels.data;
+          if (layer.type === 'raster' && !references?.source) {
+            throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
           }
-
           const keptMask = storedLayerId ? settled.pixels.get(storedLayerId) : undefined;
-          if (keptMask) mask = keptMask;
-          else if (layer.hasMask) {
-            if (!references?.mask) {
-              throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
-            }
-
-            const maskPixels = await loadTiledRecoveryMaskFloat32(snapshot, references.mask);
-
-            if (!maskPixels || maskPixels.width !== sourceSize.w || maskPixels.height !== sourceSize.h) {
-              throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
-            }
-
-            mask = maskPixels.data;
+          if (!keptMask && layer.hasMask && !references?.mask) {
+            throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
           }
+        }
 
-          if (source || mask) {
-            createdResourceIds.push(layer.id);
+        // Decode up to poolSize layers concurrently and upload + null each buffer on
+        // arrival so peak transient RAM stays bounded near 450 MB on 24 MP documents.
+        const concurrency = Math.min(getRecoveryResourcePoolSize(), layers.length);
+        let nextLayerIndex = 0;
+        let firstError: unknown = null;
 
-            if (source) {
-              compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
-              source = null;
-            } else if (mask) {
-              compositor.resources.ensureLayerSourceTexture(layer);
+        await Promise.all(
+          Array.from({ length: concurrency }, async () => {
+            while (firstError === null && nextLayerIndex < layers.length) {
+              const layer = layers[nextLayerIndex]!;
+              nextLayerIndex += 1;
+              const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+              const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
+              const sourceSize = layerSourceSize(layer);
+              let source = null as Uint8Array | null;
+              let mask = null as Float32Array | null;
+              let resourceTracked = false;
+
+              try {
+                if (layer.type === 'raster') {
+                  if (!references?.source) {
+                    throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
+                  }
+                  const pixels = await loadTiledRecoveryPixels(snapshot, references.source);
+                  if (firstError !== null) {
+                    return;
+                  }
+                  if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
+                    throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
+                  }
+                  source = pixels.data;
+                  createdResourceIds.push(layer.id);
+                  resourceTracked = true;
+                  compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
+                  source = null;
+                }
+
+                const keptMask = storedLayerId ? settled.pixels.get(storedLayerId) : undefined;
+                if (keptMask) {
+                  mask = keptMask;
+                } else if (layer.hasMask) {
+                  if (!references?.mask) {
+                    throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
+                  }
+                  const maskPixels = await loadTiledRecoveryMaskFloat32(snapshot, references.mask);
+                  if (firstError !== null) {
+                    return;
+                  }
+                  if (!maskPixels || maskPixels.width !== sourceSize.w || maskPixels.height !== sourceSize.h) {
+                    throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
+                  }
+                  mask = maskPixels.data;
+                }
+
+                if (mask) {
+                  if (!resourceTracked) {
+                    createdResourceIds.push(layer.id);
+                    compositor.resources.ensureLayerSourceTexture(layer);
+                  }
+                  compositor.resources.uploadMaskDataTopDown(
+                    layer.id,
+                    sourceSize.w,
+                    sourceSize.h,
+                    mask,
+                  );
+                  mask = null;
+                }
+              } catch (error) {
+                source = null;
+                mask = null;
+                if (firstError === null) {
+                  firstError = error;
+                }
+                return;
+              }
             }
+          }),
+        );
 
-            if (mask) {
-              compositor.resources.uploadMaskDataTopDown(
-                layer.id,
-                sourceSize.w,
-                sourceSize.h,
-                mask,
-              );
-              mask = null;
-            }
-          }
+        if (firstError !== null) {
+          throw firstError;
         }
 
         compositor.resources.updateSelectionTexture(

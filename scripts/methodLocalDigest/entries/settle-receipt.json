@@ -1,15 +1,14 @@
 {
-  "base": "452c88bd7cb4fc05214629b05d82d5164ef8e12fdc94c511719b05f60d53c562",
-  "accepted": "0adb688add307081becdf3c7be900a47b726f0d0d0631727e571cbabbaf3d616",
+  "base": "2412ced20d49015ebb494cb070a84217ec59ff7844ecd3e21f6cca8df3cc994e",
+  "accepted": "e77cee7b8fc385038af4c241ce7867f7a34fcc92ce8031e264b58bf06bd2dbc9",
   "declarations": [
     {
-      "lane": "pf-detailxfer",
+      "lane": "pf-recoverypool",
       "files": [
-        "src/lib/automation/generalImage/detailTransfer.ts",
-        "src/lib/pixelOps/filtersWasm.ts"
+        "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Accelerate resampleRgbaCatmullRom and the !sameSize && !patchCoordinates && featherRadius === 0 path of compositeDetailTransferPatch with latched WASM SIMD exports in native/filters-wasm (4-row f32x4 ring cache, shared 4096-bucket sRGB LUT, JS reference fallback preserved). Saved-Look catalogue runs render at workingSize === nativeSize (sameSize), and detailTransfer.wasm.test.ts verifies WASM-vs-JS parity within 1/255 with exact 0 outside-matte delta across all modes."
+      "reason": "Pipelining project snapshot encode/decode across the bounded recovery worker pool preserves deterministic resource ordering, knownHashes deduplication, and bit-identical CAS rows and decoded pixels (same pure codec, verified by projectDocuments.codecCompat.test.ts and projectDocuments.test.ts)."
     }
   ],
   "legacyIdentity": []
