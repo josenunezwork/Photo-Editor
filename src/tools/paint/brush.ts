@@ -406,13 +406,69 @@ export function strokeCoverageAt(stroke: BrushStroke, x: number, y: number): num
 
 const sparseReaderBackings = new WeakMap<StrokeCoverageReader, StrokeCoverageBacking>();
 
+/**
+ * Called once per allocated coverage tile that intersects the requested rect. `x0..x1` / `y0..y1`
+ * is the tile's footprint already clipped to the rect (exclusive upper ends, document pixels);
+ * `tile` is the tile's row-major texels, `stride` its row length, and `tileX`/`tileY` the
+ * document position of its first texel.
+ */
+export type AllocatedCoverageTileVisitor = (
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  tile: Float32Array,
+  stride: number,
+  tileX: number,
+  tileY: number,
+) => void;
+
+/** A sparse reader that can walk only its allocated tiles, skipping the empty ones outright. */
+export interface TiledStrokeCoverageReader extends StrokeCoverageReader {
+  forEachAllocatedTile(rect: StrokeDirtyRect, visit: AllocatedCoverageTileVisitor): void;
+}
+
+export function isTiledStrokeCoverageReader(
+  coverage: Float32Array | StrokeCoverageReader,
+): coverage is TiledStrokeCoverageReader {
+  return !(coverage instanceof Float32Array)
+    && typeof (coverage as Partial<TiledStrokeCoverageReader>).forEachAllocatedTile === 'function';
+}
+
+function backingForEachAllocatedTile(
+  backing: StrokeCoverageBacking,
+  rect: StrokeDirtyRect,
+  visit: AllocatedCoverageTileVisitor,
+): void {
+  flushDeferredCpuDabs(backing);
+  const tiles = backing.tiles;
+  if (!tiles || tiles.size === 0) return;
+  const rx0 = Math.max(0, rect.x);
+  const ry0 = Math.max(0, rect.y);
+  const rx1 = Math.min(backing.width, rect.x + rect.w);
+  const ry1 = Math.min(backing.height, rect.y + rect.h);
+  if (rx1 <= rx0 || ry1 <= ry0) return;
+  for (const [key, tile] of tiles) {
+    const tileRow = Math.floor(key / backing.tilesX);
+    const tileX = (key - tileRow * backing.tilesX) << SPARSE_COVERAGE_TILE_SHIFT;
+    const tileY = tileRow << SPARSE_COVERAGE_TILE_SHIFT;
+    const x0 = Math.max(rx0, tileX);
+    const y0 = Math.max(ry0, tileY);
+    const x1 = Math.min(rx1, tileX + SPARSE_COVERAGE_TILE_SIZE);
+    const y1 = Math.min(ry1, tileY + SPARSE_COVERAGE_TILE_SIZE);
+    if (x1 <= x0 || y1 <= y0) continue;
+    visit(x0, y0, x1, y1, tile, SPARSE_COVERAGE_TILE_SIZE, tileX, tileY);
+  }
+}
+
 export function strokeCoverageSource(stroke: BrushStroke): Float32Array | StrokeCoverageReader {
   const backing = strokeCoverageBackings.get(stroke);
   if (backing && !backing.flat && backing.tiles) {
-    const reader: StrokeCoverageReader = {
+    const reader: TiledStrokeCoverageReader = {
       width: backing.width,
       height: backing.height,
       coverageAt: (x, y) => backingCoverageAt(backing, x, y),
+      forEachAllocatedTile: (rect, visit) => backingForEachAllocatedTile(backing, rect, visit),
       rectHasCoverage: (rx, ry, rw, rh) => backingRectHasCoverage(backing, rx, ry, rw, rh),
       rectCoverageBounds: (rx, ry, rw, rh) => backingRectCoverageBounds(backing, rx, ry, rw, rh),
     };
