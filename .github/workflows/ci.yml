@@ -39,6 +39,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        id: deps
         run: npm ci
 
       # Every installed package is audited, dev tooling included: the deploy
@@ -48,36 +49,45 @@ jobs:
       # only shrink).
       - name: Audit dependencies
         run: node scripts/ci-audit-gate.mjs
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       - name: Validate documentation assets and published feature counts
         run: npm run docs:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       - name: Validate UI copy/token contract
         run: npm run ui:contract:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       - name: Validate comment conventions
         run: npm run comments:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       # macOS resolves import paths case-insensitively and this runner does not, so a wrong-case
       # import passes every Mac check and fails here deep inside the type-check or a unit shard.
       # This names the import in a few seconds, before the slow steps.
       - name: Validate import path case
         run: npm run import-case:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       - name: Validate agent-command parity
         run: npm run agent:parity:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       - name: Validate hosted control-plane wiring
         run: npm run hosted:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       - name: Verify Supabase Edge Functions
         run: npm run hosted:functions:verify
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       # Idiom gate (IMP56). `typecheck` proves the code is well-typed; this proves it is written
       # the way the rest of the repo is written. Runs before `typecheck` because its failures are
       # cheaper to read and usually cheaper to fix.
       - name: Lint
         run: npm run lint
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       # `npm run typecheck` checks `src/` via `tsconfig.app.json` (emitting `.d.ts` into
       # `node_modules/.cache/tsc-app`) and then checks all colocated `src/**/*.test.*` files in two
@@ -90,17 +100,21 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: npm run typecheck
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       # `tsconfig.scripts.json` covers `scripts`, `tests` and `experiments` and peaks well under the
       # default ceiling, so this step deliberately carries no NODE_OPTIONS of its own.
       - name: Type-check scripts and tests
         run: npm run typecheck:scripts
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       - name: Validate automation contract
         run: npm run automation:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       - name: Check generated automation artifacts
         run: npm run automation:artifacts:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       # Replays recorded provider exchanges through the real Gemini transport
       # normalizer, so a changed finishReason enum, part shape, or functionCall
@@ -109,6 +123,7 @@ jobs:
       # while the corpus is empty; the owner seeds it with `--record`.
       - name: Replay provider cassettes (0 recorded, wire-shape UNGATED)
         run: npm run automation:cassette-replay
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
       # Feeds the same recorded-cassette replay into the deterministic evidence
       # ladder as an explicitly replayed-recorded tier (claimExclusions include
@@ -119,6 +134,7 @@ jobs:
       # their step names to THIS file while the corpus is empty.
       - name: Evidence ladder with cassette replay tier (0 recorded, tier empty)
         run: npm run automation:agent-eval-ladder:cassettes
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
 
   # The unit corpus, sharded eight ways WITHOUT coverage, through the same gate
   # script the nightly coverage run uses (`scripts/ci-unit-gate.ts`, here as

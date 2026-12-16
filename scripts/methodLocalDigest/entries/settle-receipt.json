@@ -1,18 +1,15 @@
 {
-  "base": "d2da435b81cb1951fc57a214d98e0e4bc5d25a85e35b3fba70db61612f4f6eb1",
-  "accepted": "74c7feede92ec81fcd88218033e3522b9ef6e7ff33462e7139474621df709c2d",
+  "base": "74c7feede92ec81fcd88218033e3522b9ef6e7ff33462e7139474621df709c2d",
+  "accepted": "70e3e0fa2e4d703e627d0f5eaec8191348ebc875974b3a4170193faab983f4ee",
   "declarations": [
     {
-      "lane": "mb-pasteback",
+      "lane": "mb-resample2",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts",
-        "src/lib/automation/generalImage/matteExpr.ts",
-        "src/lib/automation/generalImage/matteWriteScope.ts",
-        "src/lib/automation/generalImage/paidMarkFootprint.ts",
-        "src/lib/automation/generalImage/sources/types.ts"
+        "src/lib/marketplace/resample.ts",
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "Every changed line runs only for a paid removal zone (paidRemovalZone(layer.source)), which a saved Look never has: matteExpr.ts only exports evaluateExpr, matteWriteScope.ts adds targetWalls behind paidZoneWriteScope, layerProgramRunner.ts records the request mask inside `if (paidZone)`, paidMarkFootprint.ts adds a WeakMap it reads for that, and sources/types.ts adds one optional field. matteWriteScope and every local write scope are the same code as before."
+      "reason": "Clamped linear-light Lanczos-3 applies only to resampleComposite and default resampleSourceOpaque (Prepare Image Sizes, Graphics Pack, Marketplace export); saved-Look paths (resampleAxisWeights, resampleFramingRgba, and frameSubjectOnBackground calling resampleSourceOpaque with 'tent') remain byte-identical."
     }
   ],
   "legacyIdentity": []
