@@ -257,6 +257,15 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 32 * KB,
   },
   {
+    // Linear-light red-black multigrid healing membrane solver (pf-healwasm):
+    // 30,137 B raw / 11,282 B gzip, under the precache ceiling.
+    feature: 'heal',
+    sourcePath: 'native/heal-wasm/heal.wasm',
+    sha256: 'ded9b09c70f4a1f9d5f91eeb16f50a5a11aae03cb971bf68c8926c54c0fa8dcf',
+    rawBudgetBytes: 64 * KB,
+    gzipBudgetBytes: 32 * KB,
+  },
+  {
     // PNG export and PNG Size Pack (pf-pngwasm), the same binary the CLI Method save uses: png crate + fdeflate,
     // ~98 KB raw / ~48.5 kB gzip (measured with measureGzipBytes). Under the precache ceiling, so offline export keeps it.
     feature: 'png-export',
