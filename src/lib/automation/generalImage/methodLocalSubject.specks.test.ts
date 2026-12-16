@@ -86,9 +86,10 @@ it('keeps a 2x1 rivet head too strong for ringing beside an almost black product
   expect(opaque(p, 224, 100)).toBe(true);
   // The same place in ringing's own tone is cleared, and the record of the run says so.
   rect(p, 224, 100, 2, 1, grey(240));
-  const { record } = await resolveMethodSubject((await studioLook('#ffffff')).artifact as never,
-    { ...p, identity: 'rivet', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const }, {});
-  expect([opaque(p, 224, 100), record.noiseCleared]).toEqual([false, 1]);
+  const look = await studioLook('#ffffff'), source = { ...p, identity: 'rivet', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const };
+  const { record, evidence } = await resolveMethodSubject(look.artifact as never, source, {});
+  const counts = [record, (await runLocalMethod(look, { ...source, evidence })).receipt.subject, (await runLocalMethod(look, source)).receipt.subject].map(from => from?.noiseCleared);
+  expect([opaque(p, 224, 100), ...counts]).toEqual([false, 1, 1, 1]);
 });
 
 /** A product and a corner logo saved as JPEG, then the logo's ink and 2 px round it filled, as the runner erases it. */

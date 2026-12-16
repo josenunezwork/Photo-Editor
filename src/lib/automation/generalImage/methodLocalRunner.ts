@@ -131,6 +131,8 @@ export interface LocalMethodSource {
     readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
     /** The matte holds only with given-back plates. Evidence is kept across backgrounds, so the run judges this against its own. */
     readonly platesGivenBack?: true;
+    /** Specks of compression noise cleared from the matte, for the receipt. */
+    readonly noiseCleared?: number;
     /** Structured attribution when a capability step refused during `resolveMethodSubject`. */
     readonly failedCapability?: LocalMethodFailedCapability;
   };
@@ -1521,6 +1523,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           route: input.evidence.route ?? 'admitted-matte',
           borderContact: 0,
           ...(input.evidence.platesGivenBack ? { platesGivenBack: true as const } : {}),
+          ...(input.evidence.noiseCleared ? { noiseCleared: input.evidence.noiseCleared } : {}),
           ...(input.evidence.excludedMasks !== undefined ? { excludedMasks: input.evidence.excludedMasks } : {}),
         };
       }

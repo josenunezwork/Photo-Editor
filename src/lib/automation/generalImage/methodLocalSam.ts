@@ -357,7 +357,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const classicalReason = initial.reason;
   const outcome = (
     route: string,
-    result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability' | 'platesGivenBack'>,
+    result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability' | 'platesGivenBack' | 'noiseCleared'>,
   ) => {
     if (busyScene) options.onSceneEvidence?.(busyScene, hasPerson, classical.workingAlpha ? initial.borderContact : null);
     let alpha = result.alpha;
@@ -575,7 +575,8 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const explicitSelection = subjectOverride && !GENERIC_NOUNS.has(subjectOverride.toLowerCase());
   if (initial.alpha && !classicalReason) {
     return tryPostSubjectCapability(outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence,
-      ...(initial.platesGivenBack ? { platesGivenBack: true as const } : {}) }));
+      ...(initial.platesGivenBack ? { platesGivenBack: true as const } : {}),
+      ...(initial.noiseCleared ? { noiseCleared: initial.noiseCleared } : {}) }));
   }
   if (anchorClipped && classicalReason === 'more-than-one-product') {
     return tryPostSubjectCapability(refuse(initial.route, classicalReason));
