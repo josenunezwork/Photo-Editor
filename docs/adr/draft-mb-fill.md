@@ -36,7 +36,8 @@ is copied back, and then blends in by its own selection strength. The old fill r
 and ignored the rest of a feather. Alpha never changes. Clear pixels are neither filled nor copied from.
 
 **It runs in a worker of its own**, with progress by quarters. Cancel and Escape end the worker. The document, layer
-and live-stroke checks run again after it, before anything is written.
+and live-stroke checks run again after it, before anything is written. The worker file is in the install list, so a
+first fill works offline as it did before; that adds 9 kB (compressed) to each install and update.
 
 ## What keeps the old fill
 
@@ -51,5 +52,3 @@ holds a Content-Aware Fill step runs the editor command, so it gives the new res
 - A line that crosses a large hole may come out broken when little of it lies outside.
 - A shadow or glow that reaches the outline is carried into the hole.
 - Smooth Fill on coarse fabric still reads as a smooth patch. That is Content-Aware Fill's work.
-- Like the other worker filters, the first use needs the worker file, so it cannot start offline before it has been
-  used once.
