@@ -3,11 +3,13 @@ import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAu
 import { MethodAuthoringBeforePaidDispatch, prepareMethodAuthoringContract, type MethodAuthorTransport, type MethodAuthorUsage } from './methodAuthoring';
 import { OPENAI_MODEL_TOKEN_LIMITS, parseProviderUsage, readOpenAIModelIds, resolveOpenAISol, upperModelCostMicros } from './providerRouting';
 import { boundedGeminiJson } from './geminiProviderRouting';
+import { ANSWERED_AS_ANOTHER_MODEL_MESSAGE, answeredModelName, createAnsweredModelGuard, recordableModelName } from './answeredModel';
 
 const { reserveMicros } = PROJECT_METHOD_AUTHORING;
 /** A separate Responses route has no image broker, tools, task targets or implicit retry. */
 export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeof fetch }): MethodAuthorTransport {
   const fetcher = options.fetcher ?? fetch;
+  const answered = createAnsweredModelGuard();
   let resolved: string | undefined;
   return {
     recipient: 'openai', model: 'Sol-latest', reserveMicros,
@@ -22,6 +24,7 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         const upperCostMicros = (inputTokens: number) => upperModelCostMicros(model, inputTokens, maxOutputTokens);
         if (upperCostMicros(maxInputTokens) > reserveMicros) throw new MethodAuthoringBeforePaidDispatch('The resolved author model exceeds the reservation.', true);
         resolved ??= model;
+        if (answered.replaced(model)) throw new MethodAuthoringBeforePaidDispatch(ANSWERED_AS_ANOTHER_MODEL_MESSAGE);
         const content = [{ type: 'input_text', text: contract.metadata }, ...contract.images.flatMap(image => [
           { type: 'input_text', text: JSON.stringify({ id: image.id, role: image.role, sampleId: image.sampleId, width: image.width, height: image.height, evidence: image.evidence }) },
           { type: 'input_image', image_url: image.dataUrl, detail: 'high' },
@@ -44,10 +47,11 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         if (!isRecord(count) || typeof count.input_tokens !== 'number' || !Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new MethodAuthoringBeforePaidDispatch('Method author token count was unavailable.');
         if (count.input_tokens > maxInputTokens || upperCostMicros(count.input_tokens) > reserveMicros)
           throw new MethodAuthoringBeforePaidDispatch('Method author input exceeds its token or cost limit.', true);
+        if (answered.replaced(model)) throw new MethodAuthoringBeforePaidDispatch(ANSWERED_AS_ANOTHER_MODEL_MESSAGE);
         const raw = await post('https://api.openai.com/v1/responses', body);
-        const responseModel = isRecord(raw) && typeof raw.model === 'string'
-          && (raw.model === model || raw.model.startsWith(`${model}-`) && /^\d{4}-\d{2}-\d{2}$/.test(raw.model.slice(model.length + 1)))
-          ? raw.model : null;
+        const sentModel = isRecord(raw) ? raw.model : undefined;
+        const responseModel = answeredModelName(model, sentModel);
+        const redirected = answered.record(model, sentModel);
         let actualMicros: number | null = null;
         let exceededTokenLimits = false;
         let usage: MethodAuthorUsage | undefined;
@@ -69,7 +73,8 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
           const outputText = typeof raw.output_text === 'string' ? raw.output_text : Array.isArray(output) ? output.flatMap(item => isRecord(item) && item.type === 'message' && Array.isArray(item.content) ? item.content.flatMap(p => isRecord(p) && p.type === 'output_text' && typeof p.text === 'string' ? [p.text] : []) : []).join('') : '';
           if (closed && outputText.length <= 150000) { try { result = JSON.parse(outputText); } catch { /* The ledger settles reported usage even when the proposal is malformed. */ } }
         }
-        return { method: result, actualMicros, model: responseModel ?? model, exceededTokenLimits, ...(usage ? { usage } : {}) };
+        // The call records the name the provider sent; a reply from another model keeps the whole reservation.
+        return { method: result, actualMicros, model: recordableModelName(responseModel ?? (redirected ? sentModel : null)) ?? model, exceededTokenLimits, ...(usage ? { usage } : {}) };
       } catch (error) {
         if (paidDispatch || error instanceof MethodAuthoringBeforePaidDispatch) throw error;
         throw new MethodAuthoringBeforePaidDispatch(error instanceof Error ? error.message : 'Method author could not start.');
