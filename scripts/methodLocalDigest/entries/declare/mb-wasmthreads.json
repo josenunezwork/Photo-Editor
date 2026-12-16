@@ -1,0 +1,9 @@
+{
+  "lane": "mb-wasmthreads",
+  "files": [
+    "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts",
+    "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The same model files run through the same package version, with the CPU work split over up to four threads. The raw float output has the same SHA-256 with one thread and with several, for the cut-out and people models on eight varied inputs each, and so does the final cut-out matte. Thresholds, pre-processing, post-processing and the weekly GPU check are unchanged; the loader only moved to createLiteRtWorker.ts."
+}

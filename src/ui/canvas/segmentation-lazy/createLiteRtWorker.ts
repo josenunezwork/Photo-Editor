@@ -100,6 +100,8 @@ export function routeLiteRtLog(line: string, stream: 'out' | 'err', sink: Pick<C
   else sink.error(line);
 }
 
+const noteOneThread = (error: unknown): void => routeLiteRtLog(`WARNING: On-device models use one thread: ${String(error)}`, 'err');
+
 /**
  * Emscripten reads its options from the global `Module`, once per load. In a worker it cannot tell where its script came
  * from, so it is told where the `.wasm` is.
@@ -186,7 +188,7 @@ export function loadWasmOnce(module: LiteRtLoader, wasmUrl: string): Promise<voi
   const loadOne = async () => { prepareModule(wasmUrl); await module.loadLiteRt(wasmUrl); };
   const attempt = threads === 1 ? loadOne() : watched(() => loadThreaded(module, wasmUrl, threads)).then(
     () => { threadPools.set(module, { threads, held: false }); },
-    (error: unknown) => { console.warn('On-device models use one thread:', error); return loadOne(); },
+    (error: unknown) => { noteOneThread(error); return loadOne(); },
   );
   paths.set(wasmUrl, attempt);
   void attempt.catch(() => { if (paths!.get(wasmUrl) === attempt) paths!.delete(wasmUrl); });
@@ -204,7 +206,7 @@ export async function compileForCpu<Input, Output>(module: LiteRtCompiler<Input,
   const model = await watched(() => module.loadAndCompile(bytes, { accelerator: 'wasm', cpuOptions: { numThreads: pool.threads } }))
     .catch((error: unknown) => {
       // Its threads may still be running, so the pool stays held.
-      console.warn('On-device models use one thread:', error);
+      noteOneThread(error);
       return null;
     });
   if (!model) return module.loadAndCompile(bytes, { accelerator: 'wasm' });

@@ -45,7 +45,7 @@ beforeEach(() => {
   vi.stubGlobal('crossOriginIsolated', true);
   vi.stubGlobal('postMessage', (message: { liteRtThreads: unknown }) => states.push(message.liteRtThreads));
   scope.gimpshopLiteRtThreads = true;
-  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  vi.spyOn(console, 'debug').mockImplementation(() => undefined);
 });
 afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();

@@ -44,9 +44,9 @@ the same build with the header removed. Models were already stored.
 | Each later cut-out, no WebGPU | 4.7–4.9 s | 1.3 s |
 | Upscale, 1000 × 1000 to 2000 × 2000 | 1.0 s | 0.5–0.6 s |
 
-Later cut-outs with WebGPU do not change (about 0.1 s). The cut-out and upscale outputs have the same SHA-256 with one
-thread and with several. The people model's raw output is also the same at 1, 2, 4 and 5 threads, and the finished
-looks are identical pixel for pixel.
+Later cut-outs with WebGPU do not change (about 0.1 s). The raw output of the cut-out, people and upscale models
+has the same SHA-256 with one thread and with several, on eight varied inputs each. So do a finished cut-out and a
+finished upscale, and the finished looks are identical pixel for pixel. Saved looks therefore stay valid.
 
 With a fault forced, each of these still gave the same cut-out on one thread: loader or binary refused (5 s), thread
 workers blocked (5 s), binary or thread workers never arriving (35 s). A worker stuck in a run failed its request after
