@@ -1,0 +1,18 @@
+// Sequences that broke Ask before. They run first, every time; add the shortened sequence of each new fault.
+export const KNOWN = [
+  // 2026-12-15: crop after a look on a plain background was refused, and so was every look after a kept crop.
+  'plain: brighten it > Keep > crop to square > Keep > make it warmer > Keep',
+  'plain: brighten it > crop to square > Keep',
+  // Keep said no although the edit had landed, then autosave failed on the missing mask.
+  'plain: brighten it > reduce noise > Keep',
+  // The second Undo, and Redo after it, were blocked once a crop had been undone.
+  'plain: brighten it > Keep > Crop > Undo > Undo > Redo > Redo',
+  // The old look stayed under the new one.
+  'plain: brighten it > Keep > crop to square and brighten it > Keep',
+  // A draft was shown that Keep always refused.
+  'plain: brighten it > Keep > crop tighter > Keep > crop tighter > Keep > crop tighter > Keep',
+  'masked: make it warmer > Keep > Rotate > Reload > brighten it > Keep > Reopen',
+  'textured: brighten it > Keep while opacity at 0',
+  'plain: brighten it > reduce noise > Keep while opacity at 30',
+  'tilted: straighten it > brighten it > Strength 0 > Keep',
+];

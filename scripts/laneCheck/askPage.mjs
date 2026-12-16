@@ -1,0 +1,239 @@
+// Drives Ask in a real page, and reads what the app holds: one `AskPage` is one open photo.
+// Waits always depend on what the page shows, never on a fixed time.
+/* global __laneCheck */
+import { renameSync } from 'node:fs';
+import { refuseHeldOut } from './app.mjs';
+import { photo } from './photos.mjs';
+
+const BAR = 'section[aria-label="Draft on your photo"]';
+/** Rule 2: nothing may stay busy longer than this. Generous, because the machine may be. */
+export const SETTLE_LIMIT_MS = 25_000;
+const SLACK_MS = 4_000;
+
+/** Runs in the page before the app. Everything the checker reads goes through `__laneCheck`. */
+function installReaders(barSelector) {
+  for (const name of ['showDirectoryPicker', 'showOpenFilePicker', 'showSaveFilePicker']) delete window[name];
+  const lane = globalThis.__laneCheck ??= {};
+  const shots = lane.shots = [];
+  const visible = (node) => node.checkVisibility();
+  lane.look = () => {
+    const bar = document.querySelector(barSelector), state = lane.store?.getState(), doc = state?.document;
+    const buttons = [...document.querySelectorAll('button')].filter(visible);
+    const keep = bar && [...bar.querySelectorAll('button')].find((node) => /^Keep/.test(node.textContent.trim()));
+    // The conversation's last answer; a refusal may only be said in Ask's status line.
+    const said = [...document.querySelectorAll('[data-ask-reply], [data-ask-header-band] ~ * [role="status"], [role="status"]:not([data-state])')].map((node) => node.textContent.trim()).filter(Boolean);
+    const status = bar?.querySelector('[data-ask-draft-status]');
+    return {
+      open: !!doc, bar: !!bar, status: status?.textContent ?? '',
+      keepReady: !!keep && !keep.disabled && keep.getAttribute('aria-disabled') !== 'true',
+      busy: buttons.some((node) => node.textContent.trim() === 'Stop') || /^(Checking|Keeping)…/.test(status?.textContent ?? ''),
+      reply: said.at(-1) ?? '', requests: document.querySelectorAll('[data-ask-request-options] li').length, left: document.querySelector('textarea')?.value ?? '', dirty: state?.dirty ?? false,
+      depth: state?.history.undoStack.length ?? 0, redo: state?.history.redoStack.length ?? 0,
+      step: state?.history.undoStack.at(-1)?.label ?? '', revision: doc?.revision, w: doc?.width, h: doc?.height,
+      layers: doc?.layers.map((layer) => `${layer.type}${layer.hasMask ? '+mask' : ''}${layer.opacity === 1 ? '' : `@${layer.opacity}`}[${layer.effects.map((effect) => effect.type).join(',')}]`) ?? [],
+      draft: bar && lane.draft ? lane.draft.graph.operations : [],
+    };
+  };
+  /** Waits until the page is not busy and has stopped changing; false when it never does. */
+  lane.settle = async (quietMs, limitMs) => {
+    const end = performance.now() + limitMs;
+    let last = '', since = performance.now();
+    for (;;) {
+      const look = lane.look(), key = JSON.stringify(look), now = performance.now();
+      if (look.busy || key !== last) { last = key; since = now; }
+      if (now - since >= quietMs) return true;
+      if (now > end) return false;
+      await new Promise((done) => setTimeout(done, 30));
+    }
+  };
+  const digest = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 6).map((v) => v.toString(16).padStart(2, '0')).join('');
+  /** The kept photo's pixels and every mask, never the draft's. Bytes stay in the page; the id names them. */
+  lane.shoot = async () => {
+    const doc = lane.store.getState().document, whole = lane.renderer.readCompositePixelsSrgb({ ...doc, selection: null });
+    const masks = doc.layers.filter((layer) => layer.hasMask).map((layer) => lane.renderer.readMaskPixelsSrgb(layer)?.data ?? null);
+    shots.push({ w: doc.width, h: doc.height, data: whole.data, masks });
+    return { id: shots.length - 1, w: doc.width, h: doc.height, pixels: await digest(whole.data), masks: (await Promise.all(masks.map((mask) => (mask ? digest(mask) : 'missing')))).join('+') };
+  };
+  lane.shootDraft = () => {
+    const { document: doc, crop } = lane.draft;
+    if (crop && crop.kind !== 'crop') return null;
+    const whole = lane.renderer.readCompositePixelsSrgb({ ...doc, selection: null });
+    const box = { x: crop?.leftPixels ?? 0, y: crop?.topPixels ?? 0, width: doc.width - (crop ? crop.leftPixels + crop.rightPixels : 0), height: doc.height - (crop ? crop.topPixels + crop.bottomPixels : 0) };
+    const data = new Uint8Array(box.width * box.height * 4);
+    for (let y = 0; y < box.height; y++) data.set(whole.data.subarray(((box.y + y) * doc.width + box.x) * 4, ((box.y + y) * doc.width + box.x + box.width) * 4), y * box.width * 4);
+    shots.push({ w: box.width, h: box.height, data, masks: [] });
+    return shots.length - 1;
+  };
+  lane.compare = (a, b) => {
+    const [x, y] = [shots[a], shots[b]];
+    if (x.w !== y.w || x.h !== y.h) return { size: `${x.w}x${x.h} and ${y.w}x${y.h}`, most: 255, mean: 255, masks: 255 };
+    let most = 0, sum = 0, masks = x.masks.length === y.masks.length ? 0 : 255;
+    for (let i = 0; i < x.data.length; i++) { const d = Math.abs(x.data[i] - y.data[i]); sum += d; if (d > most) most = d; }
+    for (let k = 0; k < x.masks.length && masks < 255; k++) {
+      const p = x.masks[k], q = y.masks[k];
+      if (!p || !q || p.length !== q.length) masks = p === q ? masks : 255;
+      else for (let i = 0; i < p.length; i++) masks = Math.max(masks, Math.abs(p[i] - q[i]));
+    }
+    return { most, mean: sum / x.data.length, masks };
+  };
+  const pack = async (bytes) => bytes && new Promise((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result.slice(reader.result.indexOf(',') + 1)); reader.readAsDataURL(new Blob([bytes])); });
+  const unpack = (text) => text && Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  lane.give = async (id) => { const s = shots[id]; return { w: s.w, h: s.h, data: await pack(s.data), masks: await Promise.all(s.masks.map(pack)) }; };
+  lane.take = (s) => shots.push({ w: s.w, h: s.h, data: unpack(s.data), masks: s.masks.map(unpack) }) - 1;
+}
+
+export class AskPage {
+  errors = [];
+
+  static async open(browser, url, { photoName, file } = {}) {
+    const self = new AskPage();
+    self.browser = browser; self.url = url;
+    self.context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', acceptDownloads: true });
+    await self.context.addInitScript(installReaders, BAR);
+    // Nothing leaves this machine: no model, no provider, no other port.
+    await self.context.route('**/*', (route) => (route.request().url().startsWith(url) || /^(blob|data):/u.test(route.request().url()) ? route.continue() : route.abort()));
+    const page = self.page = await self.context.newPage();
+    page.setDefaultTimeout(SETTLE_LIMIT_MS);
+    page.on('pageerror', (error) => self.errors.push(String(error.message).split('\n')[0].slice(0, 200)));
+    page.on('dialog', (dialog) => void dialog.accept().catch(() => undefined));
+    await page.goto(url);
+    await page.locator('input[type="file"]').first().setInputFiles(file ? refuseHeldOut(file) : { name: 'photo.png', mimeType: 'image/png', buffer: photo(photoName) });
+    await self.ready();
+    if (photoName === 'masked') await self.addMask();
+    return self;
+  }
+
+  async ready() {
+    await this.page.waitForFunction(() => globalThis.__laneCheck.renderer && globalThis.__laneCheck.look().open);
+    if (!(await this.page.locator('textarea').first().isVisible().catch(() => false))) {
+      const ask = this.page.getByRole('button', { name: 'Open Ask' }).first();
+      await Promise.race([this.page.locator('textarea').first().waitFor(), ask.waitFor()]);
+      if (!(await this.page.locator('textarea').first().isVisible())) await ask.click();
+    }
+    await this.page.locator('textarea').first().waitFor();
+    await this.settle(400);
+  }
+
+  /**
+   * A masked layer, as Ask itself makes one (a look on the product only), then a reload so History starts empty.
+   * Ask refuses most requests on a photo whose masks were made by hand, which would leave little to check.
+   */
+  async addMask() {
+    await this.send('brighten it');
+    await this.settle();
+    await this.press(/^Keep/u);
+    await this.settle();
+    await this.autosave();
+    if (!(await this.reload((await this.shoot()).id))) throw new Error('The masked photo could not be prepared.');
+    if (!(await this.look()).layers.some((layer) => layer.includes('+mask'))) throw new Error('The masked photo has no mask.');
+  }
+
+  look() { return this.page.evaluate(() => __laneCheck.look()); }
+  settle(quiet = 350, limit = SETTLE_LIMIT_MS) { return this.page.evaluate(([a, b]) => __laneCheck.settle(a, b), [quiet, limit]); }
+  shoot() { return this.page.evaluate(() => __laneCheck.shoot()); }
+  shootDraft() { return this.page.evaluate(() => (__laneCheck.draft ? __laneCheck.shootDraft() : null)); }
+  compare(a, b) { return this.page.evaluate(([x, y]) => __laneCheck.compare(x, y), [a, b]); }
+  wait(test, arg, limit = SLACK_MS) { return this.page.waitForFunction(test, arg, { timeout: limit, polling: 30 }).then(() => true, () => false); }
+
+  /** Types a request and sends it. False when Ask never took it, not even to refuse it. */
+  async send(words) {
+    // After an edit made by hand Ask waits for this click; a person would give it.
+    const go = this.page.getByRole('button', { name: 'Continue From This Photo' }).first();
+    if (await go.isVisible()) { await go.click(); await this.settle(); }
+    const box = this.page.locator('textarea').first(), before = await this.look();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await box.click();
+      await box.fill(words);
+      await this.page.keyboard.press('Enter');
+      const answered = await this.wait((last) => {
+        const look = __laneCheck.look();
+        return look.busy || look.requests > last.requests || look.reply !== last.reply || JSON.stringify(look.draft) !== JSON.stringify(last.draft);
+      }, before, 2_500);
+      if (answered) return true;
+    }
+    // The same refusal twice in a row changes nothing on the page, and leaves the words in the box.
+    return (await this.look()).left === words && before.reply !== '';
+  }
+
+  button(name) { return this.page.locator(`${BAR} button`).filter({ hasText: name }).first(); }
+  async press(name) { return this.button(name).click({ timeout: SLACK_MS }).then(() => true, () => false); }
+  async key(key) {
+    await this.page.evaluate(() => document.getElementById('canvas-workspace').focus());
+    await this.page.keyboard.press(key);
+  }
+
+  /** Clicks Keep and, `ms` later, changes the photo's opacity. Returns the new opacity, or null when the app refused the change. */
+  keepWhile(ms) {
+    return this.page.evaluate(([selector, wait]) => new Promise((done) => {
+      const change = () => {
+        const store = __laneCheck.store.getState(), layer = store.document.layers[0], next = layer.opacity === 0.5 ? 0.7 : 0.5;
+        store.setLayerOpacity(layer.id, next);
+        done(__laneCheck.store.getState().document.layers.some((entry) => entry.id === layer.id && entry.opacity === next) ? next : null);
+      };
+      [...document.querySelectorAll(`${selector} button`)].find((node) => /^Keep/.test(node.textContent.trim())).click();
+      if (wait === 0) change(); else setTimeout(change, wait);
+    }), [BAR, ms]);
+  }
+
+  /** An ordinary edit, through the action its menu item calls. */
+  edit(kind, value) {
+    return this.page.evaluate(([what, amount]) => {
+      const store = __laneCheck.store.getState(), { width, height, layers } = store.document;
+      if (what === 'Opacity') store.setLayerOpacity(layers[0].id, amount / 100);
+      if (what === 'Rotate') store.rotateDocument(true);
+      if (what === 'Flip') store.flipDocument('horizontal');
+      if (what === 'Crop') store.resourceBridge.executeManualDocumentGeometry({ kind: 'crop', x: Math.round(width * 0.1), y: Math.round(height * 0.05), width: Math.round(width * 0.8), height: Math.round(height * 0.9) });
+    }, [kind, value]);
+  }
+
+  async strength(percent) {
+    const slider = this.page.locator('[data-ask-strength] [role="slider"]').first();
+    if (!(await slider.isVisible().catch(() => false))) return false;
+    await slider.focus();
+    await slider.press('Home');
+    for (let at = 0; at < percent; at += 25) await slider.press('PageUp');
+    return true;
+  }
+
+  async autosave() {
+    const end = Date.now() + 10_000;
+    let last;
+    do {
+      last = await this.page.evaluate(() => Promise.race([__laneCheck.autosave(), new Promise((done) => setTimeout(() => done({ ok: false, failed: ['no answer'] }), 10_000))]));
+      if (last.ok) return { ok: true, saved: last.saved };
+      await this.settle(400, 2_000);
+    } while (Date.now() < end);
+    return last;
+  }
+
+  /** Reloads the tab and takes the recovery copy. Returns how the photo compares, or null when none was offered. */
+  async reload(shot) {
+    const before = await this.page.evaluate((id) => __laneCheck.give(id), shot);
+    await this.page.reload();
+    const restore = this.page.locator('[data-recovery-startup-notice]').getByRole('button', { name: 'Restore', exact: true });
+    if (!(await restore.click({ timeout: 15_000 }).then(() => true, () => false))) return null;
+    await this.ready();
+    return this.against(before);
+  }
+
+  /** Saves the project to a file and opens that file in a second browser profile. */
+  async reopen(shot) {
+    const before = await this.page.evaluate((id) => __laneCheck.give(id), shot);
+    const download = this.page.waitForEvent('download', { timeout: 15_000 }).catch(() => null);
+    await this.page.getByRole('menuitem', { name: 'File' }).or(this.page.getByRole('button', { name: 'File', exact: true })).first().click();
+    await this.page.getByRole('menuitem', { name: 'Save Project File' }).first().click();
+    const file = await (await download)?.path();
+    if (!file) return null;
+    const named = `${file}.gimpshop`;
+    renameSync(file, named);
+    const other = await AskPage.open(this.browser, this.url, { file: named });
+    try { return await other.against(before); } finally { this.errors.push(...other.errors); await other.close(); }
+  }
+
+  async against(before) {
+    const id = await this.page.evaluate((shot) => __laneCheck.take(shot), before);
+    return this.compare(id, (await this.shoot()).id);
+  }
+
+  close() { return this.context.close().catch(() => undefined); }
+}
