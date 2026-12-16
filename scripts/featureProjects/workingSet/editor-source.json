@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a414c60dbd9c72399799a9cdde499ff9b006c924",
-  "editorRevision": "a414c60dbd9c72399799a9cdde499ff9b006c924",
+  "qualifiedBase": "5c452d0e6b079a98588c8812bb3c2ff0421a9dfb",
+  "editorRevision": "5c452d0e6b079a98588c8812bb3c2ff0421a9dfb",
   "files": [
     {
       "path": "index.html",
@@ -16441,8 +16441,8 @@
     },
     {
       "path": "src/ui/layout/LazySurfaceBoundary.tsx",
-      "sha256": "745e6c3561c6d9369cd70af43d34349000ddd1346b265a073f888a3663fc4b8b",
-      "bytes": 9349
+      "sha256": "d2276154e71639e72556bd2c4c8001d47abced104999b3e82bfe686aff0f706e",
+      "bytes": 9780
     },
     {
       "path": "src/ui/layout/LocalAgentRunShortcut.tsx",
@@ -16456,8 +16456,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "c80541e352af28a08739162da2d255a1c5b34c37c6008713709d9950d6e8e71b",
-      "bytes": 255435
+      "sha256": "9d16252a4111aadb3a87550b397d83cb111e819d0fb8296906983cd75038a249",
+      "bytes": 255453
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
