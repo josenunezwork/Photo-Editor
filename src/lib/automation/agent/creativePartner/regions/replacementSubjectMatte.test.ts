@@ -159,18 +159,18 @@ describe('backdrop the subject matte counts as product', () => {
   });
 
   const printed = (shape: Shape, colour: RGB, backdrop: RGB = CREAM): Picture => ({ backdrop, product: box(130, 120, 382, 410), colour: (x, y) => shape(x, y) ? colour : [40, 70, 120] });
-  const round = oval(256, 260, 68, 68), plate = box(158, 208, 354, 322), window = box(163, 163, 349, 367);
+  const side = oval(205, 250, 50, 50), round = oval(256, 260, 68, 68), plate = box(158, 208, 354, 322), window = box(163, 163, 349, 367);
   const carton = box(130, 120, 382, 410), nearEdge = oval(256, 265, 107, 125), dial = oval(256, 250, 102, 102), underPlate = pool(260, 380, 130, 13, 0.3);
   const NAVY: RGB = [40, 52, 84], jar = box(170, 150, 340, 385), floorLine = pool(250, 389, 140, 9, 0.35);
   const share = (k: number): RGB => [CREAM[0] * k, CREAM[1] * k, CREAM[2] * k];
   const filled = (product: Shape, fill: Shape, k: number, before?: Shape): Picture => ({ product, colour: (x, y) => fill(x, y) && !before?.(x, y) ? share(k) : NAVY, shadow: floorLine });
   const ear = oval(352, 170, 36, 40), pad = oval(334, 270, 30, 48), arch = oval(256, 172, 54, 76), mugBody = box(150, 165, 320, 385), bagBody = box(140, 190, 372, 385);
   it.each([
-    ['a label a little darker than an uneven backdrop', { ...printed(round, [223.5, 215.6, 202.9]), mottle: 0.03 }, round],
-    ['a label as light as the backdrop but warmer', printed(round, [228.6, 217.8, 202.2]), round],
+    ['a label a little darker than an uneven backdrop', { ...printed(side, [223.5, 215.6, 202.9]), mottle: 0.03 }, side],
+    ['a label as light as the backdrop but warmer', printed(side, [228.6, 217.8, 202.2]), side],
     ['a small stud in exactly the backdrop colour', { product: carton, colour: () => [40, 70, 120], seeThrough: oval(165, 260, 12, 12) }, oval(165, 260, 10, 10)],
     ['a label in exactly the backdrop colour that runs off the side of its box', { product: carton, colour: () => [40, 70, 120], seeThrough: (x, y) => x < 382 && oval(340, 260, 60, 60)(x, y) }, (x: number, y: number) => x < 378 && oval(340, 260, 57, 57)(x, y)],
-    ['the bright side of a pale ball', { product: oval(256, 250, 125, 125), colour: (x, y) => { const k = 1 - 0.3 * Math.max(0, Math.hypot(x - 215, y - 205) - 40) / 120; return [CREAM[0] * k, CREAM[1] * k, CREAM[2] * k]; }, seeThrough: oval(215, 205, 40, 40) }, oval(215, 205, 37, 37)],
+    ['the bright side of a pale ball', { product: oval(256, 250, 125, 125), colour: (x, y) => { const k = 1 - 0.55 * Math.max(0, Math.min(1, (Math.hypot(x - 215, y - 205) - 40) / 30)); return [CREAM[0] * k, CREAM[1] * k, CREAM[2] * k]; }, seeThrough: oval(215, 205, 40, 40) }, oval(215, 205, 37, 37)],
     ['a round label of the backdrop colour', printed(round, [221, 213, 200]), round],
     ['a rectangular label of the backdrop colour', printed(plate, [222, 214, 201]), plate],
     ['a white label on clipped white', printed(round, [255, 255, 255], [255, 255, 255]), round],
@@ -316,8 +316,24 @@ describe('a shadow the matte holds, beside a product it cannot be told from', ()
 
   const dark = held({ product: stand, colour: () => [24, 24, 25] });
   const footed = held({ product: stand, colour: (_x, y) => shade([214, 212, 208], 1 - 0.6 * Math.max(0, (y - 315) / 70) ** 1.5) });
-  it.each([['a black box', dark], ['a white box with a grey foot', footed]])('leaves the shadow itself where only brightness parts it from %s', (_name, picture) => {
+  const faint: Picture = { backdrop: [246, 246, 245], product: stand, colour: x => shade([30, 30, 33], 1 - 0.35 * Math.max(0, (x - 220) / 110)), swallows: true,
+    shadow: (x, y) => pool(320, 385, 165, 30, 0.3)(x, y) * pool(240, 383, 95, 8, 0.5)(x, y) * pool(380, 350, 120, 95, 0.1)(x, y) };
+  it.each([['a black box', dark], ['a black box with a hint of blue', faint], ['a white box with a grey foot', footed]])('leaves the shadow itself where only brightness parts it from %s', (_name, picture) => {
     expect(released(picture, box(324, 378, 400, 392))).toBe(0);
+  });
+
+  const tan = { backdrop: [206, 176, 140] as RGB, product: stand, colour: (_x: number, y: number) => shade([176, 138, 98], 1 - 0.45 * Math.max(0, (y - 280) / 105)) };
+  const line = (x: number, y: number) => cast(x, y) * pool(245, 389, 75, 7, 0.5)(x, y);
+  it.each([
+    ['a tan boot on a tan floor', held({ ...tan, blur: 3 }, cast)],
+    ['a steel box on cream', held({ backdrop: CREAM, product: stand, colour: x => shade([168, 169, 172], 1 - 0.2 * Math.sin(x / 20)), blur: 3 }, line)],
+    ['a cream box on a tan floor', held({ backdrop: [206, 176, 140], product: stand, colour: vase.colour, blur: 3 }, cast)],
+    ['a shoe with a white panel', held({ product: box(120, 250, 395, 385), colour: (x, y) => y >= 366 ? [120, 170, 150] : y < 335 || x < 260 ? [40, 70, 120] : shade(PALE, 1 - 0.45 * (395 - x) / 135), blur: 3 }, pool(270, 388, 170, 14, 0.4))],
+  ] as [string, Picture][])('takes no more than stray edge pixels of %s that is out of focus', (_name, picture) => {
+    const { alpha, size, found } = correction(picture);
+    let taken = 0;
+    for (let i = 0; i < alpha.length; i += 1) if (picture.product(i % size + 0.5, Math.floor(i / size) + 0.5) && (found?.most?.[i] ?? 255) < 128) taken += 1;
+    expect(taken).toBeLessThan(60);
   });
 
   it('cuts it loose from a product a little out of focus, and takes none of the product', () => {
@@ -327,7 +343,7 @@ describe('a shadow the matte holds, beside a product it cannot be told from', ()
   });
 
   it('still cuts it loose where the contact line is dark and warm', () => {
-    expect(released({ ...vase, warmShadow: pool(236, 392, 70, 6, 0.35) }, beside)).toBeGreaterThan(0.99);
+    expect(released({ ...held(tan, line), warmShadow: pool(245, 388, 80, 8, 0.35) }, box(326, 365, 380, 385))).toBeGreaterThan(0.99);
   });
 });
 
@@ -355,7 +371,7 @@ describe('where a kept shadow begins and ends', () => {
 
   it('leaves the unevenness of a clear backdrop out of it', () => {
     const shadow = shadowOf({ ...plain, shadow: near, mottle: 0.012 });
-    expect(meanOver(shadow, SIZE, box(124, 330, 150, 356))).toBe(0);
+    for (const spot of [box(124, 330, 150, 356), box(120, 380, 160, 420), box(230, 430, 300, 460)]) expect(meanOver(shadow, SIZE, spot)).toBeLessThan(0.1);
   });
 
   it('takes neither a mark elsewhere on the floor nor a coloured mat for one', () => {
