@@ -64,7 +64,7 @@ export const MISSING_MASK_COPY = {
   noticed: (names: readonly string[]): string => `${lostMasks(names)}.`,
   older: (names: readonly string[]): string => names.length === 1 ? `${lostMasks(names)}. An earlier version was put back, so check it.`
     : `${lostMasks(names)}. Earlier versions were put back, so check them.`,
-  unreadSaved: (names: readonly string[]): string => `${unreadMasks(names)}, so the file was saved without ${names.length === 1 ? 'it' : 'them'}.`,
+  unreadSaved: (names: readonly string[]): string => `${unreadMasks(names)}, so the file was saved without ${names.length === 1 ? 'it. Try again, or delete the mask' : 'them. Try again, or delete the masks'}.`,
   unreadGeometry: (names: readonly string[]): string => `${unreadMasks(names)}, so nothing was changed. Try again, or delete the ${names.length === 1 ? 'mask' : 'masks'}.`,
   unreadRestored: (names: readonly string[]): string => `${unreadMasks(names)}, so ${names.length === 1 ? 'it isn’t' : 'they aren’t'} shown. The recovery copy was kept.`,
   saved: (names: readonly string[]): string => `${lostMasks(names)}, so the file was saved without ${names.length === 1 ? 'it' : 'them'}.`,

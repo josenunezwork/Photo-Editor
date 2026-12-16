@@ -5069,7 +5069,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           throw new Error(SAVED_SELECTION_METADATA_COPY.stale);
         }
         const complete = expected?.complete !== false;
-        if (complete && destination !== 'downloaded') cleanHistory.save(state.history);
+        // The file now lacks a mask. Leaving the older clean marker would let Undo mark the photo saved, and autosave would then delete the mask's only copy.
+        if (!complete) cleanHistory.invalidate(state.history);
+        else if (destination !== 'downloaded') cleanHistory.save(state.history);
         return {
           dirty: !complete || (destination === 'downloaded' ? state.dirty : false),
           savedProjectName: projectName === undefined ? state.savedProjectName : projectName,

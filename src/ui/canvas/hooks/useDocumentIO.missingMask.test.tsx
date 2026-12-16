@@ -16,6 +16,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import { readProjectCollectionSave, recordProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
+import { checkpointPixels, writeRecoveryCheckpointTabs } from '@/ui/canvas/recoveryCheckpointWriter';
 import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type DocumentLifecyclePorts } from './useDocumentIO';
 
 const loadProjectDocuments = vi.hoisted(() => vi.fn<() => Promise<ProjectDocumentsModule>>());
@@ -177,7 +178,7 @@ describe.each(Object.entries(saves))('%s of a layer whose mask is missing', (_na
     expect(await save(engine(new Map()), showToast)).toBe(true);
     read.mockRestore();
     expect(stored).toEqual([{ hasMask: false, mask: null }]);
-    expect(showToast).toHaveBeenCalledWith('The mask on “Product” couldn’t be read, so the file was saved without it.', 'info');
+    expect(showToast).toHaveBeenCalledWith('The mask on “Product” couldn’t be read, so the file was saved without it. Try again, or delete the mask.', 'info');
     expect(sessionRecovery.recoverySavepointCovers('source', document)).toBe(false);
     expect((await sessionRecovery.loadRecoveryLayerMasks('source', document.id, [layer])).get(layer.id)?.kind).toBe('recovered');
   });
@@ -235,6 +236,38 @@ describe('a save that left out an unreadable mask', () => {
     expect(stored).toEqual([{ hasMask: false, mask: null }]);
     expect(useEditorStore.getState().document).toBe(document);
     expect((await sessionRecovery.loadRecoveryLayerMasks('source', document.id, [layer])).size).toBe(1);
+  });
+
+  it('stays unsaved after Undo to the last full save, so autosave keeps the only copy of the mask', async () => {
+    const { document, layer } = photo();
+    open(document);
+    const masks = new Map<string, Pixels>([[layer.id, { width: size, height: size, data: rgba(40) }]]);
+    const compositor = Object.assign(engine(masks), {
+      readLayerPixelsSrgbAsync: async () => ({ width: size, height: size, data: rgba(71) }),
+      readMaskPixelsSrgbAsync: async (target: Layer) => masks.get(target.id) ?? null,
+      getLayerPixelRevisionToken: () => null, getMaskPixelRevisionToken: () => null,
+    });
+    const session = () => useEditorStore.getState().captureDocumentSession();
+    const currentTab = () => ({ ...useDocumentTabsStore.getState().tabs[0]!, session: session() });
+    const autosave = () => writeRecoveryCheckpointTabs(() => [currentTab()], session, { ...checkpointPixels(compositor), onLostMasks: vi.fn() });
+    const save = () => lifecycle(compositor, vi.fn(), [['source', file()]]).result.current.saveProject();
+    const copies = async () => (await sessionRecovery.loadRecoveryLayerMasks('source', document.id, [layer])).size;
+    const stored = recordSaves();
+    expect(await save()).toBe(true);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    useEditorStore.getState().setLayerName(layer.id, 'Edited');
+    await autosave();
+    useDocumentTabsStore.getState().publish([{ ...currentTab(), dirty: true }], 'source');
+    expect(await copies()).toBe(1);
+    masks.delete(layer.id);
+    const read = unread();
+    expect(await save()).toBe(true);
+    expect(stored).toEqual([{ hasMask: true, mask: 40 }, { hasMask: false, mask: null }]);
+    useEditorStore.getState().undo();
+    const unsaved = useEditorStore.getState().dirty;
+    await autosave();
+    read.mockRestore();
+    expect({ unsaved, copies: await copies() }).toEqual({ unsaved: true, copies: 1 });
   });
 
   it('does not count as a saved library copy', async () => {
