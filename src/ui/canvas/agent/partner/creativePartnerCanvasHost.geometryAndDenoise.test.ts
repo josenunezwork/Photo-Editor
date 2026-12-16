@@ -1448,6 +1448,15 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
   });
 
+  it('covers the whole photo with the opposite of a look kept across the whole photo', async () => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    await ask.say('make it warmer and crop to square');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    for (const text of ['make it cooler', 'sharpen it']) await ask.say(text);
+    expect(ask.view().currentDraft!.graph.operations.find(operation => operation.kind === 'temperature')!.scope).toEqual({ kind: 'whole-photo' });
+    expect(ask.view().actions.keep.enabled).toBe(true);
+  });
+
   it.each(['undo that', 'Strength 0'])('goes back to the kept look, not below it, with "%s" after asking for it again', async back => {
     const ask = await conversing(productPhoto(400, 300).pixels);
     for (const text of ['sharpen it', 'crop to square']) await ask.say(text);

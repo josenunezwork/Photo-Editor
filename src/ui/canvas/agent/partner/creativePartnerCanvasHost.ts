@@ -65,7 +65,7 @@ import { cropOutputRect } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
-import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1,
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1,
   CreativeAssignmentRegionV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { screenTasteComparisonV1 } from '@/lib/automation/agent/creativePartner/taste/tasteComparisonProjection';
 import { tasteCoordinateValueV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
@@ -320,7 +320,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let lightBackgroundRegion: CreativeAssignmentRegionV1 | null = null;
   /** Automatic product areas whose looks a Keep left inside the photo. */
   const productRegionIds = new Set<string>();
-  const wholePhotoKeptLooks = () => (native?.readKeptLooks?.() ?? []).filter(look => !look.area).map(look => look.operation);
+  /** New looks that answer a kept whole-photo look, so they cover the whole photo as well. */
+  const acrossPhoto: CreativeAssignmentOperationV1[] = [];
+  const wholePhotoKeptLooks = () => [...(native?.readKeptLooks?.() ?? []).filter(look => !look.area).map(look => look.operation), ...acrossPhoto];
   let lightBackgroundMask: Readonly<{ working: LightBackgroundMask; selection: Parameters<typeof expandLightBackgroundMask>[3] }> | null = null;
   let automaticProtectionOff = false;
   /** Area regions whose cached mask was intersected with the protection; reused only while that still holds. */
@@ -1498,7 +1500,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, productRegionIds, markedAreaRegion);
         interpreted = interpretIn(withKept);
         if (withKept !== interpretGraph) {
-          interpreted = (interpreted.code === 'interpreted' ? settleKeptLooksV1(interpreted, interpretGraph, withKept) : null) ?? interpretIn(interpretGraph);
+          const settled = interpreted.code === 'interpreted' ? settleKeptLooksV1(interpreted, interpretGraph, withKept) : null;
+          interpreted = settled ?? interpretIn(interpretGraph);
+          // Laid over the kept look instead of replacing it: over the product alone, the background would keep that look.
+          if (!settled && interpreted.code === 'interpreted' && !markedAreaRegion) {
+            const held = new Set(interpretGraph.operations.map(operation => operation.instanceId));
+            acrossPhoto.push(...interpreted.graph.operations.filter(operation => !held.has(operation.instanceId)
+              && keptLooks.some(look => !look.area && look.operation.kind === operation.kind)));
+          }
         }
         if (interpreted.code === 'interpreted') {
           if (
