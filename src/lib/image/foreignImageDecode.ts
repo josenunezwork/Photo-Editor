@@ -6,13 +6,13 @@
  * libheif (LGPL-3.0, via `libheif-js`, WebAssembly) applies the file's rotation and mirror
  * transforms, so the result is upright. The file's primary image is the one decoded.
  *
- * The output is a lossless straight-alpha PNG that the existing open path then decodes exactly
- * like a PNG the person picked, so size limits, colour handling and provenance stay in one place.
- * libheif does not colour-manage: an embedded ICC profile (Display P3 on iPhone photos) is carried
- * into the PNG as `iCCP`, and the open path converts it to sRGB as it does for any tagged PNG.
- * A file with no ICC profile but a wide-gamut `nclx` colour box (Display P3 or BT.2020, SDR) gets
- * the equivalent ICC profile, so it takes the same route. Callers that want pixels rather than a
- * file use `decodeForeignImageToSrgbPixels`, which makes the same conversion.
+ * libheif does not colour-manage: an embedded ICC profile (Display P3 on iPhone photos) or wide-gamut
+ * `nclx` colour box (Display P3 or BT.2020, SDR) is converted in place to sRGB by `iccTransformWasm.ts`
+ * (`moxcms` WebAssembly, streamed in 4 MiB chunks) while keeping `iccProfile` on `foreign` so provenance
+ * and colour-profile metadata stay unchanged. If the WASM transform is unavailable or refuses a profile
+ * (e.g. a LUT profile), the photo falls back to the lossless straight-alpha stand-in PNG with `iCCP` so
+ * the browser's PNG decoder converts it to sRGB as before. Callers that explicitly ask for a PNG file or
+ * exceed `maxTextureSize` also use the stand-in PNG route.
  *
  * A DNG goes to `rawImageDecode.ts` (its own on-demand WebAssembly, refused over the same pixel
  * limit from its header) and comes back upright in sRGB with no profile, so it takes the HEIC
@@ -101,23 +101,49 @@ async function decodeForeignBytes(bytes: Uint8Array, format: ForeignImageFormat)
   }
 }
 
+/** Converts profiled RGBA8 pixels to sRGB in place via lazy `icc_transform.wasm`; false leaves `data` untouched (a mid-raster failure re-decodes `image` so it is original again). */
+async function convertProfiledPixelsInPlace(file: File, image: DecodedHeic, iccProfile: Uint8Array): Promise<boolean> {
+  try {
+    const { transformIccRgba8Wasm } = await import('./iccTransformWasm');
+    return await transformIccRgba8Wasm(iccProfile, image.data);
+  } catch (error) {
+    // Part of the raster was converted and cannot be restored: decode the photo again so the fallback sees originals.
+    // If that fails too, no caller may use the half-converted pixels, so the open fails like any undecodable photo.
+    if ((error as Error | null)?.name === 'IccPartialConversionError') {
+      try {
+        Object.assign(image, await decodeForeignFile(file));
+      } catch (redecodeError) {
+        throw new ForeignImageDecodeError(CANNOT_DECODE, { cause: redecodeError });
+      }
+    }
+    // A failed lazy chunk load (offline, post-deploy 404) falls back to the stand-in PNG route.
+    return false;
+  }
+}
+
 /**
- * The decode worker's HEIC job (`decodeForeignImageInWorker`). It answers with what the page used
- * to work out from the stand-in PNG, by the same steps, so an opened photo is unchanged: only where
- * the work runs differs. A photo with a colour profile still passes through the tagged PNG, here in
- * the worker, because the browser's PNG decoder is what converts the profile to sRGB. A photo
- * without one needs no conversion: its decoded pixels are what reading the PNG back gave.
+ * The decode worker's HEIC job (`decodeForeignImageInWorker`). Profiled HEIC photos are converted to
+ * sRGB in place via `iccTransformWasm.ts`, avoiding a full-raster JS PNG encode and browser re-decode
+ * while preserving `foreign.iccProfile` for metadata. Unprofiled photos need no conversion. Only
+ * `'png'` requests, oversized photos (`overLimit`), or WASM unavailability/unsupported profiles fall
+ * back to the stand-in PNG route.
  */
 export async function decodeForeignImageForOpen(request: ForeignImageDecodeRequest): Promise<ForeignImageDecodeReply> {
   const { file, maxTextureSize } = request;
   const image = await decodeForeignFile(file);
   const { width, height, iccProfile } = image;
   const overLimit = Boolean(maxTextureSize) && (width > maxTextureSize! || height > maxTextureSize!);
-  if (request.foreign === 'png' || overLimit || (request.foreign === 'pixels' && iccProfile)) {
+  if (request.foreign === 'png' || overLimit) {
     return { png: await heicPngFile(image, file), width, height };
   }
   const foreign = { width, height, iccProfile };
   if (!iccProfile) return { pixels: { width, height, data: image.data }, foreign };
+  if (await convertProfiledPixelsInPlace(file, image, iccProfile)) {
+    return { pixels: { width, height, data: image.data }, foreign };
+  }
+  if (request.foreign === 'pixels') {
+    return { png: await heicPngFile(image, file), width, height };
+  }
   const png = await heicPngFile(image, file);
   const payload = await decodeImageSurface({ file: png, width, height, resized: false, preview: false }, new Uint8Array(await png.arrayBuffer()));
   return { ...payload, foreign };
@@ -125,10 +151,10 @@ export async function decodeForeignImageForOpen(request: ForeignImageDecodeReque
 
 /**
  * Full-size straight-alpha sRGB pixels of a HEIC, for callers outside the editor open path
- * (project previews, export of a linked file). A file with a colour profile goes through the same
- * tagged PNG as the open path and the browser converts it; a file without one needs no conversion.
- * Where the browser cannot do that (no bitmap decoder or no WebGL2, as in a worker), the pixels are
- * returned unconverted rather than refusing a photo.
+ * (project previews, export of a linked file). Profiled files convert in place via `iccTransformWasm.ts`
+ * (in the worker when `offThread` is given, or here); if the WASM path is unavailable or refuses the
+ * profile, it falls back to the tagged stand-in PNG and browser conversion (or unconverted pixels where
+ * no bitmap decoder exists).
  *
  * A caller on the page passes `decodeForeignImageOffThread` so the decode runs in a worker. It is a
  * parameter because the decode worker loads this file and must not load the page's worker client with it.
@@ -137,7 +163,6 @@ export async function decodeForeignImageToSrgbPixels(
   file: File,
   offThread?: (request: ForeignImageDecodeRequest) => Promise<ForeignImageDecodeReply | null>,
 ): Promise<{ width: number; height: number; data: Uint8Array }> {
-  // A file with a profile comes back from the worker as its tagged PNG, for the browser to convert here.
   const reply = await offThread?.({ foreign: 'pixels', file });
   if (reply && 'pixels' in reply) return reply.pixels;
   if (reply && 'png' in reply) {
@@ -145,8 +170,12 @@ export async function decodeForeignImageToSrgbPixels(
     if (converted) return converted;
   }
   const image = await decodeForeignFile(file);
+  if (!image.iccProfile) return { width: image.width, height: image.height, data: image.data };
+  const converted = await convertProfiledPixelsInPlace(file, image, image.iccProfile);
+  // Read only now: a partial conversion replaces `image.data` with a fresh decode.
   const plain = { width: image.width, height: image.height, data: image.data };
-  if (!image.iccProfile || typeof createImageBitmap !== 'function' || typeof document === 'undefined') return plain;
+  if (converted) return plain;
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return plain;
   try {
     return await srgbPixelsOfTaggedPng(await heicPngFile(image, file), image) ?? plain;
   } catch {

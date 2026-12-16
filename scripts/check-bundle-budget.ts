@@ -260,6 +260,17 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 500 * KB,
     reviewedCodec: true,
   },
+  {
+    // In-place HEIC ICC colour conversion (pf-iccwasm): moxcms (BSD-3-Clause OR Apache-2.0) without WebP/CMYK/LUT
+    // codecs, built with +simd128 -C opt-level=z: 186,016 B raw / 84,401 B gzip. Emitted in heic-lazy/ and
+    // worker-lazy/ (never install-precached, over the 64 kB gzip precache ceiling); offline fallback uses the
+    // stand-in PNG + browser decode route.
+    feature: 'icc-transform',
+    sourcePath: 'native/colour-wasm/icc_transform.wasm',
+    sha256: 'a98b9c2ff23d49ac541a13c7b7669302c85d6fcdf05dec318a101e5448c98bc0',
+    rawBudgetBytes: 220 * KB,
+    gzipBudgetBytes: 100 * KB,
+  },
 ];
 
 /** Exact same-origin LiteRT distribution; extra loader variants fail closed. */
