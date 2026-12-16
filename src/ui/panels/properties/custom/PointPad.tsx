@@ -269,11 +269,12 @@ export function PointPad({ label, value, min, max, step, defaultValue, createGes
       <div
         ref={padRef}
         className={clsx(
-          'group relative w-full touch-none select-none overflow-hidden rounded-floating border border-border bg-inset',
+          'group relative mx-auto max-h-[132px] w-full touch-none select-none overflow-hidden rounded-floating border border-border bg-inset',
           focused ? 'ring-2 ring-accent' : '',
           dragging ? 'cursor-grabbing' : 'cursor-crosshair',
         )}
         data-point-pad-area=""
+        style={{ maxWidth: 132 * aspect }}
         data-dragging={dragging ? '' : undefined}
         data-motion={reduced ? 'off' : 'on'}
         onDoubleClick={resetToCentre}
