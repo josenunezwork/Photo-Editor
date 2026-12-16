@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createRasterLayer, createTextContent } from '@/model/Layer';
+import { createGimpshopArchive, parseGimpshopProject } from '@/lib/project/gimpshop';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CreativeAssignmentCompileInputV1, CreativeAssignmentCompiledV1, CreativeAssignmentNativeIdsV1 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRegionV1 } from './assignmentTypes';
 import { compileCreativeAssignmentGraphV1, creativeAssignmentPreparedGraphsMatchV1 } from './ownedGraphCompiler';
@@ -115,6 +117,31 @@ describe('Creative Partner owned graph compiler', () => {
     kept.document.layers[4]!.text!.content = 'Changed';
     expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, remap)).toBe(false);
     expect(document).toEqual(original);
+  });
+
+  it.each(['a hand-made mask', 'rasterized text', 'an opened project'] as const)('drafts over a photo with %s', async kind => {
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 5, height: 3 });
+    const document = createDocument({ id: 'photo-document', name: 'Photo', width: 5, height: 3, layers: [layer] });
+    document.activeLayerId = layer.id;
+    let source = document;
+    if (kind === 'an opened project') {
+      const pixels = { width: 5, height: 3, data: new Uint8Array(60).fill(255) };
+      layer.hasMask = true;
+      const archive = await createGimpshopArchive({ document, viewport: { zoom: 1, panX: 0, panY: 0 }, readLayerPixels: () => pixels, readMaskPixels: () => pixels, encodePixels: () => Promise.resolve(Uint8Array.of(1)) });
+      source = (await parseGimpshopProject(new File([archive as BlobPart], 'photo.gimpshop'))).document;
+    } else {
+      if (kind === 'rasterized text') Object.assign(layer, { text: createTextContent(5, 3), effects: [{ id: 'look', type: 'exposure', enabled: true, params: { exposure: 0.5 } }] });
+      useEditorStore.getState().setDocument(document);
+      useEditorStore.setState({ resourceBridge: { createMask: () => {}, deleteMask: () => {} } as unknown as LayerResourceBridge });
+      if (kind === 'a hand-made mask') useEditorStore.getState().addLayerMask('white'); else useEditorStore.getState().rasterizeTextLayer('photo');
+      source = useEditorStore.getState().document!;
+      useEditorStore.setState({ resourceBridge: null });
+    }
+    expect(Object.entries(source.layers[0]!).some(([, value]) => value === undefined)).toBe(true);
+    const global = kind === 'rasterized text' ? null : 'preview-global';
+    const compiled = compileCreativeAssignmentGraphV1({ ...input(), sourceDocument: source, anchorDocument: source,
+      ownedIds: { ...ids(), baseLayerId: source.layers[0]!.id, adjustmentLayerId: global } });
+    expect(compiled.code).toBe('compiled');
   });
 
   it('refuses S4 regional work, missing owned adjustment and all-locked baselines', () => {

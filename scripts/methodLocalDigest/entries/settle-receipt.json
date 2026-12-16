@@ -1,14 +1,14 @@
 {
-  "base": "2412ced20d49015ebb494cb070a84217ec59ff7844ecd3e21f6cca8df3cc994e",
-  "accepted": "e77cee7b8fc385038af4c241ce7867f7a34fcc92ce8031e264b58bf06bd2dbc9",
+  "base": "e77cee7b8fc385038af4c241ce7867f7a34fcc92ce8031e264b58bf06bd2dbc9",
+  "accepted": "319b3b33b16799b739d0d83ad2aaf9fa326c8b5047679dfe103e00fd0cf1150e",
   "declarations": [
     {
-      "lane": "pf-recoverypool",
+      "lane": "mb-deploychecks",
       "files": [
-        "src/lib/library/projectDocuments.ts"
+        "src/lib/automation/generalImage/matteEdge.ts"
       ],
       "kind": "equivalent",
-      "reason": "Pipelining project snapshot encode/decode across the bounded recovery worker pool preserves deterministic resource ordering, knownHashes deduplication, and bit-identical CAS rows and decoded pixels (same pure codec, verified by projectDocuments.codecCompat.test.ts and projectDocuments.test.ts)."
+      "reason": "Only the ADR 0068 section map and its banner comments were added: esbuild output without comments is byte-identical before and after, so no saved Look can change."
     }
   ],
   "legacyIdentity": []

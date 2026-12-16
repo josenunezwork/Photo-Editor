@@ -104,7 +104,7 @@ const SAM_SELECTION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/samSelectionClient.ts',
   'src/ui/canvas/segmentation-lazy/samSelectionCopy.ts',
   'src/lib/segmentation/samSelectionProtocol.ts',
-  // The desktop shell's models.segment client (9014a7c7ae): talks to the shell through the platform host, no fetch.
+  // The desktop shell's native SAM client (9014a7c7ae): talks to the shell through the platform host, no fetch.
   // vite.config.ts pins it to local-segmentation in agentic builds only (vite.config.chunk-policy.test.ts).
   'src/ui/canvas/segmentation-lazy/desktopSamSelectionClient.ts',
 ] as const;

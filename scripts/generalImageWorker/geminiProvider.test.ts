@@ -9,7 +9,7 @@ import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 
 const policy = createGeminiRoutingPolicy();
 const request: GeneralImageModelRequest = {
-  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 420_000, planAllowed: true,
+  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 484_000, planAllowed: true,
   goal: 'Recolor the chair', assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Recolor the chair.', status: 'open' }], step: 1,
 };
 const finish = { proposal: { kind: 'finish', outcome: 'partial', summary: 'Need more evidence.', unmet: ['chair detail'] } };
@@ -46,6 +46,80 @@ describe('Gemini planner transport', () => {
     expect(call?.[1]?.redirect).toBe('error');
     expect(String(call?.[0])).not.toContain('test-key');
   });
+  it.each([['2026-12-31T23:59:59Z', 1_000], ['2027-01-02T12:00:00Z', 1_000], ['2027-01-11T12:00:00Z', 1_000], ['2027-01-13T12:00:00Z', 1_100]])('answers a Carbon turn at %s and settles it at that day\'s price', async (date, cost) => {
+    vi.setSystemTime(new Date(date));
+    const { provider } = backend();
+    expect((await provider.status(signal)).providerReady).toBe(true);
+    expect((await provider.propose(request, signal)).receipt).toMatchObject({ reservedMicros: 484_000, usage: { estimatedCostMicros: cost } });
+  });
+  it('keeps answering under one policy when a worker runs across both price changes', async () => {
+    vi.setSystemTime(new Date('2026-12-31T23:00:00Z'));
+    const { provider } = backend();
+    const before = (await provider.status(signal)).modelRouting;
+    vi.setSystemTime(new Date('2027-01-13T12:00:00Z'));
+    expect((await provider.status(signal)).modelRouting).toEqual(before);
+    expect((await provider.propose(request, signal)).proposal.kind).toBe('finish');
+  });
+  it('answers until the price review date and sends nothing after it', async () => {
+    for (const date of ['2027-03-10T12:00:00Z', '2027-03-31T12:00:00Z']) {
+      vi.setSystemTime(new Date(date));
+      expect((await backend().provider.propose(request, signal)).proposal.kind).toBe('finish');
+    }
+    const { provider, fetcher } = backend();
+    await provider.status(signal);
+    vi.setSystemTime(new Date('2027-04-02T12:00:00Z'));
+    await expect(provider.propose(request, signal)).rejects.toMatchObject({ reason: 'model-provider-unavailable' });
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent') || String(url).endsWith(':countTokens'))).toEqual([]);
+  });
+  const criticRequest = { ...request, role: 'critic', routing: { route: 'critic', reason: 'routine' } } as unknown as GeneralImageModelRequest;
+  it.each([['planner', request], ['critic', criticRequest]])('stops calling a model after one %s reply names another', async (_role, turn) => {
+    const { provider, fetcher } = backend(payload({ modelVersion: 'gemini-5-carbon' }));
+    await expect(provider.propose(turn, signal)).rejects.toMatchObject({ refusalCause: 'model-replaced', receipt: { reservedMicros: 484_000, usage: null } });
+    const sent = fetcher.mock.calls.length;
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'))).toHaveLength(1);
+    for (const next of [turn, request]) await expect(provider.propose(next, signal)).rejects.toMatchObject({ refusalCause: 'model-replaced', receipt: null });
+    expect(fetcher).toHaveBeenCalledTimes(sent);
+  });
+  it('holds back a turn that was still counting tokens when another reply named a different model', async () => {
+    const { provider, fetcher } = backend(payload({ modelVersion: 'gemini-5-carbon' }));
+    await provider.status(signal);
+    const answer = fetcher.getMockImplementation()!;
+    // Both turns are counting tokens before either may go on, and the second goes on only after the first has its reply.
+    const gates: (() => void)[] = [];
+    fetcher.mockImplementation(async (url, init) => { if (String(url).endsWith(':countTokens')) await new Promise<void>(resolve => { gates.push(resolve); }); return answer(url, init); });
+    const turns = [request, request].map(turn => provider.propose(turn, signal).catch((error: unknown) => error));
+    await vi.waitFor(() => { expect(gates).toHaveLength(2); });
+    gates[0]!();
+    const first = await Promise.race(turns);
+    expect(first).toMatchObject({ refusalCause: 'model-replaced', receipt: { usage: null } });
+    gates[1]!();
+    const second = (await Promise.all(turns)).find(error => error !== first);
+    expect(second).toMatchObject({ refusalCause: 'model-replaced', receipt: null });
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'))).toHaveLength(1);
+  });
+  it('treats a reply that names no model as an ordinary bad reply', async () => {
+    const { provider, fetcher } = backend(payload({ modelVersion: undefined }));
+    for (let turn = 0; turn < 2; turn++) await expect(provider.propose(request, signal)).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: null });
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'))).toHaveLength(2);
+  });
+  it('sends nothing for a configuration whose model price has ended', async () => {
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+    const fetcher = vi.fn<typeof fetch>();
+    const provider = createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test-key' }, workerId: 'worker', fetcher, criticModel: 'gemini-4-argon' });
+    expect((await provider.status(signal)).providerReady).toBe(false);
+    await expect(provider.propose(request, signal)).rejects.toMatchObject({ reason: 'model-provider-unavailable' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('reports a newer listed Carbon and still sends every call to the priced one', async () => {
+    const fetcher = vi.fn<typeof fetch>(async url => {
+      if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-4-carbon', 'gemini-5-carbon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+      return new Response(JSON.stringify(String(url).endsWith(':countTokens') ? { totalTokens: 100 } : payload()));
+    });
+    const provider = createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test-key' }, workerId: 'worker', fetcher });
+    expect(await provider.status(signal)).toMatchObject({ providerReady: true, model: 'gemini-4-carbon', newerModels: ['gemini-5-carbon'] });
+    await provider.propose(request, signal);
+    expect(fetcher.mock.calls.map(([url]) => String(url)).filter(url => url.includes('gemini-5'))).toEqual([]);
+  });
   it('uses a schema small enough for the live Carbon v1 planner and settles its reported standard-tier usage', async () => {
     const proposal = { kind: 'image-edit', prompt: 'Warm the paper.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Warm the paper.', requirementIds: ['req-1'] };
     const { provider, fetcher } = backend(payload({
@@ -65,7 +139,7 @@ describe('Gemini planner transport', () => {
     // The live provider refused the bounded schema even though countTokens accepted it.
     expect(JSON.stringify(schema)).not.toMatch(/"minItems"|"maxItems"|"minimum"|"maximum"|"exclusiveMinimum"|"exclusiveMaximum"/);
     expect(result.proposal.kind).toBe('image-edit');
-    expect(result.receipt).toMatchObject({ reservedMicros: 420_000, usage: { inputTokens: 10835, outputTokens: 189, estimatedCostMicros: 47120 } });
+    expect(result.receipt).toMatchObject({ reservedMicros: 484_000, usage: { inputTokens: 10835, outputTokens: 189, estimatedCostMicros: 47120 } });
   });
   it('sends LOW thinking on routine, critic and repair and MEDIUM on expert-critic (HIGH filled the output on real argon turns)', async () => {
     const bodies: Record<string, unknown>[] = [];

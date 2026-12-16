@@ -18,6 +18,8 @@ export function createGeneralImageMixedBackend(options: Readonly<{
   planner: GeneralImageWorkerBackend;
   imageService: GeneralImageImageService;
   providerRefusal?: (activeProvider: string | undefined) => GeneralImageProviderRefusal | undefined;
+  /** A newer, unpriced image model seen in the Gemini list; told only while Gemini is the image recipient. */
+  newerGeminiImageModel?: () => string | null;
 }>): GeneralImageWorkerBackend {
   return {
     ...(options.providerRefusal ? { orderedImageProviders: true } : {}),
@@ -31,7 +33,8 @@ export function createGeneralImageMixedBackend(options: Readonly<{
       const {originalReference:_plannerReference,...plannerStatus}=status;
       const reference=options.imageService.imageEditWithOriginalReference?parseGeneralImageOriginalReferenceCapability(options.imageService.originalReferenceCapability?.()):null;
       const imageProviderRefusal = options.providerRefusal?.(imageService?.provider);
-      return { ...plannerStatus, ...(reference&&imageService&&reference.executionRevision===imageService.executionRevision?{originalReference:reference}:{}), ...(status.collectionSelection ? { collectionSelection: { ...status.collectionSelection, ready: status.collectionSelection.ready && typeof options.planner.selectRepresentative === 'function' } } : {}), imageService, ...(imageProviderRefusal ? { imageProviderRefusal } : {}) };
+      const newerImageModel = imageService?.provider === 'gemini' ? options.newerGeminiImageModel?.() : null;
+      return { ...plannerStatus, ...(newerImageModel ? { newerModels: [...status.newerModels ?? [], newerImageModel] } : {}), ...(reference&&imageService&&reference.executionRevision===imageService.executionRevision?{originalReference:reference}:{}), ...(status.collectionSelection ? { collectionSelection: { ...status.collectionSelection, ready: status.collectionSelection.ready && typeof options.planner.selectRepresentative === 'function' } } : {}), imageService, ...(imageProviderRefusal ? { imageProviderRefusal } : {}) };
     },
     ...(options.planner.selectRepresentative ? { selectRepresentative: (request, signal) => options.planner.selectRepresentative!(request, signal) } satisfies Pick<GeneralImageWorkerBackend, 'selectRepresentative'> : {}),
     ...(options.planner.proposeCollectionRepair ? { proposeCollectionRepair: (request, signal, deadlineAt) => options.planner.proposeCollectionRepair!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'proposeCollectionRepair'> : {}),
