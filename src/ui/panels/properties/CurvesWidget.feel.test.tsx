@@ -274,7 +274,7 @@ describe('flat curve layout (E2-2)', () => {
     for (let node = h.graph.parentElement; node && node !== document.body; node = node.parentElement) {
       expect(node.className).not.toMatch(/(^|\s)border(\s|$)/);
     }
-    expect(h.graph.getAttribute('class')).toContain('bg-panel-raised');
+    expect(h.graph.getAttribute('class')).toContain('bg-control-fill');
     const channel = screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel });
     const preset = screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets });
     expect(channel.closest('[data-curve-controls-row]')).toBe(preset.closest('[data-curve-controls-row]'));
