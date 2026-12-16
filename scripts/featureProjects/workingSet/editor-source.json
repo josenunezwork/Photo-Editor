@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "85187e7b7ba0b8db1e7579cd94453116d26a8588",
-  "editorRevision": "85187e7b7ba0b8db1e7579cd94453116d26a8588",
+  "qualifiedBase": "54778ae0e846e12fad9f3b4bcf5a5f6bbd0a2a1b",
+  "editorRevision": "54778ae0e846e12fad9f3b4bcf5a5f6bbd0a2a1b",
   "files": [
     {
       "path": "index.html",
@@ -1941,13 +1941,13 @@
     },
     {
       "path": "scripts/graphicsPack/render.ts",
-      "sha256": "20b2f3ad31613bf7c7fa4729a1a9f96a6b3d04132ba9821168539aae84ab625f",
-      "bytes": 7848
+      "sha256": "57cd681eb542613b10ca7f921434b6282247a429774b0bda580a28b22c2ac20e",
+      "bytes": 10449
     },
     {
       "path": "scripts/graphicsPack/report.ts",
-      "sha256": "6eaa0fc80d137f92bb5977a946b5acf7c39484711cf987f99064fd3c7fb4364c",
-      "bytes": 4997
+      "sha256": "8013a91b43b6642b383eb09928ffe9648569017f8bbb4634485798dc640b204a",
+      "bytes": 4998
     },
     {
       "path": "scripts/graphicsPack/verify.ts",
@@ -9856,8 +9856,8 @@
     },
     {
       "path": "src/lib/marketplace/resample.ts",
-      "sha256": "291b70e9cd2565aa1139d327d93eaf92979745708413d04299fcab073f34e4ea",
-      "bytes": 8540
+      "sha256": "0911c338dcd63bc0bce6beee215b07e46ab8f94d7c749b35956437c9c1bb1854",
+      "bytes": 25588
     },
     {
       "path": "src/lib/marketplace/setSummary.ts",
@@ -10671,8 +10671,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "aa99a5a125edfdb274112b050eeeb015d931032595c774ec56c84353579262b6",
-      "bytes": 129908
+      "sha256": "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b",
+      "bytes": 129916
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
