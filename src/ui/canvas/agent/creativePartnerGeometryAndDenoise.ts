@@ -18,7 +18,7 @@ import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
-import { createAdjustmentLayer, createId } from '@/model/Layer';
+import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
@@ -311,6 +311,21 @@ export function buildGeometryKeepOperationV1(
 }
 
 /**
+ * The framed photo's layers with the draft's look. A look kept earlier that the draft replaces is no longer in the
+ * compiled document, so its layer goes too: left in place, both looks would apply.
+ */
+export function framedLayersWithLookV1(after: Document, compiled: Document,
+  pick: (effects: readonly AdjustmentNode[]) => readonly AdjustmentNode[] = effects => effects): Layer[] {
+  const size = { w: after.width, h: after.height };
+  const framed = new Map(after.layers.map(layer => [layer.id, layer]));
+  return compiled.layers.flatMap(layer => {
+    const existing = framed.get(layer.id), effects = structuredClone([...pick(layer.effects)]);
+    return existing ? [{ ...existing, effects }]
+      : effects.length ? [{ ...structuredClone(layer), effects, size: { ...size }, sourceSize: { ...size } }] : [];
+  });
+}
+
+/**
  * Raster effects ahead of the frame stay on the source raster. Later effects need the
  * cropped backdrop, where a spatial filter can no longer sample pixels outside the frame.
  */
@@ -330,13 +345,7 @@ export function installOrderedFrameEffectsV1(
     trailing.push(effect);
     return false;
   });
-  const layers = after.layers.map((layer, index) =>
-    index === 0 ? { ...layer, effects: beforeOnly(compiled.layers[0]?.effects ?? layer.effects) } : layer);
-  const size = { w: after.width, h: after.height };
-  for (const layer of compiled.layers.slice(after.layers.length)) {
-    const effects = beforeOnly(layer.effects);
-    if (effects.length) layers.push({ ...layer, effects, size, sourceSize: size });
-  }
+  const layers = framedLayersWithLookV1(after, compiled, beforeOnly);
   // The frame's own look layer ignores a marquee drawn after Keep, as every other owned Ask layer does.
   if (trailing.length) layers.push(createAdjustmentLayer({
     id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing, adjustmentSelection: 'ignore',

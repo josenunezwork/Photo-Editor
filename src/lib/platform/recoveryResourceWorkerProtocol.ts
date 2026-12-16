@@ -54,6 +54,9 @@ export type RecoveryResourceWorkerResponse =
       readonly width?: number;
       readonly height?: number;
       readonly buffer?: ArrayBuffer;
+      /** Length of the decoded raster inside `buffer` (the buffer may be longer when it could not be trimmed). */
+      readonly byteLength?: number;
+      readonly byteOffset?: number;
     }
   | {
       readonly type: 'error';

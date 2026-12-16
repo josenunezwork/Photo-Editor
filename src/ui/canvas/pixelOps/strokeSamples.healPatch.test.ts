@@ -1,11 +1,10 @@
 /**
- * The Healing brush's patch construction (source, destination and hole mask
- * handed to the membrane solve) no longer maps every patch pixel through
- * `strokeToSourceSample`. Pinned here: the patch `healPixelsFromStroke` hands to
- * `healRegion`, and the healed bytes it returns, are byte-equal to a frozen copy
- * of the per-pixel construction it replaced, across sample spaces, layer
- * geometries, source edges, alpha holes and dab sizes; and the only remaining
- * per-pixel sample calls are the clone baseline's covered pixels.
+ * Neither the Healing brush's patch construction nor its clone baseline maps
+ * pixels through a per-pixel `strokeToSourceSample` helper anymore. Pinned
+ * here: the patch `healPixelsFromStroke` hands to `healRegion`, and the healed
+ * bytes it returns, are byte-equal to a frozen copy of the per-pixel
+ * construction it replaced, across sample spaces, layer geometries, source
+ * edges, alpha holes and dab sizes, with zero per-pixel sample helper calls.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +20,7 @@ import {
 } from '@/tools/paint/brush';
 import * as heal from '@/tools/paint/heal';
 
-import { clonePixelsFromStroke, healPatchBuilds, healPixelsFromStroke, strokeSourceSampleCalls } from './strokeSamples';
+import { clonePixelsFromStroke, cloneWalkRegionReads, healPatchBuilds, healPixelsFromStroke, strokeSourceSampleCalls } from './strokeSamples';
 
 type Geometry = Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> & { quad?: Layer['quad'] };
 type Space = 'document' | 'layer';
@@ -185,14 +184,17 @@ describe('healPixelsFromStroke patch construction', () => {
       const destination = layer(stroke.width, stroke.height, 9, 40, (x, y) => 150 + ((x * 3 + y) % 100));
 
       const builds = healPatchBuilds.count;
+      const walkReads = cloneWalkRegionReads.count;
       const calls = strokeSourceSampleCalls.count;
       const healMock = vi.mocked(heal.healRegion);
       healMock.mockClear();
       const branch = healPixelsFromStroke(stroke, source, destination, cell.offset, cell.space, cell.geometry);
-      // Rule 12: the production function reached the hoisted builder, and the
-      // per-pixel sample helper ran only for the clone baseline's covered pixels.
+      // Both `cloneWalk` and `buildHealPatch` now hoist transforms and read
+      // coverage by region, so zero per-pixel sample helper calls run.
       expect(healPatchBuilds.count).toBe(builds + 1);
-      expect(strokeSourceSampleCalls.count - calls).toBe(coveredCount(stroke));
+      expect(cloneWalkRegionReads.count).toBe(walkReads + 1);
+      expect(strokeSourceSampleCalls.count - calls).toBe(0);
+      expect(coveredCount(stroke)).toBeGreaterThan(0);
       expect(healMock).toHaveBeenCalledTimes(1);
       const [srcPatch, dstPatch, holeMask, patchW, patchH] = healMock.mock.calls[0]!;
 

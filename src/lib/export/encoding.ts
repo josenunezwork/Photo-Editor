@@ -191,14 +191,19 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   options = resolveExportOptions(pixels, options);
   const dimensions = exportOutputDimensions(pixels.width, pixels.height, options);
   if (dimensions.width !== pixels.width || dimensions.height !== pixels.height) {
-    const { resizeExportPixels } = await import('./resize');
+    const { preloadExportResizeWasm, resizeExportPixels } = await import('./resize');
+    await preloadExportResizeWasm();
     pixels = resizeExportPixels(pixels, dimensions.width, dimensions.height);
     options = { ...options, resize: undefined, scale: 1 };
   }
   const flatten = options.format === 'jpeg' || options.format === 'bmp' || options.flattenAlpha === true;
   if (options.squareSize !== undefined) {
     // Formats that keep alpha get transparent bars; flattening formats get matte bars.
-    const { squareExportPixels } = await import('./resize');
+    const { preloadExportResizeWasm, squareExportPixels } = await import('./resize');
+    if (Number.isSafeInteger(options.squareSize) && options.squareSize >= 1 && options.squareSize <= 32768
+      && Math.max(pixels.width, pixels.height) !== options.squareSize) {
+      await preloadExportResizeWasm();
+    }
     pixels = squareExportPixels(pixels, options.squareSize, flatten ? options.matte ?? [255, 255, 255] : undefined);
   }
   if (options.padToSquare !== undefined) {

@@ -1,0 +1,184 @@
+// Runs one sequence on one build and checks the rules that are always true after every step.
+/* global __laneCheck */
+import { AskPage } from './askPage.mjs';
+import { PLAIN_REQUESTS, geometryOf, keptAsDrafted, lookTwice, sameAfterSaving } from './askSequence.ts';
+
+/** What Ask says when it will not do a request, and the answers that are right to refuse. */
+const REFUSED = /can[’']t|cannot|could ?n[’']t|could not|weren[’']t applied|failed/iu;
+const HONEST = /already|too small|nothing (?:to|left)|no room/iu;
+
+/** Returns `{ failures, ms }`. `shot` is where to save a picture of the first failure. */
+export async function runSequence(browser, url, { photo, steps }, { shot, log } = {}) {
+  const started = Date.now(), failures = [];
+  let page, at = 0;
+  /** `states[n]` is the photo with n History steps; `made[n]` names what made step n. Null where it was not seen. */
+  let states = [], made = [], asked = '';
+
+  const fail = async (rule, about, detail) => {
+    failures.push({ rule, about, detail, step: at });
+    log?.(`   FAULT ${rule} (${about}): ${detail}`);
+    if (shot && failures.length === 1) await page?.page.screenshot({ path: shot }).catch(() => undefined);
+  };
+  const same = (a, b) => a.pixels === b.pixels && a.masks === b.masks;
+  const settle = async (step) => {
+    if (!(await page.settle())) await fail('still busy', step.split(' ')[0], `"${(await page.look()).status || 'Stop'}" stayed on after "${step}"`);
+    return page.look();
+  };
+  const differs = async (a, b) => { const d = await page.compare(a.id, b.id); return d.size ?? `up to ${d.most}/255, ${d.mean.toFixed(2)} on average${d.masks ? `, masks ${d.masks}/255` : ''} (masks ${a.masks || 'none'} and ${b.masks || 'none'})`; };
+
+  /** After a step that may add History: remembers the photo at its depth. */
+  const remember = async (look, by) => {
+    const now = await page.shoot(), before = states.length - 1;
+    states.length = Math.min(states.length, look.depth + (look.depth > before ? 0 : 1));
+    while (states.length < look.depth) { states.push(null); made[states.length - 1] = by; }
+    states[look.depth] = now;
+    if (look.depth > before) made[look.depth] = by;
+    return now;
+  };
+  /** After a step that must not touch the photo. */
+  const untouched = async (look, depth, step) => {
+    const now = await page.shoot(), was = states[depth];
+    if (look.depth !== depth || (was && !same(now, was))) {
+      await fail('changed without Keep', step, `History ${depth} to ${look.depth}; ${was ? await differs(was, now) : ''}`);
+      await remember(look, step);
+    }
+  };
+  /** One Undo (by -1) or Redo (by 1), by key, checked against the photo as it was at that step. */
+  const walk = async (by) => {
+    const from = (await page.look()).depth, to = from + by, name = by < 0 ? 'Undo' : 'Redo', step = made[by < 0 ? from : to] ?? '';
+    await page.key(by < 0 ? 'Meta+z' : 'Meta+Shift+z');
+    if (!(await page.wait((depth) => __laneCheck.look().depth === depth, to))) {
+      await fail(`${name} is blocked`, step, `${name} of "${step}" did nothing: History stayed at ${(await page.look()).depth}, not ${to}`);
+      return false;
+    }
+    return landed(to, name, step);
+  };
+  const landed = async (to, name, step) => {
+    await settle(name);
+    const was = states[to];
+    let now = await page.shoot();
+    if (was && !same(now, was)) { await page.settle(1_000, 3_000); now = await page.shoot(); }
+    if (was && !same(now, was)) await fail(`${name} gives other pixels`, step, await differs(was, now));
+    states[to] = now;
+    return true;
+  };
+
+  const keep = async (step) => {
+    const before = await page.look();
+    if (!before.bar) return;
+    if (!before.keepReady) { if (!/nothing to keep/iu.test(before.status)) await fail('draft cannot be kept', asked, `Keep is off; the bar says "${before.status}"`); return; }
+    const draft = await page.shootDraft(), racing = /at (\d+)$/u.exec(step);
+    const opacity = racing ? await page.keepWhile(Number(racing[1])) : undefined;
+    if (!racing && !(await page.press(/^Keep/u))) { await fail('draft cannot be kept', asked, 'Keep could not be pressed'); return; }
+    const look = await settle(step), kept = !look.bar && look.depth > before.depth, was = states[before.depth];
+    if (racing) {
+      if (opacity !== null && !look.layers.some((layer) => layer.includes(`@${opacity}`))) await fail('change during Keep is lost', asked, `opacity ${opacity} was taken, then gone: ${look.layers.join(' ')}`);
+      await remember(look, step);
+    } else if (kept) {
+      const now = await remember(look, `Keep: ${asked}`);
+      if (!look.kept) await fail('Keep landed but Ask says otherwise', asked, `"${look.reply}"`);
+      if (look.depth !== before.depth + 1) await fail('Keep is not one step', asked, `History ${before.depth} to ${look.depth}`);
+      if (draft !== null) { const d = await page.compare(draft, now.id); if (!d.size && !keptAsDrafted(d)) await fail('kept photo is not the draft', asked, `${d.mean.toFixed(1)}/255 on average`); }
+      if (lookTwice(look.layers) && !lookTwice(before.layers)) await fail('look applied twice', asked, look.layers.join(' '));
+    } else {
+      await fail('Keep refused a ready draft', asked, `"${look.status || look.reply}"`);
+      await untouched(look, before.depth, `refused Keep: ${asked}`);
+      if (was && look.depth !== before.depth) await remember(look, step);
+    }
+    const saved = await page.autosave();
+    if (!saved.ok) await fail('autosave fails', `after ${kept ? '' : 'refused '}Keep: ${asked}`, `recovery copy not written for ${saved.failed?.join(', ') || 'this photo'}`);
+  };
+
+  const request = async (words) => {
+    const before = await page.look();
+    const sent = await page.send(words);
+    if (sent === 'locked') { await fail('Ask is locked', '', 'it asks to continue from this photo, and that button is off'); return; }
+    if (sent === 'ignored') { await fail('request is not taken', words, 'Ask never answered'); return; }
+    const look = await settle(words);
+    if (/^undo/u.test(words) && look.depth === before.depth - 1) { await landed(look.depth, 'Undo', made[before.depth]); return; }
+    await untouched(look, before.depth, words);
+    const refused = !look.bar || REFUSED.test(look.reply);
+    if (look.bar && !refused) asked = words;
+    // Ask rightly refuses a photo made see-through by hand, so that refusal says nothing about either build.
+    const seeThrough = before.layers.some((layer) => layer.includes('@'));
+    if (refused && !seeThrough && PLAIN_REQUESTS.includes(words) && !HONEST.test(look.reply)) await fail('request refused', words, `"${look.reply}"`);
+  };
+
+  const stored = async (step) => {
+    const before = await page.look(), now = await page.shoot();
+    if (step === 'Reload') {
+      const saved = await page.autosave();
+      if (!saved.ok) { await fail('autosave fails', 'before Reload', 'recovery copy not written'); return; }
+      if (saved.saved === 0) return;
+    }
+    const found = step === 'Reload' ? await page.reload(now.id) : await page.reopen(now.id);
+    if (!found) await fail(`${step} loses the photo`, '', step === 'Reload' ? 'no recovery copy was offered' : 'no project file was saved');
+    else if (!sameAfterSaving(found)) await fail(`${step} gives another photo`, '', found.size ?? `up to ${found.most}/255, masks ${found.masks}/255`);
+    if (step !== 'Reload') { await untouched(await page.look(), before.depth, step); return; }
+    states = []; made = []; asked = '';
+    await remember(await page.look(), step);
+  };
+
+  const run = async (step) => {
+    const [verb, value] = step.split(' '), before = await page.look();
+    if (/^[^A-Z]/u.test(step)) return request(step);
+    if (verb === 'Keep') return keep(step);
+    if (verb === 'Reload' || verb === 'Reopen') return stored(step);
+    if (verb === 'Undo' || verb === 'Redo') {
+      const by = verb === 'Undo' ? -1 : 1;
+      if (!before.bar) return (by < 0 ? before.depth : before.redo) > 0 ? void await walk(by) : undefined;
+      // With a draft up these keys may act on the draft or on History; either is fine if the photo matches its step.
+      await page.key(by < 0 ? 'Meta+z' : 'Meta+Shift+z');
+      const look = await settle(step);
+      if (look.depth === before.depth + by) await landed(look.depth, verb, made[by < 0 ? before.depth : look.depth] ?? '');
+      else await untouched(look, before.depth, `${verb} over a draft`);
+      return undefined;
+    }
+    if (['Opacity', 'Rotate', 'Flip', 'Crop'].includes(verb)) {
+      await page.edit(verb, Number(value));
+      const look = await settle(step);
+      await remember(look, verb);
+      return undefined;
+    }
+    if (verb === 'Strength') {
+      if (!(await page.strength(Number(value)))) return undefined;
+      const look = await settle(step);
+      if (look.bar && before.draft.length > 0 && geometryOf(look.draft) !== geometryOf(before.draft)) await fail('Strength moves the crop', asked, `${geometryOf(before.draft)} became ${geometryOf(look.draft)}`);
+      return untouched(look, before.depth, verb);
+    }
+    if (verb === 'Discard') await page.press(/^Discard/u);
+    if (verb === 'Escape') await page.key('Escape');
+    if (verb === 'Stop') {
+      await page.send(step.slice(5));
+      await page.page.getByRole('button', { name: 'Stop', exact: true }).first().click({ timeout: 150 }).catch(() => undefined);
+    }
+    const look = await settle(step);
+    if (verb === 'Discard' && before.bar && look.bar) await fail('Discard leaves the draft', asked, look.status);
+    return untouched(look, before.depth, verb);
+  };
+
+  try {
+    page = await AskPage.open(browser, url, { photoName: photo });
+    states = [await page.shoot()];
+    let heard = 0;
+    const errors = async () => { for (const message of page.errors.slice(heard)) await fail('page error', message.replace(/\d+/gu, 'N'), message); heard = page.errors.length; };
+    for (const step of steps) {
+      at += 1;
+      log?.(`   ${at}. ${step}`);
+      await run(step);
+      await errors();
+      log?.(`      ${JSON.stringify(await page.look())}`);
+    }
+    // Rule 3: all the way back to the photo as it was opened, then all the way forward again.
+    at += 1;
+    if ((await page.look()).bar) { await page.press(/^Discard/u); await settle('Discard'); }
+    while ((await page.look()).depth > 0 && await walk(-1));
+    while ((await page.look()).redo > 0 && await walk(1));
+    await errors();
+  } catch (error) {
+    await fail('the page stopped answering', steps[at - 1]?.split(' ')[0] ?? 'opening', String(error.message ?? error).split('\n')[0].slice(0, 200));
+  } finally {
+    await page?.close();
+  }
+  return { failures, ms: Date.now() - started };
+}

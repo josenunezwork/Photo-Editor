@@ -179,7 +179,7 @@ describe('useDocumentIO', () => {
         return true;
       },
       copyLayer,
-      replaceLayer: (from: string, to: string) => { sources.set(to, sources.get(from)!); },
+      restoreLayer: (from: string, to: string) => { sources.set(to, sources.get(from)!); },
       applyImage,
     } as never });
     useDocumentTabsStore.getState().publish([sessionTab('parent', useEditorStore.getState().captureDocumentSession())], 'parent');
@@ -714,7 +714,7 @@ describe('useDocumentLifecycle Smart Object commit', () => {
     const bridge = {
       copyLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
       applyImage: vi.fn((id: string, _kind: string, _w: number, _h: number, rgba: Uint8Array) => { pixels.set(id, rgba.slice()); }),
-      replaceLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
+      restoreLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
       disposeLayer: vi.fn(),
       disposeBackup: vi.fn(),
     } satisfies Partial<LayerResourceBridge>;

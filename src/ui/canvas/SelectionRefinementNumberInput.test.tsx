@@ -61,3 +61,21 @@ it('names the maximum when a typed radius is clamped, and clears it on the next 
   fireEvent.change(input, { target: { value: '50' } });
   expect(screen.queryByRole('status')).toBeNull();
 });
+
+it('reads arithmetic in the radius on Enter and commits the result', () => {
+  const { input, onCommit } = setup();
+  input.focus();
+  fireEvent.change(input, { target: { value: '100+20' } });
+  expect(onCommit).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onCommit).toHaveBeenLastCalledWith(120);
+});
+
+it('still steps the radius with the arrow keys now that the field types as text', () => {
+  const { input, onCommit } = setup();
+  input.focus();
+  fireEvent.keyDown(input, { key: 'ArrowUp' });
+  expect(onCommit).toHaveBeenLastCalledWith(9);
+  fireEvent.keyDown(input, { key: 'ArrowDown', shiftKey: true });
+  expect(onCommit).toHaveBeenLastCalledWith(0);
+});

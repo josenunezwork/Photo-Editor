@@ -42,6 +42,23 @@ describe('a failed Keep belongs to the draft it was pressed on', () => {
   });
 });
 
+describe('a draft whose photo cannot be read', () => {
+  it('says so on the bar and in the Keep reason, instead of still checking', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const view = (reason: 'proof-unavailable' | 'busy'): CreativeAssignmentViewV1 => ({ ...checked, publicationReview: null,
+      actions: { ...checked.actions, keep: { enabled: false, reason } } });
+    const hook = renderHook((current: CreativeAssignmentViewV1) => useAskKeep({ view: current, onKeep: vi.fn(), progressing: false }), { initialProps: view('proof-unavailable') });
+    expect(hook.result.current).toMatchObject({ checking: true, unchecked: false });
+    hook.rerender(view('busy'));
+    expect(hook.result.current).toMatchObject({ canKeep: false, checking: false, unchecked: true, reason: ASK_DRAFT_BAR_COPY.uncheckedReason });
+    const host = document.createElement('div'); host.id = 'canvas-workspace'; document.body.append(host);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    render(<AskDraftBar name="Warmer" keepLabel={ASK_COPY.keep} onDiscard={vi.fn()} discardDisabled={false} holding={false} onHoldChange={vi.fn()} beforeAvailable keep={hook.result.current} />);
+    expect(host.querySelector('[data-ask-draft-status]')!.textContent).toBe(ASK_DRAFT_BAR_COPY.unchecked);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('the bar says a Keep failed where it was pressed', () => {
   it('shows the Keep failure in the status line rather than falling back to Draft', () => {
     const host = document.createElement('div'); host.id = 'canvas-workspace'; document.body.append(host);

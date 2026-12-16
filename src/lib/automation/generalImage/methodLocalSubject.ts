@@ -28,12 +28,13 @@ import { isBusySceneOrMultiObject, segmentBusySceneSubject, type BusySubjectScen
 import { judgeMaskSanity, MASK_COVERAGE_MAX, maskSanity } from '@/lib/marketplace/subject';
 import { dilate, erode, labelComponents, type MaskComponent } from '@/lib/marketplace/morphology';
 import { measureMaxSourceEdgeContact, measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
-import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1, restorePunchedLabels } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { measureStudioRimAgreement, studioBaseHasResidual, STUDIO_GLASS_MIN_RIM_AGREEMENT } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
+import { srgb8ToLab } from '@/lib/marketplace/color';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { admitBrandMarkInk } from './logoPlacement';
-import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
+import { METHOD_CLIPPED_CONTACT, VISIBLE_INK_FLOOR } from './methodLocalFraming';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Constants and Classical Subject Separation — Route identifiers, working-grid downsampling, classical cutouts, and subject-evidence dispatch.
@@ -77,8 +78,12 @@ export interface LocalSubjectEvidence {
   readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
   /** Detached corner pieces left out of the matte as logo or badge evidence (see `CORNER_MARK_PIECE`); absent when none. */
   readonly cornerMarksSetAside?: number;
+  /** Specks of compression noise cleared from the outline (see `clearBackdropNoise`); absent when none. */
+  readonly noiseCleared?: number;
   /** A source-alpha cut-out trimmed to its own outline (matte on all four frame edges): framed whole, never as source-clipped. */
   readonly trimmedCutout?: true;
+  /** The outline reads as one product only because punched-out plates were given back to it (see `judgeGivenBackPlates`). */
+  readonly platesGivenBack?: true;
 }
 
 export function resampleSubjectExcludedMasks(
@@ -206,6 +211,113 @@ function alphaChannel(rgba: Uint8Array, pixels: number): Uint8Array {
   return out;
 }
 
+/** Working pixels around a detached piece that hold its feather, its local backdrop and any piece it belongs with. */
+const NOISE_REACH = 4;
+/** A piece, with the pieces round it, under this share of the product's area in visible ink cannot be a part of it. */
+const NOISE_INK_SHARE = 0.00003;
+const NOISE_MAX_PIECES = 256;
+/** JPEG codes 8x8 px blocks one by one, so an edge rings only inside its own block, at under a fifth of full contrast. */
+const JPEG_BLOCK = 8, RINGING_CONTRAST = 48;
+/** Outside those blocks ringing is fainter, and lies within a block's width of ink standing out this many times more than it. */
+const RINGING_FAINT = 24, RINGING_SOURCE = 5;
+/** A product part has at least one 3x3 block that differs from the backdrop; compression noise and hairlines do not. */
+const PART_CORE = 1;
+
+/**
+ * Clears compression noise from a plain-backdrop outline. The flood keeps any pixel about 12 levels off the backdrop, so
+ * JPEG ringing round print, an erased logo or the product itself stays as detached opaque specks, and one of them at the
+ * frame's edge sets the framing box. A lost part is worse than a speck, so a piece goes only when its colour and place
+ * both say ringing: nearly the backdrop's colour, right beside ink strong enough to have caused it, and too little of it
+ * to be a part. Anything else stays, and the later checks hold the photo if it matters. Pieces within `NOISE_REACH` of one
+ * another are judged together, so a chain of faint links stays. Strong compression can ring harder than that, but only in
+ * the blocks the erased logo's ink touched: there a faint piece is ringing at any size. Returns how many pieces went.
+ */
+function clearBackdropNoise(alpha: Uint8Array, { width, height, data }: ReturnType<typeof localMethodWorkingSource>,
+  source: { width: number; height: number }, erased?: ValidatedLocalMethodMark | null): number {
+  const onMatte = new Uint8Array(alpha.length);
+  for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= MARK_MATTE_CONTACT_ALPHA) onMatte[i] = 1;
+  const { components, labels } = labelComponents(onMatte, width, height, 8);
+  // Hundreds of pieces are a torn outline, which the later checks judge whole.
+  if (components.length < 2 || components.length > NOISE_MAX_PIECES) return 0;
+  const main = components.reduce((a, b) => (b.pixels > a.pixels ? b : a));
+  const limit = NOISE_INK_SHARE * main.pixels;
+  const inked = new Set<number>(), blocks = Math.ceil(source.width / JPEG_BLOCK);
+  if (erased?.onPlainBackground) erased.ink.forEach((on, i) => {
+    const x = erased.box.x + i % erased.box.width, y = erased.box.y + Math.floor(i / erased.box.width);
+    if (on) inked.add(Math.floor(y / JPEG_BLOCK) * blocks + Math.floor(x / JPEG_BLOCK));
+  });
+  const rings = (x: number, y: number) => inked.has(Math.floor((y + 0.5) * source.height / height / JPEG_BLOCK) * blocks
+    + Math.floor((x + 0.5) * source.width / width / JPEG_BLOCK));
+  const window = ({ box }: MaskComponent, reach: number) => ({
+    x0: Math.max(0, box.x - reach), x1: Math.min(width - 1, box.x + box.width - 1 + reach),
+    y0: Math.max(0, box.y - reach), y1: Math.min(height - 1, box.y + box.height - 1 + reach),
+  });
+  /** Whether ink that could ring this hard, or the erased logo, lies within a JPEG block of the piece. */
+  const besideInk = (part: MaskComponent, local: readonly number[], strongest: number) => {
+    const { x0, x1, y0, y1 } = window(part, Math.max(1, Math.round(JPEG_BLOCK * width / source.width)));
+    const kx = source.width / width, ky = source.height / height;
+    if (erased && x1 * kx >= erased.box.x && x0 * kx < erased.box.x + erased.box.width
+      && y1 * ky >= erased.box.y && y0 * ky < erased.box.y + erased.box.height) return true;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const p = (y * width + x) * 4;
+      if (local.some((value, c) => Math.abs(data[p + c]! - value) >= RINGING_SOURCE * strongest)) return true;
+    }
+    return false;
+  };
+  const visibleInk = (part: MaskComponent): number => {
+    const { x0, x1, y0, y1 } = window(part, NOISE_REACH), w = x1 - x0 + 1;
+    const backdrop: [number[], number[], number[]] = [[], [], []];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * width + x;
+      if (!labels[i]) for (let c = 0; c < 3; c++) backdrop[c]!.push(data[i * 4 + c]!);
+    }
+    if (!backdrop[0].length) return Infinity;
+    const local = backdrop.map(values => values.sort((a, b) => a - b)[values.length >> 1]!);
+    const contrast = new Uint8Array(w * (y1 - y0 + 1));
+    for (let i = 0; i < contrast.length; i++) {
+      const p = ((y0 + Math.floor(i / w)) * width + x0 + i % w) * 4;
+      contrast[i] = Math.max(...local.map((value, c) => Math.abs(data[p + c]! - value)));
+    }
+    let ink = 0, strongest = 0, partCore = false, ringing = inked.size > 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (labels[y * width + x] !== part.id) continue;
+      const i = (y - y0) * w + x - x0;
+      // The feather reaches a pixel past the block; only the piece itself has to lie inside.
+      if (contrast[i]! > RINGING_CONTRAST || alpha[y * width + x]! >= 128 && !rings(x, y)) ringing = false;
+      strongest = Math.max(strongest, contrast[i]!);
+      ink += alpha[y * width + x]! / 255 * Math.max(VISIBLE_INK_FLOOR, contrast[i]!) / 255;
+      let core = x - PART_CORE >= x0 && x + PART_CORE <= x1 && y - PART_CORE >= y0 && y + PART_CORE <= y1;
+      for (let dy = -PART_CORE; core && dy <= PART_CORE; dy++) for (let dx = -PART_CORE; dx <= PART_CORE; dx++) {
+        if (contrast[i + dy * w + dx]! < VISIBLE_INK_FLOOR) core = false;
+      }
+      if (core) partCore = true;
+    }
+    return ringing ? 0 : partCore || strongest > RINGING_FAINT || !besideInk(part, local, strongest) ? Infinity : ink;
+  };
+  const groups = components.filter(part => part !== main).map(part => ({ parts: [part], ink: part.pixels > 0.02 * main.pixels ? Infinity : visibleInk(part) }));
+  const near = (a: MaskComponent, b: MaskComponent) => {
+    const w = window(a, NOISE_REACH);
+    return b.box.x <= w.x1 && b.box.x + b.box.width > w.x0 && b.box.y <= w.y1 && b.box.y + b.box.height > w.y0;
+  };
+  for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
+    if (!groups[i]!.parts.some(a => groups[j]!.parts.some(b => near(a, b)))) continue;
+    const [joined] = groups.splice(j, 1);
+    groups[i]!.parts.push(...joined!.parts);
+    groups[i]!.ink += joined!.ink;
+    j = i;
+  }
+  let cleared = 0;
+  for (const { parts, ink } of groups) {
+    if (ink > limit) continue;
+    for (const part of parts) {
+      cleared += 1;
+      const { x0, x1, y0, y1 } = window(part, 0);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (labels[y * width + x] === part.id) alpha[y * width + x] = 0;
+    }
+  }
+  return cleared;
+}
+
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
@@ -257,9 +369,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
     }
   }
   if (!alpha) return result({ alpha: null, confidence: 0, reason: 'no-subject', route, borderContact: 1 });
-  if (clearedMark && route === 'plain-background' && width === source.width && height === source.height) {
-    clearDetachedMarkBackdropSpecks(source, alpha, clearedMark);
-  }
+  const noiseCleared = route !== 'plain-background' ? 0 : clearBackdropNoise(alpha, working, source, clearedMark);
   let sanity = maskSanity(alpha, { width, height });
   const cutout = hasAlpha && sourceHasTransparentExterior(source.rgba);
   // A real cut-out whose matte reaches all four frame edges was trimmed to its own outline by the vendor: there the
@@ -283,7 +393,11 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (markAside) alpha = markAside.alpha;
   if (!reason && clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   const assess = route === STUDIO_GLASS_SUBJECT_ROUTE ? assessSubjectMattePlacementV1 : assessSubjectMatteConfidenceV1;
-  if (!reason && !hasAlpha && assess({ width, height, rgba, subjectAlpha: alpha, method, hasFace: false }) === 'low') reason = 'not-separated';
+  const unreliable = (subjectAlpha: Uint8Array) => assess({ width, height, rgba, subjectAlpha, method, hasFace: false }) === 'low';
+  const restored = !reason && route === 'plain-background' ? restorePunchedLabels(width, height, alpha, rgba) : null;
+  const platesGivenBack = !!restored && unreliable(alpha);
+  if (restored) alpha = restored;
+  if (!reason && !hasAlpha && unreliable(alpha)) reason = 'not-separated';
   if (!reason && !clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   let full: Uint8Array | null = null;
   if (!reason) {
@@ -294,7 +408,28 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   return result({ alpha: full,
     confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact,
     ...(markAside && !reason ? { cornerMarksSetAside: markAside.pieces } : {}),
-    ...(trimmedCutout && !reason ? { trimmedCutout: true as const } : {}) });
+    ...(noiseCleared ? { noiseCleared } : {}),
+    ...(trimmedCutout && !reason ? { trimmedCutout: true as const } : {}),
+    ...(platesGivenBack && !reason ? { platesGivenBack: true as const } : {}) });
+}
+
+/** A new background this near the old one (CIELAB) hides whether a patch of the old one is a plate or a gap. */
+const PLATE_BACKDROP_MATCH = 5;
+
+/**
+ * Plates a few pixels high are given back to an outline on their shape alone. On the old backdrop's own colour a wrong
+ * guess cannot be seen; on any other it can, so there such an outline stays as unseparated as it was without them.
+ * `background` is the new background as `#rrggbb`, or null when the photo keeps its own.
+ */
+export function judgeGivenBackPlates(evidence: LocalSubjectEvidence, working: ReturnType<typeof localMethodWorkingSource>, background: string | null): LocalSubjectEvidence {
+  if (!evidence.platesGivenBack) return evidence;
+  const { platesGivenBack: _given, ...settled } = evidence;
+  const old = background ? cutoutBorderStatistics(working)?.mean : null;
+  if (!background || !old) return settled;
+  const [r, g, b] = [1, 3, 5].map(k => parseInt(background.slice(k, k + 2), 16));
+  const to = srgb8ToLab(r!, g!, b!), from = srgb8ToLab(old[0]!, old[1]!, old[2]!);
+  return Math.hypot(to.l - from.l, to.a - from.a, to.b - from.b) <= PLATE_BACKDROP_MATCH ? settled
+    : { ...settled, alpha: null, confidence: 0, reason: 'not-separated' };
 }
 
 /**
@@ -381,7 +516,9 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const kept = reason ? null : admitted.alpha.slice();
   if (kept && counted) clearSetAsideAtSource(kept, source.width, source.height, counted.aside, width, height);
   return { alpha: kept, confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact,
-    ...(kept && counted ? { cornerMarksSetAside: counted.pieces } : {}) };
+    ...(kept && counted ? { cornerMarksSetAside: counted.pieces } : {}),
+    ...(kept && admitted.noiseCleared ? { noiseCleared: admitted.noiseCleared } : {}),
+    ...(kept && admitted.platesGivenBack ? { platesGivenBack: true as const } : {}) };
 }
 
 // ── 2. Matte Admission and Consolidation ───────────────────────────────────────
@@ -1247,30 +1384,6 @@ export type ClearMarkFromAlphaResult =
 const MARK_EXPLAINED_INK_MARGIN_PX = 3;
 /** Ignore single-LSB cutout feathering noise (alpha=1) while catching every real soft bridge or edge (alpha >= 2). */
 const MARK_MATTE_CONTACT_ALPHA = 2;
-
-/** Detached backdrop specks left by a verified logo can skew the whole product's bounds after JPEG decoding. */
-function clearDetachedMarkBackdropSpecks(
-  { width, height, rgba }: { width: number; height: number; rgba: Uint8Array },
-  alpha: Uint8Array,
-  { box, fillRgb }: ValidatedLocalMethodMark,
-): void {
-  const pad = MARK_EXPLAINED_INK_MARGIN_PX;
-  const matte = Uint8Array.from(alpha, value => Number(value >= MARK_MATTE_CONTACT_ALPHA));
-  const { components, labels } = labelComponents(matte, width, height, 8);
-  for (const part of components) {
-    const { x, y, width: w, height: h } = part.box;
-    if (part.pixels > 2 || x < box.x - pad || y < box.y - pad
-      || x + w > box.x + box.width + pad || y + h > box.y + box.height + pad) continue;
-    const pixels: number[] = [];
-    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) {
-      const i = (y + dy) * width + x + dx;
-      if (labels[i] === part.id) pixels.push(i);
-    }
-    if (pixels.every(i => fillRgb.every((value, c) => Math.abs(value - rgba[i * 4 + c]!) <= 16))) {
-      for (const i of pixels) alpha[i] = 0;
-    }
-  }
-}
 
 /**
  * Inspects and clears a verified plain-background mark from the product matte.

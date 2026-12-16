@@ -132,6 +132,18 @@ import {
   forEachLazyBackupTile,
   type LazyBackupEntry,
 } from './Compositor.lazyBackupTiles';
+import {
+  liquifyDisplacementReadRect,
+  liquifyGridRectToPixelRect,
+  unionLiquifyGridRects,
+  type LiquifyGridRect,
+  type LiquifyPixelRect,
+} from '@/tools/paint/liquify';
+
+export interface DisplacementWarpDirtyRegion {
+  readonly gridRect: LiquifyGridRect;
+  readonly pixelRect?: LiquifyPixelRect;
+}
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Readback Exports                    — Readback pixel types and the draft thumbnail sampler contract callers import from here.
@@ -182,6 +194,10 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
 
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
+/** Shared by every renderer: a context restore builds a new one for the same layers. Absent means never moved. */
+const maskGeometryByLayer = new Map<string, { readonly moves: number; readonly h: boolean; readonly v: boolean }>();
+let maskMoves = 0;
+
 export class Compositor {
   private readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   private askDraftSourceDocument: Document | null = null;
@@ -227,6 +243,7 @@ export class Compositor {
   private readonly maskPropertiesProgram: Program;
   private readonly processedMasks = new Map<string, { key: string; raw: Texture; result: Framebuffer }>();
   private maskView: { documentId: string | null; layerId: string | null; mode: 'alone' | 'overlay' | null } | null = null;
+  private quickMaskView = false;
   private readonly readback: CompositorReadback;
   private readonly layerStyles: LayerStyleRenderer;
   private readonly presentProgram: Program;
@@ -242,6 +259,8 @@ export class Compositor {
   private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
   private readonly ops: OpExecutor;
+  private static readonly PREFIX_COMPOSITE_MAX_PIXELS = 24_000_000;
+  private static readonly PREFIX_COMPOSITE_IDLE_RETIREMENT_MS = 15_000;
   private accumulatorA: Framebuffer | null = null;
   private accumulatorB: Framebuffer | null = null;
   private cachedComposite: Framebuffer | null = null;
@@ -253,6 +272,18 @@ export class Compositor {
    */
   private penultimateComposite: Framebuffer | null = null;
   private penultimateEntryKeys: readonly string[] | null = null;
+  /**
+   * Optional detached checkpoint holding the composite of root entries
+   * `0 .. prefixCompositeEntryKeys.length - 1` when editing a non-topmost layer
+   * (or a topmost multi-draw pass-through group). Capped at 24 MP and released
+   * on teardown, document paging, clear, and idle retirement.
+   */
+  private prefixComposite: Framebuffer | null = null;
+  private prefixCompositeScopeKey: string | null = null;
+  private prefixCompositeEntryKeys: readonly string[] | null = null;
+  private prefixCompositeUseCount = 0;
+  private prefixCompositeIdleSinceMs: number | null = null;
+  private prefixCompositeIdleSinceUses = 0;
   private creativeSamplingMaskOnlyLayerId: string | null = null;
   private cachedDocumentId: string | null = null;
   /** Immutable render graph claimed by the whole-frame cache entry. */
@@ -334,6 +365,14 @@ export class Compositor {
   }>>();
   private readonly perf = createPerfAccumulator(120);
   private liquifyTexture: Texture | null = null;
+  private liquifyTargetFbo: WebGLFramebuffer | null = null;
+  private liquifyShadowData: Float32Array | null = null;
+  private liquifyUploadScratch: Float32Array | null = null;
+  private liquifyDirtyBounds: LiquifyGridRect | null = null;
+  private liquifyStrokeLayerId: string | null = null;
+  private liquifyStrokeBackupId: string | null = null;
+  private liquifyLastLayerRevision = -1;
+  private liquifyLastBackupRevision = -1;
   // Reused per-stroke coverage texture for dirty-rect brush uploads (texSubImage2D per move).
   private coverageStrokeTexture: Texture | null = null;
   private coverageStrokeLayerId: string | null = null;
@@ -361,6 +400,13 @@ export class Compositor {
     this.caps = context.caps;
     this.formats = context.formats;
     this.pool = new FboPool(this.gl, this.formats);
+    // Piggyback on the pool's idle rAF drive so the detached prefix checkpoint
+    // retires after 15 s of quiet without adding a second hook in CanvasView.
+    const poolRetireIdle = this.pool.retireIdle.bind(this.pool);
+    this.pool.retireIdle = (nowMs: number): void => {
+      poolRetireIdle(nowMs);
+      this.retireIdlePrefixComposite(nowMs);
+    };
     this.resources = new ResourceManager(this.gl, this.formats);
     this.quad = new FullscreenQuad(this.gl);
     // Issue every built-in program without waiting on its link; the first draw that needs one settles it.
@@ -685,42 +731,256 @@ export class Compositor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     this.liquifyTexture = texture;
+    // WebGL2 initializes newly allocated texImage2D(..., null) storage to zeros.
+    this.liquifyShadowData = new Float32Array(width * height * 2);
+    this.liquifyDirtyBounds = null;
+    this.liquifyStrokeLayerId = null;
+    this.liquifyStrokeBackupId = null;
+    this.liquifyLastLayerRevision = -1;
+    this.liquifyLastBackupRevision = -1;
     return texture;
+  }
+
+  private ensureLiquifyUploadScratch(floats: number): Float32Array {
+    if (!this.liquifyUploadScratch || this.liquifyUploadScratch.length < floats) {
+      this.liquifyUploadScratch = new Float32Array(floats);
+    }
+    return this.liquifyUploadScratch;
+  }
+
+  private uploadLiquifySubRect(
+    grid: Texture,
+    gridWidth: number,
+    displacement: Float32Array,
+    shadow: Float32Array,
+    rect: LiquifyGridRect,
+  ): void {
+    const rowFloats = rect.w * 2;
+    if (rect.x === 0 && rect.w === gridWidth) {
+      const start = rect.y * gridWidth * 2;
+      const end = (rect.y + rect.h) * gridWidth * 2;
+      const slice = displacement.subarray(start, end);
+      grid.uploadSubPixels(0, rect.y, gridWidth, rect.h, slice, this.gl.RG, this.gl.FLOAT);
+      shadow.set(slice, start);
+      return;
+    }
+
+    const needed = rowFloats * rect.h;
+    const scratch = this.ensureLiquifyUploadScratch(needed);
+    for (let row = 0; row < rect.h; row += 1) {
+      const srcStart = ((rect.y + row) * gridWidth + rect.x) * 2;
+      const rowSlice = displacement.subarray(srcStart, srcStart + rowFloats);
+      scratch.set(rowSlice, row * rowFloats);
+      shadow.set(rowSlice, srcStart);
+    }
+    grid.uploadSubPixels(rect.x, rect.y, rect.w, rect.h, scratch.subarray(0, needed), this.gl.RG, this.gl.FLOAT);
+  }
+
+  private clearLiquifySubRect(grid: Texture, gridWidth: number, shadow: Float32Array, rect: LiquifyGridRect): void {
+    const rowFloats = rect.w * 2;
+    const needed = rowFloats * rect.h;
+    const scratch = this.ensureLiquifyUploadScratch(needed);
+    scratch.fill(0, 0, needed);
+    grid.uploadSubPixels(rect.x, rect.y, rect.w, rect.h, scratch.subarray(0, needed), this.gl.RG, this.gl.FLOAT);
+    if (rect.x === 0 && rect.w === gridWidth) {
+      shadow.fill(0, rect.y * gridWidth * 2, (rect.y + rect.h) * gridWidth * 2);
+      return;
+    }
+    for (let row = 0; row < rect.h; row += 1) {
+      const start = ((rect.y + row) * gridWidth + rect.x) * 2;
+      shadow.fill(0, start, start + rowFloats);
+    }
+  }
+
+  private diffLiquifyShadow(
+    displacement: Float32Array,
+    shadow: Float32Array,
+    gridWidth: number,
+    gridHeight: number,
+  ): LiquifyGridRect | null {
+    let minX = gridWidth;
+    let minY = gridHeight;
+    let maxX = -1;
+    let maxY = -1;
+    for (let gy = 0; gy < gridHeight; gy += 1) {
+      const rowBase = gy * gridWidth * 2;
+      for (let gx = 0; gx < gridWidth; gx += 1) {
+        const idx = rowBase + gx * 2;
+        if (displacement[idx] === shadow[idx] && displacement[idx + 1] === shadow[idx + 1]) {
+          continue;
+        }
+        if (gx < minX) minX = gx;
+        if (gx > maxX) maxX = gx;
+        if (gy < minY) minY = gy;
+        if (gy > maxY) maxY = gy;
+      }
+    }
+    return maxX >= minX && maxY >= minY
+      ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
+      : null;
   }
 
   /**
    * Liquify warp: resample a layer from its pre-stroke backup through an accumulated
-   * displacement grid, writing the warped result straight into the live layer texture.
-   * Reading from the pristine backup makes the warp idempotent per pointer move, so the
-   * caller just re-uploads the whole field each move (no restore step needed).
+   * displacement grid, writing only the dirty pixel region into the live layer texture.
+   * Uploads only changed grid cells with `texSubImage2D`, pages lazy backup tiles for
+   * both the write rect and displaced read rect, reuses a cached framebuffer, and
+   * notifies incremental compositing via `bumpLayerSourceRevisionRegion`.
    */
-  applyDisplacementWarp(layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array): void {
-    this.materializeLazyBackup(backupId);
-    this.materializeLazyBackupsForSource(layerId);
+  applyDisplacementWarp(
+    layerId: string,
+    backupId: string,
+    gridWidth: number,
+    gridHeight: number,
+    displacement: Float32Array,
+    dirty?: DisplacementWarpDirtyRegion | null,
+  ): void {
+    if (dirty === null) {
+      return;
+    }
+    this.materializeLayerPreviewTexture(layerId);
+    const backupLazy = this.lazyLayerBackups?.get(backupId);
+    if (backupLazy && (backupLazy.sourceId !== layerId || backupLazy.kind !== 'layer')) {
+      this.materializeLazyBackup(backupId);
+    }
     const source = this.resources.getTexture(backupId);
     const destination = this.resources.getTexture(layerId);
 
-    if (!source || !destination) {
+    if (
+      !source
+      || !destination
+      || gridWidth <= 0
+      || gridHeight <= 0
+      || displacement.length < gridWidth * gridHeight * 2
+    ) {
       return;
     }
 
     const grid = this.ensureLiquifyTexture(gridWidth, gridHeight);
-    grid.uploadPixels(displacement, this.gl.RG, this.gl.FLOAT);
+    let shadow = this.liquifyShadowData;
+    const expectedLen = gridWidth * gridHeight * 2;
+    if (!shadow || shadow.length !== expectedLen) {
+      shadow = new Float32Array(expectedLen);
+      this.liquifyShadowData = shadow;
+    }
 
-    const target = new Framebuffer(this.gl, destination, false);
-    target.bind();
+    const currentLayerRevision = this.sourceRevisions.get(layerId) ?? 0;
+    const currentBackupRevision = this.sourceRevisions.get(backupId) ?? 0;
+    const isNewStroke =
+      this.liquifyStrokeLayerId !== layerId
+      || this.liquifyStrokeBackupId !== backupId
+      || this.liquifyLastLayerRevision !== currentLayerRevision
+      || this.liquifyLastBackupRevision !== currentBackupRevision;
+    if (isNewStroke) {
+      if (this.liquifyDirtyBounds) {
+        this.clearLiquifySubRect(grid, gridWidth, shadow, this.liquifyDirtyBounds);
+        this.liquifyDirtyBounds = null;
+      }
+      this.liquifyStrokeLayerId = layerId;
+      this.liquifyStrokeBackupId = backupId;
+    }
+
+    let dirtyGridRect = null as LiquifyGridRect | null;
+    if (dirty !== undefined) {
+      const gx0 = Math.max(0, Math.min(gridWidth, Math.floor(dirty.gridRect.x)));
+      const gy0 = Math.max(0, Math.min(gridHeight, Math.floor(dirty.gridRect.y)));
+      const gx1 = Math.max(gx0, Math.min(gridWidth, Math.ceil(dirty.gridRect.x + dirty.gridRect.w)));
+      const gy1 = Math.max(gy0, Math.min(gridHeight, Math.ceil(dirty.gridRect.y + dirty.gridRect.h)));
+      if (gx1 > gx0 && gy1 > gy0) {
+        dirtyGridRect = { x: gx0, y: gy0, w: gx1 - gx0, h: gy1 - gy0 };
+      }
+    } else {
+      dirtyGridRect = this.diffLiquifyShadow(displacement, shadow, gridWidth, gridHeight);
+    }
+
+    if (!dirtyGridRect) {
+      this.liquifyLastLayerRevision = currentLayerRevision;
+      this.liquifyLastBackupRevision = currentBackupRevision;
+      return;
+    }
+
+    this.uploadLiquifySubRect(grid, gridWidth, displacement, shadow, dirtyGridRect);
+    this.liquifyDirtyBounds = unionLiquifyGridRects(this.liquifyDirtyBounds, dirtyGridRect);
+
+    const requiredPixelRect = liquifyGridRectToPixelRect(
+      dirtyGridRect,
+      gridWidth,
+      gridHeight,
+      destination.width,
+      destination.height,
+    );
+    let dirtyPixelRect = requiredPixelRect;
+    if (dirty?.pixelRect) {
+      const px0 = Math.max(0, Math.min(destination.width, Math.floor(dirty.pixelRect.x)));
+      const py0 = Math.max(0, Math.min(destination.height, Math.floor(dirty.pixelRect.y)));
+      const px1 = Math.max(px0, Math.min(destination.width, Math.ceil(dirty.pixelRect.x + dirty.pixelRect.w)));
+      const py1 = Math.max(py0, Math.min(destination.height, Math.ceil(dirty.pixelRect.y + dirty.pixelRect.h)));
+      if (px1 > px0 && py1 > py0) {
+        if (requiredPixelRect) {
+          const ux0 = Math.min(px0, requiredPixelRect.x);
+          const uy0 = Math.min(py0, requiredPixelRect.y);
+          const ux1 = Math.max(px1, requiredPixelRect.x + requiredPixelRect.w);
+          const uy1 = Math.max(py1, requiredPixelRect.y + requiredPixelRect.h);
+          dirtyPixelRect = { x: ux0, y: uy0, w: ux1 - ux0, h: uy1 - uy0 };
+        } else {
+          dirtyPixelRect = { x: px0, y: py0, w: px1 - px0, h: py1 - py0 };
+        }
+      }
+    }
+
+    if (!dirtyPixelRect) {
+      return;
+    }
+
+    const extraReadRect = liquifyDisplacementReadRect(
+      displacement,
+      gridWidth,
+      gridHeight,
+      destination.width,
+      destination.height,
+      dirtyPixelRect,
+    );
+    this.ensureLazyBackupBeforeRegionWrite(backupId, layerId, 'layer', dirtyPixelRect, extraReadRect);
+
+    let fbo = this.liquifyTargetFbo;
+    if (!fbo) {
+      fbo = this.gl.createFramebuffer();
+      if (!fbo) {
+        throw new Error('Unable to create WebGL framebuffer.');
+      }
+      this.liquifyTargetFbo = fbo;
+    }
+
+    const scissorY = destination.height - (dirtyPixelRect.y + dirtyPixelRect.h);
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, fbo);
+    this.gl.framebufferTexture2D(
+      this.gl.FRAMEBUFFER,
+      this.gl.COLOR_ATTACHMENT0,
+      this.gl.TEXTURE_2D,
+      destination.handle,
+      0,
+    );
+    this.gl.viewport(0, 0, destination.width, destination.height);
+    this.gl.enable(this.gl.SCISSOR_TEST);
+    this.gl.scissor(dirtyPixelRect.x, scissorY, dirtyPixelRect.w, dirtyPixelRect.h);
     source.setFilter(this.gl.LINEAR);
-    this.warpProgram.use();
-    source.bind(0);
-    grid.bind(1);
-    this.warpProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.warpProgram.setUniform('uDisplacement', { kind: 'sampler2D', value: 1 });
-    this.warpProgram.setUniform('uGridSize', [gridWidth, gridHeight]);
-    this.quad.drawFullscreen(this.warpProgram);
-    source.setFilter(this.gl.NEAREST);
-    target.destroy();
-    this.bumpLayerSourceRevision(layerId);
-    this.invalidate();
+    try {
+      this.warpProgram.use();
+      source.bind(0);
+      grid.bind(1);
+      this.warpProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.warpProgram.setUniform('uDisplacement', { kind: 'sampler2D', value: 1 });
+      this.warpProgram.setUniform('uGridSize', [gridWidth, gridHeight]);
+      this.quad.drawFullscreen(this.warpProgram);
+    } finally {
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      source.setFilter(this.gl.NEAREST);
+      this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_2D, null, 0);
+      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    }
+    this.bumpLayerSourceRevisionRegion(layerId, 'layer', dirtyPixelRect);
+    this.liquifyLastLayerRevision = this.sourceRevisions.get(layerId) ?? 0;
+    this.liquifyLastBackupRevision = this.sourceRevisions.get(backupId) ?? 0;
   }
 
   clearLayer(layerId: string, color: readonly [number, number, number, number]): void {
@@ -778,6 +1038,7 @@ export class Compositor {
     child.setBackdrop(this.backdrop);
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
+    child.setQuickMaskView(this.quickMaskView);
     child.ops.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -944,17 +1205,136 @@ export class Compositor {
     this.invalidate();
   }
 
-  /** Destroys both accumulators and forgets every cache entry that pointed into them. */
+  /** Destroys both accumulators, the optional prefix checkpoint, and their cache keys. */
   private destroyCompositeTargets(): void {
     this.accumulatorA?.destroy();
     this.accumulatorB?.destroy();
     this.accumulatorA = null;
     this.accumulatorB = null;
+    this.destroyPrefixComposite();
     this.cachedComposite = null;
     this.cachedRootScopeKey = null;
     this.cachedRootEntryKeys = null;
     this.penultimateComposite = null;
     this.penultimateEntryKeys = null;
+  }
+
+  private destroyPrefixComposite(): void {
+    this.prefixComposite?.destroy();
+    this.prefixComposite = null;
+    this.prefixCompositeScopeKey = null;
+    this.prefixCompositeEntryKeys = null;
+    this.prefixCompositeIdleSinceMs = null;
+    this.prefixCompositeIdleSinceUses = this.prefixCompositeUseCount;
+  }
+
+  private invalidatePrefixCompositeKey(): void {
+    this.prefixCompositeScopeKey = null;
+    this.prefixCompositeEntryKeys = null;
+  }
+
+  retireIdlePrefixComposite(nowMs: number): void {
+    if (this.disposed || !this.prefixComposite) {
+      this.prefixCompositeIdleSinceMs = null;
+      return;
+    }
+    if (
+      this.prefixCompositeIdleSinceMs === null
+      || this.prefixCompositeIdleSinceUses !== this.prefixCompositeUseCount
+    ) {
+      this.prefixCompositeIdleSinceMs = nowMs;
+      this.prefixCompositeIdleSinceUses = this.prefixCompositeUseCount;
+      return;
+    }
+    if (nowMs - this.prefixCompositeIdleSinceMs < Compositor.PREFIX_COMPOSITE_IDLE_RETIREMENT_MS) {
+      return;
+    }
+    this.destroyPrefixComposite();
+  }
+
+  /**
+   * Swaps `read` (holding entries `0..prefixKeys.length-1`) into the detached
+   * prefix slot in place — zero `copyTexture` draws — and moves the prior
+   * prefix FBO (or a fresh one) into `read`'s accumulator slot.
+   */
+  private promoteAccumulatorToPrefixComposite(
+    read: Framebuffer,
+    width: number,
+    height: number,
+    scopeKey: string,
+    prefixKeys: readonly string[],
+  ): Framebuffer | null {
+    if (read !== this.accumulatorA && read !== this.accumulatorB) {
+      return null;
+    }
+    let replacement = this.prefixComposite;
+    if (
+      replacement
+      && (replacement.texture.width !== width || replacement.texture.height !== height)
+    ) {
+      replacement.destroy();
+      this.prefixComposite = null;
+      this.prefixCompositeScopeKey = null;
+      this.prefixCompositeEntryKeys = null;
+      replacement = null;
+    }
+    if (!replacement) {
+      try {
+        replacement = Framebuffer.create(this.gl, {
+          width,
+          height,
+          internalFormat: this.formats.internalFormat,
+          format: this.formats.format,
+          type: this.formats.type,
+          filter: this.gl.NEAREST,
+          wrap: this.gl.CLAMP_TO_EDGE,
+        });
+      } catch {
+        // Optional cache: degrade gracefully to the two accumulators on allocation failure.
+        return null;
+      }
+    }
+    if (read === this.accumulatorA) {
+      this.accumulatorA = replacement;
+    } else {
+      this.accumulatorB = replacement;
+    }
+    this.prefixComposite = read;
+    this.prefixCompositeScopeKey = scopeKey;
+    this.prefixCompositeEntryKeys = prefixKeys;
+    this.prefixCompositeUseCount += 1;
+    return read;
+  }
+
+  /**
+   * Keeps `prefixComposite` strictly read-only when ping-ponging starts from it:
+   * once the first draw writes into `accumulatorA`, subsequent draws bounce
+   * exclusively between `accumulatorA` and `accumulatorB`.
+   */
+  private nextWriteBuffer(
+    currentRead: Framebuffer,
+    nextRead: Framebuffer,
+    currentWrite: Framebuffer,
+  ): Framebuffer {
+    if (nextRead === currentRead) {
+      return currentWrite;
+    }
+    if (currentRead === this.prefixComposite && this.accumulatorA && this.accumulatorB) {
+      return nextRead === this.accumulatorA ? this.accumulatorB : this.accumulatorA;
+    }
+    return currentRead;
+  }
+
+  private isPassThroughGroupEntry(
+    entry: LayerSequenceEntry | undefined,
+    document: Document,
+    variant: CompositeVariant,
+  ): boolean {
+    if (!entry || entry.kind !== 'layer' || entry.layer.type !== 'group') {
+      return false;
+    }
+    const children = document.layers.filter((layer) => layer.parentId === entry.layer.id);
+    return children.length > 0 && this.passThroughGroupEligible(entry.layer, variant, children);
   }
 
   /**
@@ -1456,6 +1836,7 @@ export class Compositor {
       this.cachedRootEntryKeys = null;
       this.penultimateComposite = null;
       this.penultimateEntryKeys = null;
+      this.invalidatePrefixCompositeKey();
       this.cachedDocumentId = document.id;
       this.cachedLayers = document.layers;
       this.cachedSelection = document.selection;
@@ -1481,6 +1862,10 @@ export class Compositor {
       return layer.visible && layer.opacity > 0;
     });
     const entryKeys = visibleEntries.map((entry) => this.describeSequenceEntry(entry, document, parentById));
+    const canUsePrefixCache = document.width * document.height <= Compositor.PREFIX_COMPOSITE_MAX_PIXELS;
+    if (!canUsePrefixCache && this.prefixComposite) {
+      this.destroyPrefixComposite();
+    }
 
     let read = this.accumulatorA;
     let write = this.accumulatorB;
@@ -1516,6 +1901,42 @@ export class Compositor {
         startIndex = prefixLen;
         lastBackdropFb = read;
         lastBackdropLen = prefixLen;
+      } else if (
+        canUsePrefixCache
+        && this.prefixComposite !== null
+        && this.prefixComposite.texture.width === document.width
+        && this.prefixComposite.texture.height === document.height
+        && this.prefixCompositeScopeKey === rootScopeKey
+        && this.prefixCompositeEntryKeys !== null
+        && this.prefixCompositeEntryKeys.length >= 1
+        && this.prefixCompositeEntryKeys.length < entryKeys.length
+        && this.prefixCompositeEntryKeys.every((key, idx) => key === entryKeys[idx])
+      ) {
+        read = this.prefixComposite;
+        write = this.accumulatorA;
+        startIndex = this.prefixCompositeEntryKeys.length;
+        this.prefixCompositeUseCount += 1;
+      }
+    }
+
+    let targetPrefixLen = 0;
+    if (
+      canUsePrefixCache
+      && entryKeys.length >= 2
+      && startIndex < entryKeys.length - 1
+      && this.cachedRootScopeKey === rootScopeKey
+      && this.cachedRootEntryKeys !== null
+    ) {
+      let splitIdx = startIndex;
+      const limit = Math.min(entryKeys.length - 1, this.cachedRootEntryKeys.length);
+      while (splitIdx < limit && this.cachedRootEntryKeys[splitIdx] === entryKeys[splitIdx]) {
+        splitIdx += 1;
+      }
+      if (
+        splitIdx > startIndex
+        && (splitIdx < entryKeys.length - 1 || this.isPassThroughGroupEntry(visibleEntries[splitIdx], document, variant))
+      ) {
+        targetPrefixLen = splitIdx;
       }
     }
 
@@ -1529,20 +1950,59 @@ export class Compositor {
       ? `${rootScopeKey}|${entryKeys.slice(0, startIndex).join('|')}`
       : rootScopeKey;
     for (let i = startIndex; i < visibleEntries.length; i += 1) {
+      if (targetPrefixLen > 0 && i === targetPrefixLen) {
+        if (read === this.prefixComposite) {
+          this.prefixCompositeScopeKey = rootScopeKey;
+          this.prefixCompositeEntryKeys = entryKeys.slice(0, targetPrefixLen);
+          this.prefixCompositeUseCount += 1;
+        } else {
+          const promoted = this.promoteAccumulatorToPrefixComposite(
+            read,
+            document.width,
+            document.height,
+            rootScopeKey,
+            entryKeys.slice(0, targetPrefixLen),
+          );
+          if (promoted) {
+            read = promoted;
+            lastBackdropFb = null;
+            lastBackdropLen = 0;
+          }
+        }
+      }
+
       const entry = visibleEntries[i];
       const beforeDrawFb = read;
       const beforeDrawLen = i;
-      const didDraw = entry.kind === 'clipping-run'
-        ? this.drawClippingRun(read, write, entry.base, entry.clipped, document, variant, parentById)
+      const step = entry.kind === 'clipping-run'
+        ? (this.drawClippingRun(read, write, entry.base, entry.clipped, document, variant, parentById)
+          ? { framebuffer: write, drawCount: 1 }
+          : { framebuffer: read, drawCount: 0 })
         : this.drawLayerEntry(read, write, entry.layer, document, variant, null, backdropKey, parentById);
-      if (didDraw) {
-        const nextRead = write;
-        write = read;
+      if (step.drawCount > 0) {
+        const nextRead = step.framebuffer;
+        write = this.nextWriteBuffer(read, nextRead, write);
         read = nextRead;
-        lastBackdropFb = beforeDrawLen >= 1 ? beforeDrawFb : null;
-        lastBackdropLen = beforeDrawLen >= 1 ? beforeDrawLen : 0;
+        if (step.drawCount === 1 && beforeDrawFb !== this.prefixComposite) {
+          // A single draw leaves `beforeDrawFb` intact with entries 0..beforeDrawLen-1.
+          // Multi-draw pass-through groups ping-pong across both accumulators and overwrite it.
+          lastBackdropFb = beforeDrawLen >= 1 ? beforeDrawFb : null;
+          lastBackdropLen = beforeDrawLen >= 1 ? beforeDrawLen : 0;
+        } else {
+          lastBackdropFb = null;
+          lastBackdropLen = 0;
+        }
         backdropKey += '|' + entryKeys[i];
       }
+    }
+
+    // Never return the detached `prefixComposite` as `cachedComposite` (happens only
+    // if every entry at `startIndex..N-1` drew nothing); land it in `accumulatorA`.
+    if (read === this.prefixComposite) {
+      this.copyTexture(read.texture, this.accumulatorA.texture);
+      read = this.accumulatorA;
+      lastBackdropFb = null;
+      lastBackdropLen = 0;
     }
 
     this.cachedComposite = read;
@@ -1591,6 +2051,7 @@ export class Compositor {
     this.cachedRootEntryKeys = null;
     this.penultimateComposite = null;
     this.penultimateEntryKeys = null;
+    this.invalidatePrefixCompositeKey();
     // docRect is top-left-origin document space; the GL scissor origin is bottom-left.
     const scissorY = document.height - (docRect.y + docRect.h);
 
@@ -1716,6 +2177,16 @@ export class Compositor {
       sourceToDocumentPoint(viewGeometry, { x: maskSize.w, y: maskSize.h }), sourceToDocumentPoint(viewGeometry, { x: 0, y: maskSize.h })] as const : null;
     const forward = corners ? homographyFromRect(maskSize.w, maskSize.h, corners) : null;
     const inverse = forward ? invertHomography(forward) : null;
+    const maskInspectActive = Boolean(inspectMask && inverse);
+    const quickMaskActive = !maskInspectActive && this.quickMaskView === true;
+    const quickMaskSelection = quickMaskActive && document.selection
+      ? this.selectionTextureFor(document.selection)
+      : null;
+    const maskViewMode = maskInspectActive
+      ? (this.maskView?.mode === 'alone' ? 1 : 2)
+      : quickMaskActive
+        ? 3
+        : 0;
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -1735,12 +2206,23 @@ export class Compositor {
       this.presentProgram.setUniform('uZoom', viewport.zoom);
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
-      this.presentProgram.setUniform('uMaskView', { kind: 'int', value: inspectMask && inverse ? this.maskView?.mode === 'alone' ? 1 : 2 : 0 });
-      this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: inspectMask ? 1 : 0 });
-      if (inspectMask && inverse) {
+      this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
+      if (maskInspectActive && inspectMask && inverse) {
         inspectMask.bind(1);
+        this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
         this.presentProgram.setUniform('uMaskSize', [maskSize.w, maskSize.h]);
         this.presentProgram.setUniform('uDocumentToMask', homographyToColumnMajor(inverse, this.homographyScratch));
+      } else if (quickMaskActive) {
+        if (quickMaskSelection) {
+          quickMaskSelection.bind(1);
+          this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
+          this.presentProgram.setUniform('uMaskSize', [quickMaskSelection.width, quickMaskSelection.height]);
+        } else {
+          this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 0 });
+          this.presentProgram.setUniform('uMaskSize', [0, 0]);
+        }
+      } else {
+        this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 0 });
       }
       const channels = channelViewUniforms(this.channelView);
       this.presentProgram.setUniform('uChannelMode', { kind: 'int', value: channels.mode });
@@ -1791,6 +2273,19 @@ export class Compositor {
    * the allocate branch and bind a deleted GL name on the very next paint.
    */
   private releaseStrokeStagingTextures(): void {
+    this.liquifyTexture?.destroy();
+    this.liquifyTexture = null;
+    if (this.liquifyTargetFbo) {
+      this.gl.deleteFramebuffer(this.liquifyTargetFbo);
+      this.liquifyTargetFbo = null;
+    }
+    this.liquifyShadowData = null;
+    this.liquifyUploadScratch = null;
+    this.liquifyDirtyBounds = null;
+    this.liquifyStrokeLayerId = null;
+    this.liquifyStrokeBackupId = null;
+    this.liquifyLastLayerRevision = -1;
+    this.liquifyLastBackupRevision = -1;
     this.coverageStrokeTexture?.destroy();
     this.coverageStrokeTexture = null;
     this.coverageStrokeLayerId = null;
@@ -1837,16 +2332,18 @@ export class Compositor {
     releaseAllTransient = false,
   ): void {
     const owned = new Set(resourceIds ?? (this.resources.documentResourceIds?.(documentId) ?? []));
-    if (this.processedMasks && owned.size > 0) {
+    if (owned.size > 0) {
       for (const id of owned) {
-        const cached = this.processedMasks.get(id);
+        const cached = this.processedMasks?.get(id);
         if (cached) {
           this.pool.release(cached.result);
           this.processedMasks.delete(id);
         }
+        this.layerStyles?.invalidateLayer(id);
       }
     }
     if (releaseAllTransient) {
+      this.layerStyles?.invalidateAll();
       this.releaseStrokeStagingTextures();
       this.destroyCompositeTargets();
       this.cachedWidth = 0;
@@ -1870,6 +2367,9 @@ export class Compositor {
       this.coverageStrokeTexture.destroy();
       this.coverageStrokeTexture = null;
       this.coverageStrokeLayerId = null;
+    }
+    if (this.prefixCompositeScopeKey?.startsWith(`doc:${documentId}:`)) {
+      this.destroyPrefixComposite();
     }
     this.gpuPaint?.releaseCloneMergedSourceFor(documentId);
   }
@@ -1900,6 +2400,8 @@ export class Compositor {
     // allocate branch and uploads its rect before the first sample, so the
     // released buffer costs one texImage2D, not a frame of correctness.
     this.releaseStrokeStagingTextures();
+    this.destroyPrefixComposite();
+    this.layerStyles?.invalidateAll();
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -1939,6 +2441,7 @@ export class Compositor {
     this.cachedRootEntryKeys = null;
     this.penultimateComposite = null;
     this.penultimateEntryKeys = null;
+    this.invalidatePrefixCompositeKey();
     this.invalidateComparisonCapture();
     this.pendingDirty = 'full';
   }
@@ -1968,7 +2471,6 @@ export class Compositor {
     this.convertProgram.destroy();
     this.copyProgram.destroy();
     this.warpProgram.destroy();
-    this.liquifyTexture?.destroy();
     // Routed through the helper so the fields are nulled: a bare destroy leaves
     // the dimensions readable and `estimatedMainTextureBytes` non-zero after
     // dispose (experiments/cp10/cp10-tile.agent-run.browser.spec.ts).
@@ -2036,7 +2538,7 @@ export class Compositor {
   }
 
   finishBoundedDocumentGeometry(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): void {
-    for (const entry of plan) this.bumpLayerSourceRevision(entry.layerId);
+    for (const entry of plan) { this.bumpLayerSourceRevision(entry.layerId); this.maskMoved(entry.layerId); }
     this.invalidate();
   }
 
@@ -2067,7 +2569,9 @@ export class Compositor {
     const layerIds = this.resources.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes);
     for (const layerId of layerIds) {
       this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+      this.maskMoved(layerId);
       this.ops.invalidateLayer(layerId);
+      this.layerStyles?.invalidateLayer(layerId);
     }
     this.invalidate();
   }
@@ -2114,6 +2618,7 @@ export class Compositor {
     this.sourceRevisions.clear();
     this.residentCheckpoint?.clear();
     this.ops.invalidateAll();
+    this.layerStyles?.invalidateAll();
 
     for (const resource of snapshot.resources) {
       this.sourceRevisions.set(resource.id, 1);
@@ -2225,6 +2730,7 @@ export class Compositor {
 
   invalidateLayerCache(layerId: string): void {
     this.ops.invalidateLayer(layerId);
+    this.layerStyles?.invalidateLayer(layerId);
     this.invalidate();
   }
 
@@ -2238,6 +2744,7 @@ export class Compositor {
     this.sourceRevisions.delete(layerId);
     this.residentCheckpoint?.forget(layerId);
     this.ops.invalidateLayer(layerId);
+    this.layerStyles?.invalidateLayer(layerId);
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
     }
@@ -2248,6 +2755,7 @@ export class Compositor {
    * bookkeeping or recomposite is needed because the id never participates in rendering.
    */
   disposeBackupResource(backupId: string): void {
+    maskGeometryByLayer.delete(backupId);
     if (this.lazyLayerBackups?.has(backupId)) {
       const entry = this.lazyLayerBackups.get(backupId);
       const sourceId = entry?.sourceId ?? null;
@@ -2288,6 +2796,7 @@ export class Compositor {
     this.materializeLazyBackupsForSource(layerId, 'mask');
     const cached = this.processedMasks?.get(layerId);
     if (cached) { this.pool.release(cached.result); this.processedMasks.delete(layerId); }
+    this.layerStyles?.invalidateLayer(layerId);
     this.resources.setMask(layerId, undefined);
     this.invalidate();
   }
@@ -2460,6 +2969,7 @@ export class Compositor {
         this.cachedDocumentId = null; this.cachedSelection = null; this.pendingDirty = null;
         this.cachedRootScopeKey = null; this.cachedRootEntryKeys = null;
         this.penultimateComposite = null; this.penultimateEntryKeys = null;
+        this.invalidatePrefixCompositeKey();
         return ticket;
       });
     } catch { if (ownedTicket) this.creativeCaptures.release(ownedTicket); return null; }
@@ -2596,6 +3106,7 @@ export class Compositor {
     this.cachedRootEntryKeys = null;
     this.penultimateComposite = null;
     this.penultimateEntryKeys = null;
+    this.invalidatePrefixCompositeKey();
     this.cachedDocumentId = document.id;
     this.cachedLayers = document.layers;
     this.cachedSelection = document.selection;
@@ -2767,14 +3278,15 @@ export class Compositor {
     const captures = this.creativeCaptures?.snapshot() ?? { captures: 0, retainedBytes: 0, disposed: this.disposed };
     const pixelBytes = this.formats.type === this.gl.UNSIGNED_BYTE ? 4 : 8;
     let accumulatorBytes = 0;
-    for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
+    for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB, this.prefixComposite])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
     const effectCacheBytes = this.ops.layerCacheRetainedBytes() + this.ops.prefixCacheRetainedBytes();
+    const styleCacheBytes = this.layerStyles?.retainedBytes() ?? 0;
     // Per-gesture staging is a main pixel allocation like any other: the
     // coverage buffer is drawable-sized, so omitting it under-reported the
     // renderer by tens of MiB for the whole life of a stroke.
     const stagingBytes = this.strokeStagingBytes();
-    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, stagingBytes,
-      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + stagingBytes });
+    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, styleCacheBytes, stagingBytes,
+      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + styleCacheBytes + stagingBytes });
   }
 
   /** Captures identity only; the opaque proof cannot read or mutate the texture. */
@@ -3562,6 +4074,7 @@ export class Compositor {
       }
       this.lazyLayerBackups.set(targetId, createLazyBackupEntry(layerId, 'mask', source.width, source.height));
       this.maskBackupOrigins?.set(targetId, layerId);
+      this.copyMaskGeometry(layerId, targetId);
       this.bumpLayerSourceRevision(targetId);
       return true;
     } catch {
@@ -3621,6 +4134,8 @@ export class Compositor {
   }
 
   replaceLayerTexture(sourceId: string, targetId: string): void {
+    // Recreating the texture below drops the layer's mask, so a size that still fits is copied in place.
+    if (this.restoreLayerTexture(sourceId, targetId)) return;
     this.materializeLazyBackup(sourceId);
     this.materializeLazyBackupsForSource(targetId);
     const source = this.resources.getTexture(sourceId);
@@ -3685,6 +4200,7 @@ export class Compositor {
     }
     this.lazyLayerBackups?.delete(targetId);
     this.maskBackupOrigins?.set(targetId, layerId);
+    this.copyMaskGeometry(layerId, targetId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(targetId);
   }
@@ -3709,6 +4225,7 @@ export class Compositor {
       if (backup && destination && backup.width === destination.width && backup.height === destination.height) {
         this.blitLazyBackupTiles(backup, destination, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.dirtyTiles, 1);
         lazy.dirtyTiles.fill(0);
+        this.copyMaskGeometry(sourceId, layerId);
         this.bumpLayerSourceRevision(layerId);
         return;
       }
@@ -3723,6 +4240,7 @@ export class Compositor {
     }
 
     const destination = this.resources.getMask(layerId) ?? this.resources.createMaskTexture(layerId, source.width, source.height);
+    this.copyMaskGeometry(sourceId, layerId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -3738,6 +4256,7 @@ export class Compositor {
     }
 
     const destination = this.resources.createMaskTexture(layerId, source.width, source.height);
+    this.copyMaskGeometry(sourceId, layerId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -3911,6 +4430,7 @@ export class Compositor {
     coverage: Uint8Array | null,
     color: readonly [number, number, number, number],
     erase: boolean,
+    opacity = 1,
   ): boolean {
     if (kind === 'layer') this.materializeLayerPreviewTexture(layerId);
     const destination = this.drawableTexture(layerId, kind);
@@ -3957,7 +4477,7 @@ export class Compositor {
         program.setUniform('uCoverageOrigin', [rect.x, rect.y]);
         program.setUniform('uSolidCoverage', { kind: 'int', value: coverage ? 0 : 1 });
         program.setUniform('uColor', color);
-        program.setUniform('uOpacity', 1);
+        program.setUniform('uOpacity', opacity);
         this.setPaintCoverageUniforms(kind, erase);
         program.setUniform('uBlendMode', { kind: 'int', value: 0 });
         this.quad.drawFullscreen(program);
@@ -4483,6 +5003,15 @@ export class Compositor {
 
   setMaskView(view: typeof this.maskView): void { this.maskView = view; }
 
+  /** Toggle the present-only Quick Mask overlay (`uMaskView == 3`). Never alters document data or caches. */
+  setQuickMaskView(active: boolean): void {
+    if (this.quickMaskView === active) {
+      return;
+    }
+    this.quickMaskView = active;
+    this.invalidateComparisonCapture();
+  }
+
   private effectiveMask(layer: Layer): Texture | null {
     const raw = this.resources.getMask(layer.id);
     if (!raw) return null;
@@ -4567,6 +5096,45 @@ export class Compositor {
     }
 
     return this.readTextureSrgb(texture, texture.width, texture.height, true);
+  }
+
+  /** The layer names a mask that is not stored anywhere; it is drawn as if it had none. False while the mask could still return. */
+  maskIsGone(layer: Layer): boolean {
+    return layer.hasMask && !this.disposed && !this.isContextLost() && !this.resources.isLayerResourcePaged(layer.id)
+      && !this.resources.getMask(layer.id);
+  }
+
+  /**
+   * Which pixels of the layer its mask lines up with. Two equal answers mean a mask stored at one time still
+   * fits at the other. Painting leaves it alone; every operation that moves mask pixels must change it.
+   */
+  maskGeometryToken(layerId: string): string {
+    const geometry = maskGeometryByLayer.get(layerId);
+    return geometry ? `${geometry.moves}${geometry.h ? 'h' : ''}${geometry.v ? 'v' : ''}` : '0';
+  }
+
+  private maskMoved(layerId: string): void {
+    maskGeometryByLayer.set(layerId, { moves: maskMoves += 1, h: false, v: false });
+  }
+
+  private copyMaskGeometry(sourceId: string, targetId: string): void {
+    const geometry = maskGeometryByLayer.get(sourceId);
+    if (geometry) maskGeometryByLayer.set(targetId, geometry);
+    else maskGeometryByLayer.delete(targetId);
+  }
+
+  /** Puts a mask read back from storage on its layer again. Rows run top down. */
+  reinstallMask(layer: Layer, width: number, height: number, data: Float32Array): void {
+    if (layer.type !== 'raster') this.resources.ensureLayerSourceTexture(layer);
+    while (this.gl.getError() !== this.gl.NO_ERROR) { if (this.gl.isContextLost()) break; }
+    this.uploadMaskDataTopDown(layer.id, width, height, data);
+    // A failed upload leaves a blank texture, which the next save would take for the mask.
+    if (this.gl.getError() !== this.gl.NO_ERROR) {
+      this.deleteMaskResource(layer.id);
+      throw new Error('The mask could not be put back on the graphics card.');
+    }
+    this.bumpLayerSourceRevision(layer.id);
+    this.invalidate();
   }
 
   async readMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {
@@ -4997,6 +5565,7 @@ export class Compositor {
       : this.resources.createLayerTexture(layerId, nextWidth, nextHeight);
     this.copyTexture(rendered.texture, destination);
     rendered.destroy();
+    this.maskMoved(layerId);
     this.bumpLayerSourceRevision(layerId);
   }
 
@@ -5268,8 +5837,29 @@ export class Compositor {
     initialBackdropKey: string | null = null,
     existingParentById?: ReadonlyMap<string, string | null>,
   ): Framebuffer {
+    return this.renderLayerSequenceWithDrawCount(
+      layers,
+      document,
+      initialRead,
+      initialWrite,
+      variant,
+      initialBackdropKey,
+      existingParentById,
+    ).framebuffer;
+  }
+
+  private renderLayerSequenceWithDrawCount(
+    layers: Layer[],
+    document: Document,
+    initialRead: Framebuffer,
+    initialWrite: Framebuffer,
+    variant: CompositeVariant,
+    initialBackdropKey: string | null = null,
+    existingParentById?: ReadonlyMap<string, string | null>,
+  ): { framebuffer: Framebuffer; drawCount: number } {
     let read = initialRead;
     let write = initialWrite;
+    let drawCount = 0;
     let backdropKey = this.regionReplayActive ? null : initialBackdropKey;
     const parentById = backdropKey !== null ? (existingParentById ?? this.buildParentById(document)) : undefined;
 
@@ -5280,21 +5870,24 @@ export class Compositor {
         continue;
       }
 
-      const didDraw = entry.kind === 'clipping-run'
-        ? this.drawClippingRun(read, write, entry.base, entry.clipped, document, variant, parentById)
+      const step = entry.kind === 'clipping-run'
+        ? (this.drawClippingRun(read, write, entry.base, entry.clipped, document, variant, parentById)
+          ? { framebuffer: write, drawCount: 1 }
+          : { framebuffer: read, drawCount: 0 })
         : this.drawLayerEntry(read, write, entry.layer, document, variant, null, backdropKey, parentById);
 
-      if (didDraw) {
-        const nextRead = write;
-        write = read;
+      if (step.drawCount > 0) {
+        const nextRead = step.framebuffer;
+        write = this.nextWriteBuffer(read, nextRead, write);
         read = nextRead;
+        drawCount += step.drawCount;
         if (backdropKey !== null && parentById) {
           backdropKey += '|' + this.describeSequenceEntry(entry, document, parentById);
         }
       }
     }
 
-    return read;
+    return { framebuffer: read, drawCount };
   }
 
   private drawLayerEntry(
@@ -5306,16 +5899,19 @@ export class Compositor {
     clipBase: Texture | null,
     backdropKey: string | null = null,
     parentById?: ReadonlyMap<string, string | null>,
-  ): boolean {
+  ): { framebuffer: Framebuffer; drawCount: number } {
     if (!layer.visible || layer.opacity <= 0) {
-      return false;
+      return { framebuffer: base, drawCount: 0 };
     }
 
-    return layer.type === 'group'
-      ? this.drawGroup(base, target, layer, document, variant, clipBase, backdropKey, parentById)
-      : layer.type === 'adjustment'
-        ? this.drawAdjustmentLayer(base, target, layer, document, variant, clipBase, backdropKey)
-        : this.drawLayer(base, target, layer, document, variant, clipBase);
+    if (layer.type === 'group') {
+      return this.drawGroup(base, target, layer, document, variant, clipBase, backdropKey, parentById);
+    }
+
+    const didDraw = layer.type === 'adjustment'
+      ? this.drawAdjustmentLayer(base, target, layer, document, variant, clipBase, backdropKey)
+      : this.drawLayer(base, target, layer, document, variant, clipBase);
+    return didDraw ? { framebuffer: target, drawCount: 1 } : { framebuffer: base, drawCount: 0 };
   }
 
   /**
@@ -5363,22 +5959,28 @@ export class Compositor {
         ? `clip:${baseLayer.id}:${document.id}:${document.width}x${document.height}:${variant}:sel:${document.selection?.id ?? 'none'}:maskOnly:${this.creativeSamplingMaskOnlyLayerId ?? ''}`
         : null;
 
-      if (!this.drawLayerEntry(read, write, isolatedBase, document, variant, null, runBackdropKey, parentById)) {
+      const baseStep = this.drawLayerEntry(read, write, isolatedBase, document, variant, null, runBackdropKey, parentById);
+      if (baseStep.drawCount === 0) {
         return false;
       }
 
-      [read, write] = [write, read];
+      if (baseStep.framebuffer !== read) {
+        [read, write] = [write, read];
+      }
       this.copyTexture(read.texture, clipBase.texture);
       if (runBackdropKey !== null && parentById) {
         runBackdropKey += '|base:' + this.describeLayerTreeForBackdrop(isolatedBase, document, parentById);
       }
 
       for (const clipped of clippedLayers) {
-        if (!this.drawLayerEntry(read, write, clipped, document, variant, clipBase.texture, runBackdropKey, parentById)) {
+        const clippedStep = this.drawLayerEntry(read, write, clipped, document, variant, clipBase.texture, runBackdropKey, parentById);
+        if (clippedStep.drawCount === 0) {
           continue;
         }
 
-        [read, write] = [write, read];
+        if (clippedStep.framebuffer !== read) {
+          [read, write] = [write, read];
+        }
         if (runBackdropKey !== null && parentById) {
           runBackdropKey += '|clipped:' + this.describeLayerTreeForBackdrop(clipped, document, parentById);
         }
@@ -5415,37 +6017,25 @@ export class Compositor {
     clipBase: Texture | null,
     backdropKey: string | null = null,
     existingParentById?: ReadonlyMap<string, string | null>,
-  ): boolean {
+  ): { framebuffer: Framebuffer; drawCount: number } {
     const children = document.layers.filter((layer) => layer.parentId === group.id);
 
     if (children.length === 0) {
-      return false;
+      return { framebuffer: base, drawCount: 0 };
     }
 
     const hasDrawableChild = children.some(
       (child) => child.visible && (child.type !== 'raster' || Boolean(this.resources.getTexture(child.id))),
     );
     if (!hasDrawableChild) {
-      return false;
+      return { framebuffer: base, drawCount: 0 };
     }
 
     const parentById = !this.regionReplayActive ? (existingParentById ?? this.buildParentById(document)) : undefined;
 
     if (!clipBase && this.passThroughGroupEligible(group, variant, children)) {
-      let groupRead: Framebuffer | null = null;
-      let groupWrite: Framebuffer | null = null;
-      try {
-        groupRead = this.pool.acquire(document.width, document.height);
-        groupWrite = this.pool.acquire(document.width, document.height);
-        this.copyTexture(base.texture, groupRead.texture);
-        const ptKey = !this.regionReplayActive && backdropKey !== null ? `${backdropKey}>pt:${group.id}` : null;
-        const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant, ptKey, parentById);
-        this.copyTexture(result.texture, target.texture);
-        return true;
-      } finally {
-        if (groupRead) this.pool.release(groupRead);
-        if (groupWrite) this.pool.release(groupWrite);
-      }
+      const ptKey = !this.regionReplayActive && backdropKey !== null ? `${backdropKey}>pt:${group.id}` : null;
+      return this.renderLayerSequenceWithDrawCount(children, document, base, target, variant, ptKey, parentById);
     }
 
     let groupRead: Framebuffer | null = null;
@@ -5470,7 +6060,8 @@ export class Compositor {
             this.selectionClip(document, group, true),
           ))
         : result.texture;
-      return this.drawTextureLayer(base, target, effectedTexture, group, document, true, clipBase);
+      const didDraw = this.drawTextureLayer(base, target, effectedTexture, group, document, true, clipBase);
+      return didDraw ? { framebuffer: target, drawCount: 1 } : { framebuffer: base, drawCount: 0 };
     } finally {
       if (groupRead) this.pool.release(groupRead);
       if (groupWrite) this.pool.release(groupWrite);
@@ -5658,22 +6249,43 @@ export class Compositor {
       return false;
     }
 
+    const sourceRevision = this.sourceRevisions.get(layer.id) ?? 0;
+    const effectSelection = variant === 'full' && layer.effects.some(effect => effect.enabled && effect.selection !== 'ignore')
+      ? this.selectionClip(document, layer, false)
+      : null;
     const effectedTexture = variant === 'full'
       ? this.withScissorDisabled(() => this.ops.applyLayerEffects(
           layer.id,
           layerTexture,
           layer.effects,
-          this.sourceRevisions.get(layer.id) ?? 0,
+          sourceRevision,
           // Effects kept for the whole layer (AdjustmentNode.selection) ignore the selection, so a marquee drag
           // need not sync the selection or change the effect cache key when no enabled effect reads it.
-          layer.effects.some(effect => effect.enabled && effect.selection !== 'ignore')
-            ? this.selectionClip(document, layer, false)
-            : null,
+          effectSelection,
         ))
       : layerTexture;
 
-    if (variant === 'full' && this.hasActiveStyles(layer)) {
-      return this.layerStyles.render(base, target, layer, effectedTexture, document, clipBase);
+    if (variant === 'full') {
+      if (this.hasActiveStyles(layer)) {
+        const rawMask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
+        const enabledEffects = layer.effects.filter((effect) => effect.enabled);
+        const effectsKey = enabledEffects.length === 0
+          ? ''
+          : JSON.stringify([
+              enabledEffects,
+              effectSelection?.cacheKey ?? '',
+              document.lutAssets
+                ? Object.entries(document.lutAssets).map(([id, asset]) => `${id}:${asset.digest}`).sort().join(',')
+                : '',
+            ]);
+        return this.layerStyles.render(base, target, layer, effectedTexture, document, clipBase, {
+          sourceRevision,
+          maskTexture: rawMask,
+          effectsKey,
+          exactSpatialOps: this.ops.isExactSpatialOps?.() ?? false,
+        });
+      }
+      this.layerStyles?.invalidateLayer(layer.id);
     }
 
     return this.drawTextureLayer(base, target, effectedTexture, layer, document, false, clipBase);
@@ -5795,6 +6407,9 @@ export class Compositor {
 
     flip(this.resources.getTexture(layerId));
     flip(this.resources.getMask(layerId));
+    // A second flip puts the mask back, so undoing one restores the same answer.
+    const { moves, h, v } = maskGeometryByLayer.get(layerId) ?? { moves: 0, h: false, v: false };
+    maskGeometryByLayer.set(layerId, { moves, h: h !== horizontal, v: v !== vertical });
     this.bumpLayerSourceRevision(layerId);
     this.invalidate();
   }
@@ -5831,6 +6446,7 @@ export class Compositor {
         this.copyTexture(tempMask.texture, newMask);
       }
 
+      this.maskMoved(layerId);
       this.bumpLayerSourceRevision(layerId);
       this.invalidate();
     } finally {
@@ -6174,6 +6790,16 @@ export class Compositor {
 
     if (this.accumulatorA && (this.accumulatorA.texture.width !== width || this.accumulatorA.texture.height !== height)) { this.accumulatorA.destroy(); this.accumulatorA = null; }
     if (this.accumulatorB && (this.accumulatorB.texture.width !== width || this.accumulatorB.texture.height !== height)) { this.accumulatorB.destroy(); this.accumulatorB = null; }
+    if (
+      this.prefixComposite
+      && (
+        this.prefixComposite.texture.width !== width
+        || this.prefixComposite.texture.height !== height
+        || width * height > Compositor.PREFIX_COMPOSITE_MAX_PIXELS
+      )
+    ) {
+      this.destroyPrefixComposite();
+    }
     this.accumulatorA ??= Framebuffer.create(this.gl, {
       width,
       height,
@@ -6197,6 +6823,7 @@ export class Compositor {
     this.cachedRootEntryKeys = null;
     this.penultimateComposite = null;
     this.penultimateEntryKeys = null;
+    this.invalidatePrefixCompositeKey();
     this.cachedDocumentId = null;
     this.cachedLayers = null;
     this.cachedSelection = null;
@@ -6223,6 +6850,7 @@ export class Compositor {
   private bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
     this.ops.markLayerStale(layerId);
+    this.layerStyles?.invalidateLayer(layerId);
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
     }
@@ -6242,6 +6870,7 @@ export class Compositor {
     this.residentCheckpoint?.noteRegion(layerId, kind, rect, revisionBefore);
     this.sourceRevisions.set(layerId, revisionBefore + 1);
     this.ops.markLayerStale(layerId);
+    this.layerStyles?.invalidateLayer(layerId);
     this.contentGeneration += 1;
 
     if (this.pendingDirty !== 'full') {

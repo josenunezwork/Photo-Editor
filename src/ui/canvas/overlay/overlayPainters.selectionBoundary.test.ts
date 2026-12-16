@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
-import { extractScreenCoverageBoundaryEdges, selectionBoundary } from './selectionOutline';
+import { advanceSelectionBoundary, buildBlockAcceleratedScreenCoverage, extractScreenCoverageBoundaryEdges, selectionBoundary } from './selectionOutline';
 
 const viewport = { zoom: 1, panX: 0, panY: 0 };
 const size = { width: 1440, height: 900 };
@@ -109,6 +109,108 @@ describe('selection boundary reuse', () => {
         // Bottom selection edge at docY=760 -> screenY=190 -> rasterY=380 remains present even before slice 2.
         expect(boundary.state.dirtyMaxY).toBeGreaterThanOrEqual(378);
       }
+      perfSpy.mockRestore();
+    } finally {
+      globalThis.document = originalDocument;
+    }
+  });
+  it('refines a zoomed-out outline slice by slice with coverage and edges identical to a full re-extraction', () => {
+    const originalDocument = globalThis.document;
+    globalThis.document = {
+      createElement() {
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+            putImageData: vi.fn(),
+          }),
+        };
+      },
+    } as unknown as Document;
+    try {
+      const width = 1000;
+      const height = 800;
+      const mask = new Float32Array(width * height);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const dx = x - 500;
+          const dy = y - 400;
+          if (dx * dx + dy * dy < 380 * 380 && (dx * 7 + dy * 3) % 29 !== 0) mask[y * width + x] = 1;
+        }
+      }
+      const sel = createSelectionFromNormalizedMask(width, height, mask, 0, { x: 120, y: 20, w: 760, h: 760 });
+      attachSelectionBlockSummary(sel, buildSelectionBlockSummary(width, height, mask, sel.bounds));
+      let tick = 0;
+      const now = () => (tick += 3);
+      const perfSpy = vi.spyOn(performance, 'now').mockImplementation(now);
+      const boundary = selectionBoundary(sel, { zoom: 0.37, panX: 11.3, panY: 5.7 }, { width: 260, height: 210, dpr: 2 }, 'committed');
+      if (boundary.kind !== 'animated-raster') throw new Error('Expected an animated raster.');
+      const state = boundary.state;
+      let slices = 0;
+      let maxSliceReads = 0;
+      const realCoverage = state.coverage;
+      let reads = 0;
+      (state as { coverage: Uint8Array }).coverage = new Proxy(realCoverage, {
+        get(target, prop) {
+          if (typeof prop === 'string' && /^\d+$/.test(prop)) reads += 1;
+          const value = Reflect.get(target, prop, target) as unknown;
+          return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+      while (!state.complete && slices < 400) {
+        reads = 0;
+        advanceSelectionBoundary(boundary, 4, now);
+        maxSliceReads = Math.max(maxSliceReads, reads);
+        slices += 1;
+        const full = extractScreenCoverageBoundaryEdges(
+          realCoverage, state.width, state.height, state.screenMinX, state.screenMaxX, state.screenMinY, state.screenMaxY,
+        );
+        expect(Array.from(state.edgeIndices)).toEqual(Array.from(full.edgeIndices));
+        expect(Array.from(state.edgePhase)).toEqual(Array.from(full.edgePhase));
+        if (full.dirtyMaxX >= full.dirtyMinX) {
+          expect(state.dirtyMinX).toBeLessThanOrEqual(full.dirtyMinX);
+          expect(state.dirtyMaxX).toBeGreaterThanOrEqual(full.dirtyMaxX);
+          expect(state.dirtyMinY).toBeLessThanOrEqual(full.dirtyMinY);
+          expect(state.dirtyMaxY).toBeGreaterThanOrEqual(full.dirtyMaxY);
+        }
+      }
+      expect(state.complete).toBe(true);
+      expect(slices).toBeGreaterThan(3);
+      // Guard: a slice reads coverage only for its changed band plus halo, not the whole raster.
+      const rasterPixels = state.width * (state.screenMaxY - state.screenMinY + 1);
+      expect(maxSliceReads).toBeLessThan(rasterPixels * 0.6);
+
+      // Reference: the original per-pixel mapping over the whole raster.
+      const reference = new Uint8Array(state.width * state.height);
+      const scaleX = state.rasterScaleX;
+      const scaleY = state.rasterScaleY;
+      for (let y = state.screenMinY; y <= state.screenMaxY; y += 1) {
+        const minY = Math.max(0, Math.floor((y / scaleY - state.panY) / state.zoomY));
+        const maxY = Math.min(height - 1, Math.ceil(((y + 1) / scaleY - state.panY) / state.zoomY) - 1);
+        for (let x = state.screenMinX; x <= state.screenMaxX; x += 1) {
+          const minX = Math.max(0, Math.floor((x / scaleX - state.panX) / state.zoomX));
+          const maxX = Math.min(width - 1, Math.ceil(((x + 1) / scaleX - state.panX) / state.zoomX) - 1);
+          let on = 0;
+          for (let sy = minY; sy <= maxY && !on; sy += 1) {
+            for (let sx = minX; sx <= maxX; sx += 1) {
+              if (mask[sy * width + sx]! >= 0.5) { on = 1; break; }
+            }
+          }
+          reference[y * state.width + x] = on;
+        }
+      }
+      expect(Array.from(realCoverage)).toEqual(Array.from(reference));
+
+      const direct = new Uint8Array(state.width * state.height);
+      buildBlockAcceleratedScreenCoverage({
+        coverage: direct, width: state.width, screenMinX: state.screenMinX, screenMaxX: state.screenMaxX,
+        rowStart: state.screenMinY, rowEnd: state.screenMaxY, rasterScale: state.rasterScale,
+        rasterScaleX: scaleX, rasterScaleY: scaleY, panX: state.panX, panY: state.panY,
+        zoomX: state.zoomX, zoomY: state.zoomY, sourceWidth: width, sourceHeight: height,
+        sourceData: mask, summary: null,
+      });
+      expect(Array.from(direct)).toEqual(Array.from(reference));
       perfSpy.mockRestore();
     } finally {
       globalThis.document = originalDocument;

@@ -11,7 +11,7 @@ import { creativeAcceptedRegionIsValidV1 } from '@/lib/automation/agent/creative
 /** Metadata adaptation only: no numerical mask conversion, ownership or authority is inferred. */
 export function creativePartnerRegionSnapshotV1(mask: CreativePartnerAcceptedMaskV1): CreativeAcceptedRegionSnapshotV1 {
   const r = mask.region;
-  return { approvedAlpha8: mask.alpha8.slice(), resourceGeneration: r.source.resourceGeneration,
+  return { ...(mask.coversFrame ? { coversFrame: true as const } : {}), approvedAlpha8: mask.alpha8.slice(), resourceGeneration: r.source.resourceGeneration,
     binding: { acceptanceId: r.acceptanceId, referenceCandidateId: r.referenceBranchId, width: r.width, height: r.height,
       maskDigest: r.maskDigest, sourceGridMapping: 'identity-v1', source: { documentId: r.source.documentId,
         revision: r.source.revision, generation: r.source.replacementEpoch, resourceGeneration: r.source.resourceGeneration,
@@ -183,11 +183,15 @@ export function createCreativePartnerAdjustmentMaskResourceOwnerV1(input: Creati
 }
 
 /** Opaque native reference restoration, independent of the immutable original and live anchor. */
-export function createCreativePartnerFrozenReferenceResourceOwnerV1(input: CreativePartnerMaskOwnerInputV1 & Readonly<{ reference: RawTextureSnapshot }>): CreativePartnerResourceOwnerV1 | null {
-  return createMaskResourceOwner(input, input.reference);
+export function createCreativePartnerFrozenReferenceResourceOwnerV1(input: CreativePartnerMaskOwnerInputV1 & Readonly<{
+  reference: RawTextureSnapshot;
+  /** `transfer`: the caller freshly captured `reference`, gives it up and never reads or writes it again, so it is kept without a copy (a 6000x4000 float snapshot is 366 MB). Absent: the owner copies it. */
+  referenceOwnership?: 'transfer';
+}>): CreativePartnerResourceOwnerV1 | null {
+  return createMaskResourceOwner(input, input.reference, input.referenceOwnership === 'transfer');
 }
 
-function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referenceInput: RawTextureSnapshot | null): CreativePartnerResourceOwnerV1 | null {
+function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referenceInput: RawTextureSnapshot | null, referenceTransferred = false): CreativePartnerResourceOwnerV1 | null {
   const snapshot = creativePartnerRegionSnapshotV1(input.mask);
   const { width, height } = snapshot.binding;
   const supplied = input.layer;
@@ -201,7 +205,7 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     || supplied.sourceSize.w !== width || supplied.sourceSize.h !== height || supplied.size.w !== width || supplied.size.h !== height) return null;
   const layer = structuredClone(supplied);
   const { bridge, renderer, sourceIsCurrent, bridgeIsCurrent, onRecovery } = input;
-  let reference = referenceInput ? structuredClone(referenceInput) : null;
+  let reference = referenceInput ? (referenceTransferred ? referenceInput : structuredClone(referenceInput)) : null;
   const id = layer.id; const retainedMemoryBytes = snapshot.approvedAlpha8.byteLength + (reference?.data.byteLength ?? 0);
   const binding = snapshot.binding; const resourceGeneration = snapshot.resourceGeneration;
   let bytes: Uint8Array | null = snapshot.approvedAlpha8;
@@ -212,7 +216,6 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
   const sourceCurrent = () => !retired && bridgeIsCurrent() && sourceIsCurrent();
   const absent = () => safe(() => renderer.layerResourceAbsent(id) && (!input.retainAcrossPaging || !renderer.resources.isLayerResourcePaged(id)));
   const block = () => { phase = 'blocked'; try { onRecovery(); } catch { /* Quarantine is already sticky. */ } };
-  const verifyInstalled = () => phase === 'installed' && safe(() => sourceCurrent() && installedProof?.() === true);
   const proveInstallation = () => {
     if (input.retainAcrossPaging) installedProof = renderer.captureLayerHistoryResourceProof(id, width, height);
     else {
@@ -221,6 +224,21 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     }
     if (!safe(() => sourceCurrent() && installedProof?.() === true)) throw new Error('cp-mask-witness-unavailable');
   };
+  /** Rotate, flip and crop rebuild the mask, and their Undo puts the same bytes back in a new texture: the bytes decide then. */
+  const rebuiltUnchanged = () => {
+    if (!input.retainAcrossPaging || !bytes || !bridge.readMaskPixels || absent()) return false;
+    if (reference) {
+      const source = renderer.captureLayerResourceSnapshot(id, retainedMemoryBytes + width * height * 16)?.source;
+      const wanted = reference.data;
+      if (!source || source.storage !== reference.storage || source.data.length !== wanted.length
+        || !source.data.every((value, index) => value === wanted[index])) return false;
+    }
+    const expected = { ...snapshot, binding, resourceGeneration, approvedAlpha8: bytes };
+    if (!creativeMaskReadbackMatchesRegionV1(expected, bridge.readMaskPixels(layer), maximumPixels)) return false;
+    proveInstallation();
+    return true;
+  };
+  const verifyInstalled = () => phase === 'installed' && safe(() => sourceCurrent() && (installedProof?.() === true || rebuiltUnchanged()));
   const clean = () => {
     if (!ownsAllocation) return absent();
     try { bridge.disposeLayer(id); } catch { /* The entire dummy source and mask must be absent. */ }
@@ -233,7 +251,7 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     if (reference) renderer.restoreLayerResourceSnapshotChecked({ id, source: reference, mask: null }, retainedMemoryBytes);
     bridge.createMask(layer, 0);
     if (!safe(sourceCurrent)) throw new Error('cp-mask-source-changed');
-    const currentMask = { binding, resourceGeneration, approvedAlpha8: bytes };
+    const currentMask = { ...snapshot, binding, resourceGeneration, approvedAlpha8: bytes };
     const upload = buildCreativeRegionMaskResourceV1(currentMask, id, maximumPixels);
     if (!upload) throw new Error('cp-mask-upload-unavailable');
     bridge.uploadMask(id, width, height, upload.data);

@@ -141,6 +141,19 @@ export function buildBlockAcceleratedScreenCoverage(options: {
   const now = options.now ?? (() => performance.now());
   const deadline = options.budgetMs !== undefined ? now() + Math.max(0.5, options.budgetMs) : Number.POSITIVE_INFINITY;
 
+  // The X-to-source mapping does not depend on the row, so compute it once
+  // per call instead of once per pixel (same expressions, so bit-identical).
+  const spanW = Math.max(0, screenMaxX - screenMinX + 1);
+  const minXs = new Int32Array(spanW);
+  const maxXs = new Int32Array(spanW);
+  for (let i = 0; i < spanW; i += 1) {
+    const x = screenMinX + i;
+    const screenLeft = x / scaleX;
+    const screenRight = (x + 1) / scaleX;
+    minXs[i] = Math.max(0, Math.floor((screenLeft - panX) / zoomX));
+    maxXs[i] = Math.min(sourceWidth - 1, Math.ceil((screenRight - panX) / zoomX) - 1);
+  }
+
   for (let y = rowStart; y <= rowEnd; y += 1) {
     const screenTop = y / scaleY;
     const screenBottom = (y + 1) / scaleY;
@@ -155,12 +168,12 @@ export function buildBlockAcceleratedScreenCoverage(options: {
       const by1 = maxY >> 3;
       const states = summary.states;
       const cols = summary.cols;
+      const singleBlockRow = by0 === by1;
+      const singleRowBase = by0 * cols;
 
       for (let x = screenMinX; x <= screenMaxX; x += 1) {
-        const screenLeft = x / scaleX;
-        const screenRight = (x + 1) / scaleX;
-        const minX = Math.max(0, Math.floor((screenLeft - panX) / zoomX));
-        const maxX = Math.min(sourceWidth - 1, Math.ceil((screenRight - panX) / zoomX) - 1);
+        const minX = minXs[x - screenMinX]!;
+        const maxX = maxXs[x - screenMinX]!;
         if (maxX < minX) {
           coverage[dstRow + x] = 0;
           continue;
@@ -169,6 +182,20 @@ export function buildBlockAcceleratedScreenCoverage(options: {
         const bx0 = minX >> 3;
         const bx1 = maxX >> 3;
         let selected = false;
+
+        if (singleBlockRow && bx0 === bx1) {
+          // Single-block fast path: a screen pixel covering one 8x8 block.
+          const blockState = states[singleRowBase + bx0]!;
+          if (blockState === SELECTION_BLOCK_INSIDE) {
+            coverage[dstRow + x] = 1;
+            continue;
+          }
+          if (blockState !== SELECTION_BLOCK_MIXED) {
+            coverage[dstRow + x] = 0;
+            continue;
+          }
+        }
+
         let hasMixed = false;
 
         for (let by = by0; by <= by1 && !selected; by += 1) {
@@ -215,10 +242,8 @@ export function buildBlockAcceleratedScreenCoverage(options: {
       }
     } else {
       for (let x = screenMinX; x <= screenMaxX; x += 1) {
-        const screenLeft = x / scaleX;
-        const screenRight = (x + 1) / scaleX;
-        const minX = Math.max(0, Math.floor((screenLeft - panX) / zoomX));
-        const maxX = Math.min(sourceWidth - 1, Math.ceil((screenRight - panX) / zoomX) - 1);
+        const minX = minXs[x - screenMinX]!;
+        const maxX = maxXs[x - screenMinX]!;
         if (maxX < minX) {
           coverage[dstRow + x] = 0;
           continue;
@@ -327,47 +352,15 @@ export function extractScreenCoverageBoundaryEdges(
   readonly dirtyMaxY: number;
 } {
   const clampedMaxY = Math.min(height - 1, maxValidY);
-  let count = 0;
-
-  for (let y = screenMinY; y <= clampedMaxY; y += 1) {
-    const row = y * width;
-    for (let x = screenMinX; x <= screenMaxX; x += 1) {
-      const index = row + x;
-      if (!coverage[index]) continue;
-
-      if (
-        x === 0
-        || y === 0
-        || x === width - 1
-        || y === height - 1
-        || !coverage[index - 1]
-        || !coverage[index + 1]
-        || !coverage[index - width]
-        || !coverage[index + width]
-      ) {
-        count += 1;
-      }
-    }
-  }
-
-  const edgeIndices = new Uint32Array(count);
-  const edgePhase = new Uint8Array(count);
-  if (count === 0) {
-    return {
-      edgeIndices,
-      edgePhase,
-      dirtyMinX: 0,
-      dirtyMinY: 0,
-      dirtyMaxX: -1,
-      dirtyMaxY: -1,
-    };
-  }
-
+  // One pass: collect into growable arrays, then trim to the exact length.
+  let capacity = 1024;
+  let indices = new Uint32Array(capacity);
+  let phases = new Uint8Array(capacity);
+  let cursor = 0;
   let dirtyMinX = width;
   let dirtyMinY = height;
   let dirtyMaxX = -1;
   let dirtyMaxY = -1;
-  let cursor = 0;
 
   for (let y = screenMinY; y <= clampedMaxY; y += 1) {
     const row = y * width;
@@ -380,8 +373,17 @@ export function extractScreenCoverageBoundaryEdges(
       const up = y > 0 && coverage[index - width] !== 0;
       const down = y + 1 < height && coverage[index + width] !== 0;
       if (!left || !right || !up || !down) {
-        edgeIndices[cursor] = index;
-        edgePhase[cursor] = boundaryTangentPhase(x, y, left, right, up, down);
+        if (cursor === capacity) {
+          capacity *= 2;
+          const grownIndices = new Uint32Array(capacity);
+          grownIndices.set(indices);
+          indices = grownIndices;
+          const grownPhases = new Uint8Array(capacity);
+          grownPhases.set(phases);
+          phases = grownPhases;
+        }
+        indices[cursor] = index;
+        phases[cursor] = boundaryTangentPhase(x, y, left, right, up, down);
         cursor += 1;
         if (x < dirtyMinX) dirtyMinX = x;
         if (x > dirtyMaxX) dirtyMaxX = x;
@@ -391,9 +393,20 @@ export function extractScreenCoverageBoundaryEdges(
     }
   }
 
+  if (cursor === 0) {
+    return {
+      edgeIndices: new Uint32Array(0),
+      edgePhase: new Uint8Array(0),
+      dirtyMinX: 0,
+      dirtyMinY: 0,
+      dirtyMaxX: -1,
+      dirtyMaxY: -1,
+    };
+  }
+
   return {
-    edgeIndices,
-    edgePhase,
+    edgeIndices: indices.slice(0, cursor),
+    edgePhase: phases.slice(0, cursor),
     dirtyMinX,
     dirtyMinY,
     dirtyMaxX,
@@ -451,6 +464,91 @@ function rebuildAnimatedRasterEdges(state: AnimatedSelectionRasterState, maxVali
     state.dirtyMaxY = extracted.dirtyMaxY;
   }
 
+  state.paintedStep = -1;
+}
+
+function lowerBoundIndex(values: Uint32Array, target: number): number {
+  let lo = 0;
+  let hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (values[mid]! < target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+/**
+ * Re-extracts edges only for rows `[bandY0..bandY1]` (the caller includes the
+ * one-row halo above and below the rows whose coverage changed) and splices
+ * them into the row-major sorted edge list. Result equals a full extraction.
+ */
+function rebuildAnimatedRasterEdgesBand(
+  state: AnimatedSelectionRasterState,
+  bandY0: number,
+  bandY1: number,
+): void {
+  const y0 = Math.max(state.screenMinY, bandY0);
+  const y1 = Math.min(state.screenMaxY, bandY1, state.height - 1);
+  if (y1 < y0) {
+    return;
+  }
+
+  const prevIndices = state.edgeIndices;
+  const prevPhase = state.edgePhase;
+  const lo = lowerBoundIndex(prevIndices, y0 * state.width);
+  const hi = lowerBoundIndex(prevIndices, (y1 + 1) * state.width);
+
+  const data = state.imageData.data;
+  for (let i = lo; i < hi; i += 1) {
+    const pixel = prevIndices[i]! * 4;
+    data[pixel] = 0;
+    data[pixel + 1] = 0;
+    data[pixel + 2] = 0;
+    data[pixel + 3] = 0;
+  }
+
+  const band = extractScreenCoverageBoundaryEdges(
+    state.coverage,
+    state.width,
+    state.height,
+    state.screenMinX,
+    state.screenMaxX,
+    y0,
+    y1,
+  );
+
+  const tail = prevIndices.length - hi;
+  const total = lo + band.edgeIndices.length + tail;
+  const nextIndices = new Uint32Array(total);
+  const nextPhase = new Uint8Array(total);
+  nextIndices.set(prevIndices.subarray(0, lo), 0);
+  nextPhase.set(prevPhase.subarray(0, lo), 0);
+  nextIndices.set(band.edgeIndices, lo);
+  nextPhase.set(band.edgePhase, lo);
+  nextIndices.set(prevIndices.subarray(hi), lo + band.edgeIndices.length);
+  nextPhase.set(prevPhase.subarray(hi), lo + band.edgeIndices.length);
+  state.edgeIndices = nextIndices;
+  state.edgePhase = nextPhase;
+
+  // Edges outside the band already sit inside the previous dirty rect, so the
+  // union with the band bounds equals the union with a full extraction.
+  if (band.dirtyMaxX >= band.dirtyMinX) {
+    if (state.dirtyMaxX >= state.dirtyMinX && state.dirtyMaxY >= state.dirtyMinY) {
+      state.dirtyMinX = Math.min(state.dirtyMinX, band.dirtyMinX);
+      state.dirtyMinY = Math.min(state.dirtyMinY, band.dirtyMinY);
+      state.dirtyMaxX = Math.max(state.dirtyMaxX, band.dirtyMaxX);
+      state.dirtyMaxY = Math.max(state.dirtyMaxY, band.dirtyMaxY);
+    } else {
+      state.dirtyMinX = band.dirtyMinX;
+      state.dirtyMinY = band.dirtyMinY;
+      state.dirtyMaxX = band.dirtyMaxX;
+      state.dirtyMaxY = band.dirtyMaxY;
+    }
+  }
   state.paintedStep = -1;
 }
 
@@ -813,13 +911,17 @@ export function advanceSelectionBoundary(
     now,
   });
 
+  const prevNextRow = state.nextExactRow;
   state.nextExactRow = nextRow;
   if (nextRow > state.screenMaxY) {
     state.complete = true;
   }
-  // Rebuild over the full screen span so unrefined rows keep their coarse
-  // coverage instead of disappearing or forming a horizontal cut mid-zoom.
-  rebuildAnimatedRasterEdges(state, state.screenMaxY);
+  // Only rows [prevNextRow..nextRow-1] changed; their edges (and the one-row
+  // halo above and below) are re-extracted. Unrefined rows keep their coarse
+  // coverage and previously extracted edges.
+  if (nextRow > prevNextRow) {
+    rebuildAnimatedRasterEdgesBand(state, prevNextRow - 1, nextRow);
+  }
   return true;
 }
 

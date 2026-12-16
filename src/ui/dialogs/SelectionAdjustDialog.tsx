@@ -217,10 +217,12 @@ export function SelectionAdjustDialog({
               aria-label={COPY.radius}
               inputRef={radiusInputRef}
               label=""
+              math
               max={1024}
               min={0}
               onClamp={(typed, committed) => setClampNotice(COPY.radiusClamped(typed, committed))}
               onCommit={(next) => { setClampNotice(null); onRadiusChange(next); }}
+              unit="px"
               value={radius}
               variant="inline"
             />

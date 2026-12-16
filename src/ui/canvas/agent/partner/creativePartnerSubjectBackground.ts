@@ -1,3 +1,4 @@
+import type { FloorShadowParams } from '@/lib/selection/floorShadowMap';
 import { createSubjectBackgroundPreparation, type SubjectBackgroundPreparationPorts } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import type { SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -149,6 +150,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     resolvePrepared,
     async resolveReplacementBackground(signal: AbortSignal): Promise<(ResolvedSubjectBackgroundMask & {
       forKeep: (signal: AbortSignal) => Promise<Uint8Array | null>;
+      floorShadow: FloorShadowParams | null;
     }) | null> {
       failure = null;
       if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
@@ -173,7 +175,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         const alpha = await cache.getReplacementBackground(keepSignal);
         return !keepSignal.aborted && current() ? alpha : null;
       };
-      if (draft.width === source.width && draft.height === source.height) return { alpha8: draft.alpha, forKeep };
+      if (draft.width === source.width && draft.height === source.height) return { alpha8: draft.alpha, forKeep, floorShadow: draft.floorShadow };
       // The admitted region still uses the document grid. Generate that carrier off-thread while
       // the full edge refinement stays behind the explicit Keep action.
       const expanded = await askPreparationWorkerClient.expandAndDigestMask({
@@ -181,7 +183,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         width: source.width, height: source.height, complement: false, buildFlippedFloatMask: true, signal,
       });
       if (!expanded?.admitted || !expanded.digest || signal.aborted || !current()) return null;
-      return { alpha8: expanded.alpha8, forKeep, precomputed: {
+      return { alpha8: expanded.alpha8, forKeep, floorShadow: draft.floorShadow, precomputed: {
         digest: expanded.digest, flippedFloatMask: expanded.flippedFloatMask, ownedAlpha8: true,
       } };
     },

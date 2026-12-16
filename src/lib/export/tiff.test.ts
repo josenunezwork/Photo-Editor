@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PixelBuffer } from './encode';
 import { exportMetadataXmp, normalizeExportMetadata } from './metadata';
 import { srgbIccProfile } from './srgbProfile';
-import { encodeTiff, packBitsEncodeRow } from './tiff';
+import { encodeTiff, packBitsEncodeRow, packBitsEncodeRowInto, packBitsEncodeRows, packBitsWorstCaseLength } from './tiff';
 
 /** Minimal PackBits decoder used only to prove the encoder round-trips. */
 function packBitsDecode(src: Uint8Array): Uint8Array {
@@ -335,5 +335,67 @@ describe('encodeTiff', () => {
     expect(() => encodeTiff({ width: 2, height: 2, data: new Uint8Array(8) })).toThrow(
       /does not match/i,
     );
+  });
+});
+
+/** Reference encoder: the original array-pushing implementation, kept for parity. */
+function referencePackBits(row: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  const n = row.length;
+  let i = 0;
+  while (i < n) {
+    let runLength = 1;
+    while (i + runLength < n && row[i + runLength] === row[i] && runLength < 128) runLength += 1;
+    if (runLength >= 2) {
+      out.push(257 - runLength, row[i] ?? 0);
+      i += runLength;
+      continue;
+    }
+    const start = i;
+    let lit = 0;
+    while (i < n && lit < 128) {
+      if (i + 1 < n && row[i + 1] === row[i]) break;
+      i += 1;
+      lit += 1;
+    }
+    out.push(lit - 1);
+    for (let j = 0; j < lit; j += 1) out.push(row[start + j] ?? 0);
+  }
+  return Uint8Array.from(out);
+}
+
+describe('packBitsEncodeRowInto parity', () => {
+  it('is byte-identical to the reference encoder and stays inside the worst-case bound', () => {
+    let seed = 12345;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed;
+    };
+    const rows: Uint8Array[] = [];
+    // worst-case expansion pattern: literal, replicate pair, repeat
+    rows.push(Uint8Array.from({ length: 999 }, (_, k) => (k % 3 === 0 ? 7 + (k % 50) : 200)));
+    for (let t = 0; t < 300; t += 1) {
+      const len = rand() % 700;
+      const alphabet = 1 + (rand() % 4);
+      rows.push(Uint8Array.from({ length: len }, () => rand() % alphabet));
+    }
+    rows.push(new Uint8Array(0), new Uint8Array(1000).fill(9));
+    for (const row of rows) {
+      const ref = referencePackBits(row);
+      expect(Array.from(packBitsEncodeRow(row))).toEqual(Array.from(ref));
+      expect(ref.length).toBeLessThanOrEqual(packBitsWorstCaseLength(row.length));
+      const out = new Uint8Array(packBitsWorstCaseLength(row.length) + 5);
+      const end = packBitsEncodeRowInto(row, out, 5);
+      expect(end - 5).toBe(ref.length);
+      expect(Array.from(out.subarray(5, end))).toEqual(Array.from(ref));
+    }
+  });
+
+  it('packBitsEncodeRows concatenates rows exactly like per-row encoding', () => {
+    const w = 37, h = 20;
+    const data = Uint8Array.from({ length: w * h }, (_, k) => ((k * 7) >> 2) % 5);
+    const got = packBitsEncodeRows(h, w, (y) => data.subarray(y * w, (y + 1) * w));
+    const parts = Array.from({ length: h }, (_, y) => referencePackBits(data.subarray(y * w, (y + 1) * w)));
+    expect(Array.from(got)).toEqual(parts.flatMap((p) => Array.from(p)));
   });
 });

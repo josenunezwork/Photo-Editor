@@ -6,6 +6,8 @@ import {
   consumeSmudgePendingRegion,
   extendSmudgeStroke,
   materializeSmudgePixels,
+  smudgeStrokeDirtyRect,
+  smudgeStrokeTouchedTileRects,
 } from './smudge';
 
 const geometry = {
@@ -105,5 +107,58 @@ describe('Smudge paint', () => {
     expect(gpuCanvas).toEqual(flat.pixels);
     regionReads = 0;
     expect(materializeSmudgePixels(tiled)).toEqual(flat.pixels);
+  });
+
+  it('reports only the history tiles a diagonal stroke wrote, and every changed pixel lies in one', () => {
+    const width = 1024;
+    const height = 768;
+    const base = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      base[i * 4] = (i * 7) & 255;
+      base[i * 4 + 1] = (i * 13 + 50) & 255;
+      base[i * 4 + 2] = (i * 3) & 255;
+      base[i * 4 + 3] = 255;
+    }
+    const geo = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: width, h: height }, sourceSize: { w: width, h: height } };
+    const options = { size: 40, hardness: 50, spacing: 25, rate: 80 };
+    for (const tiled of [false, true]) {
+      const readRegion = (r: { x: number; y: number; w: number; h: number }) => {
+        const out = new Uint8Array(r.w * r.h * 4);
+        for (let row = 0; row < r.h; row += 1) {
+          const src = ((r.y + row) * width + r.x) * 4;
+          out.set(base.subarray(src, src + r.w * 4), row * r.w * 4);
+        }
+        return out;
+      };
+      const stroke = tiled
+        ? beginSmudgeStroke(new Uint8Array(0), width, height, geo, { x: 20, y: 20, pressure: 1 }, options, null, readRegion)
+        : beginSmudgeStroke(base, width, height, geo, { x: 20, y: 20, pressure: 1 }, options, null);
+      extendSmudgeStroke(stroke, { x: 1000, y: 750, pressure: 1 }, options);
+      const rects = smudgeStrokeTouchedTileRects(stroke)!;
+      const dirty = smudgeStrokeDirtyRect(stroke)!;
+      const bboxTiles = Math.ceil((dirty.x + dirty.w) / 256) * Math.ceil((dirty.y + dirty.h) / 256);
+      // Diagonal: 4x3 bbox grid, fewer tiles touched.
+      expect(rects.length).toBeLessThan(bboxTiles);
+      expect(rects.length).toBeGreaterThan(0);
+      const out = materializeSmudgePixels(stroke);
+      let changed = 0;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          if (out[i] === base[i] && out[i + 1] === base[i + 1] && out[i + 2] === base[i + 2] && out[i + 3] === base[i + 3]) continue;
+          changed += 1;
+          expect(rects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)).toBe(true);
+        }
+      }
+      expect(changed).toBeGreaterThan(0);
+    }
+  });
+
+  it('reports no touched tiles for a stroke that wrote nothing', () => {
+    const geo = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: 8, h: 8 }, sourceSize: { w: 8, h: 8 } };
+    const selection = { id: 's', width: 8, height: 8, data: new Float32Array(64), bounds: { x: 0, y: 0, w: 8, h: 8 }, feather: 0 };
+    const options = { size: 4, hardness: 100, spacing: 100, rate: 100 };
+    const stroke = beginSmudgeStroke(new Uint8Array(8 * 8 * 4).fill(9), 8, 8, geo, { x: 4, y: 4, pressure: 1 }, options, selection);
+    expect(smudgeStrokeTouchedTileRects(stroke)).toBeNull();
   });
 });

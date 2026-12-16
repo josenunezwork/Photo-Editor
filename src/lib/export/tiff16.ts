@@ -10,7 +10,7 @@ import {
   COMPRESSION_PACKBITS,
   EXTRA_SAMPLE_UNASSOCIATED_ALPHA,
   metadataTags,
-  packBitsEncodeRow,
+  packBitsEncodeRows,
   PHOTOMETRIC_RGB,
   resolutionTags,
   TYPE_LONG,
@@ -67,6 +67,9 @@ function writeRowLittleEndian(
   }
 }
 
+/** All target browsers are little-endian, so u16 data already is the TIFF byte order. */
+const HOST_IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
 interface Strip16 {
   bytes: Uint8Array;
   compression: number;
@@ -89,22 +92,18 @@ function buildStrip16(pixels: PixelBuffer16, compression: TiffCompression): Stri
   }
 
   // PackBits packing restarts at each row, matching the 8-bit writer.
-  const rows: Uint8Array[] = [];
-  let total = 0;
+  if (HOST_IS_LITTLE_ENDIAN) {
+    const raw = new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength);
+    return {
+      bytes: packBitsEncodeRows(pixels.height, rowBytes, (y) => raw.subarray(y * rowBytes, (y + 1) * rowBytes)),
+      compression: COMPRESSION_PACKBITS,
+    };
+  }
 
-  for (let y = 0; y < pixels.height; y += 1) {
+  const bytes = packBitsEncodeRows(pixels.height, rowBytes, (y) => {
     writeRowLittleEndian(pixels.data, y * rowValues, rowValues, rowScratch);
-    const packed = packBitsEncodeRow(rowScratch);
-    rows.push(packed);
-    total += packed.length;
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const row of rows) {
-    bytes.set(row, offset);
-    offset += row.length;
-  }
+    return rowScratch;
+  });
 
   return { bytes, compression: COMPRESSION_PACKBITS };
 }

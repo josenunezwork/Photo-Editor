@@ -2,6 +2,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { DocumentLutAssets, LutAsset } from '@/model/LutAsset';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
 import { linearToSrgbChannel } from '@/lib/color/color';
+import { readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { sampleGradientStops } from '@/tools/paint/gradient';
 
 import type { GLTextureFormats } from '@/engine/gl/context';
@@ -94,7 +95,7 @@ interface PrefixCacheEntry {
 
 
 interface LutCacheEntry {
-  kind: 'curve' | 'gradient-ramp';
+  kind: 'curve' | 'gradient-ramp' | 'floor-shadow';
   key: string;
   texture: Texture;
 }
@@ -2178,6 +2179,7 @@ export class OpExecutor {
   }
 
   private applyMaskedColorFill(node: AdjustmentNode, source: Texture, mask: Texture, width: number, height: number): Framebuffer {
+    const floorShadow = this.floorShadowTexture(node);
     return leasePass(this.pool, width, height, (target) => {
       const program = this.program('masked-color-fill', maskedColorFillFragmentShader());
       const refMin = this.docCoordFrame
@@ -2195,6 +2197,16 @@ export class OpExecutor {
       program.setUniform('uColor', colorParam(node, 'color', '#ffffff'));
       program.setUniform('uOpacity', numberParam(node, 'opacity', 1));
       program.setUniform('uTransparent', { kind: 'int', value: booleanParam(node, 'transparent', false) ? 1 : 0 });
+      program.setUniform('uHasFloorShadow', { kind: 'int', value: floorShadow ? 1 : 0 });
+      if (floorShadow) {
+        const frame = this.docCoordFrame, [a, b, c, d, e, f] = floorShadow.place as [number, number, number, number, number, number];
+        floorShadow.texture.bind(2);
+        program.setUniform('uFloorShadow', { kind: 'sampler2D', value: 2 });
+        program.setUniform('uFloorShadowX', [a, b, c]);
+        program.setUniform('uFloorShadowY', [d, e, f]);
+        program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+        program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
+      }
       this.quad.drawFullscreen(program);
     });
   }
@@ -2649,6 +2661,33 @@ export class OpExecutor {
     }
     this.rememberLut(node.id, { kind: 'gradient-ramp', key, texture });
     return texture;
+  }
+
+  /** The map of a fill's floor shadow, as its first row up. Null for a fill without one, or with one that cannot be read. */
+  private floorShadowTexture(node: AdjustmentNode): { texture: Texture; place: readonly number[] } | null {
+    const { floorShadow: text, floorShadowPlace: place } = node.params;
+    if (typeof text !== 'string') return null;
+    const key = stableParamHash([text, place ?? null]);
+    const known = this.cachedLut(node.id, key, 'floor-shadow');
+    if (known) return { texture: known, place: place as number[] };
+    const grid = readFloorShadow(node.params);
+    if (!grid) return null;
+    const texture = new Texture(this.gl, {
+      width: grid.width, height: grid.height, internalFormat: this.gl.R8, format: this.gl.RED,
+      type: this.gl.UNSIGNED_BYTE, filter: this.gl.LINEAR, wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    try {
+      // Rows of single bytes are rarely a multiple of four long.
+      this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1);
+      texture.uploadPixels(grid.strength, this.gl.RED, this.gl.UNSIGNED_BYTE);
+    } catch (error) {
+      texture.destroy();
+      throw error;
+    } finally {
+      this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 4);
+    }
+    this.rememberLut(node.id, { kind: 'floor-shadow', key, texture });
+    return { texture, place: grid.place };
   }
 
   /** Only an identical LUT family and parameter key can reuse an allocation. */

@@ -202,6 +202,7 @@ export function NewGuideDialog({
                   id={positionId}
                   inputRef={positionInputRef}
                   label=""
+                  math
                   max={maximum ?? 16384}
                   min={0}
                   onClamp={(typed, committed) => {
@@ -222,10 +223,10 @@ export function NewGuideDialog({
                     if (!held) submit(value);
                   }}
                   onInput={() => setError(null)}
+                  unit="px"
                   value={position}
                 />
               </div>
-              <span aria-hidden="true" className="shrink-0 text-[12px] text-muted">px</span>
             </div>
           </div>
           {notice ? (

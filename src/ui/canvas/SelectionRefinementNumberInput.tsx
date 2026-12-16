@@ -1,7 +1,8 @@
 import { useRef, useState, type KeyboardEvent, type Ref } from 'react';
 
+import { evaluateNumberExpression } from '@/lib/shell/numberMath';
+import { scrubMultiplier } from '@/lib/shell/scrub';
 import { NumberInput } from '@/ui/primitives/NumberInput';
-import { resolveNumericDraft } from '@/ui/primitives/draftInput';
 import { SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
 
 /** Keeps numeric draft decisions focused inside the nonmodal refinement visit. */
@@ -22,14 +23,34 @@ export function SelectionRefinementNumberInput({ inputRef, onCommit, value }: {
     return clamped;
   };
   const commit = (input: HTMLInputElement) => {
-    const next = composingRef.current ? null : resolveNumericDraft(draft === null ? null : input.value, value);
+    // Arithmetic ("8+4", "*2") is read on commit; a plain number or an unchanged one commits nothing new.
+    const typed = composingRef.current || draft === null ? null : evaluateNumberExpression(input.value, value);
+    const next = typed === null || typed === value ? null : typed;
     setDraft(null);
     draftRef.current = null;
     if (next === null) return;
     const clamped = clampAndNotice(next);
     if (clamped !== value) onCommit(clamped);
   };
+  /** The field types as text so it can hold arithmetic, so the arrows step it here (Shift x10, Alt x0.1) and preview live. */
+  const stepWithArrow = (event: KeyboardEvent<HTMLInputElement>) => {
+    const field = event.currentTarget;
+    const typed = draft === null ? null : evaluateNumberExpression(field.value, value);
+    const from = typed ?? value;
+    const amount = scrubMultiplier({ alt: event.altKey, shift: event.shiftKey });
+    const next = clampAndNotice(from + (event.key === 'ArrowUp' ? 1 : -1) * amount);
+    event.preventDefault();
+    if (draft === null || draftRef.current === null) draftRef.current = { start: value, live: value };
+    setDraft(String(next));
+    draftRef.current.live = next;
+    onCommit(next);
+  };
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !composingRef.current && !event.nativeEvent.isComposing
+      && !event.ctrlKey && !event.metaKey) {
+      stepWithArrow(event);
+      return;
+    }
     if (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
       event.stopPropagation();
       return;
@@ -48,7 +69,7 @@ export function SelectionRefinementNumberInput({ inputRef, onCommit, value }: {
   };
   return (<>
     {/* Radius is preview state, not History (Apply is the one step), so a label drag may re-preview on every move. */}
-    <NumberInput inputRef={inputRef} label={COPY.radius} min={0} max={1024} step={1} scrub
+    <NumberInput expression inputRef={inputRef} label={COPY.radius} min={0} max={1024} step={1} scrub
       data-draft-active={draft === null ? undefined : 'true'} value={draft ?? value}
       onChange={(event) => {
         const text = event.currentTarget.value;

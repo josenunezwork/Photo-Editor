@@ -1,7 +1,6 @@
 import { deflateSync, inflateSync } from 'fflate';
 
 import {
-  computeCompressedPayloadChecksum,
   validRecoveryResourceDimensions,
   type RecoveryPixelResourceCompression,
   type RecoveryPixelResourceFormat,
@@ -573,7 +572,15 @@ function collectReferencedResourceHashes(
       const candidate = payload as {
         layerResources?: unknown;
         selectionResource?: unknown;
+        unreadMasks?: unknown;
       };
+      // Masks a checkpoint could not read: nothing else names their bytes, so dropping this deletes them.
+      if (Array.isArray(candidate.unreadMasks)) {
+        for (const entry of candidate.unreadMasks as Array<{ mask?: { contentHash?: unknown } } | null>) {
+          const hash = entry?.mask?.contentHash;
+          if (typeof hash === 'string' && hash.length > 0) referenced.add(hash);
+        }
+      }
       if (Array.isArray(candidate.layerResources)) {
         for (const entry of candidate.layerResources) {
           if (!entry || typeof entry !== 'object') continue;
@@ -1689,10 +1696,8 @@ export class IndexedDbTileStore {
       const compressed = stored.data instanceof Uint8Array
         ? stored.data.slice()
         : new Uint8Array(await stored.data.arrayBuffer());
-      if (
-        compressed.byteLength !== stored.byteLength
-        || computeCompressedPayloadChecksum(compressed) !== stored.compressedChecksum
-      ) {
+      // No byte-wise checksum on the main thread: decode verifies contentHash over the raw bytes once, in the worker.
+      if (compressed.byteLength !== stored.byteLength) {
         resourcesByHash.clear();
         return null;
       }
@@ -1760,25 +1765,32 @@ export class IndexedDbTileStore {
 
   async loadCasResource(contentHash: string): Promise<LoadedRecoveryResourceRecord | null> {
     if (typeof contentHash !== 'string' || contentHash.length === 0) return null;
+    const loaded = await this.loadStoredResource(TILE_STORE, casResourceKey(contentHash), contentHash);
+    return loaded === 'missing' ? null : loaded;
+  }
+
+  /** One recovery resource. `'missing'` only when the store answered that it has none; null when it is damaged. Throws when the read failed. */
+  async loadRecoveryResource(contentHash: string): Promise<LoadedRecoveryResourceRecord | 'missing' | null> {
+    return this.loadStoredResource(RESOURCE_STORE, contentHash, contentHash);
+  }
+
+  private async loadStoredResource(store: string, key: string, contentHash: string): Promise<LoadedRecoveryResourceRecord | 'missing' | null> {
     const db = await this.open();
     let stored: unknown;
     try {
-      stored = await idbRequest<unknown>(
-        db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE).get(casResourceKey(contentHash)),
-      );
+      stored = await idbRequest<unknown>(db.transaction(store, 'readonly').objectStore(store).get(key));
     } finally {
       this.release(db);
     }
+    if (stored === undefined) return 'missing';
     if (!isAdmissibleStoredResourceRecord(stored, contentHash)) {
       return null;
     }
     const compressed = stored.data instanceof Uint8Array
       ? stored.data.slice()
       : new Uint8Array(await stored.data.arrayBuffer());
-    if (
-      compressed.byteLength !== stored.byteLength
-      || computeCompressedPayloadChecksum(compressed) !== stored.compressedChecksum
-    ) {
+    // Integrity: decode verifies contentHash over the raw bytes (see decodeRecoveryPixelResource).
+    if (compressed.byteLength !== stored.byteLength) {
       return null;
     }
     return {
