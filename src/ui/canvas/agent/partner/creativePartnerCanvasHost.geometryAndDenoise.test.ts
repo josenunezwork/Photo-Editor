@@ -598,6 +598,25 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(mixed.view().strength).toEqual({ percent: 100 });
   });
 
+  it('names a draft whose look is at 0 % by the change still in it', async () => {
+    const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+    await ask.say('brighten it');
+    await ask.say('straighten it');
+    const straightened = ask.view().reply?.text;
+    expect(straightened).toMatch(/^Straightened, /u);
+    await ask.strength(0);
+    expect(ask.view().reply?.text).toBe(straightened);
+    await ask.strength(50);
+    expect(ask.view().reply?.text).toMatch(/^Brighter/u);
+
+    const looks = await conversing(createTiltedHorizonPixels(400, 300, 2));
+    await looks.say('make it warmer');
+    const warmer = looks.view().reply?.text;
+    await looks.say('brighten it');
+    await looks.strength(0);
+    expect(looks.view().reply?.text).toBe(warmer);
+  });
+
   it('steps back over a straighten to the look at the strength it was given', async () => {
     const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
     await ask.say('brighten it');

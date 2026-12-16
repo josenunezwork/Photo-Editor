@@ -410,8 +410,9 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
         {nameOverflow ? <span className="sr-only">{displayName}</span> : null}
       </p>
       <p id={statusId} className="shrink-0 whitespace-nowrap text-[11px] leading-4 text-secondary" data-ask-draft-status={statusKind}>{status}</p>
+      {/* The look's name has only the room left over: any shrinking shared with the draft's name, even a fraction of a pixel, cuts that short. */}
       {look && !layout.lookBeside ? <p aria-hidden="true" data-ask-strength-look="true" title={ASK_COPY.strengthOf(look)}
-        className="min-w-0 truncate text-[11px] leading-4 text-secondary">{ASK_COPY.strengthOf(look)}</p> : null}
+        className="min-w-0 flex-1 truncate text-[11px] leading-4 text-secondary">{ASK_COPY.strengthOf(look)}</p> : null}
       {/* While a Keep settles there is nothing to inspect at 1:1; its room goes to the draft's name. */}
       {spotlight && !keep.pending ? <div className="ml-auto shrink-0">
         <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} />

@@ -907,7 +907,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             const newest = index === steps.length - 1;
             const after = newest ? stepProgram(settledGraph) : atStrength(step.after);
             steps = steps.map((item, at) => at < index ? item : at === index ? Object.freeze({ ...step, after, percent: mode.percent }) : mapDraftStep(item, atStrength));
-            reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: writeCreativeAssignmentGraphV1(step.before), after: newest ? settledGraph : writeCreativeAssignmentGraphV1(after), targetForRegion: options.targetForSubjectBackgroundRegion });
+            const named = { text: step.text, before: writeCreativeAssignmentGraphV1(step.before), after: newest ? settledGraph : writeCreativeAssignmentGraphV1(after) };
+            // At 0 % that look is gone, so the draft is named by the newest change still in it.
+            const left = mode.percent !== 0 ? undefined : steps.slice(keptDepth)
+              .map(item => ({ text: item.text, before: writeCreativeAssignmentGraphV1(item.before), after: writeCreativeAssignmentGraphV1(item.after) }))
+              .filter(item => creativeAssignmentFieldChangesV1(item.before, item.after).length > 0).pop();
+            reply = describeCreativeAssignmentDraftReplyV1({ ...left ?? named, targetForRegion: options.targetForSubjectBackgroundRegion });
           }
         } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
         else if (mode.kind === 'restore') {
