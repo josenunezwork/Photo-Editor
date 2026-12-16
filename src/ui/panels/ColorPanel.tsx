@@ -1757,7 +1757,7 @@ function SavedColorGrid({
   ), []);
   const moreItems: DropdownItem[] = [
     {
-      label: EXTRACTED_PALETTE_WORKFLOW_COPY.launch,
+      label: EXTRACTED_PALETTE_WORKFLOW_COPY.launch + '\u2026',
       disabled: !canExtract,
       disabledReason: canExtract ? undefined : 'Open an image to extract its colors',
       // The review is a dialog the menu's own close would pull focus out of; the workflow takes the
@@ -1775,7 +1775,7 @@ function SavedColorGrid({
     { label: copyCssTokensMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyCssTokensMeta.tooltip, onSelect: onCopyCssTokens },
     { label: sortMeta.label, disabled: !canSort, disabledReason: canSort ? undefined : sortMeta.tooltip, onSelect: onSort },
     { label: '-' },
-    { label: clearMeta.label, disabled: !canClear, disabledReason: canClear ? undefined : clearMeta.tooltip, opensDialog: true, onSelect: withRememberedDialogOpener(onClear) },
+    { label: canClear ? clearMeta.label + '\u2026' : clearMeta.label, disabled: !canClear, disabledReason: canClear ? undefined : clearMeta.tooltip, opensDialog: true, onSelect: withRememberedDialogOpener(onClear) },
   ];
 
   return (
