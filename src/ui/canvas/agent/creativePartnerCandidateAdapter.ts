@@ -22,7 +22,7 @@ import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/ma
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
-import { createCreativePartnerKeptLookCompilerV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './creativePartnerKeptLooks';
+import { createCreativePartnerKeptLookCompilerV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
 import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
@@ -273,7 +273,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // MAGIC1 T. The person's selection is context, not photo: shape is judged without it, and it rides
   // along by reference through compile, proof and Keep (see `creativePartnerSelectionContext.ts`).
   const shape = creativePartnerDocumentWithoutSelectionV1(initial.document);
-  /** Looks a Keep left inside the photo it published (`creativePartnerKeptLooks.ts`). */
+  /** Looks a Keep left inside the photo it published (`partner/creativePartnerKeptLooks.ts`). */
   let keptLooks: readonly CreativePartnerKeptLookV1[] = [];
   const compiler = createCreativePartnerKeptLookCompilerV1(createCreativePartnerSelectionNeutralCompilerV1(ports.compiler), () => keptLooks);
   const simpleSource = creativeInitialSourceShapeIsEligibleV1(shape);
