@@ -1,0 +1,9 @@
+{
+  "lane": "pf-detailxfer",
+  "files": [
+    "src/lib/automation/generalImage/detailTransfer.ts",
+    "src/lib/pixelOps/filtersWasm.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Accelerate resampleRgbaCatmullRom and the !sameSize && !patchCoordinates && featherRadius === 0 path of compositeDetailTransferPatch with latched WASM SIMD exports in native/filters-wasm (4-row f32x4 ring cache, shared 4096-bucket sRGB LUT, JS reference fallback preserved). Saved-Look catalogue runs render at workingSize === nativeSize (sameSize), and detailTransfer.wasm.test.ts verifies WASM-vs-JS parity within 1/255 with exact 0 outside-matte delta across all modes."
+}

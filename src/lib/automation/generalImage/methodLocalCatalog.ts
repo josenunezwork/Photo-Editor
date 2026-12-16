@@ -188,6 +188,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/morphology.ts',
   'src/lib/marketplace/outlineSpecks.ts',
   'src/lib/pixelOps/connectedComponents.ts',
+  'src/lib/pixelOps/filtersWasm.ts',
   'src/lib/marketplace/resample.ts',
   'src/lib/marketplace/toneMatch.ts',
   'src/lib/marketplace/toneSampling.ts',

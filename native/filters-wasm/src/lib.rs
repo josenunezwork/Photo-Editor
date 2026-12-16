@@ -13,6 +13,8 @@
 //! - `slic_rgba`     = `slicMosaic` (src/lib/pixelOps/slic.ts), same labels and bytes.
 //! - `match_color_rgba` = `matchColor` (src/lib/matchColor.ts), within 1/255 (log10 and pow are libm, not fdlibm).
 //! - `clahe_rgba`    = `clahe` (src/lib/pixelOps/clahe.ts), within 1/255 (exact f64 lumaBin + f32x4 ratio scale).
+//! - `resample_catmull_rom_rgba` = `resampleRgbaCatmullRom` (src/lib/automation/generalImage/detailTransfer.ts), within 1/255.
+//! - `detail_transfer_composite_rgba` = `compositeDetailTransferPatch` (src/lib/automation/generalImage/detailTransfer.ts), within 1/255.
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
@@ -3707,5 +3709,938 @@ fn clahe_impl(
         }
     }
 
+    Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Clamped Catmull-Rom resampler & detail-transfer patch compositor (src/lib/automation/generalImage/detailTransfer.ts)
+
+const DT_LUMA_EPS: f32 = 0.005;
+
+#[derive(Clone, Copy)]
+struct CatmullTap {
+    c0: u32,
+    c1: u32,
+    c2: u32,
+    c3: u32,
+    w0: f32,
+    w1: f32,
+    w2: f32,
+    w3: f32,
+}
+
+#[derive(Clone, Copy)]
+struct BilinearTap {
+    bx0: u32,
+    bx1: u32,
+    btx: f32,
+}
+
+#[inline]
+fn dt_catmull_weights(t: f64) -> [f32; 4] {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    [
+        (-0.5 * t + t2 - 0.5 * t3) as f32,
+        (1.0 - 2.5 * t2 + 1.5 * t3) as f32,
+        (0.5 * t + 2.0 * t2 - 1.5 * t3) as f32,
+        (-0.5 * t2 + 0.5 * t3) as f32,
+    ]
+}
+
+#[inline]
+fn dt_clamp_idx(i: isize, max_idx: usize) -> usize {
+    if i <= 0 {
+        0
+    } else if (i as usize) >= max_idx {
+        max_idx
+    } else {
+        i as usize
+    }
+}
+
+#[inline]
+fn dt_clamp_cubic_v128(
+    v0: v128,
+    v1: v128,
+    v2: v128,
+    v3: v128,
+    w0: v128,
+    w1: v128,
+    w2: v128,
+    w3: v128,
+) -> v128 {
+    let raw = f32x4_add(
+        f32x4_add(f32x4_mul(v0, w0), f32x4_mul(v1, w1)),
+        f32x4_add(f32x4_mul(v2, w2), f32x4_mul(v3, w3)),
+    );
+    let lo = f32x4_pmin(f32x4_pmin(v0, v1), f32x4_pmin(v2, v3));
+    let hi = f32x4_pmax(f32x4_pmax(v0, v1), f32x4_pmax(v2, v3));
+    f32x4_pmin(hi, f32x4_pmax(lo, raw))
+}
+
+#[inline]
+fn dt_clamp_f32(x: f32, lo: f32, hi: f32) -> f32 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+#[inline]
+fn dt_clamp_f64(x: f64, lo: f64, hi: f64) -> f64 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+#[inline]
+fn dt_smoothstep_f32(edge0: f32, edge1: f32, x: f32) -> f32 {
+    if edge1 <= edge0 {
+        return if x >= edge1 { 1.0 } else { 0.0 };
+    }
+    let t = dt_clamp_f32((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[inline]
+fn dt_gain_with_headroom(peak: f64, gain: f64, white_headroom: f64) -> f64 {
+    if gain <= 1.0 || peak <= 0.0 {
+        return gain;
+    }
+    let room = (white_headroom / peak - 1.0).max(0.0);
+    let knee = 0.75 * room;
+    let excess = gain - 1.0 - knee;
+    if excess <= 0.0 {
+        return gain;
+    }
+    let shoulder = room - knee;
+    1.0 + knee + shoulder * (excess / (excess + shoulder))
+}
+
+#[inline]
+unsafe fn dt_pack_linear_rgb_to_rgba_u32(
+    rgb: v128,
+    out_a: u32,
+    linear_lut: &[u8],
+    zero_v: v128,
+    one_v: v128,
+    scale4096_v: v128,
+    half_v: v128,
+) -> u32 {
+    let clamped = f32x4_pmin(one_v, f32x4_pmax(zero_v, rgb));
+    let idx_v = i32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(clamped, scale4096_v), half_v));
+    let r = *linear_lut.get_unchecked(i32x4_extract_lane::<0>(idx_v) as usize) as u32;
+    let g = *linear_lut.get_unchecked(i32x4_extract_lane::<1>(idx_v) as usize) as u32;
+    let b = *linear_lut.get_unchecked(i32x4_extract_lane::<2>(idx_v) as usize) as u32;
+    r | (g << 8) | (b << 16) | (out_a << 24)
+}
+
+#[inline(never)]
+unsafe fn dt_decode_premul_row(src_row: *const u8, w: usize, srgb_lin: &[f32], out: &mut [v128]) {
+    let mut x = 0usize;
+    while x < w {
+        let o = x * 4;
+        let a_u8 = *src_row.add(o + 3);
+        let px = if a_u8 == 255 {
+            f32x4(
+                *srgb_lin.get_unchecked(*src_row.add(o) as usize),
+                *srgb_lin.get_unchecked(*src_row.add(o + 1) as usize),
+                *srgb_lin.get_unchecked(*src_row.add(o + 2) as usize),
+                1.0,
+            )
+        } else if a_u8 == 0 {
+            f32x4_splat(0.0)
+        } else {
+            let a = (a_u8 as f64 / 255.0) as f32;
+            f32x4(
+                *srgb_lin.get_unchecked(*src_row.add(o) as usize) * a,
+                *srgb_lin.get_unchecked(*src_row.add(o + 1) as usize) * a,
+                *srgb_lin.get_unchecked(*src_row.add(o + 2) as usize) * a,
+                a,
+            )
+        };
+        *out.get_unchecked_mut(x) = px;
+        x += 1;
+    }
+}
+
+#[inline(never)]
+unsafe fn dt_decode_src_low_row(
+    src_row: *const u8,
+    low_row: *const f32,
+    w: usize,
+    srgb_lin: &[f32],
+    out: &mut [v128],
+) {
+    let mut x = 0usize;
+    while x < w {
+        let o = x * 4;
+        *out.get_unchecked_mut(x) = f32x4(
+            *srgb_lin.get_unchecked(*src_row.add(o) as usize),
+            *srgb_lin.get_unchecked(*src_row.add(o + 1) as usize),
+            *srgb_lin.get_unchecked(*src_row.add(o + 2) as usize),
+            *low_row.add(x),
+        );
+        x += 1;
+    }
+}
+
+#[inline(never)]
+fn dt_vert_pass_v128(
+    ring: &[v128],
+    sw: usize,
+    r0: usize,
+    r1: usize,
+    r2: usize,
+    r3: usize,
+    wy: [f32; 4],
+    vert: &mut [v128],
+) {
+    let s0 = (r0 & 3) * sw;
+    let s1 = (r1 & 3) * sw;
+    let s2 = (r2 & 3) * sw;
+    let s3 = (r3 & 3) * sw;
+    let wy0 = f32x4_splat(wy[0]);
+    let wy1 = f32x4_splat(wy[1]);
+    let wy2 = f32x4_splat(wy[2]);
+    let wy3 = f32x4_splat(wy[3]);
+    unsafe {
+        let mut sx = 0usize;
+        while sx < sw {
+            *vert.get_unchecked_mut(sx) = dt_clamp_cubic_v128(
+                *ring.get_unchecked(s0 + sx),
+                *ring.get_unchecked(s1 + sx),
+                *ring.get_unchecked(s2 + sx),
+                *ring.get_unchecked(s3 + sx),
+                wy0,
+                wy1,
+                wy2,
+                wy3,
+            );
+            sx += 1;
+        }
+    }
+}
+
+#[inline(never)]
+fn dt_build_catmull_taps(
+    sw: usize,
+    roi_w: usize,
+    min_rx: usize,
+    active_w: usize,
+) -> Option<Vec<CatmullTap>> {
+    let mut taps = Vec::new();
+    taps.try_reserve_exact(active_w).ok()?;
+    let inv_scale = sw as f64 / roi_w as f64;
+    let max_x = sw - 1;
+    for col in 0..active_w {
+        let rx = min_rx + col;
+        let u = (rx as f64 + 0.5) * inv_scale - 0.5;
+        let ix = u.floor() as isize;
+        let w = dt_catmull_weights(u - ix as f64);
+        taps.push(CatmullTap {
+            c0: dt_clamp_idx(ix - 1, max_x) as u32,
+            c1: dt_clamp_idx(ix, max_x) as u32,
+            c2: dt_clamp_idx(ix + 1, max_x) as u32,
+            c3: dt_clamp_idx(ix + 2, max_x) as u32,
+            w0: w[0],
+            w1: w[1],
+            w2: w[2],
+            w3: w[3],
+        });
+    }
+    Some(taps)
+}
+
+#[no_mangle]
+pub extern "C" fn resample_catmull_rom_rgba(
+    src: *const u8,
+    sw: u32,
+    sh: u32,
+    dst: *mut u8,
+    tw: u32,
+    th: u32,
+    srgb_to_linear: *const f32,
+    linear_to_srgb8: *const u8,
+) -> u32 {
+    match resample_catmull_rom_inner(
+        src,
+        sw as usize,
+        sh as usize,
+        dst,
+        tw as usize,
+        th as usize,
+        srgb_to_linear,
+        linear_to_srgb8,
+    ) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+fn resample_catmull_rom_inner(
+    src: *const u8,
+    sw: usize,
+    sh: usize,
+    dst: *mut u8,
+    tw: usize,
+    th: usize,
+    srgb_to_linear: *const f32,
+    linear_to_srgb8: *const u8,
+) -> Option<()> {
+    if src.is_null() || dst.is_null() || srgb_to_linear.is_null() || linear_to_srgb8.is_null() {
+        return None;
+    }
+    if sw == 0 || sh == 0 || tw == 0 || th == 0 {
+        return None;
+    }
+    let src_row_bytes = sw.checked_mul(4)?;
+    src_row_bytes.checked_mul(sh)?;
+    let dst_row_bytes = tw.checked_mul(4)?;
+    dst_row_bytes.checked_mul(th)?;
+
+    let srgb_lin = unsafe { core::slice::from_raw_parts(srgb_to_linear, 256) };
+    let linear_lut = unsafe { core::slice::from_raw_parts(linear_to_srgb8, 4097) };
+
+    let cx = dt_build_catmull_taps(sw, tw, 0, tw)?;
+    let mut ring = try_vec(sw.checked_mul(4)?, f32x4_splat(0.0))?;
+    let mut ring_row = [usize::MAX; 4];
+    let mut vert = try_vec(sw, f32x4_splat(0.0))?;
+
+    let inv_scale_y = sh as f64 / th as f64;
+    let max_y = sh - 1;
+    let zero_v = f32x4_splat(0.0);
+    let one_v = f32x4_splat(1.0);
+    let scale4096_v = f32x4_splat(4096.0);
+    let half_v = f32x4_splat(0.5);
+
+    for y in 0..th {
+        let v = (y as f64 + 0.5) * inv_scale_y - 0.5;
+        let iy = v.floor() as isize;
+        let wy = dt_catmull_weights(v - iy as f64);
+        let r0 = dt_clamp_idx(iy - 1, max_y);
+        let r1 = dt_clamp_idx(iy, max_y);
+        let r2 = dt_clamp_idx(iy + 1, max_y);
+        let r3 = dt_clamp_idx(iy + 2, max_y);
+
+        for rk in [r0, r1, r2, r3] {
+            let slot = rk & 3;
+            if ring_row[slot] != rk {
+                unsafe {
+                    dt_decode_premul_row(
+                        src.add(rk * src_row_bytes),
+                        sw,
+                        srgb_lin,
+                        &mut ring[slot * sw..(slot + 1) * sw],
+                    );
+                }
+                ring_row[slot] = rk;
+            }
+        }
+
+        dt_vert_pass_v128(&ring, sw, r0, r1, r2, r3, wy, &mut vert);
+
+        let dst_row = unsafe { dst.add(y * dst_row_bytes) };
+        unsafe {
+            let mut x = 0usize;
+            while x < tw {
+                let t = *cx.get_unchecked(x);
+                let p = dt_clamp_cubic_v128(
+                    *vert.get_unchecked(t.c0 as usize),
+                    *vert.get_unchecked(t.c1 as usize),
+                    *vert.get_unchecked(t.c2 as usize),
+                    *vert.get_unchecked(t.c3 as usize),
+                    f32x4_splat(t.w0),
+                    f32x4_splat(t.w1),
+                    f32x4_splat(t.w2),
+                    f32x4_splat(t.w3),
+                );
+                let a = dt_clamp_f32(f32x4_extract_lane::<3>(p), 0.0, 1.0);
+                let a8 = (a * 255.0 + 0.5) as u32;
+                let px_u32 = if a8 == 0 || a <= 1e-6 {
+                    0u32
+                } else {
+                    let rgb = if a == 1.0 { p } else { f32x4_mul(p, f32x4_splat(1.0 / a)) };
+                    dt_pack_linear_rgb_to_rgba_u32(rgb, a8, linear_lut, zero_v, one_v, scale4096_v, half_v)
+                };
+                (dst_row.add(x * 4) as *mut u32).write_unaligned(px_u32);
+                x += 1;
+            }
+        }
+    }
+
+    Some(())
+}
+
+/// Compact separable 3-tap filter `(v_prev + center_w * v_cur + v_next) * scale` with clamp-to-edge.
+/// Handles binomial Gaussian (`center_w = 2, scale = 0.25`), 3x3 box mean (`1, 1/3`), and 3x3 box sum (`1, 1`).
+#[inline(never)]
+fn dt_sep3_f32(src: &[f32], w: usize, h: usize, center_w: f32, scale: f32, horiz: &mut [f32], out: &mut [f32]) {
+    unsafe {
+        let mut y = 0usize;
+        while y < h {
+            let row = y * w;
+            let mut x = 0usize;
+            while x < w {
+                let x0 = if x > 0 { x - 1 } else { 0 };
+                let x2 = if x + 1 < w { x + 1 } else { w - 1 };
+                *horiz.get_unchecked_mut(row + x) = (*src.get_unchecked(row + x0)
+                    + center_w * *src.get_unchecked(row + x)
+                    + *src.get_unchecked(row + x2))
+                    * scale;
+                x += 1;
+            }
+            y += 1;
+        }
+        let mut y = 0usize;
+        while y < h {
+            let y0 = (if y > 0 { y - 1 } else { 0 }) * w;
+            let y1 = y * w;
+            let y2 = (if y + 1 < h { y + 1 } else { h - 1 }) * w;
+            let mut x = 0usize;
+            while x < w {
+                *out.get_unchecked_mut(y1 + x) = (*horiz.get_unchecked(y0 + x)
+                    + center_w * *horiz.get_unchecked(y1 + x)
+                    + *horiz.get_unchecked(y2 + x))
+                    * scale;
+                x += 1;
+            }
+            y += 1;
+        }
+    }
+}
+
+/// Computes `sourceLow` (separable [1,2,1]/4 working luma) and `detailWeights` (structure-gated 0..1 map).
+#[inline(never)]
+fn dt_compute_working_maps(
+    working_src: *const u8,
+    patch: *const u8,
+    w: usize,
+    h: usize,
+    srgb_lin: &[f32],
+) -> Option<(Vec<f32>, Vec<f32>)> {
+    const INV3: f32 = 1.0 / 3.0;
+    let count = w.checked_mul(h)?;
+    // Single scratch arena of 5 planes (`horiz`, `a`, `b`, `c`, `d`) avoids repeated Vec alloc/drop glue.
+    let mut arena = try_vec(count.checked_mul(5)?, 0.0f32)?;
+    let mut source_low = try_vec(count, 0.0f32)?;
+    let mut detail_weights = try_vec(count, 0.0f32)?;
+
+    let (horiz, rest) = arena.split_at_mut(count);
+    let (p0, rest) = rest.split_at_mut(count);
+    let (p1, rest) = rest.split_at_mut(count);
+    let (p2, p3) = rest.split_at_mut(count);
+
+    // 1. Source linear luma -> source_low ([1,2,1]/4); also fill `p1` = srcPercepY, `p2` = patchPercepY.
+    unsafe {
+        for i in 0..count {
+            let o = i * 4;
+            let s_lum = 0.2126 * *srgb_lin.get_unchecked(*working_src.add(o) as usize)
+                + 0.7152 * *srgb_lin.get_unchecked(*working_src.add(o + 1) as usize)
+                + 0.0722 * *srgb_lin.get_unchecked(*working_src.add(o + 2) as usize);
+            let p_lum = 0.2126 * *srgb_lin.get_unchecked(*patch.add(o) as usize)
+                + 0.7152 * *srgb_lin.get_unchecked(*patch.add(o + 1) as usize)
+                + 0.0722 * *srgb_lin.get_unchecked(*patch.add(o + 2) as usize);
+            *p0.get_unchecked_mut(i) = s_lum;
+            *p1.get_unchecked_mut(i) = s_lum.max(0.0).sqrt();
+            *p2.get_unchecked_mut(i) = p_lum.max(0.0).sqrt();
+        }
+    }
+    dt_sep3_f32(p0, w, h, 2.0, 0.25, horiz, &mut source_low);
+
+    // 2. Accumulate max-channel shiftSpread across R, G, B into `detail_weights` (temporary holder).
+    for c in 0..3usize {
+        unsafe {
+            for i in 0..count {
+                let o = i * 4 + c;
+                *p0.get_unchecked_mut(i) = ((*patch.add(o) as i32 - *working_src.add(o) as i32) as f64 / 255.0) as f32;
+            }
+        }
+        dt_sep3_f32(p0, w, h, 1.0, INV3, horiz, p3);
+        unsafe {
+            for i in 0..count {
+                let d = (*p0.get_unchecked(i) - *p3.get_unchecked(i)).abs();
+                if d > *detail_weights.get_unchecked(i) {
+                    *detail_weights.get_unchecked_mut(i) = d;
+                }
+            }
+        }
+    }
+
+    // 3. High-pass perceptual luminance in-place on `p1` (srcHigh) and `p2` (patchHigh).
+    dt_sep3_f32(p1, w, h, 1.0, INV3, horiz, p0);
+    unsafe {
+        for i in 0..count {
+            *p1.get_unchecked_mut(i) -= *p0.get_unchecked(i);
+        }
+    }
+    dt_sep3_f32(p2, w, h, 1.0, INV3, horiz, p0);
+    unsafe {
+        for i in 0..count {
+            *p2.get_unchecked_mut(i) -= *p0.get_unchecked(i);
+        }
+    }
+
+    // 4. 3x3 sums of hs*hs -> p0 (vS), hp*hp -> p3 (vP), and hs*hp -> p1 (cov) using p1/p2 carefully.
+    unsafe {
+        for i in 0..count {
+            let hs = *p1.get_unchecked(i);
+            let hp = *p2.get_unchecked(i);
+            *p0.get_unchecked_mut(i) = hs * hs;
+            *p3.get_unchecked_mut(i) = hp * hp;
+            *p1.get_unchecked_mut(i) = hs * hp;
+        }
+    }
+    // Now: p0 = hs^2, p3 = hp^2, p1 = hs*hp, p2 is free.
+    // Put vS into p2, vP into p0 (reading p3), cov into p3 (reading p1).
+    dt_sep3_f32(p0, w, h, 1.0, 1.0, horiz, p2);
+    dt_sep3_f32(p3, w, h, 1.0, 1.0, horiz, p0);
+    dt_sep3_f32(p1, w, h, 1.0, 1.0, horiz, p3);
+    // Now: p2 = vS, p0 = vP, p3 = cov, detail_weights = shiftSpread, p1 = raw_detail.
+
+    const T_1_5: f32 = 1.5 / 255.0;
+    const T_4: f32 = 4.0 / 255.0;
+    const T_6: f32 = 6.0 / 255.0;
+    const T_24: f32 = 24.0 / 255.0;
+    unsafe {
+        for i in 0..count {
+            let spread = *detail_weights.get_unchecked(i);
+            let sa_eq = *working_src.add(i * 4 + 3) == *patch.add(i * 4 + 3);
+            let d = if sa_eq && spread < T_4 {
+                1.0 - dt_smoothstep_f32(T_1_5, T_4, spread) * 0.15
+            } else {
+                let vs = *p2.get_unchecked(i);
+                let vp = *p0.get_unchecked(i);
+                if vs < 1e-4 && vp < 1e-4 {
+                    1.0 - dt_smoothstep_f32(T_6, T_24, spread)
+                } else {
+                    let cov = *p3.get_unchecked(i);
+                    let corr = if cov > 0.0 { cov / ((vs * vp).sqrt() + 1e-5) } else { 0.0 };
+                    let amp_ratio = ((vp + 1e-6) / (vs + 1e-6)).sqrt().min(1.0);
+                    dt_smoothstep_f32(0.4, 0.82, corr) * dt_smoothstep_f32(0.25, 0.75, amp_ratio)
+                }
+            };
+            *p1.get_unchecked_mut(i) = d;
+        }
+    }
+
+    dt_sep3_f32(p1, w, h, 1.0, INV3, horiz, &mut detail_weights);
+    Some((source_low, detail_weights))
+}
+
+#[no_mangle]
+pub extern "C" fn detail_transfer_composite_rgba(
+    dst_rgba: *mut u8,
+    active_w: u32,
+    active_h: u32,
+    roi_w: u32,
+    roi_h: u32,
+    min_rx: u32,
+    min_ry: u32,
+    alpha: *const u8,
+    exclude_mask: *const u8,
+    patch_rgba: *const u8,
+    pw: u32,
+    ph: u32,
+    working_src_rgba: *const u8,
+    preserve_hf: u32,
+    srgb_to_linear: *const f32,
+    linear_to_srgb8: *const u8,
+    out_changed: *mut u32,
+) -> u32 {
+    match detail_transfer_composite_inner(
+        dst_rgba,
+        active_w as usize,
+        active_h as usize,
+        roi_w as usize,
+        roi_h as usize,
+        min_rx as usize,
+        min_ry as usize,
+        alpha,
+        exclude_mask,
+        patch_rgba,
+        pw as usize,
+        ph as usize,
+        working_src_rgba,
+        preserve_hf != 0,
+        srgb_to_linear,
+        linear_to_srgb8,
+        out_changed,
+    ) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+#[inline]
+unsafe fn dt_alpha_row_has_nonzero(alpha_row: *const u8, len: usize) -> bool {
+    let mut x = 0usize;
+    while x + 16 <= len {
+        if v128_any_true(v128_load(alpha_row.add(x) as *const v128)) {
+            return true;
+        }
+        x += 16;
+    }
+    while x < len {
+        if *alpha_row.add(x) != 0 {
+            return true;
+        }
+        x += 1;
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
+fn detail_transfer_composite_inner(
+    dst_rgba: *mut u8,
+    active_w: usize,
+    active_h: usize,
+    roi_w: usize,
+    roi_h: usize,
+    min_rx: usize,
+    min_ry: usize,
+    alpha: *const u8,
+    exclude_mask: *const u8,
+    patch_rgba: *const u8,
+    pw: usize,
+    ph: usize,
+    working_src_rgba: *const u8,
+    preserve_hf: bool,
+    srgb_to_linear: *const f32,
+    linear_to_srgb8: *const u8,
+    out_changed: *mut u32,
+) -> Option<()> {
+    if dst_rgba.is_null()
+        || patch_rgba.is_null()
+        || srgb_to_linear.is_null()
+        || linear_to_srgb8.is_null()
+        || out_changed.is_null()
+    {
+        return None;
+    }
+    if preserve_hf && working_src_rgba.is_null() {
+        return None;
+    }
+    if active_w == 0 || active_h == 0 || roi_w == 0 || roi_h == 0 || pw == 0 || ph == 0 {
+        return None;
+    }
+    if min_rx.checked_add(active_w)? > roi_w || min_ry.checked_add(active_h)? > roi_h {
+        return None;
+    }
+    let active_row_bytes = active_w.checked_mul(4)?;
+    active_row_bytes.checked_mul(active_h)?;
+    let patch_row_bytes = pw.checked_mul(4)?;
+    patch_row_bytes.checked_mul(ph)?;
+
+    let srgb_lin = unsafe { core::slice::from_raw_parts(srgb_to_linear, 256) };
+    let linear_lut = unsafe { core::slice::from_raw_parts(linear_to_srgb8, 4097) };
+    let white_headroom = srgb_lin[254] as f64;
+
+    let cx = dt_build_catmull_taps(pw, roi_w, min_rx, active_w)?;
+    let mut patch_ring = try_vec(pw.checked_mul(4)?, f32x4_splat(0.0))?;
+    let mut patch_ring_row = [usize::MAX; 4];
+    let mut vert_patch = try_vec(pw, f32x4_splat(0.0))?;
+
+    let mut bx_taps: Vec<BilinearTap> = Vec::new();
+    let mut source_low: Vec<f32> = Vec::new();
+    let mut detail_weights: Vec<f32> = Vec::new();
+    let mut src_ring: Vec<v128> = Vec::new();
+    let mut src_ring_row = [usize::MAX; 4];
+    let mut vert_src: Vec<v128> = Vec::new();
+    let mut vert_detail: Vec<f32> = Vec::new();
+
+    if preserve_hf {
+        let (sl, dw) = dt_compute_working_maps(working_src_rgba, patch_rgba, pw, ph, srgb_lin)?;
+        source_low = sl;
+        detail_weights = dw;
+        src_ring = try_vec(pw.checked_mul(4)?, f32x4_splat(0.0))?;
+        vert_src = try_vec(pw, f32x4_splat(0.0))?;
+        vert_detail = try_vec(pw, 0.0f32)?;
+
+        bx_taps.try_reserve_exact(active_w).ok()?;
+        let inv_scale_x = pw as f64 / roi_w as f64;
+        let max_x = (pw - 1) as f64;
+        for col in 0..active_w {
+            let rx = min_rx + col;
+            let u = (rx as f64 + 0.5) * inv_scale_x - 0.5;
+            let clamped_u = dt_clamp_f64(u, 0.0, max_x);
+            let bx0 = clamped_u.floor() as usize;
+            let bx1 = (bx0 + 1).min(pw - 1);
+            bx_taps.push(BilinearTap {
+                bx0: bx0 as u32,
+                bx1: bx1 as u32,
+                btx: (clamped_u - bx0 as f64) as f32,
+            });
+        }
+    }
+
+    let inv_scale_y = ph as f64 / roi_h as f64;
+    let max_y = ph - 1;
+    let has_alpha = !alpha.is_null();
+    let has_exclude = preserve_hf && !exclude_mask.is_null();
+
+    let zero_v = f32x4_splat(0.0);
+    let one_v = f32x4_splat(1.0);
+    let scale4096_v = f32x4_splat(4096.0);
+    let half_v = f32x4_splat(0.5);
+    let mut changed_pixels: u32 = 0;
+
+    for row in 0..active_h {
+        let row_px_off = row * active_w;
+        if has_alpha && unsafe { !dt_alpha_row_has_nonzero(alpha.add(row_px_off), active_w) } {
+            continue;
+        }
+
+        let ry = min_ry + row;
+        let v = (ry as f64 + 0.5) * inv_scale_y - 0.5;
+        let iy = v.floor() as isize;
+        let wy = dt_catmull_weights(v - iy as f64);
+        let r0 = dt_clamp_idx(iy - 1, max_y);
+        let r1 = dt_clamp_idx(iy, max_y);
+        let r2 = dt_clamp_idx(iy + 1, max_y);
+        let r3 = dt_clamp_idx(iy + 2, max_y);
+
+        for rk in [r0, r1, r2, r3] {
+            let slot = rk & 3;
+            if patch_ring_row[slot] != rk {
+                unsafe {
+                    dt_decode_premul_row(
+                        patch_rgba.add(rk * patch_row_bytes),
+                        pw,
+                        srgb_lin,
+                        &mut patch_ring[slot * pw..(slot + 1) * pw],
+                    );
+                }
+                patch_ring_row[slot] = rk;
+            }
+        }
+        dt_vert_pass_v128(&patch_ring, pw, r0, r1, r2, r3, wy, &mut vert_patch);
+
+        if preserve_hf {
+            for rk in [r0, r1, r2, r3] {
+                let slot = rk & 3;
+                if src_ring_row[slot] != rk {
+                    unsafe {
+                        dt_decode_src_low_row(
+                            working_src_rgba.add(rk * patch_row_bytes),
+                            source_low.as_ptr().add(rk * pw),
+                            pw,
+                            srgb_lin,
+                            &mut src_ring[slot * pw..(slot + 1) * pw],
+                        );
+                    }
+                    src_ring_row[slot] = rk;
+                }
+            }
+            dt_vert_pass_v128(&src_ring, pw, r0, r1, r2, r3, wy, &mut vert_src);
+
+            let clamped_v = dt_clamp_f64(v, 0.0, max_y as f64);
+            let by0 = clamped_v.floor() as usize;
+            let by1 = (by0 + 1).min(max_y);
+            let bty = (clamped_v - by0 as f64) as f32;
+            let inv_bty = 1.0 - bty;
+            let b_row0 = by0 * pw;
+            let b_row1 = by1 * pw;
+            unsafe {
+                let mut wx = 0usize;
+                while wx < pw {
+                    *vert_detail.get_unchecked_mut(wx) =
+                        *detail_weights.get_unchecked(b_row0 + wx) * inv_bty
+                            + *detail_weights.get_unchecked(b_row1 + wx) * bty;
+                    wx += 1;
+                }
+            }
+        }
+
+        let dst_row = unsafe { dst_rgba.add(row * active_row_bytes) };
+        let alpha_row = if has_alpha { unsafe { alpha.add(row_px_off) } } else { core::ptr::null() };
+        let excl_row = if has_exclude { unsafe { exclude_mask.add(row_px_off) } } else { core::ptr::null() };
+
+        unsafe {
+            let mut col = 0usize;
+            while col < active_w {
+                let m_byte = if has_alpha {
+                    while col + 16 <= active_w
+                        && !v128_any_true(v128_load(alpha_row.add(col) as *const v128))
+                    {
+                        col += 16;
+                    }
+                    if col >= active_w {
+                        break;
+                    }
+                    let mb = *alpha_row.add(col);
+                    if mb == 0 {
+                        col += 1;
+                        continue;
+                    }
+                    mb
+                } else {
+                    255u8
+                };
+
+                let t = *cx.get_unchecked(col);
+                let mut patch_px = dt_clamp_cubic_v128(
+                    *vert_patch.get_unchecked(t.c0 as usize),
+                    *vert_patch.get_unchecked(t.c1 as usize),
+                    *vert_patch.get_unchecked(t.c2 as usize),
+                    *vert_patch.get_unchecked(t.c3 as usize),
+                    f32x4_splat(t.w0),
+                    f32x4_splat(t.w1),
+                    f32x4_splat(t.w2),
+                    f32x4_splat(t.w3),
+                );
+                let c_alpha = dt_clamp_f32(f32x4_extract_lane::<3>(patch_px), 0.0, 1.0);
+
+                let dst_ptr = dst_row.add(col * 4);
+                let old_px = (dst_ptr as *const u32).read_unaligned();
+                let orig_r = (old_px & 0xFF) as usize;
+                let orig_g = ((old_px >> 8) & 0xFF) as usize;
+                let orig_b = ((old_px >> 16) & 0xFF) as usize;
+                let orig_a = (old_px >> 24) as u32;
+
+                if preserve_hf && (!has_exclude || *excl_row.add(col) == 0) && c_alpha > 1e-5 && orig_a > 0 {
+                    let b = *bx_taps.get_unchecked(col);
+                    let tau = *vert_detail.get_unchecked(b.bx0 as usize) * (1.0 - b.btx)
+                        + *vert_detail.get_unchecked(b.bx1 as usize) * b.btx;
+                    if tau > 0.01 {
+                        let src_px = dt_clamp_cubic_v128(
+                            *vert_src.get_unchecked(t.c0 as usize),
+                            *vert_src.get_unchecked(t.c1 as usize),
+                            *vert_src.get_unchecked(t.c2 as usize),
+                            *vert_src.get_unchecked(t.c3 as usize),
+                            f32x4_splat(t.w0),
+                            f32x4_splat(t.w1),
+                            f32x4_splat(t.w2),
+                            f32x4_splat(t.w3),
+                        );
+                        let inv_ca = 1.0 / c_alpha;
+                        let p_v = f32x4_mul(patch_px, f32x4_splat(inv_ca));
+                        let o_r = *srgb_lin.get_unchecked(orig_r);
+                        let o_g = *srgb_lin.get_unchecked(orig_g);
+                        let o_b = *srgb_lin.get_unchecked(orig_b);
+                        let o_v = f32x4(o_r, o_g, o_b, 0.0);
+
+                        let s_r = f32x4_extract_lane::<0>(src_px);
+                        let s_g = f32x4_extract_lane::<1>(src_px);
+                        let s_b = f32x4_extract_lane::<2>(src_px);
+                        let p_r = f32x4_extract_lane::<0>(p_v);
+                        let p_g = f32x4_extract_lane::<1>(p_v);
+                        let p_b = f32x4_extract_lane::<2>(p_v);
+
+                        let y_native = 0.2126 * o_r + 0.7152 * o_g + 0.0722 * o_b;
+                        let y_source = 0.2126 * s_r + 0.7152 * s_g + 0.0722 * s_b;
+                        let y_patch = 0.2126 * p_r + 0.7152 * p_g + 0.0722 * p_b;
+
+                        let denom_s = y_source + DT_LUMA_EPS;
+                        let rel_luma = dt_clamp_f32((y_native - y_source) / denom_s, -1.5, 1.5);
+                        let luma_gain = dt_clamp_f32((y_patch + DT_LUMA_EPS) / denom_s, 0.2, 2.5);
+                        let norm_s = (s_r * s_r + s_g * s_g + s_b * s_b).sqrt() + 1e-6;
+                        let norm_p = (p_r * p_r + p_g * p_g + p_b * p_b).sqrt() + 1e-6;
+                        let cos_sim = (s_r * p_r + s_g * p_g + s_b * p_b) / (norm_s * norm_p);
+                        let chroma_keep = dt_smoothstep_f32(0.85, 0.99, cos_sim) * luma_gain;
+
+                        let h_chroma = f32x4_sub(
+                            f32x4_sub(o_v, src_px),
+                            f32x4_mul(src_px, f32x4_splat(rel_luma)),
+                        );
+
+                        let p_max = p_r.max(p_g).max(p_b);
+                        let mut used_relief = false;
+                        if tau >= 0.85
+                            && y_source > DT_LUMA_EPS
+                            && y_patch > y_source * 1.15
+                            && p_max * (1.0 + tau * rel_luma) >= 1.0
+                        {
+                            let hc_abs = f32x4_abs(h_chroma);
+                            let hc_max = f32x4_extract_lane::<0>(hc_abs)
+                                .max(f32x4_extract_lane::<1>(hc_abs))
+                                .max(f32x4_extract_lane::<2>(hc_abs));
+                            let residual = (y_native - y_source).abs();
+                            let gaussian = f32x4_extract_lane::<3>(src_px);
+                            if hc_max < residual * 0.5
+                                && residual > (0.15 * y_source).max(0.02)
+                                && (gaussian - y_source).abs() < 0.25 * residual
+                            {
+                                let ratio = (y_native as f64) / (gaussian as f64).max(DT_LUMA_EPS as f64);
+                                let raw_gain = if ratio > 0.0 { (tau as f64 * ratio.ln()).exp() } else { 0.0 };
+                                let gain = dt_gain_with_headroom(p_max as f64, raw_gain, white_headroom) as f32;
+                                patch_px = f32x4_mul(p_v, f32x4_splat(gain * c_alpha));
+                                used_relief = true;
+                            }
+                        }
+                        if !used_relief {
+                            let transferred = f32x4_add(
+                                p_v,
+                                f32x4_mul(
+                                    f32x4_splat(tau),
+                                    f32x4_add(
+                                        f32x4_mul(p_v, f32x4_splat(rel_luma)),
+                                        f32x4_mul(f32x4_splat(chroma_keep), h_chroma),
+                                    ),
+                                ),
+                            );
+                            let clamped = f32x4_pmin(one_v, f32x4_pmax(zero_v, transferred));
+                            patch_px = f32x4_mul(clamped, f32x4_splat(c_alpha));
+                        }
+                    }
+                }
+
+                let (rgb_out, out_a) = if m_byte == 255 {
+                    let a8 = (c_alpha * 255.0 + 0.5) as u32;
+                    if a8 > 0 && c_alpha > 1e-6 {
+                        let rgb = if c_alpha == 1.0 {
+                            patch_px
+                        } else {
+                            f32x4_mul(patch_px, f32x4_splat(1.0 / c_alpha))
+                        };
+                        (rgb, a8)
+                    } else {
+                        (zero_v, 0u32)
+                    }
+                } else {
+                    let weight = (m_byte as f64 / 255.0) as f32;
+                    let inv_w = 1.0 - weight;
+                    let o_alpha = (orig_a as f64 / 255.0) as f32;
+                    let blend_a = inv_w * o_alpha + weight * c_alpha;
+                    let a8 = (dt_clamp_f32(blend_a, 0.0, 1.0) * 255.0 + 0.5) as u32;
+                    if a8 > 0 && blend_a > 1e-6 {
+                        let o_v = f32x4(
+                            *srgb_lin.get_unchecked(orig_r),
+                            *srgb_lin.get_unchecked(orig_g),
+                            *srgb_lin.get_unchecked(orig_b),
+                            0.0,
+                        );
+                        let blended = f32x4_mul(
+                            f32x4_add(
+                                f32x4_mul(o_v, f32x4_splat(inv_w * o_alpha)),
+                                f32x4_mul(patch_px, f32x4_splat(weight)),
+                            ),
+                            f32x4_splat(1.0 / blend_a),
+                        );
+                        (blended, a8)
+                    } else {
+                        (zero_v, 0u32)
+                    }
+                };
+                let new_px = if out_a == 0 {
+                    0u32
+                } else {
+                    dt_pack_linear_rgb_to_rgba_u32(
+                        rgb_out,
+                        out_a,
+                        linear_lut,
+                        zero_v,
+                        one_v,
+                        scale4096_v,
+                        half_v,
+                    )
+                };
+
+                if new_px != old_px {
+                    (dst_ptr as *mut u32).write_unaligned(new_px);
+                    changed_pixels += 1;
+                }
+                col += 1;
+            }
+        }
+    }
+
+    unsafe { *out_changed = changed_pixels };
     Some(())
 }
