@@ -1,14 +1,14 @@
 {
-  "base": "35baf6f5c88a9634f50f13ad881a0b9bf3d35af493e696f1eff1b5524aef2679",
-  "accepted": "f0ddc3ea7184643cb1100dc3960f9b28dd24737f08915042498fa78ef51ce919",
+  "base": "f0ddc3ea7184643cb1100dc3960f9b28dd24737f08915042498fa78ef51ce919",
+  "accepted": "39b97390aca964bb64d49a14e485e2d23bb78493af5123c7d36cbcc5de043242",
   "declarations": [
     {
-      "lane": "mb-matteshadow",
+      "lane": "mb-askbackdrop-names",
       "files": [
-        "src/lib/marketplace/plainBackgroundCutout.ts"
+        "src/lib/selection/subjectBackgroundColours.ts"
       ],
       "kind": "equivalent",
-      "reason": "Comments only: a section map and eight section banners. No code line changed, so every mask and saved Look stays the same."
+      "reason": "Only the words Ask says changed: nearestBackgroundColourLabel names shades, and is read by Ask's reply text alone. resolveBackgroundColourName, the one function saved Looks call, returns the same colour, label and kind for every word; its shade arithmetic moved into a helper with the same expression, and backgroundReplacement.test.ts checks it for every accepted word and shade."
     }
   ],
   "legacyIdentity": []
