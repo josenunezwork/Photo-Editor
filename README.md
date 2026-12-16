@@ -340,7 +340,8 @@ service and the spending limit, and lets you choose what to send:
 - **Send with photo** sends your words, metadata and photo previews to the named model provider.
 - **Send only words to the planner** sends the planner your words and metadata only; an image service
   that is on still receives the photo.
-- When paid image editing is on, the named image service may receive the whole photo or a crop.
+- When paid image editing is on, the named image service may receive the whole photo or a crop,
+  with a short instruction; for a removal it names the object and up to three things beside it.
   This starts enabled when a service is available, with a $2.00 starting allowance. You can turn
   it off in the request setup or in **Preferences**.
 
