@@ -5,6 +5,8 @@ import {
   evaluateLazyWasmModules,
   evaluateWasmBudget,
   LAZY_WASM_MODULES,
+  LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES,
+  LAZY_WASM_TOTAL_RAW_BUDGET_BYTES,
   LAZY_WASM_MODULE_MAX_RAW_BYTES,
   lazyWasmAssetStem,
   matchLazyWasmModules,
@@ -136,8 +138,16 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       `assets/f${index.toString()}-12345678.wasm`, { rawBytes: 400 * KB, gzipBytes: 150 * KB, sha256: module.sha256 },
     ])) } };
     const errors = gate(report, modules);
-    expect(errors).toContain('Lazy WebAssembly modules total 1200.00 kB raw, over the shared 1024.00 kB budget.');
-    expect(errors).toContain('Lazy WebAssembly modules total 450.00 kB gzip, over the shared 384.00 kB budget.');
+    const kbText = (bytes: number) => `${(bytes / 1000).toFixed(2)} kB`;
+    const rawPer = Math.ceil((LAZY_WASM_TOTAL_RAW_BUDGET_BYTES + 1) / 3), gzipPer = Math.ceil((LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES + 1) / 3);
+    const over = { files: { ...liteRtFiles(), ...Object.fromEntries(modules.map((module, index) => [
+      `assets/f${index.toString()}-12345678.wasm`, { rawBytes: rawPer, gzipBytes: gzipPer, sha256: module.sha256 },
+    ])) } };
+    const overModules = modules.map((module) => ({ ...module, rawBudgetBytes: rawPer, gzipBudgetBytes: gzipPer }));
+    const overErrors = evaluateLazyWasmModules(over, overModules, quiet);
+    expect(overErrors).toContain(`Lazy WebAssembly modules total ${kbText(rawPer * 3)} raw, over the shared ${kbText(LAZY_WASM_TOTAL_RAW_BUDGET_BYTES)} budget.`);
+    expect(overErrors).toContain(`Lazy WebAssembly modules total ${kbText(gzipPer * 3)} gzip, over the shared ${kbText(LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES)} budget.`);
+    expect(errors.some((line) => line.includes('over the shared'))).toBe(false);
   });
 
   it('fails a listed module missing from dist', () => {
@@ -185,7 +195,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const unnamed = LAZY_WASM_MODULES.map(({ reviewedCodec: _reviewedCodec, ...module }) => module);
     const errors = gate(mainBuild(), unnamed);
     expect(errors.some((line) => line.includes('heic-decode') && line.includes('raw, over its 512.00 kB budget'))).toBe(true);
-    expect(errors.some((line) => line.includes('over the shared 1024.00 kB budget'))).toBe(true);
+    expect(errors.some((line) => line.includes('over the shared') && line.includes('raw'))).toBe(true);
   });
 
   it('holds the HEIC decoder to its own budget, one copy, first use only', () => {
@@ -228,6 +238,22 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     expect(FILTERS2_WASM_SHA256).toBe(FILTERS2.sha256);
   });
 
+  it('keeps the real committed modules, emitted as page and worker copies, inside the shared lazy-WASM raw and gzip caps', async () => {
+    const { readFileSync } = await import('node:fs');
+    const files: WasmReport['files'] = { ...liteRtFiles() };
+    for (const module of LAZY_WASM_MODULES.filter((entry) => !entry.reviewedCodec)) {
+      const bytes = readFileSync(new URL(`../${module.sourcePath}`, import.meta.url));
+      const size = { rawBytes: bytes.byteLength, gzipBytes: measureGzipBytes(bytes), sha256: module.sha256 };
+      const stem = module.sourcePath.split('/').pop()!.replace(/\.wasm$/u, '');
+      files[`assets/${stem}-AAAAAAAA.wasm`] = { ...size };
+      files[`worker-lazy/${stem}-AAAAAAAA.wasm`] = { ...size };
+    }
+    const heic = LAZY_WASM_MODULES.find((entry) => entry.reviewedCodec)!;
+    files['heic-lazy/libheif-BfiPCEgt.wasm'] = { ...heicSize, sha256: heic.sha256 };
+    const errors = evaluateLazyWasmModules({ files }, LAZY_WASM_MODULES, quiet);
+    expect(errors.filter((line) => line.includes('shared'))).toEqual([]);
+  });
+
   it('pins the committed JPEG export binary to the CLI loader\'s and the browser loader\'s digest', async () => {
     const { createHash } = await import('node:crypto');
     const { readFileSync } = await import('node:fs');
@@ -252,7 +278,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const { createHash } = await import('node:crypto');
     const { readFileSync } = await import('node:fs');
     const { PNG_WASM_SHA256: cli } = await import('./catalogue/pngWasmEncoder');
-    const { PNG_WASM_SHA256: browser } = await import('../src/lib/export/pngWasmEncode');
+    const { PNG_WASM_SHA256: browser } = await import('@/lib/export/pngWasmEncode');
     const bytes = readFileSync(new URL('../native/png-wasm/png_encoder.wasm', import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(PNG.sha256);
     expect([cli, browser]).toEqual([PNG.sha256, PNG.sha256]);

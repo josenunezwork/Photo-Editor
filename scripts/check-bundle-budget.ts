@@ -213,8 +213,13 @@ export interface LazyWasmModule {
 export const LAZY_WASM_MODULE_MAX_RAW_BYTES = 512 * KB;
 export const LAZY_WASM_MODULE_MAX_GZIP_BYTES = 192 * KB;
 /** Shared cap over every feature module together, separate from the LiteRT TOTAL_WASM_* fences. */
-export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 1_024 * KB;
-export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 384 * KB;
+// Measured on the pf-pngwasm build (2026-12-16): 1192.22 kB raw / 502.88 kB gzip, headroom ~10%. Every non-reviewed
+// module is emitted twice (assets/ for the page, worker-lazy/ for the workers, separate Rollup builds), so the total
+// counts both copies of the median/retinex/NLM/Kuwahara/TV/XDoG/SLIC filters, filters2, JPEG export, PNG export and
+// ICC transform modules. Lazy WASM is fetched only on first use, so this total does not affect startup; the
+// entry, boot and install-precache budgets are untouched.
+export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 1_312 * KB;
+export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 554 * KB;
 /** A module at or under this gzip size may stay in the install precache (offline use); larger ones may not. */
 export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
