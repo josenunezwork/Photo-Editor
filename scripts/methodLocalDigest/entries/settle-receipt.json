@@ -1,30 +1,15 @@
 {
-  "base": "49f6a21875936268ee81da16ea4cbcfb1cf931fcc8b777040af562e8f4bcc550",
-  "accepted": "d22947b90b4b32efaf270d86ef49365fe85acb728395e38ed62508a3e8bdc169",
+  "base": "d22947b90b4b32efaf270d86ef49365fe85acb728395e38ed62508a3e8bdc169",
+  "accepted": "92bd628c9b5d9be91615f241ab6a5eb6602606679ca62e93eaebdfe4c165bdd5",
   "declarations": [
     {
-      "lane": "pf-morph",
+      "lane": "pf-framing",
       "files": [
-        "src/model/Selection.ts"
+        "src/lib/marketplace/color.ts",
+        "src/lib/automation/generalImage/framingRaster.ts"
       ],
       "kind": "equivalent",
-      "reason": "Rewrote morphSelection to O(W*H) separable Van Herk (merged horizontal mixed spans + column-tiled row-major vertical Van Herk); bit-identical (maxAbsDiff = 0, exact FNV-1a hashes across 2000x2000 and 6000x4000 masks, and exact scalar parity across radii, borders, NaN/clamp01, and block summaries)."
-    },
-    {
-      "lane": "pf-previewops",
-      "files": [
-        "src/lib/automation/generalImage/methodLocalOperations.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Output is byte-identical to the previous per-pixel loop: methodLocalOperations.test.ts compares every op kind and mixed, spatial and channel-only stacks against a verbatim copy of the old loop with exact buffer equality; bench samples showed 0 differing bytes at 2000x2000 and 6000x4000."
-    },
-    {
-      "lane": "pf-tonemask",
-      "files": [
-        "src/lib/marketplace/toneMatch.ts"
-      ],
-      "kind": "identity-change",
-      "reason": "blendToneRegion feathered pixels now use a 16,385-entry encode table: within 1 LSB of the old encodeLinear on ~0.1% of bytes; coverage 0 and 255 pixels are bit-identical."
+      "reason": "Byte-identical output: encodeLinear LUT answers only buckets whose endpoint bytes agree (else exact pow), swept over 400k values; affine and perspective renderers compared byte-for-byte against the verbatim previous renderers (affine/matte/padding/exterior/taps 1-3, perspective taps 1-2) and 0 mismatches over 96M bytes at 6000x4000."
     }
   ],
   "legacyIdentity": []

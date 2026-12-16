@@ -850,7 +850,7 @@
     {
       "file": "src/lib/marketplace/color.ts",
       "row": "01bf68683c6995d662a5861f5cfea5744f448707d175c39458eb18b5bfb7a266",
-      "accepted": "01bf68683c6995d662a5861f5cfea5744f448707d175c39458eb18b5bfb7a266"
+      "accepted": "45d64e5d684056eabc356f5efb98ca37854c4e17a5dd8c58ee87a24c50e1884d"
     },
     {
       "file": "src/lib/marketplace/morphology.ts",
@@ -1070,7 +1070,7 @@
     {
       "file": "src/lib/automation/generalImage/framingRaster.ts",
       "row": "e934fe5505641fcd0459cdec8d0397cd1c6183ff764e094a6619998e058dc1eb",
-      "accepted": "e934fe5505641fcd0459cdec8d0397cd1c6183ff764e094a6619998e058dc1eb"
+      "accepted": "c07852d5a6d55c3d0b75053d09b7d192f3e6b3c0d822f1ffe52adf3a4f7b2803"
     },
     {
       "file": "src/lib/automation/generalImage/layerProgramAdjustments.ts",

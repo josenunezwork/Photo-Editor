@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e5a1abccfb4dfb7109ff06ced5ccc3d967a8cce7",
-  "editorRevision": "e5a1abccfb4dfb7109ff06ced5ccc3d967a8cce7",
+  "qualifiedBase": "f67a32f8ff2aa8e385cbb07cb40c60934560e720",
+  "editorRevision": "f67a32f8ff2aa8e385cbb07cb40c60934560e720",
   "files": [
     {
       "path": "index.html",
@@ -5616,8 +5616,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/framingRaster.ts",
-      "sha256": "e934fe5505641fcd0459cdec8d0397cd1c6183ff764e094a6619998e058dc1eb",
-      "bytes": 26072
+      "sha256": "c07852d5a6d55c3d0b75053d09b7d192f3e6b3c0d822f1ffe52adf3a4f7b2803",
+      "bytes": 27315
     },
     {
       "path": "src/lib/automation/generalImage/generalImageLimits.ts",
@@ -8991,8 +8991,8 @@
     },
     {
       "path": "src/lib/image/downsamplePixelBuffer.ts",
-      "sha256": "383341e0f5603932bf7d138e80b37a0779c33b8ca451849ddd534d4439ea1f68",
-      "bytes": 3008
+      "sha256": "130c8bb5aef13725e80a61bcc1691e2f63f3eb7be0913572923fd96c177289c4",
+      "bytes": 3888
     },
     {
       "path": "src/lib/image/encodedDimensions.ts",
@@ -9716,8 +9716,8 @@
     },
     {
       "path": "src/lib/marketplace/color.ts",
-      "sha256": "01bf68683c6995d662a5861f5cfea5744f448707d175c39458eb18b5bfb7a266",
-      "bytes": 8625
+      "sha256": "45d64e5d684056eabc356f5efb98ca37854c4e17a5dd8c58ee87a24c50e1884d",
+      "bytes": 9424
     },
     {
       "path": "src/lib/marketplace/contrastSubjectCutout.ts",
