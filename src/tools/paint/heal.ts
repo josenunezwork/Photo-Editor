@@ -26,7 +26,7 @@
  *
  * Pure, deterministic (no RNG), no GPU.
  */
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { srgbToLinearChannel } from '@/lib/color/color';
 import { solveByteHealMembrane, solveHealMembraneMultigrid } from './healMembraneMultigrid';
 
 export interface HealOptions {
@@ -242,6 +242,75 @@ export function healRegion(
 }
 
 const HEAL_LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+/** Exact inverse rounding thresholds: byte `k` is chosen once `linear >= threshold[k - 1]`. */
+const HEAL_ENCODE_THRESHOLDS = Float64Array.from({ length: 255 }, (_, i) => srgbToLinearChannel((i + 0.5) / 255));
+/**
+ * 4096-bin linear→sRGB base LUT built lazily from `HEAL_ENCODE_THRESHOLDS`.
+ * Max sRGB slope is `12.92 * 255 ≈ 3294.6 < 4096`, so every bin crosses at most
+ * one threshold and a single comparison against `HEAL_ENCODE_THRESHOLDS[lo]` is exact.
+ */
+const HEAL_ENCODE_LUT_SIZE = 4096;
+let healEncodeLutCache = null as Uint8Array | null;
+function healEncodeLut(): Uint8Array {
+  if (healEncodeLutCache) return healEncodeLutCache;
+  const lut = new Uint8Array(HEAL_ENCODE_LUT_SIZE + 1);
+  let k = 0;
+  for (let i = 0; i <= HEAL_ENCODE_LUT_SIZE; i++) {
+    const linear = i / HEAL_ENCODE_LUT_SIZE;
+    while (k < 255 && linear >= HEAL_ENCODE_THRESHOLDS[k]!) k += 1;
+    lut[i] = k;
+  }
+  return (healEncodeLutCache = lut);
+}
+
+/** Exact linear-to-sRGB8 encoding via the shared threshold table; avoids `Math.pow` per pixel. */
+function encodeHealLinear(linear: number): number {
+  if (linear <= 0) return 0;
+  if (linear >= 1) return 255;
+  const lo = healEncodeLut()[(linear * HEAL_ENCODE_LUT_SIZE) | 0]!;
+  return lo < 255 && linear >= HEAL_ENCODE_THRESHOLDS[lo]! ? lo + 1 : lo;
+}
+
+/** 511-float table shared with `native/heal-wasm` (256 byte-to-linear + 255 encode thresholds, matching `resize_rgba`). */
+let wasmTables = null as Float32Array | null;
+function healWasmTables(): Float32Array {
+  if (wasmTables) return wasmTables;
+  const tables = new Float32Array(511);
+  tables.set(HEAL_LINEAR);
+  for (let k = 0; k < 255; k++) tables[256 + k] = HEAL_ENCODE_THRESHOLDS[k]!;
+  return (wasmTables = tables);
+}
+
+/** Contract implemented by `src/lib/pixelOps/healWasm.ts` and registered lazily to keep boot chunks free of WASM. */
+export interface HealWasmRuntime {
+  healMembraneLinearWasm(
+    source: ArrayLike<number>,
+    destination: ArrayLike<number>,
+    mask: Uint8Array,
+    width: number,
+    height: number,
+    tables: Float32Array,
+  ): Uint8ClampedArray | null;
+}
+
+let wasmRuntime = null as HealWasmRuntime | null;
+let wasmChunkPromise = null as Promise<boolean> | null;
+let wasmUnloadedLatch = false;
+
+/** Connects the lazy `healWasm` runtime without statically importing it into the editor boot chunk (ADR 0011). */
+export function registerHealWasmRuntime(runtime: HealWasmRuntime | null): void {
+  wasmRuntime = runtime;
+  wasmUnloadedLatch = false;
+  if (runtime === null) wasmChunkPromise = null;
+}
+
+/** Preloads the lazy `healWasm` chunk and compiles `heal.wasm` before the first interactive heal dab. */
+export function preloadHealWasm(): Promise<boolean> {
+  wasmChunkPromise ??= import('@/lib/pixelOps/healWasm')
+    .then((mod) => mod.loadHealWasm())
+    .catch(() => false);
+  return wasmChunkPromise;
+}
 
 /** Feather only the RGB channels; the caller retains the destination alpha. */
 export function blendHealChannel(before: number, healed: number, weight: number): number {
@@ -249,7 +318,7 @@ export function blendHealChannel(before: number, healed: number, weight: number)
   if (weight >= 1) return healed;
   const a = HEAL_LINEAR[before] ?? 0;
   const b = HEAL_LINEAR[healed] ?? 0;
-  return Math.round(linearToSrgbChannel(a + (b - a) * weight) * 255);
+  return encodeHealLinear(a + (b - a) * weight);
 }
 
 /**
@@ -258,6 +327,17 @@ export function blendHealChannel(before: number, healed: number, weight: number)
  * the destination tone. The regional caller supplies an unpainted border.
  */
 function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<number>, mask: Uint8Array, width: number, height: number, multigrid: boolean): Uint8ClampedArray {
+  if (multigrid) {
+    if (wasmRuntime && !wasmUnloadedLatch) {
+      const fast = wasmRuntime.healMembraneLinearWasm(source, destination, mask, width, height, healWasmTables());
+      if (fast) return fast;
+    } else if (!wasmRuntime) {
+      // Latch this session to JS if the first call arrived before `preloadHealWasm()` resolved
+      // (same input, same bytes all session — ADR 0011), while starting the chunk load.
+      wasmUnloadedLatch = true;
+      void preloadHealWasm();
+    }
+  }
   const total = width * height;
   const output = Uint8ClampedArray.from(source);
   const membrane = new Float32Array(total * 3);
@@ -311,8 +391,7 @@ function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<numb
 
 function healedFromMembrane(output: Uint8ClampedArray, source: ArrayLike<number>, membrane: Float32Array, mask: Uint8Array, total: number): Uint8ClampedArray {
   for (let i = 0; i < total; i++) if (mask[i]) for (let c = 0; c < 3; c++) {
-    const value = Math.max(0, Math.min(1, (HEAL_LINEAR[source[i * 4 + c] ?? 0] ?? 0) + membrane[i * 3 + c]!));
-    output[i * 4 + c] = Math.round(linearToSrgbChannel(value) * 255);
+    output[i * 4 + c] = encodeHealLinear((HEAL_LINEAR[source[i * 4 + c] ?? 0] ?? 0) + membrane[i * 3 + c]!);
   }
   return output;
 }

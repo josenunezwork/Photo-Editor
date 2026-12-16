@@ -24,13 +24,16 @@ const LITERT_SIZE = { rawBytes: 9_000 * KB, gzipBytes: 2_800 * KB } as const;
 const liteRtFiles = (): WasmReport['files'] =>
   Object.fromEntries(Object.entries(APPROVED_WASM_ARTIFACTS).map(([path, sha256]) => [path, { ...LITERT_SIZE, sha256 }]));
 const JPEG = LAZY_WASM_MODULES.find((module) => module.feature === 'jpeg-export')!;
+const HEAL = LAZY_WASM_MODULES.find((module) => module.feature === 'heal')!;
 const filtersSize = { rawBytes: 52_843, gzipBytes: 21_466, sha256: FILTERS.sha256 };
 const HEIC = LAZY_WASM_MODULES.find((module) => module.feature === 'heic-decode')!;
 const heicSize = { rawBytes: 1_463_506, gzipBytes: 483_700, sha256: '184d3d20f8323877f13e9f5254f9c6a0ce272c9a3a2f823b0b2bcd2ee9f73f80' };
 const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
+const healSize = { rawBytes: 30_137, gzipBytes: 11_282, sha256: HEAL.sha256 };
 /**
- * main's browser build emits the filters module twice (main thread and filter worker) and the JPEG export module
- * once (the export encode worker). The HEIC decoder is emitted once, for the page and workers together.
+ * main's browser build emits the filters module twice (main thread and filter worker), the JPEG export module
+ * once (the export encode worker), and the heal solver once (main thread). The HEIC decoder is emitted once,
+ * for the page and workers together.
  */
 const mainBuild = (): WasmReport => ({
   files: {
@@ -38,6 +41,7 @@ const mainBuild = (): WasmReport => ({
     'assets/filters-BvgGWjci.wasm': { ...filtersSize },
     'worker-lazy/filters-BvgGWjci.wasm': { ...filtersSize },
     'worker-lazy/jpeg_encoder-Ab3dEf_h.wasm': { ...jpegSize },
+    'assets/heal-HeAlHaSh.wasm': { ...healSize },
     'heic-lazy/libheif-BfiPCEgt.wasm': { ...heicSize },
   },
 });
@@ -62,6 +66,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       'assets/filters-BvgGWjci.wasm',
       'worker-lazy/filters-BvgGWjci.wasm',
       'worker-lazy/jpeg_encoder-Ab3dEf_h.wasm',
+      'assets/heal-HeAlHaSh.wasm',
       'heic-lazy/libheif-BfiPCEgt.wasm',
     ]);
     expect(gate(report)).toEqual([]);
@@ -199,6 +204,14 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const { readFileSync } = await import('node:fs');
     const bytes = readFileSync(new URL('../native/filters-wasm/filters.wasm', import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(FILTERS.sha256);
+  });
+
+  it('pins the committed heal binary', async () => {
+    const { createHash } = await import('node:crypto');
+    const { readFileSync } = await import('node:fs');
+    const bytes = readFileSync(new URL('../native/heal-wasm/heal.wasm', import.meta.url));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(HEAL.sha256);
+    expect(bytes.length).toBe(healSize.rawBytes);
   });
 
   it('pins the committed JPEG export binary to the CLI loader\'s and the browser loader\'s digest', async () => {

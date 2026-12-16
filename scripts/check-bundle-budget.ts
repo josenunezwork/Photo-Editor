@@ -240,6 +240,15 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 32 * KB,
   },
   {
+    // Linear-light red-black multigrid healing membrane solver (pf-healwasm):
+    // 30,137 B raw / 11,282 B gzip, under the precache ceiling.
+    feature: 'heal',
+    sourcePath: 'native/heal-wasm/heal.wasm',
+    sha256: 'ded9b09c70f4a1f9d5f91eeb16f50a5a11aae03cb971bf68c8926c54c0fa8dcf',
+    rawBudgetBytes: 64 * KB,
+    gzipBudgetBytes: 32 * KB,
+  },
+  {
     // libheif 1.23.5 (LGPL-3.0), unmodified from the `libheif-js` package: 1,463,506 B raw / ~484 kB gzip. Fetched when
     // the first HEIC opens. It was base64 inside a precached JavaScript file, where this gate could not see it.
     feature: 'heic-decode',
