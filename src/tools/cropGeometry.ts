@@ -2,6 +2,7 @@ import type { RectShape, PointShape } from '@/model/Selection';
 import type { Document } from '@/model/Document';
 import { rotatePointAround, layerRotationCenter } from '@/lib/layer/layerTransform';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
+import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 
 export function horizonCorrection(start: PointShape, end: PointShape): number {
   if (Math.hypot(end.x - start.x, end.y - start.y) < 2) return 0;
@@ -48,13 +49,15 @@ export function documentForCropRotation(document: Document, angle: number): Docu
   const preview = {
     ...document,
     layers: document.layers.map(layer => {
-      if (layer.type !== 'raster') return layer;
+      // A look has no place of its own in the photo, but its mask turns with it.
+      if (layer.type !== 'raster' && !layer.hasMask) return layer;
+      const masked = mapLayerMaskOffset(layer, offset => rotatePointAround(offset, { x: 0, y: 0 }, angle));
       if (layer.quad) {
         const quad = layerQuadFromCorners(layer.quad.corners.map(point => rotatePointAround(point, center, angle)));
-        return { ...layer, quad: quad ?? layer.quad };
+        return { ...masked, quad: quad ?? layer.quad };
       }
       const mapped = rotatePointAround(layerRotationCenter(layer), center, angle);
-      return { ...layer, offset: { x: mapped.x - layer.size.w / 2, y: mapped.y - layer.size.h / 2 }, rotation: layer.rotation + angle };
+      return { ...masked, offset: { x: mapped.x - layer.size.w / 2, y: mapped.y - layer.size.h / 2 }, rotation: layer.rotation + angle };
     }),
     annotations: document.annotations.map(point => ({ ...point, ...rotatePointAround(point, center, angle) })),
   };

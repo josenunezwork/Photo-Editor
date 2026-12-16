@@ -10515,7 +10515,6 @@ export function CanvasView() {
         angle={cropPreview?.angle}
         constrain={cropPreview ? cropPreview.constrain !== false : useCropSession.getState().constrain}
         drawing={cropPreview?.drawHorizon}
-        straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
         onAngleChange={(angle) => {
           if (!cropPreviewEntry.current()) return;
           setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
