@@ -183,11 +183,15 @@ export function createCreativePartnerAdjustmentMaskResourceOwnerV1(input: Creati
 }
 
 /** Opaque native reference restoration, independent of the immutable original and live anchor. */
-export function createCreativePartnerFrozenReferenceResourceOwnerV1(input: CreativePartnerMaskOwnerInputV1 & Readonly<{ reference: RawTextureSnapshot }>): CreativePartnerResourceOwnerV1 | null {
-  return createMaskResourceOwner(input, input.reference);
+export function createCreativePartnerFrozenReferenceResourceOwnerV1(input: CreativePartnerMaskOwnerInputV1 & Readonly<{
+  reference: RawTextureSnapshot;
+  /** `transfer`: the caller freshly captured `reference`, gives it up and never reads or writes it again, so it is kept without a copy (a 6000x4000 float snapshot is 366 MB). Absent: the owner copies it. */
+  referenceOwnership?: 'transfer';
+}>): CreativePartnerResourceOwnerV1 | null {
+  return createMaskResourceOwner(input, input.reference, input.referenceOwnership === 'transfer');
 }
 
-function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referenceInput: RawTextureSnapshot | null): CreativePartnerResourceOwnerV1 | null {
+function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referenceInput: RawTextureSnapshot | null, referenceTransferred = false): CreativePartnerResourceOwnerV1 | null {
   const snapshot = creativePartnerRegionSnapshotV1(input.mask);
   const { width, height } = snapshot.binding;
   const supplied = input.layer;
@@ -201,7 +205,7 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     || supplied.sourceSize.w !== width || supplied.sourceSize.h !== height || supplied.size.w !== width || supplied.size.h !== height) return null;
   const layer = structuredClone(supplied);
   const { bridge, renderer, sourceIsCurrent, bridgeIsCurrent, onRecovery } = input;
-  let reference = referenceInput ? structuredClone(referenceInput) : null;
+  let reference = referenceInput ? (referenceTransferred ? referenceInput : structuredClone(referenceInput)) : null;
   const id = layer.id; const retainedMemoryBytes = snapshot.approvedAlpha8.byteLength + (reference?.data.byteLength ?? 0);
   const binding = snapshot.binding; const resourceGeneration = snapshot.resourceGeneration;
   let bytes: Uint8Array | null = snapshot.approvedAlpha8;
