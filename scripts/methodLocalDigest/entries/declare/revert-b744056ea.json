@@ -1,8 +1,0 @@
-{
-  "lane": "revert-b744056ea",
-  "files": [
-    "src/lib/image/pngDecoder.ts"
-  ],
-  "kind": "identity-change",
-  "reason": "Automatic revert of b744056ea (Merge branch cx/pf-pngdec) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
-}

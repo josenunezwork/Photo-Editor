@@ -1,15 +1,46 @@
 {
-  "base": "edd6ec612ab6fbb6b1d0e4db8bfec9b1bb34e59d7220192d2cd886587761489c",
-  "accepted": "ed3079eaa8979df85c03a52fced6d30afc3ba1986178613ac9d1f45a36e7f00c",
+  "base": "ed3079eaa8979df85c03a52fced6d30afc3ba1986178613ac9d1f45a36e7f00c",
+  "accepted": "03f76fe9f1fa40b4fd2281f5acef1fd8b2a24c295d76e1d380396e4b43310a35",
   "declarations": [
     {
-      "lane": "pf-prepdecode",
+      "lane": "pf-harmonize",
       "files": [
-        "src/lib/library/projectPhotoBrandRaster.ts",
-        "src/lib/library/projectPhotoPrep.worker.ts"
+        "src/lib/automation/generalImage/harmonizeAppearance.ts"
       ],
       "kind": "equivalent",
-      "reason": "Single decode of the working raster (byte-identical to localMethodWorkingSource) for the 320 px thumbnail and classical subject; measurements and the brand-mark raster keep the browser-resampled paths of main (measurePhotoMessage, decodeProjectPhotoForBrandMarks), so stored rows are unchanged; no saved-Look pixel, matte, tone or hold output changes."
+      "reason": "Zero-allocation scalar hot path, Int32 3x chamfer distance (with Math.fround(d/3) on float32 reads), exact 65,536-entry bracket LUT for encodeLinear, hoisted spatial u/v coordinates keeping exact (x+0.5)/width division, and interior RGB24 memo cache when spatial is null. harmonizeAppearance.parity.test.ts and 1024x683/2000x2000/6000x4000 A/B parity benchmarks prove maxDiff=0 (0 mismatches) and identical params/measurements across wb-and-tone, directional-relight, channelGain, feathering, skin protection, specular preservation, and CIEDE2000 clamping."
+    },
+    {
+      "lane": "pf-keepadjust",
+      "files": [
+        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Non-LUT adjustment loops were restructured for speed (per-op kernels, exact decode table, table-driven weight-1 encode). Output is byte-identical to main: a 192-case sweep (every non-LUT op, opacity 1 and 0.6, with and without a feathered matte, with and without the role-program catalogue revision) differed in 0 bytes."
+    },
+    {
+      "lane": "pf-matterim",
+      "files": [
+        "src/lib/automation/generalImage/matteEdge.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Row-major two-sweep EDT with reusable scratch and Float64 Int32-range guard, exact radius-2 dOut disk check, sparse Float32-rounded linear rim map, single-pass rim list collection, and exact 65,536-entry encodeLinear LUT; matteEdge.decontaminate.test.ts and 2000x2000/6000x4000 SHA-256 parity checks prove bit-identical raster, foreground, alpha, and counters."
+    },
+    {
+      "lane": "pf-tiffdec",
+      "files": [
+        "src/lib/image/tiffIcc.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only adds bulk convertRgba8/convertRgba16 methods to the SrgbConverter; convert() and every table are unchanged, and tiffDecoder.fastPath.test.ts asserts byte-identical (maxAbsDiff 0) decode output against the general path with ICC profiles."
+    },
+    {
+      "lane": "revert-b744056ea",
+      "files": [
+        "src/lib/image/pngDecoder.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "Automatic revert of b744056ea (Merge branch cx/pf-pngdec) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []

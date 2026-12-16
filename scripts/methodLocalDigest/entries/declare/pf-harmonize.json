@@ -1,8 +1,0 @@
-{
-  "lane": "pf-harmonize",
-  "files": [
-    "src/lib/automation/generalImage/harmonizeAppearance.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Zero-allocation scalar hot path, Int32 3x chamfer distance (with Math.fround(d/3) on float32 reads), exact 65,536-entry bracket LUT for encodeLinear, hoisted spatial u/v coordinates keeping exact (x+0.5)/width division, and interior RGB24 memo cache when spatial is null. harmonizeAppearance.parity.test.ts and 1024x683/2000x2000/6000x4000 A/B parity benchmarks prove maxDiff=0 (0 mismatches) and identical params/measurements across wb-and-tone, directional-relight, channelGain, feathering, skin protection, specular preservation, and CIEDE2000 clamping."
-}
