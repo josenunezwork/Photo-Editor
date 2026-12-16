@@ -1,32 +1,54 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { Compositor } from './Compositor';
 
 const layer = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 2, height: 1 }), hasMask: true };
-function engine(state: { mask?: object; lost?: boolean; paged?: boolean }) {
+function engine(state: { mask?: object; lost?: boolean; paged?: boolean; disposed?: boolean }) {
   return Object.assign(Object.create(Compositor.prototype) as object, {
-    disposed: false,
+    disposed: state.disposed === true,
     isContextLost: () => state.lost === true,
     resources: { getMask: () => state.mask ?? null, isLayerResourcePaged: () => state.paged === true },
-    readMaskPixelsSrgb: vi.fn(() => state.mask ? { width: 2, height: 1, data: new Uint8Array(8).fill(7) } : null),
   }) as unknown as Compositor;
 }
 
-describe('saving a layer whose mask is gone', () => {
-  it('stores the layer as it is drawn, without a mask', () => {
-    const compositor = engine({});
-    expect(compositor.maskIsGone(layer)).toBe(true);
-    expect(compositor.readMaskPixelsForSave(layer)).toEqual({ width: 2, height: 1, data: new Uint8Array(8).fill(255) });
-    expect(compositor.readMaskPixelsForSave({ ...layer, maskProperties: { inverted: true } })?.data).toEqual(new Uint8Array([0, 0, 0, 255, 0, 0, 0, 255]));
-  });
-
-  it('stores the real mask while there is one', () => {
-    expect(engine({ mask: {} }).readMaskPixelsForSave(layer)?.data[0]).toBe(7);
+describe('a layer whose mask is gone', () => {
+  it('is one that names a mask the renderer does not hold', () => {
+    expect(engine({}).maskIsGone(layer)).toBe(true);
+    expect(engine({ mask: {} }).maskIsGone(layer)).toBe(false);
     expect(engine({}).maskIsGone({ ...layer, hasMask: false })).toBe(false);
   });
 
-  it.each([{ lost: true }, { paged: true }])('never makes one up while the real mask can still return (%j)', state => {
+  it.each([{ lost: true }, { paged: true }, { disposed: true }])('is never one whose mask can still return (%j)', state => {
     expect(engine(state).maskIsGone(layer)).toBe(false);
-    expect(engine(state).readMaskPixelsForSave(layer)).toBeNull();
+  });
+
+  it('gets a recovered mask back, on a carrier texture when it has no pixels of its own', () => {
+    const calls: string[] = [];
+    const compositor = Object.assign(engine({}), {
+      materializeLazyBackupsForSource: vi.fn(), invalidate: () => calls.push('draw'), bumpLayerSourceRevision: (id: string) => calls.push(`changed ${id}`),
+      resources: { ensureLayerSourceTexture: ({ id }: { id: string }) => calls.push(`carrier ${id}`), uploadMaskDataTopDown: (id: string) => calls.push(`mask ${id}`) },
+    });
+    compositor.reinstallMask(layer, 2, 1, new Float32Array(2));
+    compositor.reinstallMask(createAdjustmentLayer({ id: 'tone', name: 'Tone', width: 2, height: 1, effects: [] }), 2, 1, new Float32Array(2));
+    expect(calls).toEqual(['mask photo', 'changed photo', 'draw', 'carrier tone', 'mask tone', 'changed tone', 'draw']);
+  });
+});
+
+describe('replacing a layer texture', () => {
+  it.each([[2, 'kept'], [3, 'gone']])('from a backup %s pixels wide leaves the mask %s', (width, mask) => {
+    const textures = new Map<string, { width: number; height: number; pixels: string; mask?: string }>([
+      ['backup', { width, height: 1, pixels: 'before' }], ['photo', { width: 2, height: 1, pixels: 'after', mask: 'kept' }],
+    ]);
+    const copy = (from: { pixels: string }, to: { pixels: string }) => { to.pixels = from.pixels; return true; };
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      materializeLazyBackup: vi.fn(), materializeLazyBackupsForSource: vi.fn(), bumpLayerSourceRevision: vi.fn(), copyTexture: copy, copyTextureChecked: copy,
+      resources: {
+        getTexture: (id: string) => textures.get(id) ?? null,
+        createLayerTexture: (id: string, w: number, height: number) => { const made = { width: w, height, pixels: '' }; textures.set(id, made); return made; },
+      },
+    }) as unknown as Compositor;
+    compositor.replaceLayerTexture('backup', 'photo');
+    expect(textures.get('photo')).toMatchObject({ width, pixels: 'before' });
+    expect(textures.get('photo')?.mask ?? 'gone').toBe(mask);
   });
 });

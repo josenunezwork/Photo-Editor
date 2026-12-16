@@ -253,8 +253,8 @@ export interface SaveTiledRecoverySessionOptions {
   /** Optional revision tokens letting unchanged GPU resources retain their stored tile manifests without readback. */
   readLayerPixelRevision?: (layer: Layer) => string | null;
   readMaskPixelRevision?: (layer: Layer) => string | null;
-  /** True when the layer's mask is stored nowhere. Its last checkpointed mask is kept over what `readMaskPixels` makes up for it. */
-  maskIsGone?: (layer: Layer) => boolean;
+  /** What to write when it differs from `document`, which stays the identity the checkpoint answers for. */
+  storedDocument?: Document;
   /** True when readback buffers are freshly allocated per call and may be transferred zero-copy to the compression worker. */
   transferReadbackBuffers?: boolean;
   /** Stored with the checkpoint so a restore can reconnect the tab to its project photo. */
@@ -676,13 +676,13 @@ async function readOriginStorageHeadroomBytes(): Promise<number | null> {
 
 async function runTiledRecoverySave({
   document,
+  storedDocument = document,
   savedSelections = EMPTY_SAVED_SELECTIONS,
   isCurrent,
   readLayerPixels,
   readMaskPixels,
   readLayerPixelRevision,
   readMaskPixelRevision,
-  maskIsGone,
   transferReadbackBuffers = false,
   projectLink,
   tabId,
@@ -750,8 +750,8 @@ async function runTiledRecoverySave({
       // see that one copy instead of decoding again.
       const heldSelection = document.selection;
 
-      const documentMetadata = cloneDocumentMetadata(document);
-      const placeholderLayerResources = buildLayerReferences(document);
+      const documentMetadata = cloneDocumentMetadata(storedDocument);
+      const placeholderLayerResources = buildLayerReferences(storedDocument);
       const placeholderSelectionResource = document.selection
         ? createTileReference(selectionResourceId(), document.selection.width, document.selection.height)
         : null;
@@ -806,14 +806,13 @@ async function runTiledRecoverySave({
         : null;
 
       const captured = await captureContentAddressedResources({
-        document,
+        document: storedDocument,
         savedAt,
         isCurrent,
         readLayerPixels,
         readMaskPixels,
         readLayerPixelRevision,
         readMaskPixelRevision,
-        maskIsGone,
         transferReadbackBuffers,
         committedState,
         knownHashes,
@@ -1571,6 +1570,39 @@ export async function loadTiledRecoveryMaskFloat32(
   catch { return null; }
 }
 
+/**
+ * The masks a tab's checkpoint holds for `layers`, at the size each layer still has. Empty when it has no
+ * checkpoint of this document. Throws when a stored mask cannot be read, so a caller never takes a failed
+ * read for a mask that was not there.
+ */
+export async function loadRecoveryLayerMasks(
+  tabId: string,
+  documentId: string,
+  layers: readonly Layer[],
+): Promise<ReadonlyMap<string, RecoveryMaskFloat32Pixels>> {
+  const masks = new Map<string, RecoveryMaskFloat32Pixels>();
+  if (!idbAvailable()) return masks;
+  await recoveryMutationQueue;
+  const record = await tileStore.loadDocument<unknown>(recoveryTileDocumentId(tabId));
+  const session = record ? tiledSessionFromRecord(record) : null;
+  if (!session || session.document.id !== documentId) return masks;
+  const references = session.layerResources.flatMap(({ layerId, mask }) => {
+    const size = layers.find(layer => layer.id === layerId)?.sourceSize;
+    return mask && size && mask.width === size.w && mask.height === size.h ? [{ layerId, mask }] : [];
+  });
+  if (references.length === 0) return masks;
+  const snapshot = await loadTiledRecoverySnapshot(await normalizeStoredTiledSession(session));
+  if (!snapshot) throw new Error('The recovery copy changed while its masks were being read.');
+  try {
+    for (const { layerId, mask } of references) {
+      const pixels = await loadTiledRecoveryMaskFloat32(snapshot, mask);
+      if (!pixels) throw new Error('A mask in the recovery copy could not be read.');
+      masks.set(layerId, pixels);
+    }
+    return masks;
+  } finally { snapshot.release(); }
+}
+
 // ── 5. Exact cleanup ─────────────────────────────────────────
 
 /**
@@ -1987,7 +2019,6 @@ async function captureContentAddressedResources({
   readMaskPixels,
   readLayerPixelRevision,
   readMaskPixelRevision,
-  maskIsGone,
   transferReadbackBuffers,
   committedState,
   knownHashes,
@@ -1999,7 +2030,6 @@ async function captureContentAddressedResources({
   readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   readLayerPixelRevision?: (layer: Layer) => string | null;
   readMaskPixelRevision?: (layer: Layer) => string | null;
-  maskIsGone?: (layer: Layer) => boolean;
   transferReadbackBuffers: boolean;
   committedState: { previousSession: StoredTiledSession; state: SavedTabResourceState } | null;
   knownHashes: Set<string>;
@@ -2119,10 +2149,11 @@ async function captureContentAddressedResources({
       const resourceId = layerMaskResourceId(layer.id);
       const maskRevision = readMaskPixelRevision?.(layer) ?? null;
       if (
-        (maskRevision !== null ? committedState?.state.layerMaskRevisions.get(layer.id) === maskRevision : maskIsGone?.(layer))
+        maskRevision !== null
+        && committedState?.state.layerMaskRevisions.get(layer.id) === maskRevision
         && hasRetainableCommittedResource(previousRefs?.mask, resourceId, sourceSize.w, sourceSize.h, knownHashes)
       ) {
-        if (maskRevision !== null) layerMaskRevisions.set(layer.id, maskRevision);
+        layerMaskRevisions.set(layer.id, maskRevision);
         resourceIds.push(resourceId);
         reusedResources += 1;
         maskRef = { ...previousRefs!.mask! };

@@ -74,6 +74,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
+import { reportLostMasks, settleMissingMasks } from '../missingLayerMasks';
 import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
@@ -3056,7 +3057,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       liveBridge?.applyImage(layer.id, 'layer', flattened.width, flattened.height, flattened.data, 1, true);
     };
     const restore = () => {
-      useEditorStore.getState().resourceBridge?.replaceLayer(backupId, layer.id);
+      useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id);
     };
 
     apply();
@@ -3211,14 +3212,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       saveStage = 'archive';
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+      const stored = await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
       const archive = await createGimpshopArchive({
-        document: currentDocument,
+        document: stored.document,
         viewport: savingSession.viewport,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsForSave(layer),
+        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         savedSelections: savingSavedSelections,
       });
       archiveByteSize = archive.byteLength;
@@ -3303,6 +3305,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           else showToast(destination === 'on-disk'
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
+          reportLostMasks(stored.lost, 'saved', showToast);
           editorComplete = true;
           return true;
         } else {
@@ -4163,6 +4166,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
     }
 
+    const stored = await settleMissingMasks({ document: capturedDocument, tabId: activeDocumentTabIdRef.current, masks: compositor,
+      isCurrent: () => librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request) });
+
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
       throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
     }
@@ -4186,7 +4192,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       ? (input: Parameters<typeof saveProjectDocumentSnapshotDetailed>[0]) => saveProjectDocumentSnapshotAtIdV1(input, createId('library-doc'))
       : saveProjectDocumentSnapshotDetailed;
     const saved = await saveSnapshot({
-      document: capturedDocument,
+      document: stored.document,
       fidelity,
       composite,
       readLayerPixels: (layer) => {
@@ -4195,7 +4201,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       },
       readMaskPixels: (layer) => {
         assertCaptureStillMatches();
-        return compositor.readMaskPixelsForSave(layer);
+        return compositor.readMaskPixelsSrgb(layer);
       },
     });
 
@@ -4212,8 +4218,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('Library snapshot storage did not preserve the requested fidelity.');
     }
 
+    reportLostMasks(stored.lost, 'saved', showToast);
+
     return saved as AuthoritativeSavedProjectDocumentSnapshot;
-  }, [compositorRef, librarySnapshotIdentityMatches]);
+  }, [activeDocumentTabIdRef, compositorRef, librarySnapshotIdentityMatches, showToast]);
 
   /**
    * CR9 § 3A — the exact editable hydration, callable with tab options.

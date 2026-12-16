@@ -52,3 +52,12 @@ export const SNAPSHOT_CAPACITY_COPY = {
       : 'Library snapshot storage is unavailable in this browser.';
   },
 };
+
+const lostMasks = (names: readonly string[]): string => names.length === 1
+  ? `The mask on “${names[0]!}” was lost` : `The masks on ${names.length.toString()} layers were lost`;
+
+export const MISSING_MASK_COPY = {
+  /** Autosave wrote no file, and Undo can still restore the mask at this point. */
+  noticed: (names: readonly string[]): string => `${lostMasks(names)}. Undo may bring ${names.length === 1 ? 'it' : 'them'} back.`,
+  saved: (names: readonly string[]): string => `${lostMasks(names)}, so the file was saved without ${names.length === 1 ? 'it' : 'them'}.`,
+};

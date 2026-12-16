@@ -1,22 +1,40 @@
+import type { Compositor } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions } from '@/lib/platform/sessionRecovery';
+import type { Layer } from '@/model/Layer';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { settleMissingMasks, type LayerMaskStore } from './missingLayerMasks';
 import { recoveryProjectLinkCopy } from './recoveryProjectLink';
 
 type Pixels = Pick<
   SaveTiledRecoverySessionOptions,
-  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision' | 'maskIsGone' | 'transferReadbackBuffers'
+  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision' | 'transferReadbackBuffers'
 > & {
+  readonly masks: LayerMaskStore;
+  readonly onLostMasks: (lost: readonly Layer[]) => void;
   prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
 };
+
+/** How a checkpoint reads one renderer. */
+export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMasks'> {
+  return {
+    readLayerPixels: layer => compositor.readLayerPixelsSrgbAsync(layer),
+    readMaskPixels: layer => compositor.readMaskPixelsSrgbAsync(layer),
+    readLayerPixelRevision: layer => compositor.getLayerPixelRevisionToken(layer.id),
+    readMaskPixelRevision: layer => compositor.getMaskPixelRevisionToken(layer.id),
+    masks: compositor,
+    transferReadbackBuffers: true,
+  };
+}
+
 type ReadSession = (id: string) => DocumentTabSession['session'];
 
 /** A tab is protected only while its document, saved selections and project link still match the stored write. */
-async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixels: Pixels) {
+async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { masks, onLostMasks, ...pixels }: Pixels) {
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
   if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
@@ -37,8 +55,10 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixel
   };
   try {
     await pixels.prepareDocument?.(document);
+    const stored = await settleMissingMasks({ document, tabId: tab.id, masks, isCurrent: current });
+    if (current()) onLostMasks(stored.lost);
     const result = await saveTiledRecoverySession({
-      document, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport,
+      document, storedDocument: stored.document, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport,
       projectLink: recoveryProjectLinkCopy(link), ...pixels,
     });
     if (result.status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);

@@ -3621,6 +3621,8 @@ export class Compositor {
   }
 
   replaceLayerTexture(sourceId: string, targetId: string): void {
+    // Recreating the texture below drops the layer's mask, so a size that still fits is copied in place.
+    if (this.restoreLayerTexture(sourceId, targetId)) return;
     this.materializeLazyBackup(sourceId);
     this.materializeLazyBackupsForSource(targetId);
     const source = this.resources.getTexture(sourceId);
@@ -4575,13 +4577,12 @@ export class Compositor {
       && !this.resources.getMask(layer.id);
   }
 
-  /** The mask a save stores. One that is gone is stored as the layer is drawn, so it cannot stop the whole document from being saved. */
-  readMaskPixelsForSave(layer: Layer): ReadbackPixels | null {
-    if (!this.maskIsGone(layer)) return this.readMaskPixelsSrgb(layer);
-    const { w: width, h: height } = layer.sourceSize;
-    const data = new Uint8Array(width * height * 4).fill(255);
-    if (layer.maskProperties?.inverted) for (let i = 0; i < data.length; i += 4) data.fill(0, i, i + 3);
-    return { width, height, data };
+  /** Puts a mask read back from storage on its layer again. Rows run top down. */
+  reinstallMask(layer: Layer, width: number, height: number, data: Float32Array): void {
+    if (layer.type !== 'raster') this.resources.ensureLayerSourceTexture(layer);
+    this.uploadMaskDataTopDown(layer.id, width, height, data);
+    this.bumpLayerSourceRevision(layer.id);
+    this.invalidate();
   }
 
   async readMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {
