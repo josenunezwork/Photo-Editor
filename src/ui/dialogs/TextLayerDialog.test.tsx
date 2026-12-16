@@ -339,6 +339,33 @@ describe('TextLayerDialog', () => {
     expect(row?.firstElementChild?.textContent).toBe('Spacing');
   });
 
+  it('takes arithmetic in Size, Line height and Spacing and prints each unit outside the value', async () => {
+    const user = userEvent.setup();
+    const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
+    render(<StatefulDialog submitted={submitted} />);
+
+    const size = spin(TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel);
+    const lineHeight = spin(TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel);
+    const spacing = spin(TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel);
+    const unitOf = (field: HTMLInputElement) => field.parentElement?.querySelector('[data-number-unit]')?.textContent;
+    expect([size, lineHeight, spacing].map(unitOf)).toEqual(['px', '×', 'px']);
+    expect(size.value).toBe('24');
+
+    await user.click(size);
+    await user.clear(size);
+    await user.type(size, '100+20');
+    await user.tab();
+    await user.clear(spacing);
+    await user.type(spacing, '2*3');
+    await user.tab();
+    await user.clear(lineHeight);
+    await user.type(lineHeight, '1+0.5');
+    await user.tab();
+    await user.click(screen.getByRole('button', { name: 'Add Text Layer' }));
+
+    expect(submitted).toEqual([{ fontSize: 120, letterSpacing: 6, lineHeight: 1.5 }]);
+  });
+
   it('clamps a typed Size above the range to 400 when Add is clicked', async () => {
     const user = userEvent.setup();
     const submitted: Array<{ fontSize: number; letterSpacing: number; lineHeight: number }> = [];
@@ -521,7 +548,7 @@ describe('TextLayerDialog', () => {
 
     // Numeric fields omit a left-side unit label span inside DraftNumberInput so columns stay aligned.
     const size = spin(TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel);
-    expect(size.closest('label')?.querySelector('span')).toBeNull();
+    expect(size.closest('label')?.firstElementChild?.contains(size)).toBe(true);
 
     // Submit lives in the pinned footer outside the <form>, linked via HTML `form` attribute.
     const submit = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;

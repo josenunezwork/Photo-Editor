@@ -754,6 +754,7 @@ export function ToolOptionsBar() {
             {...compactToolNumberMeta('paint-spacing')}
             max={200}
             min={1}
+            fieldUnit="%"
             onValue={(brushSpacing) => updateToolOptions({ brushSpacing })}
             unit="%"
             value={options.brushSpacing}
@@ -1537,6 +1538,7 @@ function GradientRampEditor({
                     aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
                     className="!h-6 !border-border !px-1 !text-[11px]"
                     label=""
+                    math
                     max={100}
                     min={0}
                     onClamp={(typed, committed) => setOpacityNotice({ id: stop.id, text: clampNoticeText(toolOptionsBarCopy.gradientStopOpacity(index + 1), typed, committed, '%') })}
@@ -2387,6 +2389,7 @@ function CompactNumber({
   onValue,
   step = 1,
   defaultValue,
+  fieldUnit,
   unit,
 }: {
   ariaLabel: string;
@@ -2398,6 +2401,8 @@ function CompactNumber({
   onValue: (value: number) => void;
   step?: number;
   defaultValue?: number;
+  /** Quiet suffix inside the field ("px", "%"); only where the widest value still fits the 54px field ("px" clips three digits, "%" does not). */
+  fieldUnit?: string;
   /** Unit named in the clamp notice, e.g. "%" for spacing. */
   unit?: string;
 }) {
@@ -2445,6 +2450,7 @@ function CompactNumber({
         <DraftNumberInput
           aria-label={ariaLabel}
           label=""
+          math
           max={max}
           min={min}
           onClamp={(typed, committed) => setClampNotice({ committed, text: compactClampNotice(label, typed, committed, unit) })}
@@ -2452,6 +2458,7 @@ function CompactNumber({
           scrub={false}
           step={step}
           tooltip={tooltip}
+          unit={fieldUnit}
           value={displayValue}
         />
       </div>

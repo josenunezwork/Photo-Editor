@@ -242,6 +242,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   <DraftNumberInput
                     disabled={editDisabled}
                     label={COPY.gradientAngle}
+                    math
+                    unit="deg"
                     onCommit={(angle) => apply(
                       (target) => {
                         const current = target.fill.gradient;
@@ -266,6 +268,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
             <DraftNumberInput
               disabled={editDisabled}
               label={COPY.strokeWidth}
+              math
+              unit="px"
               max={512}
               min={0}
               onClamp={clampHandler('width', COPY.strokeWidth)}
@@ -317,6 +321,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
             <DraftNumberInput
               disabled={editDisabled}
               label={COPY.strokeDash}
+              math
+              unit="px"
               max={512}
               min={0}
               onClamp={clampHandler('dash', COPY.strokeDash)}

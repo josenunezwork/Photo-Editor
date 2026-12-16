@@ -16,7 +16,7 @@
 import { RAW_SNIFF_BYTES, sniffRawContainer } from './foreignImageFormat';
 
 /** sha256 of native/raw-wasm/raw_decoder.wasm as built by native/raw-wasm/build.sh. */
-export const RAW_WASM_SHA256 = 'c72c3ec5dacf5a6a34a35d232b50f6ace1544918194c81ed472e95115375e4f5';
+export const RAW_WASM_SHA256 = '0db1bfa4042a1624415156e39c16c257961cd82ca9a4a5fffcfda4a6a9d2f7b3';
 /** The committed binary, relative to the repository root (Node callers read it from here). */
 export const RAW_WASM_SOURCE_PATH = 'native/raw-wasm/raw_decoder.wasm';
 /** Where the page fetches the binary, relative to the app's base URL: ADR 0011's on-demand decoder root. */
@@ -108,8 +108,12 @@ async function loadDecoder(options: RawDecodeOptions): Promise<Exports> {
     if (digest !== expected) {
       throw new RawDecoderUnavailableError(`${UNAVAILABLE}: the file downloaded is not the decoder.`, { cause: new Error(`sha256 ${digest} is not the pinned ${expected}`) });
     }
-    const { instance: made } = await WebAssembly.instantiate(bytes as Uint8Array<ArrayBuffer>, {});
-    return made.exports as unknown as Exports;
+    try {
+      const { instance: made } = await WebAssembly.instantiate(bytes as Uint8Array<ArrayBuffer>, {});
+      return made.exports as unknown as Exports;
+    } catch (error) {
+      throw new RawDecoderUnavailableError(`${UNAVAILABLE}.`, { cause: error });
+    }
   })();
   instance.catch(() => { instance = null; });
   return instance;
