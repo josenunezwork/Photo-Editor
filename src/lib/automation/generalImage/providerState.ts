@@ -55,3 +55,16 @@ export function currentGeneralImageProviderState(state: GeneralImageProviderStat
   if (state?.kind === 'rate-limited' && now - state.since >= GENERAL_IMAGE_RATE_LIMITED_STATE_MS) return null;
   return state;
 }
+
+/**
+ * Models newer than the ones the engine runs, seen in a provider's list but not priced yet. Advisory, and in a header for
+ * the same reason as the provider state. It is not a provider state: those mark a stopped task as the provider's failure.
+ */
+export const GENERAL_IMAGE_NEWER_MODELS_HEADER = 'X-Gimpshop-Newer-Models';
+
+const NEWER_MODELS = /^[a-z0-9][a-z0-9.-]{0,63}(?:,[a-z0-9][a-z0-9.-]{0,63}){0,3}$/;
+
+/** Undefined for anything but one to four plain model ids, so a bad name is dropped and the status still arrives. */
+export function parseGeneralImageNewerModelsHeader(value: string | null): readonly string[] | undefined {
+  return value !== null && NEWER_MODELS.test(value) ? Object.freeze(value.split(',')) : undefined;
+}

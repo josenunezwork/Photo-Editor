@@ -1,7 +1,7 @@
 import { isRecord } from '@/lib/guards';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { MethodAuthoringBeforePaidDispatch, prepareMethodAuthoringContract, type MethodAuthorTransport, type MethodAuthorUsage } from './methodAuthoring';
-import { latestOpenAIModelAlias, OPENAI_MODEL_TOKEN_LIMITS, parseProviderUsage, readOpenAIModelIds, upperModelCostMicros } from './providerRouting';
+import { OPENAI_MODEL_TOKEN_LIMITS, parseProviderUsage, readOpenAIModelIds, resolveOpenAISol, upperModelCostMicros } from './providerRouting';
 import { boundedGeminiJson } from './geminiProviderRouting';
 
 const { reserveMicros } = PROJECT_METHOD_AUTHORING;
@@ -16,7 +16,7 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
       try {
         if (!options.key) throw new MethodAuthoringBeforePaidDispatch('Method author provider unavailable.');
         const contract = prepareMethodAuthoringContract(admission, images, 'preflight');
-        const model = resolved ?? latestOpenAIModelAlias(await readOpenAIModelIds(fetcher, options.key, signal), 'sol');
+        const model = resolved ?? resolveOpenAISol(await readOpenAIModelIds(fetcher, options.key, signal))?.model;
         if (!model) throw new MethodAuthoringBeforePaidDispatch('The latest Sol model has no reviewed authoring price.');
         const { input: maxInputTokens, output: maxOutputTokens } = OPENAI_MODEL_TOKEN_LIMITS;
         const upperCostMicros = (inputTokens: number) => upperModelCostMicros(model, inputTokens, maxOutputTokens);

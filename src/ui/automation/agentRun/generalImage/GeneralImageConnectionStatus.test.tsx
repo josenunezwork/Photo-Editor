@@ -441,3 +441,14 @@ it('offers one Fix it command in every state that is not ready, the project dial
     }
   }
 });
+
+it('says a newer model is available on the ready line, and lets a provider limit speak first', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, newerModels: ['gemini-5-carbon'] };
+  const view = render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.getAllByRole('status')[0]!.textContent).toContain('A newer model is available (gemini-5-carbon)');
+  expect(view.container.querySelector('[data-engine-connection]')?.getAttribute('data-engine-connection')).toBe('connected');
+  view.unmount();
+  absent.worker = { ...candidateFixtureStatus, newerModels: ['gemini-5-carbon'], providerState: { kind: 'rate-limited', since: 1 } };
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.getAllByRole('status')[0]!.textContent).not.toContain('newer model');
+});
