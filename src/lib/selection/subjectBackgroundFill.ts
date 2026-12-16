@@ -743,6 +743,23 @@ function oldBackdropShows(sweep: StudioSweepField, targetLin: ArrayLike<number>)
   return false;
 }
 
+/** Clears a blob and its faint surround when no pixel next to it is more than half covered; otherwise changes nothing. */
+function clearFloating(blob: readonly number[], width: number, height: number, alpha: Float32Array): boolean {
+  const own = new Set(blob), around = new Set<number>(blob);
+  for (const i of blob) {
+    const x = i % width, y = (i - x) / width;
+    for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny += 1) {
+      for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx += 1) {
+        const j = ny * width + nx;
+        if (!own.has(j) && alpha[j]! > 0.5) return false;
+        around.add(j);
+      }
+    }
+  }
+  for (const i of around) alpha[i] = 0;
+  return true;
+}
+
 /** Linear value of black or white, whichever stands out more from the old backdrop. */
 function starkestAgainst(sweep: StudioSweepField): number {
   let light = 0;
@@ -757,8 +774,9 @@ function starkestAgainst(sweep: StudioSweepField): number {
  * its CIELAB distances to that and to the product behind it: the same leftovers get the same answer on every background
  * they show on, mid-grey as well as black. Light tones that also occur just behind the edge (ridged trim) are the product's own, and so is a
  * long light line plainly off the old backdrop's colour (a lit metal edge). A blank plate that may be a gap counts whole.
+ * A small bit that touches no product is taken out of `alpha` instead of counted: it belongs to nothing.
  */
-function measureBackdropAtEdge(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, foreground: Uint8Array,
+function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, foreground: Uint8Array,
   alpha: Float32Array, sweep: StudioSweepField, targetLin: ArrayLike<number>, box: CoverageBox,
   patches: Uint8Array | null, depth: Uint8Array | null): number {
   const target = linearRgbToLab(targetLin[0]!, targetLin[1]!, targetLin[2]!);
@@ -819,6 +837,7 @@ function measureBackdropAtEdge(width: number, height: number, rgba: Uint8Array, 
     }
     for (const i of blob) tone += distance.get(i)! / blob.length;
     if (sum < outline * EDGE_BACKDROP_MIN_BLOB || (tone > EDGE_BACKDROP_OWN_TONE && Math.max(x1 - x0, y1 - y0) >= 4 * band)) continue;
+    if (sum <= outline * EDGE_BACKDROP_MAX_SHARE && clearFloating(blob, width, height, alpha)) continue;
     // Shape is read from the whole blob: where part of a lit edge does not show, the rest is still a lit edge.
     seen += shown;
     for (const i of blob) if (!unseen.has(i)) for (let c = 0; c < 3; c += 1) {
@@ -1201,7 +1220,7 @@ export function decontaminateSubjectForeground(input: {
   }
 
   const backdropAtEdge = measuresEdge
-    ? measureBackdropAtEdge(width, height, rgba, subjectAlpha, foreground, alpha, sweep, targetLin, subjectBox, enclosedBackdrop, edgeDepthSq) : 0;
+    ? clearAndMeasureEdgeBackdrop(width, height, rgba, subjectAlpha, foreground, alpha, sweep, targetLin, subjectBox, enclosedBackdrop, edgeDepthSq) : 0;
 
   if (toneLuts) {
     const [lutR, lutG, lutB] = toneLuts;

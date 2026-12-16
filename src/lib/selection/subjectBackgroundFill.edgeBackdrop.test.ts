@@ -186,6 +186,15 @@ describe('how much old backdrop would show at the edge', () => {
     expect(render(background, lit, [20, 20, 20]).backdropAtEdge).toBeUndefined();
   });
 
+  it('clears a small bit that touches nothing, and counts a larger one', () => {
+    const cabinet = box(60, 60, 200, 280), bit = (w: number) => box(150, 52, w, 2);
+    const out = (w: number) => render(DARK, (x, y) => cabinet(x, y) ? null : [250, 252, 255], BLUE, (x, y) => cabinet(x, y) || bit(w)(x, y));
+    const small = out(1), large = out(12);
+    expect([small.alpha[at(150, 52)], small.backdropAtEdge]).toEqual([0, undefined]);
+    expect([large.alpha[at(155, 52)], large.backdropAtEdge! > 100]).toEqual([1, true]);
+    expect(small.alpha[at(150, 60)]).toBeGreaterThan(0.5);
+  });
+
   it('counts only the part of a blob that shows', () => {
     const blob = (x: number, y: number): Rgb | null => box(62, 120, 2, 6)(x, y) ? (y < 121 ? [225, 242, 252] : [200, 215, 222]) : null;
     expect(render([170, 170, 170], blob).backdropAtEdge).toBeUndefined();
