@@ -33,6 +33,8 @@ import {
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
+import { edgeSafeDetailFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
+import { usesEdgeSafeDetail } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, stableParamHash } from './registry';
@@ -992,6 +994,9 @@ export class OpExecutor {
       case 'unsharp-mask':
         return this.applyUnsharp(source, width, height, numberParam(node, 'stdDev', 3), numberParam(node, 'scale', 0.5), numberParam(node, 'threshold', 0));
       case 'sharpen':
+        if (usesEdgeSafeDetail(node.type, node.params)) {
+          return this.applyEdgeSafeDetail(source, width, height, numberParam(node, 'stdDev', 0.75), numberParam(node, 'scale', 0.6), numberParam(node, 'threshold', 0), false);
+        }
         return this.applyUnsharp(source, width, height, numberParam(node, 'stdDev', 0.75), numberParam(node, 'scale', 0.6), numberParam(node, 'threshold', 0));
       case 'pixelize':
         return this.applyPixelize(node, source, width, height);
@@ -1050,6 +1055,9 @@ export class OpExecutor {
       case 'shadows-highlights':
         return this.applyShadowsHighlights(node, source, width, height);
       case 'clarity':
+        if (usesEdgeSafeDetail(node.type, node.params)) {
+          return this.applyEdgeSafeDetail(source, width, height, Math.max(1, numberParam(node, 'radius', 40)), numberParam(node, 'amount', 0.3), 0, true);
+        }
         return this.applyClarity(node, source, width, height);
       case 'split-toning':
         return this.applySplitToning(node, source, width, height);
@@ -1538,6 +1546,31 @@ export class OpExecutor {
           program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
           program.setUniform('uScale', scale);
           program.setUniform('uThreshold', threshold);
+          this.quad.drawFullscreen(program);
+        });
+      },
+    );
+  }
+
+  /** Sharpen and Clarity nodes with `edgeSafe: 1`: same blur (and blur cache key) as the per-channel shaders. */
+  private applyEdgeSafeDetail(source: Texture, width: number, height: number, sigma: number, amount: number, threshold: number, clarity: boolean): Framebuffer {
+    return this.withIntermediateBlur(
+      `gauss:${String(sigma)}`,
+      width,
+      height,
+      () => this.applyGaussianBlur(source, width, height, sigma, sigma),
+      (blurredTexture) => {
+        return leasePass(this.pool, width, height, (target) => {
+          const program = this.program('edge-safe-detail', edgeSafeDetailFragmentShader);
+          target.bind();
+          program.use();
+          source.bind(0);
+          blurredTexture.bind(1);
+          program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+          program.setUniform('uAmount', amount);
+          program.setUniform('uThreshold', threshold);
+          program.setUniform('uClarity', clarity ? 1 : 0);
           this.quad.drawFullscreen(program);
         });
       },

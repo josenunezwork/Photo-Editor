@@ -13,6 +13,8 @@ import { shadowsHighlightsRadius } from './shadowsHighlights';
 import { readStudioLightField } from './studioLightField';
 import { maskedBlurInputFragmentShader, maskedBlurResolveFragmentShader } from '@/engine/shaders/ops/maskedGaussianBlur';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
+import { edgeSafeDetailFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
+import { usesEdgeSafeDetail } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 
 export interface ProgramRecipe { key: string; fragment: string }
@@ -86,10 +88,12 @@ export function programsForNode(node: AdjustmentNode, width: number, height: num
         ? [recipe('subject-safe-blur-input', maskedBlurInputFragmentShader), ...base, recipe('subject-safe-blur-resolve', maskedBlurResolveFragmentShader)]
         : base;
     }
-    case 'sharpen': case 'unsharp-mask': return [...gaussian(n('stdDev', node.type === 'sharpen' ? 0.75 : 3)), recipe('unsharp', blur.unsharpFragmentShader)];
+    case 'sharpen': case 'unsharp-mask': return [...gaussian(n('stdDev', node.type === 'sharpen' ? 0.75 : 3)), usesEdgeSafeDetail(node.type, node.params)
+      ? recipe('edge-safe-detail', edgeSafeDetailFragmentShader) : recipe('unsharp', blur.unsharpFragmentShader)];
     case 'shadows-highlights': return n('shadows', 0) === 0 && n('highlights', 0) === 0 ? [recipe('copy', composite.copyFragmentShader)]
       : [...gaussian(shadowsHighlightsRadius(node, width, height)), recipe('shadows-highlights', shadowsHighlightsFragmentShader)];
-    case 'clarity': return [...gaussian(Math.max(1, n('radius', 40))), recipe('clarity', blur.clarityFragmentShader)];
+    case 'clarity': return [...gaussian(Math.max(1, n('radius', 40))), usesEdgeSafeDetail(node.type, node.params)
+      ? recipe('edge-safe-detail', edgeSafeDetailFragmentShader) : recipe('clarity', blur.clarityFragmentShader)];
     case 'glow': return [recipe('bright-pass', stylize.brightPassFragmentShader), ...gaussian(n('radius', 8)), recipe('glow-composite', composite.glowCompositeFragmentShader)];
     case 'high-pass': return [...gaussian(Math.max(0.5, n('radius', 10))), recipe('high-pass', blur.highPassFragmentShader)];
     case 'tilt-shift': return n('blur', 14) < 0.5 ? [] : [...gaussian(n('blur', 14)), recipe('tilt-shift', blur.tiltShiftCompositeFragmentShader)];

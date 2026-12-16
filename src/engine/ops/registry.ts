@@ -12,6 +12,7 @@ import {
 } from '@/model/AdjustmentNode';
 import { createId } from '@/model/Layer';
 import { isRecord } from '@/lib/guards';
+import { EDGE_SAFE_DETAIL_OPS, EDGE_SAFE_DETAIL_PARAM } from './edgeSafeDetail';
 
 export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize' | 'Distort';
 export type ParamKind = 'slider' | 'curve' | 'levels' | 'gradient' | 'choice' | 'checkbox' | 'angle' | 'color';
@@ -845,6 +846,17 @@ export function createAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
     enabled: true,
     opacity: 1,
   };
+}
+
+/**
+ * A node for a person's new use: a menu command, a shortcut, Ask. `createAdjustmentNode` also rebuilds stored nodes
+ * (Looks, presets, recipes, methods, engine programs), so it keeps every older rule; only this adds the parameters
+ * that select a newer one. Sharpen and Clarity get the edge-safe rule (`EDGE_SAFE_DETAIL_PARAM`).
+ */
+export function createNewAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
+  const node = createAdjustmentNode(type);
+  if (EDGE_SAFE_DETAIL_OPS.has(type)) node.params[EDGE_SAFE_DETAIL_PARAM] = 1;
+  return node;
 }
 
 export function isCurveMap(value: unknown): value is CurveMap {

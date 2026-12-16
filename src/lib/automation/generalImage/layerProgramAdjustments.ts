@@ -1,4 +1,5 @@
 import { hasOp } from '@/engine/ops/registry';
+import { clarityGain, edgeSafeDetailLinear, linearLightness, usesEdgeSafeDetail } from '@/engine/ops/edgeSafeDetail';
 import { buildCurveLut } from '@/engine/ops/curveMath';
 import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
 import { hexToRgba } from '@/lib/color/color';
@@ -193,6 +194,69 @@ function wideGaussianLine(
     const c = blurred[upper < 0 ? 0 : upper >= blockCount ? blockCount - 1 : upper]!;
     out[outOffset + n * outStride] = a + (c - a) * t;
   }
+}
+
+/**
+ * Sharpen and Clarity nodes with `edgeSafe: 1`, matching `edgeSafeDetailFragmentShader`: lightness only, kept within a
+ * margin of the 3x3 neighbours' lightness range (transparent neighbours left out, edge pixels repeated).
+ */
+function applyEdgeSafeDetailRoi(
+  source: Raster,
+  out: Raster['data'],
+  roi: PixelRect,
+  alpha: Uint8Array | null,
+  opacity: number,
+  blurred: Float32Array,
+  amount: number,
+  threshold: number,
+  clarity: boolean,
+): Raster {
+  const W = source.width;
+  const H = source.height;
+  const data = source.data;
+  // Lightness of the ROI plus a one-pixel ring (clamped to the raster); NaN marks a transparent pixel.
+  const lw = roi.width + 2;
+  const lightness = new Float32Array(lw * (roi.height + 2));
+  for (let ly = 0; ly < roi.height + 2; ly += 1) {
+    const sy = Math.min(H - 1, Math.max(0, roi.y + ly - 1));
+    for (let lx = 0; lx < lw; lx += 1) {
+      const p = (sy * W + Math.min(W - 1, Math.max(0, roi.x + lx - 1))) * 4;
+      lightness[ly * lw + lx] = data[p + 3] === 0 ? Number.NaN
+        : linearLightness(SRGB8_TO_LINEAR[data[p]!]!, SRGB8_TO_LINEAR[data[p + 1]!]!, SRGB8_TO_LINEAR[data[p + 2]!]!);
+    }
+  }
+  const pixel = new Float64Array(3);
+  for (let ry = 0; ry < roi.height; ry += 1) {
+    const matteRow = ry * roi.width;
+    const docRow = (roi.y + ry) * W + roi.x;
+    for (let rx = 0; rx < roi.width; rx += 1) {
+      const mByte = alpha === null ? 255 : alpha[matteRow + rx]!;
+      if (mByte === 0) continue;
+      const w = (mByte / 255) * opacity;
+      const dst = (docRow + rx) * 4;
+      if (out[dst + 3] === 0) continue;
+      const oR = SRGB8_TO_LINEAR[data[dst]!]!;
+      const oG = SRGB8_TO_LINEAR[data[dst + 1]!]!;
+      const oB = SRGB8_TO_LINEAR[data[dst + 2]!]!;
+      const centre = lightness[(ry + 1) * lw + rx + 1]!;
+      let lMin = centre;
+      let lMax = centre;
+      for (let dy = 0; dy < 3; dy += 1) {
+        for (let dx = 0; dx < 3; dx += 1) {
+          const l = lightness[(ry + dy) * lw + rx + dx]!;
+          if (l < lMin) lMin = l;
+          if (l > lMax) lMax = l;
+        }
+      }
+      const bOff = (matteRow + rx) * 3;
+      const gain = clarity ? clarityGain(amount, oR, oG, oB) : amount;
+      edgeSafeDetailLinear(oR, oG, oB, linearLightness(blurred[bOff]!, blurred[bOff + 1]!, blurred[bOff + 2]!), lMin, lMax, gain, threshold, pixel);
+      out[dst] = linearToSrgb8Fast(oR + (Math.min(1, Math.max(0, pixel[0]!)) - oR) * w);
+      out[dst + 1] = linearToSrgb8Fast(oG + (Math.min(1, Math.max(0, pixel[1]!)) - oG) * w);
+      out[dst + 2] = linearToSrgb8Fast(oB + (Math.min(1, Math.max(0, pixel[2]!)) - oB) * w);
+    }
+  }
+  return { width: W, height: H, data: out };
 }
 
 function gaussianBlurRoi(
@@ -1074,6 +1138,10 @@ export function applyAdjustmentNodeToRaster(
     const scale = numParam(node, 'scale', node.type === 'sharpen' ? 0.6 : 0.5);
     const clarityAmount = numParam(node, 'amount', 0.3);
     const threshold = numParam(node, 'threshold', 0);
+    if (usesEdgeSafeDetail(node.type, node.params)) {
+      return applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, blurred, node.type === 'clarity' ? clarityAmount : scale,
+        node.type === 'clarity' ? 0 : threshold, node.type === 'clarity');
+    }
 
     for (let ry = 0; ry < roi.height; ry += 1) {
       const matteRow = ry * roi.width;

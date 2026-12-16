@@ -1,4 +1,5 @@
 import { getOpDefinition } from '@/engine/ops/registry';
+import { EDGE_SAFE_DETAIL_PARAM } from '@/engine/ops/edgeSafeDetail';
 import {
   INITIAL_TRANSIENT_RENDER_REVISION,
   isTransientRenderRevision,
@@ -108,10 +109,12 @@ export function resetEffectParamsValue(document: Document, layerId: string, node
   for (const spec of definition.params) {
     params[spec.name] = spec.defaultValue;
   }
+  // Reset returns the settings, not an older rule: a node made with the edge-safe rule keeps it.
+  if (node.params[EDGE_SAFE_DETAIL_PARAM] === 1) params[EDGE_SAFE_DETAIL_PARAM] = 1;
 
   const opacityAtDefault = (node.opacity ?? 1) === 1;
   const paramsAtDefault =
-    Object.keys(node.params).length === definition.params.length &&
+    Object.keys(node.params).length === Object.keys(params).length &&
     definition.params.every((spec) => node.params[spec.name] === spec.defaultValue);
 
   if (paramsAtDefault && opacityAtDefault) {
