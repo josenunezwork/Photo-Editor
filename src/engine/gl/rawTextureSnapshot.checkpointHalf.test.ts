@@ -16,7 +16,7 @@ import {
   type CheckpointTextureSnapshot,
   type RawTextureSnapshot,
 } from './rawTextureSnapshot';
-import { MAX_HALF_PACK_STRIP_BYTES } from './halfPacker';
+import { HALF_PACK_FRAGMENT_GLSL, MAX_HALF_PACK_STRIP_BYTES, warmHalfPacker } from './halfPacker';
 import { releaseCachedTileAtlas } from './rawTextureTileSnapshot';
 
 /** binary16 bits -> the binary32 bits a GPU returns for them (exact widening, NaN payload in the top mantissa bits). */
@@ -212,12 +212,19 @@ describe('context checkpoint keeps RGBA16F colour as native half bits', () => {
   });
 });
 
-/** Simulates GLSL `packHalf2x16`: exact for finite/subnormal/inf, canonical quiet NaN (0x7e00). */
+/**
+ * Mirrors `halfBitsOf` / `packTwo` in `HALF_PACK_FRAGMENT_GLSL`: finite values go through the
+ * (exact) `packHalf2x16`, non-finite values are converted from their float32 bits.
+ */
 function glslPackHalf2x16(f0Bits: number, f1Bits: number): number {
   const packOne = (bits: number): number => {
     const exp = (bits >>> 23) & 0xff;
     const man = bits & 0x7f_ffff;
-    if (exp === 0xff && man !== 0) return 0x7e00;
+    if (exp === 0xff) {
+      let hm = man >>> 13;
+      if (man !== 0 && hm === 0) hm = 0x200;
+      return ((bits >>> 16) & 0x8000) | 0x7c00 | hm;
+    }
     return float32BitsToHalfBits(bits);
   };
   return ((packOne(f1Bits) << 16) | packOne(f0Bits)) >>> 0;
@@ -246,6 +253,7 @@ const PACKER_C = {
   SCISSOR_BOX: 0x0c10,
   COLOR_WRITEMASK: 0x0c23,
   MAX_TEXTURE_SIZE: 0x0d33,
+  INVALID_OPERATION: 0x0502,
 };
 
 interface HalfPackerMockOptions {
@@ -295,6 +303,17 @@ function halfPackerGl(width: number, height: number, bits: Uint16Array, options:
     packSkipRows: options.dirtyInitialState ? 2 : 0,
     packSkipPixels: options.dirtyInitialState ? 3 : 0,
     contextLost: false,
+    pendingError: PACKER_C.NO_ERROR as number,
+  };
+  /** Handles from before a simulated context restore; deleting one raises INVALID_OPERATION. */
+  const deadHandles = new Set<object>();
+  const deleteChecked = (h: object | null): boolean => {
+    if (!h) return false;
+    if (deadHandles.has(h)) {
+      state.pendingError = PACKER_C.INVALID_OPERATION;
+      return false;
+    }
+    return true;
   };
 
   interface IntTextureRecord {
@@ -305,6 +324,7 @@ function halfPackerGl(width: number, height: number, bits: Uint16Array, options:
   }
   const intTextures = new Map<WebGLTexture, IntTextureRecord>();
   const fboAttachments = new Map<WebGLFramebuffer, WebGLTexture | null>();
+  const allHandles = new Set<object>();
   const livePrograms = new Set<WebGLProgram>();
   const liveFbos = new Set<WebGLFramebuffer>();
 
@@ -331,7 +351,11 @@ function halfPackerGl(width: number, height: number, bits: Uint16Array, options:
     ...PACKER_C,
     ...(options.native ? {} : { IMPLEMENTATION_COLOR_READ_FORMAT: undefined, IMPLEMENTATION_COLOR_READ_TYPE: undefined }),
     isContextLost: () => state.contextLost,
-    getError: () => PACKER_C.NO_ERROR,
+    getError: () => {
+      const err = state.pendingError;
+      state.pendingError = PACKER_C.NO_ERROR;
+      return err;
+    },
     getParameter: (key: number) => {
       if (key === PACKER_C.DRAW_FRAMEBUFFER_BINDING || key === PACKER_C.FRAMEBUFFER_BINDING) return state.drawFramebuffer;
       if (key === PACKER_C.READ_FRAMEBUFFER_BINDING) return state.readFramebuffer;
@@ -390,9 +414,9 @@ function halfPackerGl(width: number, height: number, bits: Uint16Array, options:
     bindTexture: (_target: number, tex: WebGLTexture | null) => {
       state.texturesByUnit.set(state.activeTexture, tex);
     },
-    createTexture: () => ({ id: 'tex' }) as unknown as WebGLTexture,
+    createTexture: () => { const t = { id: 'tex' } as unknown as WebGLTexture; allHandles.add(t); return t; },
     deleteTexture: (tex: WebGLTexture | null) => {
-      if (!tex) return;
+      if (!deleteChecked(tex)) return;
       deletedTextures += 1;
       const rec = intTextures.get(tex);
       if (rec) rec.alive = false;
@@ -409,11 +433,12 @@ function halfPackerGl(width: number, height: number, bits: Uint16Array, options:
     },
     createFramebuffer: () => {
       const fbo = { id: 'fbo' } as unknown as WebGLFramebuffer;
+      allHandles.add(fbo);
       liveFbos.add(fbo);
       return fbo;
     },
     deleteFramebuffer: (fbo: WebGLFramebuffer | null) => {
-      if (!fbo) return;
+      if (!deleteChecked(fbo)) return;
       liveFbos.delete(fbo);
       fboAttachments.delete(fbo);
     },
@@ -433,11 +458,12 @@ function halfPackerGl(width: number, height: number, bits: Uint16Array, options:
     deleteShader: () => undefined,
     createProgram: () => {
       const prog = { id: 'half-pack-prog' } as unknown as WebGLProgram;
+      allHandles.add(prog);
       livePrograms.add(prog);
       return prog;
     },
     deleteProgram: (prog: WebGLProgram | null) => {
-      if (!prog) return;
+      if (!deleteChecked(prog)) return;
       deletedPrograms += 1;
       livePrograms.delete(prog);
     },
@@ -447,8 +473,8 @@ function halfPackerGl(width: number, height: number, bits: Uint16Array, options:
     getProgramParameter: (_prog: WebGLProgram, param: number) => param === PACKER_C.LINK_STATUS,
     getUniformLocation: (_prog: WebGLProgram, name: string) => ({ name }) as unknown as WebGLUniformLocation,
     useProgram: (prog: WebGLProgram | null) => { state.program = prog; },
-    createVertexArray: () => ({ id: 'half-pack-vao' }) as unknown as WebGLVertexArrayObject,
-    deleteVertexArray: () => { deletedVaos += 1; },
+    createVertexArray: () => { const v = { id: 'half-pack-vao' } as unknown as WebGLVertexArrayObject; allHandles.add(v); return v; },
+    deleteVertexArray: (vao: WebGLVertexArrayObject | null) => { if (deleteChecked(vao)) deletedVaos += 1; },
     bindVertexArray: (vao: WebGLVertexArrayObject | null) => { state.vao = vao; },
     uniform1i: (loc: { name: string } | null, v: number) => {
       if (loc?.name === 'uSource') uniforms.uSource = v;
@@ -579,6 +605,15 @@ function halfPackerGl(width: number, height: number, bits: Uint16Array, options:
     texture,
     state,
     registerTexture,
+    /** Simulates a context restore: every handle made so far dies without being deleted. */
+    restoreContext: () => {
+      for (const h of allHandles) deadHandles.add(h);
+      allHandles.clear();
+      livePrograms.clear();
+      liveFbos.clear();
+      intTextures.clear();
+      fboAttachments.clear();
+    },
     reads,
     stripFboAllocs,
     initial: {
@@ -643,7 +678,7 @@ describe('GPU RGBA32UI packHalf2x16 checkpoint readback and fast JS fallback', (
     for (let half = 0; half <= 0xffff; half += 1) {
       const exp = (half >>> 10) & 0x1f;
       const man = half & 0x3ff;
-      if (exp === 0x1f && man !== 0) continue; // skip NaNs (canonicalized by packHalf2x16)
+      if (exp === 0x1f && man !== 0) continue; // NaNs are covered by the non-finite test below
       nonNanHalves.push(half);
     }
     expect(nonNanHalves.length).toBe(63_490);
@@ -904,6 +939,52 @@ describe('GPU RGBA32UI packHalf2x16 checkpoint readback and fast JS fallback', (
       }
     },
   );
+
+  it('forgets, never deletes, previous-generation packer handles after a context restore (no pending INVALID_OPERATION)', () => {
+    const width = 8;
+    const height = 4;
+    const bits = new Uint16Array(width * height * 4);
+    for (let i = 0; i < bits.length; i += 1) bits[i] = 0x3801 + (i & 0x03ff);
+    const mock = halfPackerGl(width, height, bits);
+    const first = captureCheckpointTextureSnapshot(mock.gl, mock.texture, 'resource-color', 16 * 1024 * 1024);
+    expect(Array.from(first.data)).toEqual(Array.from(bits));
+    expect(mock.gl.getError()).toBe(PACKER_C.NO_ERROR);
+
+    mock.restoreContext();
+    const second = captureCheckpointTextureSnapshot(mock.gl, mock.texture, 'resource-color', 16 * 1024 * 1024);
+    expect(Array.from(second.data)).toEqual(Array.from(bits));
+    expect(mock.gl.getError()).toBe(PACKER_C.NO_ERROR);
+
+    mock.restoreContext();
+    warmHalfPacker(mock.gl);
+    expect(mock.gl.getError()).toBe(PACKER_C.NO_ERROR);
+  });
+
+  it('packs non-finite lanes from their float32 bits, never through a paired packHalf2x16', () => {
+    // packHalf2x16 turns +Inf into NaN, canonicalises NaN payloads and can corrupt the finite partner
+    // lane on real implementations, so only single-lane packHalf2x16(vec2(v, 0.0)) of finite values is allowed.
+    expect(HALF_PACK_FRAGMENT_GLSL).toContain('floatBitsToUint');
+    expect(HALF_PACK_FRAGMENT_GLSL).not.toMatch(/packHalf2x16\(\s*c[01]\.(rg|ba)\s*\)/);
+    const calls = HALF_PACK_FRAGMENT_GLSL.match(/packHalf2x16\([^;]*\)/g) ?? [];
+    expect(calls).toEqual(['packHalf2x16(vec2(v, 0.0))']);
+  });
+
+  it('round-trips every binary16 pattern including NaN payloads and Inf through sync GPU half-pack', () => {
+    const width = 256;
+    const height = 256;
+    const bits = new Uint16Array(width * height * 4);
+    for (let i = 0; i < 65_536; i += 1) {
+      bits[i * 4] = i;
+      bits[i * 4 + 1] = i ^ 0x8000;
+      bits[i * 4 + 2] = (i * 7) & 0xffff;
+      bits[i * 4 + 3] = i;
+    }
+    const mock = halfPackerGl(width, height, bits);
+    const snap = captureCheckpointTextureSnapshot(mock.gl, mock.texture, 'resource-color', 16 * 1024 * 1024);
+    let mismatches = 0;
+    for (let i = 0; i < bits.length; i += 1) if (snap.data[i] !== bits[i]) mismatches += 1;
+    expect(mismatches).toBe(0);
+  });
 
   it('recovers when releaseCachedTileAtlas runs during an async submission yield between strips', async () => {
     vi.useFakeTimers();

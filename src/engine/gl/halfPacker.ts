@@ -51,6 +51,23 @@ uniform ivec2 uSrcOrigin;
 uniform ivec2 uDstOrigin;
 uniform int uSrcMaxX;
 out uvec4 outPacked;
+// Exact binary16 bits of a value that came from an RGBA16F texel. packHalf2x16 is not exact for
+// non-finite inputs on every implementation (Inf -> NaN, NaN payloads canonicalised, and a NaN lane
+// can corrupt its finite partner), so non-finite values are converted from their float32 bits and
+// finite values go through packHalf2x16 one lane at a time.
+uint halfBitsOf(float v) {
+  uint b = floatBitsToUint(v);
+  if ((b & 0x7f800000u) == 0x7f800000u) {
+    uint m = b & 0x7fffffu;
+    uint hm = m >> 13;
+    if (m != 0u && hm == 0u) hm = 0x200u;
+    return ((b >> 16) & 0x8000u) | 0x7c00u | hm;
+  }
+  return packHalf2x16(vec2(v, 0.0)) & 0xffffu;
+}
+uint packTwo(float a, float b) {
+  return halfBitsOf(a) | (halfBitsOf(b) << 16);
+}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy) - uDstOrigin;
   int sx0 = uSrcOrigin.x + p.x * 2;
@@ -58,7 +75,7 @@ void main() {
   int sy = uSrcOrigin.y + p.y;
   vec4 c0 = texelFetch(uSource, ivec2(sx0, sy), 0);
   vec4 c1 = texelFetch(uSource, ivec2(sx1, sy), 0);
-  outPacked = uvec4(packHalf2x16(c0.rg), packHalf2x16(c0.ba), packHalf2x16(c1.rg), packHalf2x16(c1.ba));
+  outPacked = uvec4(packTwo(c0.r, c0.g), packTwo(c0.b, c0.a), packTwo(c1.r, c1.g), packTwo(c1.b, c1.a));
 }
 `;
 
@@ -158,7 +175,9 @@ function acquireOrCreatePacker(gl: WebGL2RenderingContext): CachedHalfPacker | n
   }
   let packer = cachedHalfPackers.get(gl);
   if (packer && typeof maybeGl.isProgram === 'function' && !gl.isProgram(packer.program)) {
-    releaseHalfPacker(gl);
+    // The handles belong to a previous context generation (context restore). Deleting them on the
+    // restored context raises INVALID_OPERATION, so just forget them; the old objects died with it.
+    cachedHalfPackers.delete(gl);
     packer = undefined;
   }
   if (!packer) {
