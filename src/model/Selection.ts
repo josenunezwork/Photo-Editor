@@ -1030,8 +1030,362 @@ export function featherSelection(selection: Selection, radius: number, edgeLock 
   return out;
 }
 
+/**
+ * Below this sigma the exact Gaussian is as fast or faster and exact. Measured
+ * on a near-frame ellipse (scripts/bench/featherSelection/measure.ts), 24 MP:
+ * exact 166 ms at r10 and 303 ms at r25 against about 280-380 ms for the box path
+ * at every radius, so the crossover is near r25 (sigma 7); the exact path also
+ * skips uniform chunks that the box passes cannot. Boxes are also coarser at small sigma.
+ */
+export const FEATHER_FAST_MIN_SIGMA = 7;
+
+/** Kovesi's box sizes that approximate a Gaussian of the given sigma with n boxes. */
+function boxesForGauss(sigma: number, n: number): number[] {
+  const wIdeal = Math.sqrt((12 * sigma * sigma) / n + 1);
+  let wl = Math.floor(wIdeal);
+  if (wl % 2 === 0) wl -= 1;
+  const wu = wl + 2;
+  const mIdeal = (12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4);
+  const m = Math.round(mIdeal);
+  const radii: number[] = [];
+  for (let i = 0; i < n; i += 1) radii.push(((i < m ? wl : wu) - 1) / 2);
+  return radii;
+}
+
+/** Total 1D reach of the 3-box fast feather when `radius` meets `FEATHER_FAST_MIN_SIGMA`, else 0. */
+export function featherFastReach(radius: number): number {
+  const sigma = Math.max(0, radius) / 3.5;
+  if (!Number.isFinite(sigma) || sigma < FEATHER_FAST_MIN_SIGMA) return 0;
+  let reach = 0;
+  for (const r of boxesForGauss(sigma, 3)) {
+    if (r >= 1) reach += r;
+  }
+  return reach;
+}
+
+/** 1D clamp-to-edge running-sum box blur over `src[0..w-1]`, writing `dst[dstOff..dstOff+w-1]`. */
+function boxBlurRow(src: Float32Array, dst: Float32Array, dstOff: number, w: number, r: number): void {
+  const norm = 1 / (2 * r + 1);
+  if (w >= 2 * r + 1) {
+    const first = src[0]!;
+    const last = src[w - 1]!;
+    let sum = first * (r + 1);
+    for (let t = 1; t <= r; t += 1) {
+      sum += src[t]!;
+    }
+    dst[dstOff] = sum * norm;
+    for (let x = 1; x <= r; x += 1) {
+      sum += src[x + r]! - first;
+      dst[dstOff + x] = sum * norm;
+    }
+    const innerEnd = w - r;
+    for (let x = r + 1; x < innerEnd; x += 1) {
+      sum += src[x + r]! - src[x - r - 1]!;
+      dst[dstOff + x] = sum * norm;
+    }
+    for (let x = innerEnd; x < w; x += 1) {
+      sum += last - src[x - r - 1]!;
+      dst[dstOff + x] = sum * norm;
+    }
+    return;
+  }
+
+  let sum = 0;
+  for (let t = -r; t <= r; t += 1) {
+    sum += src[t < 0 ? 0 : t >= w ? w - 1 : t]!;
+  }
+  dst[dstOff] = sum * norm;
+  for (let x = 1; x < w; x += 1) {
+    const add = x + r >= w ? w - 1 : x + r;
+    const sub = x - r - 1 < 0 ? 0 : x - r - 1;
+    sum += src[add]! - src[sub]!;
+    dst[dstOff + x] = sum * norm;
+  }
+}
+
+/**
+ * In-place vertical running-sum box blur over `plane` (w x h) using a rolling ring buffer
+ * of `min(h, r + 2)` rows so original rows remain intact until they leave the trailing edge.
+ */
+function boxBlurVInPlace(
+  plane: Float32Array,
+  w: number,
+  h: number,
+  r: number,
+  colSums: Float64Array,
+  ring: Float32Array,
+): void {
+  const norm = 1 / (2 * r + 1);
+  const firstRowCount = r + 1;
+  for (let x = 0; x < w; x += 1) {
+    colSums[x] = plane[x]! * firstRowCount;
+  }
+  for (let t = 1; t <= r; t += 1) {
+    const rowOff = (t >= h ? h - 1 : t) * w;
+    for (let x = 0; x < w; x += 1) {
+      colSums[x]! += plane[rowOff + x]!;
+    }
+  }
+  if (h > 1) {
+    ring.set(plane.subarray(0, w), 0);
+  }
+  for (let x = 0; x < w; x += 1) {
+    plane[x] = colSums[x]! * norm;
+  }
+  if (h <= 1) return;
+
+  // `ringSlots = min(h, r + 2)` ensures `saveSlot !== subSlot` and that the overwritten slot
+  // (`y - (r + 2)`) is strictly before every future `subRow` (`>= y - r`).
+  const ringSlots = Math.min(h, r + 2);
+  let saveSlot = 1;
+  let subSlot = 0;
+  for (let y = 1; y < h; y += 1) {
+    const addOff = (y + r >= h ? h - 1 : y + r) * w;
+    const subOff = subSlot * w;
+    const saveOff = saveSlot * w;
+    const yOff = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const cur = plane[yOff + x]!;
+      const s = colSums[x]! + plane[addOff + x]! - ring[subOff + x]!;
+      ring[saveOff + x] = cur;
+      colSums[x] = s;
+      plane[yOff + x] = s * norm;
+    }
+    saveSlot += 1;
+    if (saveSlot === ringSlots) saveSlot = 0;
+    if (y >= r + 1) {
+      subSlot += 1;
+      if (subSlot === ringSlots) subSlot = 0;
+    }
+  }
+}
+
+/** Final vertical box pass streaming directly from `plane` into `out` while computing bounds. */
+function boxBlurVToOutput(
+  plane: Float32Array,
+  out: Float32Array,
+  outW: number,
+  wh: number,
+  width: number,
+  outX0: number,
+  wy0: number,
+  yStart: number,
+  yEnd: number,
+  r: number,
+  colSums: Float64Array,
+): SelectionBounds | null {
+  const norm = 1 / (2 * r + 1);
+  const firstRowCount = r + 1;
+  for (let x = 0; x < outW; x += 1) {
+    colSums[x] = plane[x]! * firstRowCount;
+  }
+  for (let t = 1; t <= r; t += 1) {
+    const rowOff = (t >= wh ? wh - 1 : t) * outW;
+    for (let x = 0; x < outW; x += 1) {
+      colSums[x]! += plane[rowOff + x]!;
+    }
+  }
+
+  let minX = width;
+  let minY = wy0 + yEnd;
+  let maxX = -1;
+  let maxY = -1;
+
+  if (yStart === 0 && yEnd > 0) {
+    const dstRow = wy0 * width + outX0;
+    let first = -1;
+    let last = -1;
+    for (let x = 0; x < outW; x += 1) {
+      let v = Math.fround(colSums[x]! * norm);
+      // Running sums leave float residue where the exact result is zero; flush it.
+      if (v < 1e-6) continue;
+      if (v > 1) v = 1;
+      out[dstRow + x] = v;
+      if (first < 0) first = x;
+      last = x;
+    }
+    if (first >= 0) {
+      minX = outX0 + first;
+      maxX = outX0 + last;
+      minY = wy0;
+      maxY = wy0;
+    }
+  }
+
+  for (let y = 1; y < yEnd; y += 1) {
+    const addOff = (y + r >= wh ? wh - 1 : y + r) * outW;
+    const subOff = (y - r - 1 < 0 ? 0 : y - r - 1) * outW;
+    if (y < yStart) {
+      for (let x = 0; x < outW; x += 1) {
+        colSums[x] = colSums[x]! + plane[addOff + x]! - plane[subOff + x]!;
+      }
+      continue;
+    }
+    const dstRow = (wy0 + y) * width + outX0;
+    let first = -1;
+    let last = -1;
+    for (let x = 0; x < outW; x += 1) {
+      const s = colSums[x]! + plane[addOff + x]! - plane[subOff + x]!;
+      colSums[x] = s;
+      let v = Math.fround(s * norm);
+      if (v < 1e-6) continue;
+      if (v > 1) v = 1;
+      out[dstRow + x] = v;
+      if (first < 0) first = x;
+      last = x;
+    }
+    if (first >= 0) {
+      const gx0 = outX0 + first;
+      const gx1 = outX0 + last;
+      const gy = wy0 + y;
+      if (gx0 < minX) minX = gx0;
+      if (gx1 > maxX) maxX = gx1;
+      if (gy < minY) minY = gy;
+      if (gy > maxY) maxY = gy;
+    }
+  }
+
+  return maxX < minX || maxY < minY
+    ? null
+    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
+/**
+ * Interactive 3-box Gaussian feather: same contract as `featherSelection`
+ * (sigma = radius / 3.5, radius <= 0 clones, empty selection gives an empty one,
+ * edge lock replicates the canvas border), using three running-sum boxes over the
+ * active bounds padded by the boxes' reach so cost is O(W*H) independent of radius.
+ * Fuses all horizontal passes per row in L1 scratch rows and runs vertical passes
+ * in-place with a rolling ring buffer, eliminating the second full-plane buffer.
+ * Small sigma and edgeLock = false keep the exact Gaussian.
+ */
+export function featherSelectionFast(selection: Selection, radius: number, edgeLock = true): Selection {
+  const sigma = Math.max(0, radius) / 3.5;
+  if (sigma <= 0) return cloneSelection(selection);
+  if (sigma < FEATHER_FAST_MIN_SIGMA || !edgeLock) return featherSelection(selection, radius, edgeLock);
+
+  const { width, height } = selection;
+  const b = selection.bounds;
+  const x0b = b ? Math.max(0, b.x) : 0;
+  const y0b = b ? Math.max(0, b.y) : 0;
+  const x1b = b ? Math.min(width, b.x + b.w) : 0;
+  const y1b = b ? Math.min(height, b.y + b.h) : 0;
+  if (!b || width <= 0 || height <= 0 || x1b <= x0b || y1b <= y0b) {
+    const empty = createSelectionFromNormalizedMask(width, height, new Float32Array(selection.data.length), radius, null);
+    attachUniformSelectionBlockSummary(empty, SELECTION_BLOCK_OUTSIDE);
+    return empty;
+  }
+
+  const radii = boxesForGauss(sigma, 3).filter((r) => r >= 1);
+  const reach = radii.reduce((acc, r) => acc + r, 0);
+  // Edge lock extends the canvas border outward forever, so the halo of a mask touching a canvas
+  // side lives beyond it too. Each pass must see that halo, so on those sides the window grows
+  // past the canvas by the full reach and is filled by replicating the border pixel; the window
+  // border itself is then constant and a per-pass clamp is exact. Other sides stay inside the canvas.
+  const wx0 = x0b === 0 ? -reach : Math.max(0, x0b - reach);
+  const wx1 = x1b === width ? width + reach : Math.min(width, x1b + reach);
+  const wy0 = y0b === 0 ? -reach : Math.max(0, y0b - reach);
+  const wy1 = y1b === height ? height + reach : Math.min(height, y1b + reach);
+  const ww = wx1 - wx0;
+  const wh = wy1 - wy0;
+
+  // Vertical passes are purely per-column, so `plane` only needs columns inside the canvas `[outX0..outX1)`.
+  const outX0 = Math.max(0, wx0);
+  const outX1 = Math.min(width, wx1);
+  const outW = outX1 - outX0;
+  const xStart = outX0 - wx0;
+  const xEnd = xStart + outW;
+  const yStart = Math.max(0, -wy0);
+  const yEnd = Math.min(wh, height - wy0);
+
+  const plane = new Float32Array(outW * wh);
+  const rowA = new Float32Array(ww);
+  const rowB = new Float32Array(ww);
+  const srcData = selection.data;
+  const fullRowDirect = xStart === 0 && xEnd === ww;
+  const passCount = radii.length;
+  let prevSy = -1;
+
+  for (let y = 0; y < wh; y += 1) {
+    const sy = Math.min(height - 1, Math.max(0, wy0 + y));
+    if (sy < y0b || sy >= y1b) {
+      prevSy = sy;
+      continue;
+    }
+    if (y > 0 && sy === prevSy) {
+      plane.copyWithin(y * outW, (y - 1) * outW, y * outW);
+      continue;
+    }
+    prevSy = sy;
+
+    const rowOff = sy * width;
+    rowA.set(srcData.subarray(rowOff + outX0, rowOff + outX1), xStart);
+    if (wx0 < 0) rowA.fill(srcData[rowOff]!, 0, xStart);
+    if (wx1 > width) rowA.fill(srcData[rowOff + width - 1]!, xEnd, ww);
+
+    const firstVal = rowA[0]!;
+    let uniform = true;
+    for (let x = 1; x < ww; x += 1) {
+      if (rowA[x] !== firstVal) {
+        uniform = false;
+        break;
+      }
+    }
+    if (uniform) {
+      if (firstVal !== 0) plane.fill(firstVal, y * outW, (y + 1) * outW);
+      continue;
+    }
+
+    let cur = rowA;
+    let next = rowB;
+    for (let p = 0; p < passCount - 1; p += 1) {
+      boxBlurRow(cur, next, 0, ww, radii[p]!);
+      const swap = cur;
+      cur = next;
+      next = swap;
+    }
+    const lastR = radii[passCount - 1]!;
+    if (fullRowDirect) {
+      boxBlurRow(cur, plane, y * outW, ww, lastR);
+    } else {
+      boxBlurRow(cur, next, 0, ww, lastR);
+      plane.set(next.subarray(xStart, xEnd), y * outW);
+    }
+  }
+
+  const colSums = new Float64Array(outW);
+  if (passCount > 1) {
+    let maxInPlaceR = 0;
+    for (let p = 0; p < passCount - 1; p += 1) {
+      if (radii[p]! > maxInPlaceR) maxInPlaceR = radii[p]!;
+    }
+    const ring = new Float32Array(Math.min(wh, maxInPlaceR + 2) * outW);
+    for (let p = 0; p < passCount - 1; p += 1) {
+      boxBlurVInPlace(plane, outW, wh, radii[p]!, colSums, ring);
+    }
+  }
+
+  const out = new Float32Array(width * height);
+  const bounds = boxBlurVToOutput(
+    plane,
+    out,
+    outW,
+    wh,
+    width,
+    outX0,
+    wy0,
+    yStart,
+    yEnd,
+    radii[passCount - 1]!,
+    colSums,
+  );
+  const result = createSelectionFromNormalizedMask(width, height, out, radius, bounds);
+  ensureSelectionBlockSummary(result);
+  return result;
+}
+
 export function applyFeatherRadius(selection: Selection, radius: number, edgeLock = true): Selection {
-  return radius > 0 ? featherSelection(selection, radius, edgeLock) : selection;
+  return radius > 0 ? featherSelectionFast(selection, radius, edgeLock) : selection;
 }
 
 export function growSelection(selection: Selection, radius: number): Selection {
@@ -1067,7 +1421,7 @@ export function borderSelection(selection: Selection, radius: number, feathered 
     : null;
   const border = createSelectionFromNormalizedMask(selection.width, selection.height, data, 0, bounds);
   if (feathered) {
-    return featherSelection(border, radius, true);
+    return featherSelectionFast(border, radius, true);
   }
   ensureSelectionBlockSummary(border);
   return border;
