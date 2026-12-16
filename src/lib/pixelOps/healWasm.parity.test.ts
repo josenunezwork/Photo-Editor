@@ -262,7 +262,7 @@ describe('heal.wasm loader and session determinism', () => {
     expect(sameBytes(first, second)).toBe(true);
   });
 
-  it("browser-like load: a call before the module is ready uses JS for that dab only, then WASM", async () => {
+  it('browser-like load: a call before the module is ready uses JS for that dab only, then WASM', async () => {
     resetHealWasmForTests(browserLikeSource);
     const { source, destination, mask } = syntheticPair(61, 61, 'opaque', 91, 'disc');
     const first = healRegion(source, destination, mask, 61, 61, { linearLight: true, multigrid: true });
