@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "14e7c490af9453bb57131f70450d24fd4489d3a5",
-  "editorRevision": "14e7c490af9453bb57131f70450d24fd4489d3a5",
+  "qualifiedBase": "dd56ba74b654d63a2ec181357548d4d157f3931a",
+  "editorRevision": "dd56ba74b654d63a2ec181357548d4d157f3931a",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "b74df7fa578062ff7ba25449770e9b3aea6c022619818bd3f543f886277c94d0",
-      "bytes": 211845
+      "sha256": "ba8d49aa0ad61f2d5df2de14bf5ebbac898a7d3fdea7e984e20adb9e8e083e15",
+      "bytes": 211835
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -9926,8 +9926,8 @@
     },
     {
       "path": "src/lib/pixelOps/canny.ts",
-      "sha256": "e1b19a99ccd818010ef0d410e8f760cd3c79ae696c703cd7573496c4be7815ee",
-      "bytes": 11796
+      "sha256": "b9c166ec9dde817b516a9ad0776b538ab3dcff4a5e907fcdc2acf1ee5dea218d",
+      "bytes": 15529
     },
     {
       "path": "src/lib/pixelOps/clahe.ts",
@@ -9961,8 +9961,8 @@
     },
     {
       "path": "src/lib/pixelOps/filters2Wasm.ts",
-      "sha256": "2a97a8e7271004a7b30261eb12b53887e8644bfaedd9d5a7a290dc952f18905a",
-      "bytes": 20824
+      "sha256": "2064a6e65febcf795cf2f7c2b38ca22e4420f92a3188369a01112371ff7775a3",
+      "bytes": 22584
     },
     {
       "path": "src/lib/pixelOps/filtersWasm.ts",
@@ -14986,8 +14986,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
-      "sha256": "904a0854a1d84b0d0698165680c59c523c56c4b40447a80579171b1919119f44",
-      "bytes": 17267
+      "sha256": "038ddec06e6b1e010cd0b0f2e4e3e5bf8346488b1d23a483654c2a0e06a38c08",
+      "bytes": 17262
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilterActions.ts",
