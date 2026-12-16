@@ -1,14 +1,14 @@
 {
-  "base": "ad922180f333ef4de31f4b711d98505be6033220d62b35756392e5bf0d8d06ec",
-  "accepted": "ac4b09eb3d3ad8bd10af219f57c16ac1abe83b3b3a955bbb8c3418d2b6464922",
+  "base": "ac4b09eb3d3ad8bd10af219f57c16ac1abe83b3b3a955bbb8c3418d2b6464922",
+  "accepted": "452c88bd7cb4fc05214629b05d82d5164ef8e12fdc94c511719b05f60d53c562",
   "declarations": [
     {
-      "lane": "pf-stripscan",
+      "lane": "pf-intakegate",
       "files": [
-        "src/lib/automation/generalImage/wholePhotoScale.ts"
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts"
       ],
       "kind": "equivalent",
-      "reason": "Removed redundant outsideFeatherMaxDelta strip re-scan, inlined clamped Catmull-Rom sampling, skipped vertSource when rowHasDetail is false, and added opaque-row fast path and optional dy-band bounds in createWholePhotoStripDownsampler; all downsampled and composited outputs remain bit-identical (maxAbsDiff === 0)."
+      "reason": "Only worker count, window byte estimates and pool reuse change in the witness and brand-summary intake passes; each photo still goes through the same worker task, and ordered output is identical (projectMethodBatchPool.intake.test.ts)."
     }
   ],
   "legacyIdentity": []
