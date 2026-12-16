@@ -1,15 +1,15 @@
 {
-  "base": "452c88bd7cb4fc05214629b05d82d5164ef8e12fdc94c511719b05f60d53c562",
-  "accepted": "0adb688add307081becdf3c7be900a47b726f0d0d0631727e571cbabbaf3d616",
+  "base": "0adb688add307081becdf3c7be900a47b726f0d0d0631727e571cbabbaf3d616",
+  "accepted": "2412ced20d49015ebb494cb070a84217ec59ff7844ecd3e21f6cca8df3cc994e",
   "declarations": [
     {
-      "lane": "pf-detailxfer",
+      "lane": "pf-inpaint",
       "files": [
-        "src/lib/automation/generalImage/detailTransfer.ts",
+        "src/lib/automation/generalImage/sources/inpaintSource.ts",
         "src/lib/pixelOps/filtersWasm.ts"
       ],
       "kind": "equivalent",
-      "reason": "Accelerate resampleRgbaCatmullRom and the !sameSize && !patchCoordinates && featherRadius === 0 path of compositeDetailTransferPatch with latched WASM SIMD exports in native/filters-wasm (4-row f32x4 ring cache, shared 4096-bucket sRGB LUT, JS reference fallback preserved). Saved-Look catalogue runs render at workingSize === nativeSize (sameSize), and detailTransfer.wasm.test.ts verifies WASM-vs-JS parity within 1/255 with exact 0 outside-matte delta across all modes."
+      "reason": "Accelerate runDeviceDonorInpaint (harmonicSolveLinear, consensus-delta SOR, exemplarInpaint) via integral-image validSrc discovery, explicit active frontier with exact idx tie-break, Float64Array luma cache, 1-px zero-padded stride SOR, and latched WASM SIMD exports (harmonic_sor_solve, exemplar_pack_patches, exemplar_best_patch) in native/filters-wasm. Outputs are bit-identical (maxDiff = 0) to the JS reference across periodic-donor, flat-harmonic, textured-exemplar, and edge-touching synthetic rasters (verified in inpaintSource.wasm.test.ts, runSource.test.ts, and bevelRimCleanup.test.ts)."
     }
   ],
   "legacyIdentity": []
