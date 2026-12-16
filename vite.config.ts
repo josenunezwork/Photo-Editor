@@ -85,6 +85,7 @@ import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
 import { minifyLiteRtRuntime } from './scripts/minify-litert-runtime';
+import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
 
 const exportJpegEncoderSpecifier = 'jpeg-js/lib/encoder.js';
 const require = createRequire(import.meta.url);
@@ -2414,7 +2415,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState)],
+    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState)],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently
