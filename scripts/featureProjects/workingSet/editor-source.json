@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1afcf829b6889ca9ac2e534d6acfe6fb33da3aae",
-  "editorRevision": "1afcf829b6889ca9ac2e534d6acfe6fb33da3aae",
+  "qualifiedBase": "75bd5d8af1c21f330467b615c74d18d668ae2132",
+  "editorRevision": "75bd5d8af1c21f330467b615c74d18d668ae2132",
   "files": [
     {
       "path": "index.html",
@@ -15301,8 +15301,8 @@
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
-      "sha256": "38d54954e9a6a16e854fb3384da4cafecd56f872f84d12cb8e5a67703b52bb3e",
-      "bytes": 20992
+      "sha256": "f1433a03bdfa273efe99e572ad236b60c7f3e974ecbf3349e8bc0ebb415da10d",
+      "bytes": 25396
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialogHost.tsx",
@@ -17621,13 +17621,13 @@
     },
     {
       "path": "src/ui/primitives/ColorPickerPopover.tsx",
-      "sha256": "e6924e6eb33a4290b45d57568bcd3f0b2846ce300ace7bbdf12ae84a0ebb90c8",
-      "bytes": 15393
+      "sha256": "d18771991638c0b22f00bd13f91b2d989ea80c8ec0a502f6b20e41468589802b",
+      "bytes": 17743
     },
     {
       "path": "src/ui/primitives/ColorSwatch.tsx",
-      "sha256": "66d6fc6c59a32ba95ad3bec113afc2c83d5a5acf36ca881aaf277bd1bbcc497f",
-      "bytes": 7181
+      "sha256": "7205de4bcd0b514ee19378670a182409654cf5f28e6b0f530872d9b497997754",
+      "bytes": 7402
     },
     {
       "path": "src/ui/primitives/ConfirmDialog.tsx",
@@ -17681,8 +17681,8 @@
     },
     {
       "path": "src/ui/primitives/SearchInput.tsx",
-      "sha256": "8427d30a898ec723102d6514c12fcff0be8d642de6eb689bc8d515c956cd34dc",
-      "bytes": 6139
+      "sha256": "656569146c88ec518a3e55d0859dbf2ff2b53e7dc5bb93bb4412fa966519f8d1",
+      "bytes": 6970
     },
     {
       "path": "src/ui/primitives/Select.tsx",
@@ -17711,8 +17711,8 @@
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
-      "sha256": "c9034a57acc6a4a9ac8e40411c155254104464397724eb347c15457f2c72d7aa",
-      "bytes": 3422
+      "sha256": "92d93a1a48af6a6a5acbfc4be26bef4cca53dd44bf9e92baa62f6cb936f7525c",
+      "bytes": 4029
     },
     {
       "path": "src/ui/primitives/TooltipIconButton.tsx",
