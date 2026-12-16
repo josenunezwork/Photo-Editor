@@ -169,4 +169,26 @@ describe('SizePairPad', () => {
     expect(still.container.querySelector('ellipse')?.getAttribute('class')).toContain('transition-none');
     expect(screen.getByRole('slider', { name: 'Blur size Width' }).style.transition).toBe('none');
   });
+
+  it('draws a wide-range default as a visible ellipse and lets the maximum reach the pad edge', () => {
+    const offset = () => {
+      const match = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(screen.getByTestId('size-pair-handle').getAttribute('style') ?? '');
+      return { x: Number(match?.[1]) - 56, y: 56 - Number(match?.[2]) };
+    };
+    const { unmount } = render(<Harness defaultValue={{ x: 1.5, y: 1.5 }} initial={{ x: 1.5, y: 1.5 }} max={250} />);
+    const rest = offset();
+    expect(Math.hypot(rest.x, rest.y)).toBeGreaterThan(12);
+    expect(rest.x).toBeGreaterThanOrEqual(12);
+    expect(rest.x).toBeLessThanOrEqual(19.2);
+    unmount();
+    render(<Harness defaultValue={{ x: 1.5, y: 1.5 }} initial={{ x: 250, y: 250 }} max={250} />);
+    expect(offset()).toEqual({ x: 48, y: 48 });
+  });
+
+  it('keeps keyboard and typed values exact on the perceptual scale', () => {
+    render(<Harness defaultValue={{ x: 1.5, y: 1.5 }} initial={{ x: 1.5, y: 1.5 }} max={250} step={0.5} />);
+    const x = screen.getByRole('slider', { name: 'Blur size Width' });
+    fireEvent.keyDown(x, { key: 'ArrowRight' }); fireEvent.keyUp(x, { key: 'ArrowRight' });
+    expect(x.getAttribute('aria-valuenow')).toBe('2');
+  });
 });
