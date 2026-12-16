@@ -38,7 +38,7 @@ function makeGesture() {
   return { log, createGesture };
 }
 
-function Harness({ start = 4, log, createGesture, onSet = () => {} }: { start?: number; log: ReturnType<typeof makeGesture>['log']; createGesture: ReturnType<typeof makeGesture>['createGesture']; onSet?: (v: number) => void }) {
+function Harness({ start = 4, createGesture, onSet = () => {} }: { start?: number; createGesture: ReturnType<typeof makeGesture>['createGesture']; onSet?: (v: number) => void }) {
   const [value, setValue] = useState(start);
   return <TooltipProvider><NotchStepper label="Levels" min={2} max={17} step={1} defaultValue={6} suffix="levels" value={value}
     createGesture={() => {
@@ -51,7 +51,7 @@ function Harness({ start = 4, log, createGesture, onSet = () => {} }: { start?: 
 
 function setup(start = 4) {
   const g = makeGesture();
-  render(<Harness start={start} log={g.log} createGesture={g.createGesture} />);
+  render(<Harness start={start} createGesture={g.createGesture} />);
   const slider = screen.getByRole('slider', { name: 'Levels' });
   // 16 notches over 160px: each notch is 10px wide, so x = 10 * index + 5 lands on that notch.
   slider.getBoundingClientRect = () => ({ left: 0, top: 0, right: 160, bottom: 24, width: 160, height: 24, x: 0, y: 0, toJSON: () => ({}) });
@@ -200,7 +200,7 @@ describe('NotchStepper keyboard and reset', () => {
   it('typing a value in the readout commits it through onSet', async () => {
     const onSet = vi.fn();
     const g = makeGesture();
-    render(<Harness log={g.log} createGesture={g.createGesture} onSet={onSet} />);
+    render(<Harness createGesture={g.createGesture} onSet={onSet} />);
     const user = userEvent.setup();
     const field = screen.getByRole('spinbutton', { name: 'Levels value' });
     await user.tripleClick(field);

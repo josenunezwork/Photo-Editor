@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 
 import { numberText } from '@/lib/shell/copyFormat';
 
-import { EffectNumberInput, EffectParameterLabel, resetEffectParameter } from '../ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '../useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
 export interface NotchStepperProps {
   /** One native gesture per drag, held key or button press, so each is one Undo step. */
