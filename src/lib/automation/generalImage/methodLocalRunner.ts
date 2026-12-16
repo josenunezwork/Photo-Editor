@@ -732,7 +732,7 @@ async function renderLocalMethodProgram(input: {
           hasFace: false, sourceBorderContact: input.borderContact, matteConfidence: 'high', sweep: input.sweep, toneLuts: input.toneLuts,
           targetSize: { width: candidate.width, height: candidate.height }, transform: candidate.transform,
           filterStudioShadowStrokes: true, ...LOCAL_METHOD_PIXEL_OPTIONS, includeResampledSource: false });
-      inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate, currentSource);
+      inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate, currentSource, input.sweep);
       compositeLocalContactShadow(raster, candidate.background);
       return { raster: { width: raster.width, height: raster.height, data: raster.rgba }, frame: null };
     },
@@ -1034,7 +1034,7 @@ function renderLocalMethodReview(frame: LocalMethodRasterCandidate, cleanSource:
 }
 
 function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRaster, candidate: LocalMethodRasterCandidate,
-  cleanSource: Pick<LocalMethodSource, 'width' | 'height' | 'rgba'>) {
+  cleanSource: Pick<LocalMethodSource, 'width' | 'height' | 'rgba'>, sweep: ReturnType<typeof estimateStudioSweepField>) {
   const { background, logo } = candidate;
   const { margin, clippedEdges, framingOptions, requiresSubject, maxMainPieces, logosRemoved } = plan;
   const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
@@ -1047,7 +1047,7 @@ function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRas
     // A vendor badge still in the cleaned source and drawn in the frame would be released as part of the product;
     // only a Look that removes logos is checked.
     : requiresSubject && (rendered.shadowStrokeDetected || logosRemoved && cornerGraphicRendered(cleanSource, candidate.transform, rendered, background)) ? 'adjacent-text-or-marks'
-    : requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces)
+    : requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces, sweep?.borderRgb)
       ? 'detached-ink-islands' : null;
   if (failure) return { values, failure, count: 0, localMax: 0 };
 
@@ -1117,7 +1117,7 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
       checks: checks.map(check => ({ metric: check.metric, required: check.required, status: 'unavailable',
         value: null, reason: 'logo-residual' })) } };
   }
-  const inspection = inspectLocalMethodRaster(rendered, deferredRaster, full, cleanSource);
+  const inspection = inspectLocalMethodRaster(rendered, deferredRaster, full, cleanSource, sweep);
   if (inspection.failure) {
     return { status: 'needs-check', receipt: { ...baseReceipt, failures: [inspection.failure],
       checks: checks.map(check => ({ metric: check.metric, required: check.required, status: 'unavailable',
@@ -1877,7 +1877,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       receipt = { ...receipt, logoRemoval: { cornerResidual } };
       if (cornerResidual > 0.015) return refuse('logo-residual');
     }
-    const inspection = programResult?.inspection ?? (deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight, cleanSource));
+    const inspection = programResult?.inspection ?? (deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight, cleanSource, sweep));
     if (inspection?.failure) return refuse(inspection.failure);
 
     const values = inspection?.values ?? new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
