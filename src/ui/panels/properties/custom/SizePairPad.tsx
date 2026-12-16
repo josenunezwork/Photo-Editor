@@ -31,9 +31,34 @@ export interface SizePairPadProps {
 
 const PAD = 112;
 const CENTER = PAD / 2;
-const HALF_MIN = 6;
+const HALF_MIN = 9;
 const HALF_MAX = 48;
 const GRAB = 16;
+/** Where the default value sits along the pad's perceptual scale (0 = centre, 1 = edge). */
+const DEFAULT_REACH = 0.15;
+
+/**
+ * Pad distance to value is a log curve, so a default that is a sliver of a wide range (a 1.5 radius in 0..250) is
+ * still a visible ellipse. The curve's bend is solved from the default, and falls back to a straight line when the
+ * default is already far along. Typed and keyboard values never pass through it.
+ */
+function perceptualScale(min: number, max: number, defaults: SizePair) {
+  const span = max - min;
+  const fraction = (v: number) => (span > 0 ? clamp((v - min) / span, 0, 1) : 0);
+  const t = Math.max(fraction(defaults.x), fraction(defaults.y));
+  let bend = 0;
+  if (t < DEFAULT_REACH) {
+    let lo = 1e-3; let hi = 1e6;
+    for (let i = 0; i < 60; i += 1) {
+      const mid = Math.sqrt(lo * hi);
+      if (Math.log1p(mid * Math.max(t, 1e-9)) / Math.log1p(mid) < DEFAULT_REACH) lo = mid; else hi = mid;
+    }
+    bend = lo;
+  }
+  const reach = (v: number) => { const f = fraction(v); return bend > 0 ? Math.log1p(bend * f) / Math.log1p(bend) : f; };
+  const value = (r: number) => { const f = clamp(r, 0, 1); return min + span * (bend > 0 ? Math.expm1(f * Math.log1p(bend)) / bend : f); };
+  return { reach, value };
+}
 const THRESHOLD = 3;
 
 const clamp = (value: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, value));
@@ -84,9 +109,9 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
   const latest = useRef({ value, onChange, createGesture, isLocked, min, max, step });
   latest.current = { value, onChange, createGesture, isLocked, min, max, step };
 
-  const span = max - min;
-  const half = (v: number) => HALF_MIN + (HALF_MAX - HALF_MIN) * (span > 0 ? clamp((v - min) / span, 0, 1) : 0);
-  const fromHalf = (h: number) => min + ((h - HALF_MIN) / (HALF_MAX - HALF_MIN)) * span;
+  const scale = perceptualScale(min, max, defaultValue);
+  const half = (v: number) => HALF_MIN + (HALF_MAX - HALF_MIN) * scale.reach(v);
+  const fromHalf = (h: number) => scale.value((h - HALF_MIN) / (HALF_MAX - HALF_MIN));
 
   const snap = useCallback((v: number, multiple = 1): number => {
     const { min: lo, max: hi, step: s } = latest.current;
@@ -132,7 +157,7 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
     const current = drag.current;
     if (!current) return;
     drag.current = null;
-    setDragging(false); setDragStart(null);
+    setDragging(false);
     if (current.gesture) { if (cancel) current.gesture.cancel(); else current.gesture.commit(); }
   };
 
@@ -164,9 +189,8 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
     const { isLocked: lock, min: lo, max: hi } = latest.current;
     let ux: number; let uy: number;
     if (event.altKey) {
-      const perPx = span / (HALF_MAX - HALF_MIN);
-      ux = state.current.x + (point.x - state.last.x) * perPx * 0.1;
-      uy = state.current.y - (point.y - state.last.y) * perPx * 0.1;
+      ux = fromHalf(half(state.current.x) + (point.x - state.last.x) * 0.1);
+      uy = fromHalf(half(state.current.y) - (point.y - state.last.y) * 0.1);
     } else {
       ux = fromHalf(point.x + state.offset.x - CENTER);
       uy = fromHalf(CENTER - (point.y + state.offset.y));
@@ -283,10 +307,10 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
     <div className="space-y-1.5" data-motion={reduced ? 'still' : 'eased'} role="group" aria-label={label}>
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
         <span>{label}</span>
-        <TooltipIconButton active={isLocked} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        <TooltipIconButton active={isLocked} activeMarkOutside className={(isLocked ? '!text-accent ' : '') + '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11'}
           label="Keep proportions" side="bottom" size="sm" tooltip="Keep proportions"
           onClick={() => { if (locked === undefined) setLocalLocked(!isLocked); onLockedChange?.(!isLocked); }}>
-          {isLocked ? <Link2 aria-hidden size={14} /> : <Unlink2 aria-hidden size={14} />}
+          {isLocked ? <Link2 aria-hidden size={16} /> : <Unlink2 aria-hidden size={16} />}
         </TooltipIconButton>
       </div>
       <div className="flex items-center gap-3">
@@ -303,8 +327,8 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
               <path d={`M${CENTER} 4V${PAD - 4}M4 ${CENTER}H${PAD - 4}`} vectorEffect="non-scaling-stroke" />
             </g>
             {dragStart ? <g style={{ transform: `translate(${CENTER}px, ${CENTER}px)` }}>
-              <ellipse className="stroke-muted" cx="0" cy="0" fill="none" opacity="0.5" rx="1" ry="1" strokeDasharray="3 3" strokeWidth="1"
-                style={{ transform: `scale(${half(dragStart.x)}, ${half(dragStart.y)})` }} vectorEffect="non-scaling-stroke" />
+              <ellipse className={'stroke-muted ' + (reduced ? '' : 'transition-opacity duration-150 ease-pro')} cx="0" cy="0" fill="none" rx="1" ry="1" strokeDasharray="3 3" strokeWidth="1"
+                style={{ opacity: dragging ? 0.3 : 0, transform: `scale(${half(dragStart.x)}, ${half(dragStart.y)})`, ...still }} vectorEffect="non-scaling-stroke" />
             </g> : null}
             <g style={{ transform: `translate(${CENTER}px, ${CENTER}px)` }}>
               <rect className={'fill-none stroke-accent ' + motion} height="2" opacity="0.3" strokeDasharray="2 3" strokeWidth="1" style={{ transform: `scale(${rx}, ${ry})`, ...still }} vectorEffect="non-scaling-stroke" width="2" x="-1" y="-1" />
@@ -313,7 +337,7 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
               </g>
               <ellipse className={'fill-none stroke-accent ' + motion} cx="0" cy="0" rx="1" ry="1" strokeWidth="1" style={{ transform: `scale(${rx}, ${ry})`, ...still }} vectorEffect="non-scaling-stroke" />
             </g>
-            <g className={motion} style={{ transform: `translate(${CENTER + rx}px, ${CENTER - ry}px)`, ...still }}>
+            <g className={motion} data-testid="size-pair-handle" style={{ transform: `translate(${CENTER + rx}px, ${CENTER - ry}px)`, ...still }}>
               <circle className={'fill-accent transition-opacity duration-150 ease-pro ' + (dragging ? 'opacity-30' : 'opacity-0 group-hover:opacity-20')} cx="0" cy="0" r="11" />
               <circle className="fill-panel stroke-accent" cx="0" cy="0" r={dragging ? 5.5 : 4.5} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
             </g>
@@ -324,11 +348,11 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
         <div className="grid min-w-0 flex-1 gap-1.5 text-[11px] text-muted">
           {(['x', 'y'] as const).map(axis => (
             <div className="flex items-center justify-between gap-2" key={axis}>
-              <span>{axis === 'x' ? xLabel : yLabel}</span>
-              <span className="flex min-w-0 items-center gap-0.5">
+              <span className="min-w-0 truncate">{axis === 'x' ? xLabel : yLabel}</span>
+              <span className="flex shrink-0 items-center gap-0.5">
                 <EffectNumberInput createGesture={axisFactory(axis)} inline label={label + ' ' + (axis === 'x' ? xLabel : yLabel) + ' value'}
                   max={max} min={min} onSet={setAxis(axis)} step={step} value={axis === 'x' ? value.x : value.y} />
-                {suffix ? <span aria-hidden className="text-muted">{suffix}</span> : null}
+                {suffix ? <span aria-hidden className="shrink-0 text-muted">{suffix}</span> : null}
               </span>
             </div>
           ))}
