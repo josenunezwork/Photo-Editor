@@ -230,7 +230,7 @@
     {
       "file": "src/lib/automation/generalImage/matteEdge.ts",
       "row": "8492b90048f92f1ca8f4f37872808852910cd75ddea241ccb40b38fbf5dc7e9d",
-      "accepted": "8492b90048f92f1ca8f4f37872808852910cd75ddea241ccb40b38fbf5dc7e9d"
+      "accepted": "40c1ba9d862670b55fd2e57c39208e1b4abed18fbe23e389757c4a6cdffe98bd"
     },
     {
       "file": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
@@ -375,7 +375,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
       "row": "f0cb06ddcb3748616d20411ef4b92b51bb18da2a24fa00ee18a11e25244be6e7",
-      "accepted": "f0cb06ddcb3748616d20411ef4b92b51bb18da2a24fa00ee18a11e25244be6e7"
+      "accepted": "19fc6b2b94109ba8d267906df194f3f2ad75c4f5b28c34084823bdb272b2ea60"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",

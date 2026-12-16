@@ -1,14 +1,23 @@
 {
-  "base": "03f76fe9f1fa40b4fd2281f5acef1fd8b2a24c295d76e1d380396e4b43310a35",
-  "accepted": "3a0d28597b82e9a34141a8fd716df13a442e89905f31660204b32b604468b131",
+  "base": "3a0d28597b82e9a34141a8fd716df13a442e89905f31660204b32b604468b131",
+  "accepted": "ad922180f333ef4de31f4b711d98505be6033220d62b35756392e5bf0d8d06ec",
   "declarations": [
     {
-      "lane": "pf-feather",
+      "lane": "pf-poolcaps",
       "files": [
-        "src/model/Selection.ts"
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts"
       ],
       "kind": "equivalent",
-      "reason": "Moved fused 3-box featherSelectionFast (L1-row H + ring-buffered in-place V + fused final V output) into Selection.ts and routed interactive applyFeatherRadius and borderSelection(feathered) through it; exact featherSelection is unchanged, no saved-Look / LOCAL_METHOD_IMPLEMENTATION_FILES caller invokes applyFeatherRadius, borderSelection, or featherSelectionFast, and featherSelectionFast matches the prior 6-pass implementation within 1-2 f32 ULPs (<= 1.2e-7)."
+      "reason": "Only the number of workers a batch or Keep run may start changes (CPU cap now cores - 2, ceiling 16, memory budgets unchanged); each worker runs the same method code on one photo, so no saved Look's output or holds change."
+    },
+    {
+      "lane": "pf-silhouette",
+      "files": [
+        "src/lib/automation/generalImage/matteEdge.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "refineSilhouette performance only: plain loops, contour test before pixel reads, inlined ray offsets, exact 65,536-bucket encode table; output bit-identical to main on frozen-hash synthetic scenes (matteEdge.silhouette.test.ts) with and without backdrop and protection"
     }
   ],
   "legacyIdentity": []

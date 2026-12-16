@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "320c23437468f87e9c31b69de05b5dc8cb42e58f",
-  "editorRevision": "320c23437468f87e9c31b69de05b5dc8cb42e58f",
+  "qualifiedBase": "6065426f7057404fdaf7aca6761d8adda7bb9957",
+  "editorRevision": "6065426f7057404fdaf7aca6761d8adda7bb9957",
   "files": [
     {
       "path": "index.html",
@@ -5871,8 +5871,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "8492b90048f92f1ca8f4f37872808852910cd75ddea241ccb40b38fbf5dc7e9d",
-      "bytes": 66067
+      "sha256": "40c1ba9d862670b55fd2e57c39208e1b4abed18fbe23e389757c4a6cdffe98bd",
+      "bytes": 66413
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -6881,8 +6881,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/wholePhotoScaleWorkerClient.ts",
-      "sha256": "547350d9d96013028fb9e319720d04aa6c01729232ec5b754aad1cc057f22936",
-      "bytes": 67668
+      "sha256": "47a0e9d4cd4731d086112a50fc0e01669333f4023607d177edeaeda2affc3b14",
+      "bytes": 68019
     },
     {
       "path": "src/lib/automation/generalImage/workingInputProtocol.ts",
@@ -7196,8 +7196,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
-      "sha256": "f0cb06ddcb3748616d20411ef4b92b51bb18da2a24fa00ee18a11e25244be6e7",
-      "bytes": 30342
+      "sha256": "19fc6b2b94109ba8d267906df194f3f2ad75c4f5b28c34084823bdb272b2ea60",
+      "bytes": 30495
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
@@ -8706,8 +8706,8 @@
     },
     {
       "path": "src/lib/export/exportEncodePool.ts",
-      "sha256": "5a3268eec0341d4f27505760c09ea08371f5afdb2a6f7d15eb1c543421dfea4c",
-      "bytes": 12021
+      "sha256": "c6740794c42fb3fd7e4e6796cb8fff12190cc4062c04c56c4fcedffd5c0883a1",
+      "bytes": 12396
     },
     {
       "path": "src/lib/export/exportFlowSettings.ts",
@@ -18941,8 +18941,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts",
-      "sha256": "eed70a033793958a44a3d0a7aaba45b6f84fb81317ac930076423b6400ccad8c",
-      "bytes": 13170
+      "sha256": "f66a69227da99d4b7a070d5755eaf76dbecb90039aa3b73d03eff52df58bcaa6",
+      "bytes": 13355
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodLivePreview.ts",
