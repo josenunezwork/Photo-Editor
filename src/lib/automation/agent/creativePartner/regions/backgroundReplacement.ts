@@ -101,6 +101,10 @@ const PUT_ON_COLOR = new RegExp('^(?:put|place) ' + SUBJECT_PHRASE_V1
 
 /** Recognizes solid colour, plain/clean-studio, and transparent background replacement requests. */
 export function readBackgroundReplacementRequestV1(wording: string): BackgroundReplacementIntentV1 | null {
+  return readBackgroundColourRequest(wording)?.colour ?? null;
+}
+
+function readBackgroundColourRequest(wording: string): Readonly<{ colour: BackgroundReplacementIntentV1; words: string | null }> | null {
   if (typeof wording !== 'string' || wording.length > 2000) return null;
   const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
 
@@ -108,7 +112,7 @@ export function readBackgroundReplacementRequestV1(wording: string): BackgroundR
     CUT_OUT.test(text)
     || /^(?:(?:remove|delete|clear|strip|erase) (?:the )?background|background removal|no background)$/u.test(text)
   ) {
-    return Object.freeze({ kind: 'transparent', rgb: Object.freeze([0, 0, 0] as const), label: 'Transparent', isWhiteStudio: false });
+    return { colour: Object.freeze({ kind: 'transparent', rgb: Object.freeze([0, 0, 0] as const), label: 'Transparent', isWhiteStudio: false }), words: null };
   }
 
   // Keep existing monochrome / colour-pop desaturation grammar separate from solid black/white fills.
@@ -125,7 +129,7 @@ export function readBackgroundReplacementRequestV1(wording: string): BackgroundR
     if (!match) continue;
     const candidate = match[1]!.trim();
     const resolved = resolveBackgroundColourName(candidate);
-    if (resolved) return resolved;
+    if (resolved) return { colour: resolved, words: candidate };
   }
   return null;
 }
@@ -138,4 +142,24 @@ export function describeColorFillLabelV1(
   transparentPermille: number,
 ): string {
   return nearestBackgroundColourLabel(redByte, greenByte, blueByte, transparentPermille >= 500);
+}
+
+/**
+ * The same label in the person's own words when they named the colour that is on the photo: "pale pink", not "light
+ * pink". The white studio words ("plain", "studio") are not colours, so those stay "White".
+ */
+export function describeRequestedFillV1(
+  wording: string,
+  redByte: number,
+  greenByte: number,
+  blueByte: number,
+  transparentPermille: number,
+): string {
+  const asked = transparentPermille < 500 ? readBackgroundColourRequest(wording) : null;
+  if (asked?.words && asked.colour.kind === 'solid' && !asked.colour.isWhiteStudio
+    && asked.colour.rgb[0] === redByte && asked.colour.rgb[1] === greenByte && asked.colour.rgb[2] === blueByte) {
+    const words = asked.words.replace(/^an? /u, '').replace(/ colou?r$/u, '').trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  return describeColorFillLabelV1(redByte, greenByte, blueByte, transparentPermille);
 }

@@ -74,7 +74,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
     return (
       <Checkbox
         checked={typeof value === 'boolean' ? value : Boolean(spec.defaultValue)}
-        className="rounded border border-border bg-inset px-2"
+        className="w-full"
         label={spec.label}
         onChange={(event) => setParam(spec.name, event.currentTarget.checked)}
         rowClassName="min-h-8 [@media(pointer:coarse)]:min-h-11"
@@ -98,7 +98,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
             <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
           </div>
           {openColorReview ? <button aria-label={EFFECT_COLOR_REVIEW_COPY.launchLabel(spec.label)}
-            className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            className="focus-ring min-h-9 w-full rounded-floating bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
             onPointerDown={(event) => { if (isComposing?.()) { event.preventDefault(); event.stopPropagation(); } }}
             onKeyDown={(event) => {
               if (isComposing?.() || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {

@@ -29,7 +29,8 @@ async function readBinary(): Promise<Uint8Array> {
     if (!response.ok) throw new Error(`libheif.wasm: HTTP ${String(response.status)}`);
     const binary = new Uint8Array(await response.arrayBuffer());
     if (binary.length === LIBHEIF_WASM_BYTES) return binary;
-    // A download cut short, or a network sign-in page. It arrived as a 200, so the service worker kept it.
+    // A download cut short, or a network sign-in page, on a page with no service worker to refuse it. Workers from
+    // before they checked files kept such an answer, and one may still be in charge of this page.
     await forgetCachedBinary(url);
     if (attempt === 2) throw new Error(`libheif.wasm: ${String(binary.length)} bytes, expected ${String(LIBHEIF_WASM_BYTES)}`);
   }

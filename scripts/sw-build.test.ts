@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildPrecacheManifest,
+  checkStampedServiceWorker,
   deriveCacheVersion,
   isOnDemandAgentBriefAssetPath,
   isOnDemandAgentLearnAssetPath,
@@ -24,6 +25,7 @@ import {
   isOnDemandRawDecoderAssetPath,
   isOnDemandWorkerAssetPath,
   rewriteServiceWorkerVersion,
+  stampServiceWorker,
   standalonePrecachePaths,
 } from './sw-build';
 
@@ -81,6 +83,58 @@ describe('rewriteServiceWorkerVersion', () => {
       .split('\n')
       .filter((line, i) => line !== out.split('\n')[i]);
     expect(changedLines).toEqual(["const CACHE_VERSION = 'gimpshop-dev';"]);
+  });
+});
+
+describe('stampServiceWorker', () => {
+  const source = readFileSync(resolve(import.meta.dirname, '..', 'public', 'sw.js'), 'utf8');
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  const files = new Map([
+    ['index.html', bytes('<script src="./assets/app.js"></script>')], ['assets/app.js', bytes('app')], ['heic-lazy/libheif.wasm', bytes('wasm')],
+    ['assets/app.js.map', bytes('map')], ['_headers', bytes('h')], ['sw.js', bytes('w')], ['precache-manifest.json', bytes('[]')],
+  ]);
+  const install = ['./', './index.html', './assets/app.js'];
+  const read = (worker: string) => JSON.parse(/^const BUILD_FILES = (.*);$/m.exec(worker)![1]) as Record<string, Record<string, string>>;
+
+  it('lists each served file once, with its digest, and the page under the scope root', () => {
+    const build = read(stampServiceWorker(source, 'gimpshop-abc', files, install));
+    expect(Object.keys(build.install)).toEqual(['./assets/app.js', './']);
+    expect(Object.keys(build.onDemand)).toEqual(['./heic-lazy/libheif.wasm']);
+    // `printf app | openssl dgst -sha256 -binary | base64`
+    expect(build.install['./assets/app.js']).toBe('sha256-oXLO3K5HR0thXFTVEKXYSo3qMDLpWFh0MLQTU4vj8zM=');
+    expect(build.page).toEqual(['assets/app.js']);
+  });
+
+  it('names the cache after the content, so two builds of one commit never share it', () => {
+    const name = (worker: string) => /CACHE_VERSION = '([^']*)'/.exec(worker)![1];
+    const first = name(stampServiceWorker(source, 'gimpshop-abc', files, install));
+    expect(first).toMatch(/^gimpshop-abc-[0-9a-f]{12}$/);
+    expect(name(stampServiceWorker(source, 'gimpshop-abc', files, install))).toBe(first);
+    expect(name(stampServiceWorker(source, 'gimpshop-abc', new Map([...files, ['assets/app.js', bytes('changed')]]), install))).not.toBe(first);
+  });
+
+  it('fails the build rather than ship a worker that could not install', () => {
+    expect(() => stampServiceWorker(source, 'v', files, [...install, './assets/missing.js'])).toThrow('./assets/missing.js');
+    expect(() => stampServiceWorker("const CACHE_VERSION = 'x';", 'v', files, install)).toThrow('BUILD_FILES');
+    expect(() => stampServiceWorker(source, 'v', new Map([...files, ['index.html', bytes('empty')]]), install)).toThrow('index.html');
+  });
+
+  it('finds a build that no longer matches its worker', () => {
+    const worker = stampServiceWorker(source, 'v', files, install);
+    const check = (changes: [string, Uint8Array][], from = worker) => checkStampedServiceWorker(from, new Map([...files, ...changes]), install);
+    expect(check([])).toEqual([]);
+    expect(check([['assets/app.js.map', bytes('other map')], ['_headers', bytes('other')]])).toEqual([]);
+    expect(check([['assets/app.js', bytes('minified later')]])).toEqual([expect.stringContaining('./assets/app.js')]);
+    expect(check([['index.html', bytes('<script src="./assets/app.js"></script>\n')]])).toEqual([expect.stringContaining('./ is not')]);
+    expect(check([['assets/late.js', bytes('late')]])).toEqual([expect.stringContaining('./assets/late.js')]);
+    expect(check([], source)).toEqual([expect.stringContaining('never stamped')]);
+  });
+
+  it('asks hosts not to edit the page', () => {
+    const headers = readFileSync(resolve(import.meta.dirname, '..', 'public', '_headers'), 'utf8');
+    for (const path of ['/', '/index.html']) {
+      expect(headers.split(`\n${path}\n`)[1].split('\n')[0]).toMatch(/Cache-Control:.*\bno-transform\b/);
+    }
   });
 });
 

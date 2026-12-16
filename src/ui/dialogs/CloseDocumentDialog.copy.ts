@@ -12,7 +12,7 @@ export const CLOSE_DOCUMENT_DIALOG_COPY = {
   description: (title: string): string =>
     `Close “${title}”? Unsaved changes will be lost.`,
   noFile: 'Save a copy to keep your work before closing.',
-  downloadNotice: 'Check your downloads. This document stays open until you choose to close it.',
+  downloadNotice: 'Save a Copy downloads a file. This document stays open until you close it.',
   saveCopy: 'Save a Copy…',
   /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
   get copyRequested(): string {

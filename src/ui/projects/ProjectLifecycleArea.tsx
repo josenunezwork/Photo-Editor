@@ -4,6 +4,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { Archive, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/ui/primitives';
+import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
@@ -11,6 +12,13 @@ import { SECONDARY } from './projectButtonStyles';
 import { pickCoverThumbnails } from './browserModel';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
+
+/** What Delete Permanently removes and what it leaves, as the confirmation's rows. */
+const PERMANENT_FACTS: readonly DialogFact[] = [
+  { label: 'Stored photos and saved versions', value: 'Deleted', tone: 'danger' },
+  { label: 'This cannot be undone', tone: 'warn' },
+  { label: 'Original files on disk', value: 'Untouched', tone: 'success' },
+];
 
 /** The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. */
 export function ProjectLifecycleNotice() {
@@ -153,6 +161,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         {view === 'deleted' ? <button aria-disabled={busy} className={SECONDARY} onClick={() => { if (!busy) setTarget(project); }} type="button">{COPY.permanent}</button> : null}
       </li>)}</ul>}
     <ConfirmDialog body={target ? COPY.permanentBody(target.name) : ''} confirmLabel={COPY.permanentConfirm}
+      facts={PERMANENT_FACTS} icon={Trash2} subtitle={target?.name} tone="danger"
       onConfirm={async () => { if (target) { await useLibraryStore.getState().permanentlyDeleteProject(target.id, target.deletedAt); setTarget(null); } }}
       onOpenChange={open => { if (!open) setTarget(null); }} open={target !== null} title={COPY.permanentTitle} />
   </section>;

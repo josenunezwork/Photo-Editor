@@ -11,7 +11,7 @@ import {
   type WorkerOutputFileKind,
 } from './chunk-policy';
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
-import { isInstallPrecachedImageDecodeAssetPath } from './sw-build';
+import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
 import { isRecord } from '@/lib/guards';
 import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
@@ -3766,6 +3766,20 @@ function readPrecacheReport(dist: string): PrecacheReport {
   return { offlineArtifact, urls };
 }
 
+/** Holds the offline worker to the files it ships with; the other artifacts carry no such worker. */
+export function readServiceWorkerStampErrors(dist: string, precache: PrecacheReport): string[] {
+  if (!precache.offlineArtifact || !precache.urls) return [];
+  const files = new Map<string, Uint8Array>();
+  for (const entry of readdirSync(dist, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const absolute = resolve(entry.parentPath, entry.name);
+    files.set(relative(dist, absolute).replace(/\\/g, '/'), readFileSync(absolute));
+  }
+  const workerPath = resolve(dist, 'sw.js');
+  if (!existsSync(workerPath)) return ['sw.js is missing from the offline build.'];
+  return checkStampedServiceWorker(readFileSync(workerPath, 'utf8'), files, precache.urls);
+}
+
 function readJavaScriptArtifacts(dist: string): Record<string, string> {
   const artifacts: Record<string, string> = {};
   const visit = (directory: string): void => {
@@ -4542,6 +4556,7 @@ function run(): void {
     ...liteRtErrors,
     ...precacheManifestErrors,
     ...precacheStorageErrors,
+    ...readServiceWorkerStampErrors(dist, precacheReport),
     ...precacheStaticImportErrors,
     ...precacheOrphanErrors,
     ...workerOutputErrors,

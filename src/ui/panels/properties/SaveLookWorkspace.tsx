@@ -1,10 +1,16 @@
 import { useId, useRef } from 'react';
+import { Sparkles } from 'lucide-react';
 import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import type { SaveLookReview } from './useSaveLookWorkflow';
 import { LOOK_EXCLUSION_COPY, LOOK_WRITE_REASON_COPY, SAVE_LOOK_COPY, lookCapturePosition, lookCaptureState, lookChosenCount, savedLookText } from './saveLookCopy';
+
+const NAME_FIELD_CLASS = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
+  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:hover:bg-control-fill';
+const EFFECTS_LABEL = 'Effects';
 
 interface SaveLookWorkspaceProps {
   readonly review: SaveLookReview | null;
@@ -27,9 +33,17 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
   const selected = review?.rows.filter(row => row.node && review.included.has(row.id)).length ?? 0;
   const needsName = Boolean(review && !stored && !review.name.trim());
   const canSave = Boolean(review && !writing && !stored && !review.stale && review.name.trim() && selected);
+  const formId = `${id}-form`;
+  const footer = review ? <>
+    <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={writing} onClick={onClose}>{stored ? SAVE_LOOK_COPY.done : SAVE_LOOK_COPY.cancel}</button>
+    {stored
+      ? <button type="button" className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={writing} onClick={onShowSavedLook}>{SAVE_LOOK_COPY.show}</button>
+      : <button type="submit" form={formId} className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+        aria-disabled={!canSave} aria-describedby={needsName ? `${id}-name-reason` : undefined}>{review.result ? SAVE_LOOK_COPY.retry : SAVE_LOOK_COPY.save}</button>}
+  </> : null;
   return <Dialog open={review !== null} onOpenChange={open => { if (!open && !writing) onClose(); }}
-    title={SAVE_LOOK_COPY.title} initialFocusRef={nameRef} dismissable={!writing} showCloseButton={!writing}>
-    {review ? <form className="grid gap-4" aria-busy={writing}
+    title={SAVE_LOOK_COPY.title} icon={Sparkles} tone="tool" subtitle={lookChosenCount(selected)} footer={footer} initialFocusRef={nameRef} dismissable={!writing} showCloseButton={!writing}>
+    {review ? <form id={formId} className="grid gap-4" aria-busy={writing}
       onKeyDownCapture={event => {
         // The committing IME key can submit after compositionend; retain its refusal until a fresh gesture.
         composition.current.implicitSubmitBlocked = composition.current.active || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
@@ -40,19 +54,19 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
         if (canSave && !composition.current.active && !composition.current.implicitSubmitBlocked) onSave();
       }}>
       <p className="text-[12px] leading-5 text-secondary">{SAVE_LOOK_COPY.description}</p>
-      <label className="grid gap-2 text-[12px] text-secondary">
-        <span>{SAVE_LOOK_COPY.name}</span>
-        <input ref={nameRef} className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-primary"
+      <label className="grid gap-1.5">
+        <span className={DIALOG_SECTION_LABEL_CLASS}>{SAVE_LOOK_COPY.name}</span>
+        <input ref={nameRef} className={NAME_FIELD_CLASS}
           onCompositionStart={event => { if (nameRef.current === event.currentTarget) composition.current.active = true; }}
           onCompositionEnd={event => { if (nameRef.current === event.currentTarget) composition.current.active = false; }}
           value={review.name} onChange={event => onNameChange(event.currentTarget.value)} readOnly={Boolean(review.candidate) || writing} />
       </label>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[12px] text-secondary">{lookChosenCount(selected)}</p>
+      <div className="-mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className={DIALOG_SECTION_LABEL_CLASS}>{EFFECTS_LABEL}</p>
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onRefresh} disabled={writing || stored}>{SAVE_LOOK_COPY.refresh}</button>
       </div>
-      <ol className="grid max-h-64 gap-2 overflow-y-auto overscroll-contain" aria-describedby={`${id}-capture-state`}>
-        {review.rows.map(row => <li key={row.id} className="rounded border border-border bg-input p-3">
+      <ol className="flex max-h-64 flex-col divide-y divide-hairline overflow-y-auto overscroll-contain rounded-floating bg-control-fill" aria-describedby={`${id}-capture-state`}>
+        {review.rows.map(row => <li key={row.id} className="px-3 py-1.5">
           <Checkbox checked={review.included.has(row.id)} className="w-full" disabled={!row.node || Boolean(review.candidate) || writing}
             label={<span className="block min-w-0 break-words"><span className="block text-[11px] text-secondary">{lookCapturePosition(row.index)}</span>
               {hasOp(row.type) ? getOpDefinition(row.type).label : row.type}
@@ -73,12 +87,6 @@ export function SaveLookWorkspace({ review, onNameChange, onToggle, onSave, onRe
             <p>{LOOK_WRITE_REASON_COPY[review.result.reason]}</p></> : null}
       </div>
       {needsName ? <p id={`${id}-name-reason`} className="text-[12px] leading-5 text-secondary">{SAVE_LOOK_COPY.nameFirst}</p> : null}
-      <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
-        <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={writing} onClick={onClose}>{stored ? SAVE_LOOK_COPY.done : SAVE_LOOK_COPY.cancel}</button>
-        <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!stored || writing} onClick={onShowSavedLook}>{SAVE_LOOK_COPY.show}</button>
-        <button type="submit" className={`${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
-          aria-disabled={!canSave} aria-describedby={needsName ? `${id}-name-reason` : undefined}>{review.result && !stored ? SAVE_LOOK_COPY.retry : SAVE_LOOK_COPY.save}</button>
-      </div>
     </form> : null}
   </Dialog>;
 }

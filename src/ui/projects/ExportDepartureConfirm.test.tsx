@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
@@ -28,6 +28,7 @@ describe('ExportDepartureConfirm', () => {
     fireEvent.click(screen.getByText('All projects'));
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain(copy.title);
+    expect(within(dialog).getByRole('list', { name: copy.title }).textContent).toContain('Photos already exported');
     expect(onLeave).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: copy.keep }));
   });
