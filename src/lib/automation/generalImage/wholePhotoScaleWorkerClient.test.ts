@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { downsampleWholePhotoStripsAsync, wholePhotoScaleWorkerScope, type WorkerPortScope } from './wholePhotoScaleWorkerClient';
+import { compositeWorkerCap, downsampleWholePhotoStripsAsync, wholePhotoScaleWorkerScope, type WorkerPortScope } from './wholePhotoScaleWorkerClient';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
 class InlineWorker {
@@ -27,5 +27,12 @@ describe('parallel target capture downsampling', () => {
     expect(result).toEqual(targets.map(target => downsampleWholePhotoRgba(bytes, width, height, target.width, target.height)));
     expect(InlineWorker.instances).toHaveLength(2);
     for (const worker of InlineWorker.instances) expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+});
+
+describe('composite worker cap', () => {
+  it('scales with cores (cores - 2, ceiling 16) and never drops below the old rule', () => {
+    expect([4, 8, 16, 30].map(compositeWorkerCap)).toEqual([3, 6, 14, 16]); // before: 3, 6, 6, 6
+    expect(compositeWorkerCap(1)).toBe(2);
   });
 });

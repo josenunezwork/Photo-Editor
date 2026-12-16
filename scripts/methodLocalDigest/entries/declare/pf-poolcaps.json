@@ -1,0 +1,1 @@
+{ "lane": "pf-poolcaps", "files": ["src/lib/automation/project/jobs/projectMethodBatchPool.ts"], "kind": "equivalent", "reason": "Only the number of Apply workers a batch may start changes (CPU cap now cores - 2, ceiling 16); each worker runs the same method code on one photo, so no saved Look's output or holds change." }
