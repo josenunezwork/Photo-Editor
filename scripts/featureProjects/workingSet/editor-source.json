@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "00041b13735dd5b41be51d3281cf6e3bdc38c60a",
-  "editorRevision": "00041b13735dd5b41be51d3281cf6e3bdc38c60a",
+  "qualifiedBase": "c117a2e4059a125dca66cf37239d43790a10d6b1",
+  "editorRevision": "c117a2e4059a125dca66cf37239d43790a10d6b1",
   "files": [
     {
       "path": "index.html",
@@ -10890,6 +10890,11 @@
       "bytes": 14324
     },
     {
+      "path": "src/lib/shell/numberMath.ts",
+      "sha256": "bd5fea7fbcd76205b17c12b2af1e6f3cee423a9c65e8fae2783e9b5bfe4d84ac",
+      "bytes": 2774
+    },
+    {
       "path": "src/lib/shell/opSearch.ts",
       "sha256": "f71ad8a97f4654925f6e2e12f3cc6fac1b5b394cdccc75773dd15f6e10244cf8",
       "bytes": 14960
@@ -16576,13 +16581,13 @@
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
-      "sha256": "1f0232b757ab081978de0c0ecb6ce5df58cf882594a26c500ae21ada9a998eeb",
-      "bytes": 19487
+      "sha256": "ad3f6922241649d1f5ddf9916787455b92ddf30611b9decb510471f59706fd11",
+      "bytes": 27279
     },
     {
       "path": "src/ui/panels/NavigatorViewMemory.tsx",
-      "sha256": "2a9dc06f9e857235d8ea5485166962c54184731aee5e92f121a369e9a9b4162a",
-      "bytes": 4296
+      "sha256": "24aad033624c77f01393200d7527955802cc1f9d38ebd7dfc967439fe0e618e0",
+      "bytes": 4284
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
@@ -17101,8 +17106,8 @@
     },
     {
       "path": "src/ui/panels/properties/BlendIfWidget.tsx",
-      "sha256": "22a87d1ee027ba200948e8d90011105ed09dd3614382a95abc8970a58995b53d",
-      "bytes": 14881
+      "sha256": "b6ef05cd1335f80b7a5fdd2916088ba1099b8c3ab5dff91acac85d02d0376d77",
+      "bytes": 16152
     },
     {
       "path": "src/ui/panels/properties/ChannelMixerReviewLauncher.tsx",
@@ -17141,8 +17146,8 @@
     },
     {
       "path": "src/ui/panels/properties/GradientRampWidget.tsx",
-      "sha256": "53507cfa670fe2e46d298f0091aeac10d885a8e25320a4dd7b60c5b9b6d2b7a1",
-      "bytes": 9672
+      "sha256": "437b07a6113133b55c120cc13b8d75aaa68c720a3511c56a6e245d8949e7fb4d",
+      "bytes": 18896
     },
     {
       "path": "src/ui/panels/properties/LayerStylePresetWorkspace.tsx",
@@ -17641,8 +17646,8 @@
     },
     {
       "path": "src/ui/primitives/DraftNumberInput.tsx",
-      "sha256": "be2c823e159234e712255c9c6c3a35e2a73c1970e500e87e10d61b0a4b8875d3",
-      "bytes": 7090
+      "sha256": "fbfb0a5c775fd743dc43e1ed17f91963c251740b33b1d5c6f097b540f6c79be3",
+      "bytes": 10034
     },
     {
       "path": "src/ui/primitives/Dropdown.tsx",
@@ -17661,8 +17666,8 @@
     },
     {
       "path": "src/ui/primitives/NumberInput.tsx",
-      "sha256": "fab44fa23dc328ae3fb1d82e5960919cb2f77ea0f148503e78c0ceefd72eb460",
-      "bytes": 6794
+      "sha256": "6ed3be4911dae08431f53ca7ac04b49508ac003d21eefe6e3c169539df0771ed",
+      "bytes": 8071
     },
     {
       "path": "src/ui/primitives/Panel.tsx",
@@ -17676,8 +17681,8 @@
     },
     {
       "path": "src/ui/primitives/ScrubValue.tsx",
-      "sha256": "9b5cc4b6d71e080e0041c1886375cf0c8712f6b9c833acdbc05bfefab97ebfa5",
-      "bytes": 8904
+      "sha256": "f43932a92bd2755e363b529f860753608ecb386e6a17cc549a09fdc1b97341c3",
+      "bytes": 9083
     },
     {
       "path": "src/ui/primitives/SearchInput.tsx",
@@ -17696,8 +17701,8 @@
     },
     {
       "path": "src/ui/primitives/Slider.tsx",
-      "sha256": "f32b12b47514b6734f3f67d0f6b3e7e152c2e8ce9d84405799c16d7a389ee71a",
-      "bytes": 17843
+      "sha256": "b5975d0513817cfe3aa8030465dcc85853ad9ebc10dca95323224e41b2735610",
+      "bytes": 14849
     },
     {
       "path": "src/ui/primitives/Switch.tsx",
@@ -17771,8 +17776,8 @@
     },
     {
       "path": "src/ui/primitives/labelScrub.ts",
-      "sha256": "5b50aae535272e2592bcf49eb337061a6494b7a736f5c43b0ac76c4d70ff2dcd",
-      "bytes": 5709
+      "sha256": "aa8dfb311b12d4c35ffeb72bd98064db1729d7020db568951e928dd2d93998b5",
+      "bytes": 6355
     },
     {
       "path": "src/ui/primitives/numberInputMeta.ts",
