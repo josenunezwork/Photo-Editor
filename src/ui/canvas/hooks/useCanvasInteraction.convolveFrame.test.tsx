@@ -363,7 +363,7 @@ describe('Blur/Sharpen frames on a large photo', () => {
     const captureTileRects: Array<readonly { x: number; y: number; width: number; height: number }[]> = [];
     const packTiles = (sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => (
       rects.map((r) => ({
-        role: 'layer' as const,
+        role: 'resource-color' as const,
         storage: 'rgba8' as const,
         x: r.x,
         y: r.y,
