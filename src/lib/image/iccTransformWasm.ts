@@ -120,8 +120,17 @@ async function readyInstance(): Promise<IccTransformExports | null> {
 }
 
 /**
+ * Thrown when a chunk after the first fails (a trap or an allocation failure): the earlier chunks of `rgba` are already
+ * sRGB and cannot be restored without keeping whole-raster originals, so the caller must re-decode the photo and take
+ * the fallback route. A failure before any pixel is written returns false with `rgba` untouched instead.
+ */
+export class IccPartialConversionError extends Error {
+  constructor() { super('ICC conversion failed after part of the raster was converted'); this.name = 'IccPartialConversionError'; }
+}
+
+/**
  * Converts straight-alpha RGBA8 `rgba` in place from `icc` (RGB matrix/TRC or grey profile) to sRGB, preserving alpha.
- * Returns true when converted; returns false (leaving `rgba` unchanged on profile refusal or unavailability) so the
+ * Returns true when converted; returns false (leaving `rgba` unchanged on profile refusal, unavailability or a first-chunk failure; throws `IccPartialConversionError` if a later chunk fails) so the
  * caller can fall back to the stand-in PNG + browser decode route.
  */
 export async function transformIccRgba8Wasm(
@@ -138,9 +147,10 @@ export async function transformIccRgba8Wasm(
   let bufPtr = 0;
   let bufLen = 0;
   let prepared = false;
-  // Originals of chunks already converted, so a later failure or trap can restore `rgba` (false means untouched).
-  const originals: (Uint8Array | Uint8ClampedArray)[] = [];
-  const restore = () => { originals.forEach((original, index) => rgba.set(original, index * bufLen)); };
+  // Bytes of `rgba` already overwritten with converted pixels. Each chunk is copied into WASM memory and written back
+  // only after its conversion succeeds, so a failing chunk is still original and no copy of any chunk is kept.
+  let converted = 0;
+  let failedAfterConversionBegan = false;
   try {
     iccPtr = wasm.alloc(icc.byteLength);
     if (!iccPtr) return false;
@@ -161,16 +171,16 @@ export async function transformIccRgba8Wasm(
       const len = Math.min(bufLen, rgba.length - offset);
       new Uint8Array(wasm.memory.buffer, bufPtr, len).set(rgba.subarray(offset, offset + len));
       if (wasm.apply_transform_rgba8(bufPtr, len) !== 1) {
-        restore();
+        if (converted > 0) failedAfterConversionBegan = true;
         return false;
       }
-      originals.push(rgba.slice(offset, offset + len));
       rgba.set(new Uint8Array(wasm.memory.buffer, bufPtr, len), offset);
+      converted = offset + len;
     }
     return true;
   } catch {
-    restore();
     // A trap leaves linear memory / allocator state unknown: latch the session to the fallback path.
+    if (converted > 0) failedAfterConversionBegan = true;
     return latch();
   } finally {
     if (!latched && wasm === instance) {
@@ -179,6 +189,8 @@ export async function transformIccRgba8Wasm(
       if (prepared) wasm.clear_transform();
       if (wasm.memory.buffer.byteLength > RETAIN_MEMORY_BYTES) instance = null;
     }
+    // Thrown from `finally` so it wins over the `return false` above; a clean refusal never reaches here.
+    if (failedAfterConversionBegan) throw new IccPartialConversionError();
   }
 }
 

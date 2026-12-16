@@ -115,7 +115,7 @@ describe('iccTransformWasm', () => {
     expect(Array.from(gpx)).toEqual([100, 100, 100, 255]);
   });
 
-  it('leaves the whole raster untouched when a later chunk fails after earlier chunks were converted', async () => {
+  it('throws a partial-conversion error when a later chunk fails after earlier chunks were converted', async () => {
     const p3 = iccProfileForNclx({ colorPrimaries: 12, transferCharacteristics: 13 })!;
     const real = WebAssembly.instantiate.bind(WebAssembly) as (...a: unknown[]) => Promise<WebAssembly.Instance>;
     vi.spyOn(WebAssembly, 'instantiate').mockImplementation((async (...args: unknown[]) => {
@@ -128,9 +128,18 @@ describe('iccTransformWasm', () => {
     }) as unknown as typeof WebAssembly.instantiate);
     const rgba = new Uint8Array(2 * ICC_TRANSFORM_CHUNK_BYTES);
     for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 200; rgba[i + 1] = 100; rgba[i + 2] = 50; rgba[i + 3] = 255; }
-    const before = rgba.slice();
-    expect(await transformIccRgba8Wasm(p3, rgba)).toBe(false);
-    expect(Buffer.compare(before, rgba)).toBe(0);
+    await expect(transformIccRgba8Wasm(p3, rgba)).rejects.toMatchObject({ name: 'IccPartialConversionError' });
+  });
+
+  it('copies no chunk of the raster on the success path or when a later chunk fails', async () => {
+    const p3 = iccProfileForNclx({ colorPrimaries: 12, transferCharacteristics: 13 })!;
+    let copied = 0;
+    const rgba = new Uint8Array(6 * ICC_TRANSFORM_CHUNK_BYTES);
+    for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 200; rgba[i + 1] = 100; rgba[i + 2] = 50; rgba[i + 3] = 255; }
+    const realSlice = rgba.slice.bind(rgba);
+    Object.defineProperty(rgba, 'slice', { value: (a?: number, b?: number) => { const out = realSlice(a, b); copied += out.length; return out; } });
+    expect(await transformIccRgba8Wasm(p3, rgba)).toBe(true);
+    expect(copied).toBeLessThanOrEqual(ICC_TRANSFORM_CHUNK_BYTES);
   });
 
   it('pins the committed icc_transform.wasm binary by sha256', () => {

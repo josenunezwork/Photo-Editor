@@ -101,12 +101,16 @@ async function decodeForeignBytes(bytes: Uint8Array, format: ForeignImageFormat)
   }
 }
 
-/** Converts profiled RGBA8 pixels to sRGB in place via lazy `icc_transform.wasm`; false leaves `data` untouched. */
-async function convertProfiledPixelsInPlace(iccProfile: Uint8Array, data: Uint8Array): Promise<boolean> {
+/** Converts profiled RGBA8 pixels to sRGB in place via lazy `icc_transform.wasm`; false leaves `data` untouched (a mid-raster failure re-decodes `image` so it is original again). */
+async function convertProfiledPixelsInPlace(file: File, image: DecodedHeic, iccProfile: Uint8Array): Promise<boolean> {
   try {
     const { transformIccRgba8Wasm } = await import('./iccTransformWasm');
-    return await transformIccRgba8Wasm(iccProfile, data);
-  } catch {
+    return await transformIccRgba8Wasm(iccProfile, image.data);
+  } catch (error) {
+    // Part of the raster was converted and cannot be restored: decode the photo again so the fallback sees originals.
+    if ((error as Error | null)?.name === 'IccPartialConversionError') {
+      try { Object.assign(image, await decodeForeignFile(file)); } catch { /* the fallback route decodes again itself */ }
+    }
     // A failed lazy chunk load (offline, post-deploy 404) falls back to the stand-in PNG route.
     return false;
   }
@@ -129,7 +133,7 @@ export async function decodeForeignImageForOpen(request: ForeignImageDecodeReque
   }
   const foreign = { width, height, iccProfile };
   if (!iccProfile) return { pixels: { width, height, data: image.data }, foreign };
-  if (await convertProfiledPixelsInPlace(iccProfile, image.data)) {
+  if (await convertProfiledPixelsInPlace(file, image, iccProfile)) {
     return { pixels: { width, height, data: image.data }, foreign };
   }
   if (request.foreign === 'pixels') {
@@ -163,7 +167,7 @@ export async function decodeForeignImageToSrgbPixels(
   const image = await decodeForeignFile(file);
   const plain = { width: image.width, height: image.height, data: image.data };
   if (!image.iccProfile) return plain;
-  if (await convertProfiledPixelsInPlace(image.iccProfile, image.data)) return plain;
+  if (await convertProfiledPixelsInPlace(file, image, image.iccProfile)) return plain;
   if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return plain;
   try {
     return await srgbPixelsOfTaggedPng(await heicPngFile(image, file), image) ?? plain;
