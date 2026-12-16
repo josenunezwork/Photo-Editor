@@ -545,7 +545,7 @@ describe('closed Gemini response diagnostics', () => {
   ] as const)('reports %s without raw provider content or retry', async (reason, response) => {
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? response() : catalog());
     const rejected = await service(fetcher).imageEdit({ ...request, mask: null }, signal()).catch((error: unknown) => error);
-    expect(rejected).toMatchObject({ name: 'ImageServiceFailure', kind: 'invalid', dispatch: 'sent', diagnostic: { revision: diagnosticRevision, reason } });
+    expect(rejected).toMatchObject({ name: 'ImageServiceFailure', kind: reason === 'response-envelope' ? 'model-unavailable' : 'invalid', dispatch: 'sent', diagnostic: { revision: diagnosticRevision, reason } });
     expect(JSON.stringify(rejected)).not.toContain('provider-private');
     expect(JSON.stringify(rejected)).not.toContain('private-wrong-model');
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
@@ -612,7 +612,7 @@ describe('closed Gemini response diagnostics', () => {
       const rejected = await service(fetcher).imageEdit({ ...request, mask: null }, signal()).catch((error: unknown) => error) as ImageServiceFailure;
       expect(rejected).toMatchObject({
         name: 'ImageServiceFailure',
-        kind: 'invalid',
+        kind: item.body.model === model ? 'invalid' : 'model-unavailable',
         dispatch: 'sent',
         diagnostic: {
           revision: diagnosticRevision,

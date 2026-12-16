@@ -1159,7 +1159,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
   const regionalMaskImage = options.regionalMaskImage ?? 'auto';
   if (regionalMaskImage !== 'auto' && regionalMaskImage !== 'always') throw new Error('Gemini regional mask option is not admitted.');
   const answered = createAnsweredModelGuard();
-  const replacedModel = (dispatch: 'sent' | 'notSent', receipt?: GeneralImageImageReceipt) => new ImageServiceFailure('model-unavailable', dispatch, 'The reply named another model.', undefined, 'model-replaced', receipt);
+  const replacedModel = (dispatch: 'sent' | 'notSent', diagnostic?: GeneralImageImageResponseDiagnostic, receipt?: GeneralImageImageReceipt) => new ImageServiceFailure('model-unavailable', dispatch, 'The reply named another model.', diagnostic, 'model-replaced', receipt);
   let model: string | null = null;
   let pending: { controller: AbortController; waiters: number; promise: Promise<string> } | null = null;
   async function resolveModel(signal: AbortSignal): Promise<string> {
@@ -1595,7 +1595,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
         new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.', undefined, undefined, receipt),
         settlementEvidence,
       );
-      if (redirected) throw attachAdapterSettlementEvidence(replacedModel('sent', receipt), settlementEvidence);
+      if (redirected) throw attachAdapterSettlementEvidence(replacedModel('sent', responseFailure('response-envelope', undefined, summarizeGeminiResponseEnvelope(payload, model)).diagnostic, receipt), settlementEvidence);
       if (!stillBound()) throw bindingFailure();
       // Once usage is parsed from the provider response, Stop or any local decode/post-processing failure
       // must still settle that parsed receipt and evidence instead of falling back to an unconfirmed hold.
