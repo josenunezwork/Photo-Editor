@@ -174,6 +174,11 @@ export interface RegionTileDiff {
   after: RawTextureTileSnapshot[];
   /** Retained CPU bytes for the pair — what the history command reports. */
   bytes: number;
+  /** Optional pre-packed entries carried from planning so commit does not re-pack. */
+  readonly packed?: {
+    readonly before: readonly RetainedTileEntry[];
+    readonly after: readonly RetainedTileEntry[];
+  };
 }
 
 export interface CompatibleRegionTileTarget {
@@ -198,6 +203,8 @@ export interface CompatibleRegionTileDiffCommandParts {
   undo: () => void;
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 export type RetainedTileEntry =
   | { readonly kind: 'raw'; readonly tile: RawTextureTileSnapshot }
   | {
@@ -209,9 +216,28 @@ export type RetainedTileEntry =
       readonly width: number;
       readonly height: number;
       readonly glY: number;
-      readonly encoding: 'mask8-deflate' | 'mask8-raw' | 'rgba8-deflate' | 'rgba8-raw';
+      readonly encoding: 'mask8-deflate' | 'mask8-raw' | 'solid-mask8' | 'rgba8-deflate' | 'rgba8-raw';
       readonly payload: Uint8Array;
     };
+
+function makeMaskEntry(
+  tile: RawTextureTileSnapshot,
+  encoding: 'mask8-raw' | 'solid-mask8' | 'rgba8-raw',
+  payload: Uint8Array,
+): RetainedTileEntry {
+  return {
+    kind: 'compressed-mask',
+    role: tile.role,
+    storage: 'rgba8',
+    x: tile.x,
+    y: tile.y,
+    width: tile.width,
+    height: tile.height,
+    glY: tile.glY,
+    encoding,
+    payload,
+  };
+}
 
 function packRetainedTile(tile: RawTextureTileSnapshot): RetainedTileEntry {
   if (
@@ -225,53 +251,79 @@ function packRetainedTile(tile: RawTextureTileSnapshot): RetainedTileEntry {
 
   const src = tile.data;
   const pixelCount = tile.width * tile.height;
-  // Without the codec yet, the tile is kept as plain bytes; a canonical mask still drops to one channel.
-  const codec = regionTileCodecIfLoaded();
-  let canonicalMask = true;
+  if (pixelCount === 0) {
+    return makeMaskEntry(tile, 'mask8-raw', new Uint8Array(0));
+  }
 
-  for (let index = 0; index < src.length; index += 4) {
-    const red = src[index]!;
-    if (src[index + 1] !== red || src[index + 2] !== red || src[index + 3] !== 255) {
-      canonicalMask = false;
-      break;
+  // Pack canonical grayscale masks ([v, v, v, 255]) in one pass as 1-byte
+  // solid-mask8 (uniform tiles) or mask8-raw; deflate is deferred to spill so
+  // edit commit and hot Undo/Redo never run synchronous zlib on the main thread.
+  if (IS_LITTLE_ENDIAN && (src.byteOffset & 3) === 0) {
+    const words = new Uint32Array(src.buffer, src.byteOffset, pixelCount);
+    const firstWord = words[0]!;
+    const firstValue = firstWord & 0xff;
+    if ((firstWord | 0) === (-16777216 | (firstValue * 0x010101))) {
+      let pixel = 1;
+      while (pixel < pixelCount && words[pixel] === firstWord) {
+        pixel += 1;
+      }
+      if (pixel === pixelCount) {
+        return makeMaskEntry(tile, 'solid-mask8', new Uint8Array([firstValue]));
+      }
+      const gray = new Uint8Array(pixelCount);
+      gray.fill(firstValue, 0, pixel);
+      let canonical = true;
+      for (; pixel < pixelCount; pixel += 1) {
+        const word = words[pixel]!;
+        const value = word & 0xff;
+        if ((word | 0) !== (-16777216 | (value * 0x010101))) {
+          canonical = false;
+          break;
+        }
+        gray[pixel] = value;
+      }
+      if (canonical) {
+        return makeMaskEntry(tile, 'mask8-raw', gray);
+      }
+    }
+  } else {
+    const firstValue = src[0]!;
+    if (src[1] === firstValue && src[2] === firstValue && src[3] === 255) {
+      let pixel = 1;
+      while (pixel < pixelCount) {
+        const offset = pixel * 4;
+        if (
+          src[offset] !== firstValue
+          || src[offset + 1] !== firstValue
+          || src[offset + 2] !== firstValue
+          || src[offset + 3] !== 255
+        ) {
+          break;
+        }
+        pixel += 1;
+      }
+      if (pixel === pixelCount) {
+        return makeMaskEntry(tile, 'solid-mask8', new Uint8Array([firstValue]));
+      }
+      const gray = new Uint8Array(pixelCount);
+      gray.fill(firstValue, 0, pixel);
+      let canonical = true;
+      for (; pixel < pixelCount; pixel += 1) {
+        const offset = pixel * 4;
+        const red = src[offset]!;
+        if (src[offset + 1] !== red || src[offset + 2] !== red || src[offset + 3] !== 255) {
+          canonical = false;
+          break;
+        }
+        gray[pixel] = red;
+      }
+      if (canonical) {
+        return makeMaskEntry(tile, 'mask8-raw', gray);
+      }
     }
   }
 
-  if (canonicalMask) {
-    const gray = new Uint8Array(pixelCount);
-    for (let pixel = 0; pixel < pixelCount; pixel += 1) {
-      gray[pixel] = src[pixel * 4]!;
-    }
-    const deflated = codec?.deflateSync(gray, { level: 1 });
-    const useDeflated = deflated !== undefined && deflated.byteLength < gray.byteLength;
-    return {
-      kind: 'compressed-mask',
-      role: tile.role,
-      storage: 'rgba8',
-      x: tile.x,
-      y: tile.y,
-      width: tile.width,
-      height: tile.height,
-      glY: tile.glY,
-      encoding: useDeflated ? 'mask8-deflate' : 'mask8-raw',
-      payload: useDeflated ? deflated.slice() : gray,
-    };
-  }
-
-  const deflated = codec?.deflateSync(src, { level: 1 });
-  const useDeflated = deflated !== undefined && deflated.byteLength < src.byteLength;
-  return {
-    kind: 'compressed-mask',
-    role: tile.role,
-    storage: 'rgba8',
-    x: tile.x,
-    y: tile.y,
-    width: tile.width,
-    height: tile.height,
-    glY: tile.glY,
-    encoding: useDeflated ? 'rgba8-deflate' : 'rgba8-raw',
-    payload: useDeflated ? deflated.slice() : src.slice(),
-  };
+  return makeMaskEntry(tile, 'rgba8-raw', src.slice());
 }
 
 /** A deflated payload exists only because the codec packed or hydrated it, so it is in memory here. */
@@ -288,33 +340,44 @@ function unpackRetainedTile(entry: RetainedTileEntry): RawTextureTileSnapshot {
     return entry.tile;
   }
 
-  if (entry.encoding === 'mask8-deflate' || entry.encoding === 'mask8-raw') {
-    const gray = entry.encoding === 'mask8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload;
-    const pixelCount = entry.width * entry.height;
-    const data = new Uint8Array(pixelCount * 4);
-
-    for (let pixel = 0; pixel < pixelCount; pixel += 1) {
-      const value = gray[pixel]!;
-      const offset = pixel * 4;
-      data[offset] = value;
-      data[offset + 1] = value;
-      data[offset + 2] = value;
-      data[offset + 3] = 255;
+  const pixelCount = entry.width * entry.height;
+  let data: Uint8Array;
+  if (entry.encoding === 'solid-mask8') {
+    const value = entry.payload[0]!;
+    data = new Uint8Array(pixelCount * 4);
+    if (IS_LITTLE_ENDIAN) {
+      new Int32Array(data.buffer).fill(-16777216 | (value * 0x010101));
+    } else {
+      for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+        const offset = pixel * 4;
+        data[offset] = value;
+        data[offset + 1] = value;
+        data[offset + 2] = value;
+        data[offset + 3] = 255;
+      }
     }
-
-    return {
-      role: entry.role,
-      storage: entry.storage,
-      x: entry.x,
-      y: entry.y,
-      width: entry.width,
-      height: entry.height,
-      glY: entry.glY,
-      data,
-    };
+  } else if (entry.encoding === 'mask8-deflate' || entry.encoding === 'mask8-raw') {
+    const gray = entry.encoding === 'mask8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload;
+    data = new Uint8Array(pixelCount * 4);
+    if (IS_LITTLE_ENDIAN) {
+      const words = new Int32Array(data.buffer);
+      for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+        words[pixel] = -16777216 | (gray[pixel]! * 0x010101);
+      }
+    } else {
+      for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+        const value = gray[pixel]!;
+        const offset = pixel * 4;
+        data[offset] = value;
+        data[offset + 1] = value;
+        data[offset + 2] = value;
+        data[offset + 3] = 255;
+      }
+    }
+  } else {
+    data = entry.encoding === 'rgba8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload.slice();
   }
 
-  const data = entry.encoding === 'rgba8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload.slice();
   return {
     role: entry.role,
     storage: entry.storage,
@@ -327,6 +390,18 @@ function unpackRetainedTile(entry: RetainedTileEntry): RawTextureTileSnapshot {
   };
 }
 
+function adoptRetainedEntries(
+  rawTiles: readonly RawTextureTileSnapshot[],
+  packedEntries: readonly RetainedTileEntry[] | undefined,
+): RetainedTileEntry[] {
+  if (packedEntries && packedEntries.length === rawTiles.length) {
+    return packedEntries.map((entry) => (
+      entry.kind === 'raw' ? { kind: 'raw', tile: { ...entry.tile } } : { ...entry }
+    ));
+  }
+  return rawTiles.map(packRetainedTile);
+}
+
 function retainedTileEntriesByteLength(entries: readonly RetainedTileEntry[]): number {
   return entries.reduce(
     (total, entry) => total + (entry.kind === 'raw' ? entry.tile.data.byteLength : entry.payload.byteLength),
@@ -335,21 +410,24 @@ function retainedTileEntriesByteLength(entries: readonly RetainedTileEntry[]): n
 }
 
 /**
- * Half-float and float32 color tiles serialize raw (GUS1 encodingCode 0) and
- * compressed-mask entries already hold their encoded payloads, so neither needs
- * fflate to spill. Kept inline here so regionTileSpillSerialization stays lazy.
+ * Half-float and float32 color tiles serialize raw (GUS1 encodingCode 0) unless
+ * uniform, 1-byte solid-mask8 tiles need no deflate, and raw mask payloads
+ * defer deflate to background spill. Kept inline here so
+ * regionTileSpillSerialization stays lazy.
  */
 function retainedEntriesNeedSpillCodec(
   before: readonly RetainedTileEntry[],
   after: readonly RetainedTileEntry[],
 ): boolean {
-  const needs = (entry: RetainedTileEntry) => (
-    entry.kind === 'raw'
-    && (
-      (entry.tile.storage !== 'rgba16f-half' && entry.tile.storage !== 'rgba16f-float32')
-      || rawTileDataIsUniform(entry.tile.data, rawTilePixelStrideBytes(entry.tile.storage))
-    )
-  );
+  const needs = (entry: RetainedTileEntry) => {
+    if (entry.kind === 'raw') {
+      return (
+        (entry.tile.storage !== 'rgba16f-half' && entry.tile.storage !== 'rgba16f-float32')
+        || rawTileDataIsUniform(entry.tile.data, rawTilePixelStrideBytes(entry.tile.storage))
+      );
+    }
+    return entry.payload.byteLength > 0 && (entry.encoding === 'mask8-raw' || entry.encoding === 'rgba8-raw');
+  };
   return before.some(needs) || after.some(needs);
 }
 
@@ -375,8 +453,8 @@ export function createCompatibleRegionTileDiffCommandParts(
     before: RetainedTileEntry[];
     after: RetainedTileEntry[];
   } | null = {
-    before: diff.before.map(packRetainedTile),
-    after: diff.after.map(packRetainedTile),
+    before: adoptRetainedEntries(diff.before, diff.packed?.before),
+    after: adoptRetainedEntries(diff.after, diff.packed?.after),
   };
   const memoryBytes = retainedTileEntriesByteLength(resident.before) + retainedTileEntriesByteLength(resident.after);
   let logicalSpilled = false;
@@ -693,17 +771,31 @@ export function planRegionTileHistoryFromRects(
       return { status: 'no-op' };
     }
 
-    const packedBytes = pruned.before.some((tile) => tile.role === 'resource-mask' && tile.storage === 'rgba8')
-      ? retainedTileEntriesByteLength(pruned.before.map(packRetainedTile))
-        + retainedTileEntriesByteLength(pruned.after.map(packRetainedTile))
-      : rawTextureTilesByteLength(pruned.before) + rawTextureTilesByteLength(pruned.after);
+    const hasMaskTiles = pruned.before.some((tile) => tile.role === 'resource-mask' && tile.storage === 'rgba8');
+    if (hasMaskTiles) {
+      const packedBefore = pruned.before.map(packRetainedTile);
+      const packedAfter = pruned.after.map(packRetainedTile);
+      const packedBytes = retainedTileEntriesByteLength(packedBefore) + retainedTileEntriesByteLength(packedAfter);
+      return {
+        status: 'tiles',
+        diff: {
+          before: pruned.before,
+          after: pruned.after,
+          bytes: packedBytes,
+          packed: {
+            before: packedBefore,
+            after: packedAfter,
+          },
+        },
+      };
+    }
 
     return {
       status: 'tiles',
       diff: {
         before: pruned.before,
         after: pruned.after,
-        bytes: packedBytes,
+        bytes: rawTextureTilesByteLength(pruned.before) + rawTextureTilesByteLength(pruned.after),
       },
     };
   } catch {
