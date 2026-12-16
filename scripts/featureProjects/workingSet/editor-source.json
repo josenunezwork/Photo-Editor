@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0cab87671c65358d7854c2aa5df70744f96373e6",
-  "editorRevision": "0cab87671c65358d7854c2aa5df70744f96373e6",
+  "qualifiedBase": "59e58220755a4fd0b85d94d05b4e939bc41d8735",
+  "editorRevision": "59e58220755a4fd0b85d94d05b4e939bc41d8735",
   "files": [
     {
       "path": "index.html",
@@ -11621,8 +11621,8 @@
     },
     {
       "path": "src/tools/paint/smudge.ts",
-      "sha256": "68f9b50701684ee448b1b79c79283a37fe8ae27f9cb36dc5567254f26e7c0815",
-      "bytes": 19150
+      "sha256": "c0ca8a41c64274fa39044168dc9278882edb02cfa756ba6631a65b6de0a79d11",
+      "bytes": 20688
     },
     {
       "path": "src/tools/paint/spotHeal.ts",
@@ -14511,8 +14511,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "c14f5691e198e653d618215dd1c8f9f42bf98a1364e5a4075431ec554969a6d9",
-      "bytes": 355263
+      "sha256": "0ab3bb1530964b8c79c2f28ff3e3e58484bd6a4d488915073abe7b73b4a8201e",
+      "bytes": 355391
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
