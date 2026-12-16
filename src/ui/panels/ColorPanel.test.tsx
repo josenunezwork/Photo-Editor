@@ -856,7 +856,7 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     const user = userEvent.setup();
     const actions = renderPanel();
 
-    await choosePaletteAction(user, EXTRACTION.launch + '\u2026');
+    await choosePaletteAction(user, EXTRACTION.launch);
     await screen.findByText(EXTRACTION.ready);
     expect(actions.captureImagePalette).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().savedColors).toEqual(['#0000ff', '#ff0000', '#00ff00']);
@@ -890,7 +890,7 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     await applyPaletteReview(user, 2);
     await waitFor(() => expect(useEditorStore.getState().savedColors.slice(0, 2)).toEqual(['#abcdef', '#fedcba']));
 
-    await choosePaletteAction(user, /^Clear \d+ saved colors…$/);
+    await choosePaletteAction(user, /^Clear \d+ saved colors$/);
     expect(screen.getByRole('alertdialog', { name: 'Clear Saved Palette' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Clear Palette' }));
     await waitFor(() => expect(useEditorStore.getState().savedColors).toEqual([]));
@@ -1251,7 +1251,7 @@ describe('ColorPanel extracted palette review', () => {
     useEditorStore.setState({ document: source, savedColors: original, savedPaletteUndo: null });
     const user = userEvent.setup();
     const actions = renderPanel();
-    await choosePaletteAction(user, EXTRACTION.launch + '\u2026');
+    await choosePaletteAction(user, EXTRACTION.launch);
     await screen.findByText(EXTRACTION.ready);
     expect(useEditorStore.getState().savedColors).toBe(original);
     await user.click(screen.getByRole('button', { name: EXTRACTED.clearSelection }));
@@ -1276,16 +1276,16 @@ describe('ColorPanel extracted palette review', () => {
     const user = userEvent.setup();
     renderPanel();
     // Closed: only Add swatch and the menu trigger are in the row.
-    expect(screen.queryByRole('button', { name: EXTRACTION.launch + '\u2026' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Clear \d+ saved colors…$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: EXTRACTION.launch })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Clear \d+ saved colors$/ })).toBeNull();
     const trigger = screen.getByRole('button', { name: 'More palette actions' });
 
-    await choosePaletteAction(user, EXTRACTION.launch + '\u2026');
+    await choosePaletteAction(user, EXTRACTION.launch);
     await screen.findByText(EXTRACTION.ready);
     await user.click(screen.getByRole('button', { name: EXTRACTION.cancel }));
     await waitFor(() => expect(document.activeElement).toBe(trigger));
 
-    await choosePaletteAction(user, /^Clear \d+ saved colors…$/);
+    await choosePaletteAction(user, /^Clear \d+ saved colors$/);
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     expect(useEditorStore.getState().savedColors).toEqual(['#0000ff', '#00ff00']);
@@ -1296,7 +1296,7 @@ describe('ColorPanel extracted palette review', () => {
     useEditorStore.setState({ document: source, savedColors: ['#0000ff'], savedPaletteUndo: null });
     const user = userEvent.setup();
     const actions = renderPanel();
-    await choosePaletteAction(user, EXTRACTION.launch + '\u2026');
+    await choosePaletteAction(user, EXTRACTION.launch);
     await screen.findByText(EXTRACTION.ready);
     await user.click(screen.getByRole('checkbox', { name: EXTRACTED.select('#123456', 0) }));
     act(() => useEditorStore.setState({ document: { ...source, revision: source.revision + 1 }, savedColors: ['#00ff00'] }));
@@ -1321,7 +1321,7 @@ describe('ColorPanel extracted palette review', () => {
     const actions = renderPanel();
     const pending = deferred<Awaited<ReturnType<NonNullable<CanvasActions['captureImagePalette']>>>>();
     actions.captureImagePalette.mockReturnValueOnce(pending.promise);
-    await choosePaletteAction(user, EXTRACTION.launch + '\u2026');
+    await choosePaletteAction(user, EXTRACTION.launch);
     await waitFor(() => expect(actions.captureImagePalette).toHaveBeenCalledOnce());
     const options = actions.captureImagePalette.mock.calls[0][0] as { isCurrent: () => boolean };
     expect(options.isCurrent()).toBe(true);
