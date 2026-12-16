@@ -8,14 +8,14 @@ import {
   renderRoleProgramCataloguePhoto, summarizeRoleProgramCatalogue, type CataloguePhotoInput,
   type RoleProgramCatalogueContext, type RunRoleProgramCatalogueResult,
 } from '@/lib/automation/generalImage/catalogueLayerRunner';
-import { measureSourceExposureLog2, summarizeCatalogueSet, type CatalogueSetSummary } from '@/lib/automation/generalImage/catalogueSetSummary';
+import { measureSourceExposureLog2, summarizeCatalogueSet } from '@/lib/automation/generalImage/catalogueSetSummary';
 import { pixelRectToNormRect } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/generalImageLimits';
 import type { Doubt, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createBrandMarkLearner, downscaleForBrandMarkLearning, type BrandMarkRaster, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalImage/pixelStringCache';
 import { digestRoleProgram } from '@/lib/automation/generalImage/roleProgram';
-import type { CataloguePhotoRunResult, LayerProgramCataloguePorts, RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import type { CataloguePhotoRunResult, CatalogueSetSummary, LayerProgramCataloguePorts, RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import { detectOverlayText } from '@/lib/marketplace/brandMarks';
 import { decodeSource, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import {

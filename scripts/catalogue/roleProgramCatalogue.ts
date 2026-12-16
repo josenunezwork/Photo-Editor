@@ -30,13 +30,13 @@ import {
 import {
   measureSourceExposureLog2,
   summarizeCatalogueSet,
-  type CatalogueSetSummary,
 } from '@/lib/automation/generalImage/catalogueSetSummary';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/generalImageLimits';
 import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalImage/pixelStringCache';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type {
   CataloguePhotoRunResult,
+  CatalogueSetSummary,
   LayerProgramCataloguePorts,
   RoleProgram,
   RoleProgramParameters,
