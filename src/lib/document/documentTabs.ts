@@ -106,11 +106,9 @@ function documentSelectionRetainedBuffer(document: Document): { buffer: ArrayBuf
  * This is a usability fail-safe. Local paging bounds texture residency independently
  * of tab count; recovery and saved-selection inventories must still cover every tab.
  *
- * THREE CONSTANTS MOVE TOGETHER. Raising this one alone is a silent data-loss bug:
- *   - `MAX_RECOVERY_SESSION_RECORDS` (`@/lib/platform/sessionRecovery`) — tabs past it get no crash
- *     checkpoint and report "Not protected".
- *   - `MAX_SAVED_SELECTION_DOCUMENTS` (`@/model/SavedSelection`) — the eviction in
- *     `savedSelectionHistory` reserves live and replay-owned keys before admitting another.
+ * TWO CONSTANTS MOVE TOGETHER. Raising this one alone is a silent data-loss bug:
+ * `MAX_SAVED_SELECTION_DOCUMENTS` (`@/model/SavedSelection`) — the eviction in
+ * `savedSelectionHistory` reserves live and replay-owned keys before admitting another.
  * `documentTabs.capCoupling.test.ts` pins the relationship. Note that
  * `MAX_SAVED_SELECTIONS_PER_DOCUMENT` is a different cap and must NOT be moved by pattern-match.
  */

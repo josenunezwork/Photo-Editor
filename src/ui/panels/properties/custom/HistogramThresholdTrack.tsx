@@ -1,0 +1,194 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from 'react';
+
+import { clsx } from 'clsx';
+
+import type { HistogramData } from '@/model/Histogram';
+
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectNumberInput, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
+
+export interface HistogramThresholdTrackProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  defaultValue?: number;
+  /** Luminance histogram of the layer; null draws a flat placeholder. */
+  histogram: HistogramData | null;
+  /** One drag, one held key or one typed value opens one gesture, so it is one History entry. */
+  createGesture: EffectGestureFactory<number>;
+  /** Called on every live tick, after the gesture preview accepted it. */
+  onChange?: (value: number) => void;
+  suffix?: string;
+}
+
+const VIEW_W = 256;
+const VIEW_H = 48;
+const STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
+const REDUCED = '(prefers-reduced-motion: reduce)';
+
+function subscribeReduced(notify: () => void): () => void {
+  if (typeof matchMedia !== 'function') return () => {};
+  const query = matchMedia(REDUCED);
+  query.addEventListener?.('change', notify);
+  return () => query.removeEventListener?.('change', notify);
+}
+const reducedNow = () => typeof matchMedia === 'function' && matchMedia(REDUCED).matches;
+
+/** Resample to VIEW_W columns and scale by the tallest bin (square root, so a dark photo's spike does not flatten the rest). */
+export function histogramAreaPath(histogram: HistogramData | null): string {
+  const bottom = VIEW_H;
+  if (!histogram || histogram.luminance.length === 0) return `M0,${bottom} L0,${bottom - 3} L${VIEW_W},${bottom - 3} L${VIEW_W},${bottom} Z`;
+  const bins = histogram.luminance;
+  let peak = 0;
+  for (let i = 0; i < bins.length; i++) if (bins[i]! > peak) peak = bins[i]!;
+  if (peak === 0) return histogramAreaPath(null);
+  let path = `M0,${bottom}`;
+  for (let x = 0; x < VIEW_W; x++) {
+    const from = Math.floor((x / VIEW_W) * bins.length);
+    const to = Math.max(from + 1, Math.floor(((x + 1) / VIEW_W) * bins.length));
+    let column = 0;
+    for (let i = from; i < to && i < bins.length; i++) column = Math.max(column, bins[i]!);
+    const y = bottom - Math.sqrt(column / peak) * (VIEW_H - 4);
+    path += ` L${x},${y.toFixed(2)} L${x + 1},${y.toFixed(2)}`;
+  }
+  return path + ` L${VIEW_W},${bottom} Z`;
+}
+
+function HistogramShape({ path, tone }: { path: string; tone: 'dark' | 'light' }) {
+  return <svg aria-hidden="true" className="absolute inset-0 h-full w-full" focusable="false" preserveAspectRatio="none" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}>
+    <path className={tone === 'dark' ? 'fill-black' : 'fill-white'} d={path} />
+    <path className="fill-none stroke-secondary" d={path} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+  </svg>;
+}
+
+/**
+ * Threshold control drawn over the luminance histogram: shadows below the value render dark, highlights above render
+ * light. Drag anywhere to move it; the readout types (math allowed) and scrubs.
+ */
+export function HistogramThresholdTrack({ label, value, min, max, step, defaultValue, histogram, createGesture, onChange, suffix }: HistogramThresholdTrackProps) {
+  const reduced = useSyncExternalStore(subscribeReduced, reducedNow, () => false);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const live = useRef({ handle: null as EffectGesture<number> | null, refused: false, value, keys: new Set<string>(), pointer: null as number | null,
+    baseX: 0, baseValue: value, alt: false });
+  const [dragging, setDragging] = useState(false);
+  const [hover, setHover] = useState(false);
+  const path = useMemo(() => histogramAreaPath(histogram), [histogram]);
+  const span = max - min;
+  const fraction = span > 0 ? Math.min(1, Math.max(0, (value - min) / span)) : 0;
+  const text = formatNumber(value, step) + (suffix ? ' ' + suffix : '');
+
+  useEffect(() => { if (live.current.handle === null) live.current.value = value; }, [value]);
+  useEffect(() => () => { const handle = live.current.handle; live.current.handle = null; handle?.cancel(); }, []);
+
+  const snap = (raw: number, grid = step): number => {
+    const snapped = min + Math.round((raw - min) / grid) * grid;
+    return Number(Math.min(max, Math.max(min, snapped)).toFixed(6));
+  };
+  const apply = (next: number) => {
+    const state = live.current;
+    if (next === state.value || state.refused) return;
+    if (!state.handle) {
+      state.handle = createGesture();
+      if (!state.handle) { state.refused = true; return; }
+    }
+    if (!state.handle.preview(next)) { state.handle = null; state.refused = true; return; }
+    state.value = next;
+    onChange?.(next);
+  };
+  const settle = (cancel = false) => {
+    const state = live.current;
+    const handle = state.handle;
+    state.handle = null; state.refused = false; state.pointer = null; state.keys.clear();
+    setDragging(false);
+    if (handle) { if (cancel) handle.cancel(); else handle.commit(); }
+    state.value = value;
+  };
+
+  const fromPointer = (event: PointerEvent<HTMLDivElement>): number => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    const width = rect && rect.width > 0 ? rect.width : 1;
+    const state = live.current;
+    if (event.altKey !== state.alt) { state.alt = event.altKey; state.baseX = event.clientX; state.baseValue = state.value; }
+    if (state.alt) return snap(state.baseValue + ((event.clientX - state.baseX) / width) * span * 0.1, step / 10 > 0 ? step / 10 : step);
+    const raw = min + ((event.clientX - (rect?.left ?? 0)) / width) * span;
+    return event.shiftKey ? snap(raw, step * 10) : snap(raw);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape' && live.current.handle) { event.preventDefault(); settle(true); return; }
+    if (!STEP_KEYS.has(event.key) || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey) return;
+    event.preventDefault();
+    const state = live.current;
+    if (state.pointer !== null) return;
+    const unit = step * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1);
+    const delta = event.key === 'PageUp' || event.key === 'PageDown' ? step * 10 : unit;
+    let next = state.value;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowRight' || event.key === 'PageUp') next += delta;
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'PageDown') next -= delta;
+    else next = event.key === 'Home' ? min : max;
+    state.keys.add(event.key);
+    apply(Number(Math.min(max, Math.max(min, next)).toFixed(6)));
+  };
+  const onKeyUp = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!STEP_KEYS.has(event.key)) return;
+    live.current.keys.delete(event.key);
+    if (live.current.keys.size === 0 && live.current.pointer === null) settle();
+  };
+
+  const ease = reduced ? '' : 'transition-transform duration-150 ease-pro';
+  const glow = reduced ? '' : 'transition-opacity duration-150 ease-pro';
+  const dragNow = dragging;
+
+  return <div className="space-y-1" data-motion={reduced ? 'still' : 'eased'}>
+    <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+      <span>{label}</span>
+      <span className="flex min-w-0 items-center gap-0.5">
+        <EffectNumberInput createGesture={createGesture} inline label={label + ' value'} max={max} min={min} step={step} value={value}
+          onSet={next => { const handle = createGesture(); if (handle?.preview(next)) { handle.commit(); onChange?.(next); } }} />
+        {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}
+      </span>
+    </div>
+    <div ref={trackRef} aria-label={label} aria-orientation="horizontal" aria-valuemax={max} aria-valuemin={min} aria-valuenow={value} aria-valuetext={text}
+      className={clsx('focus-ring relative h-12 w-full touch-none select-none overflow-hidden rounded-floating bg-inset [@media(pointer:coarse)]:h-14',
+        dragNow ? 'cursor-grabbing' : 'cursor-ew-resize')}
+      data-dragging={dragNow ? '' : undefined} role="slider" tabIndex={0}
+      onBlur={() => settle()}
+      onDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)}
+      onKeyDown={onKeyDown} onKeyUp={onKeyUp}
+      onPointerCancel={event => { if (live.current.pointer === event.pointerId) settle(true); }}
+      onPointerDown={event => {
+        if (event.button !== 0 || event.detail >= 2 || live.current.pointer !== null) return;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        const state = live.current;
+        state.pointer = event.pointerId; state.refused = false; state.alt = false; state.baseValue = state.value;
+        setDragging(true);
+        apply(fromPointer(event));
+      }}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      onPointerMove={event => { if (live.current.pointer === event.pointerId) apply(fromPointer(event)); }}
+      onPointerUp={event => {
+        if (live.current.pointer !== event.pointerId) return;
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+        settle();
+      }}>
+      <div aria-hidden="true" className="absolute inset-0"><HistogramShape path={path} tone="light" /></div>
+      <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+        <div className={clsx('absolute inset-0 overflow-hidden', ease)} data-part="below" style={{ transform: `translateX(${(fraction - 1) * 100}%)` }}>
+          <div className={clsx('absolute inset-0', ease)} style={{ transform: `translateX(${(1 - fraction) * 100}%)` }}>
+            <HistogramShape path={path} tone="dark" />
+          </div>
+        </div>
+      </div>
+      <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-0', ease)} data-part="handle" style={{ transform: `translateX(${fraction * 100}%)` }}>
+        <span className={clsx('absolute inset-y-0 left-0 w-0 -translate-x-1/2 border-l border-accent', glow)}
+          style={{ boxShadow: dragNow ? '0 0 0 3px var(--accent-surface-strong)' : hover ? '0 0 6px 1px var(--accent-surface)' : undefined }} />
+        <svg className="absolute left-0 top-0 h-2 w-3 -translate-x-1/2 text-accent" focusable="false" viewBox="0 0 12 8">
+          <path className="fill-current" d="M0,0 L12,0 L6,8 Z" />
+        </svg>
+      </div>
+    </div>
+  </div>;
+}

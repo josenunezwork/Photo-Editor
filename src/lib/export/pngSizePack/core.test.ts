@@ -150,4 +150,23 @@ describe('scalar CLI parity and resource bounds', () => {
     expect(rows[4]!.reason).toBe('jpeg-missing-end-or-frame');
     expect(filenameFor(pendingOutcomes(files, [target])[0]!, 'a'.repeat(64))).toMatch(/^[a-z0-9-]+\.png$/);
   });
+  it('shrinks fine detail with clamped linear-light Lanczos-3 while keeping exact padding', async () => {
+    const src = pixels(32, 8);
+    for (let y = 0; y < 8; y++) for (let x = 13; x < 20; x++) {
+      src.data.set([30, 30, 30, 255], (y * 32 + x) * 4);
+    }
+    const outcomes: Outcome[] = [];
+    await processPack({ generation: 'sharp', files: [file(encodeRgba8Png(src), 'bar.png')], targets: [{ name: 'pad', width: 8, height: 6 }], srgb: true }, r => {
+      if ('outcome' in r) outcomes.push(r.outcome);
+    });
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]!.state).toBe('ready');
+    const decoded = await decodeCanonical(outcomes[0]!.bytes!);
+    expect({ width: decoded.width, height: decoded.height }).toEqual({ width: 8, height: 6 });
+    // Top padding rows 0..1 are exact white; row 2..3 carry the 8x2 clamped Lanczos-3 bar without ringing.
+    expect(Array.from(decoded.data.slice(0, 8 * 2 * 4)).every(v => v === 255)).toBe(true);
+    const row2 = Array.from({ length: 8 }, (_, x) => decoded.data[(2 * 8 + x) * 4]);
+    expect(row2.slice(3, 5)).toEqual([137, 42]);
+    expect([row2[0], row2[1], row2[6], row2[7]]).toEqual([255, 255, 255, 255]);
+  });
 });
