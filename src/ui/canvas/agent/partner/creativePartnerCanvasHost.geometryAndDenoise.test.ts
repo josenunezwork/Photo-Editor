@@ -1570,18 +1570,26 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(ask.view().currentDraft).toBeNull();
   });
 
-  it('turns a reopened photo whose look has no mask, and leaves one with a mask as it was', async () => {
-    const plain = await reopenedWithLook(null);
-    await plain.say('rotate it 3 degrees');
-    expect(await plain.h.session.keep(plain.view().publicationReview!)).toMatchObject({ code: 'committed' });
-    expect(plain.h.commitDocumentGeometry.mock.calls[0]![0]).toMatchObject({ kind: 'crop', angle: expect.any(Number) });
+  it.each([['dissolve', true], ['legacy-dissolve', true], ['dissolve', false]] as const)('does not crop a reopened photo with a Dissolve layer, whose speckle the crop would lay out again, unless it is hidden (%s, visible: %s)', async (blendMode, visible) => {
+    const ask = await conversing(undefined, () => {
+      const document = useEditorStore.getState().document!;
+      const look = createAdjustmentLayer({ id: 'look', name: 'Look', width: 400, height: 300, visible, effects: [{ id: 'look-effect', type: 'exposure', enabled: true, params: { exposure: 0.2 } }] });
+      useEditorStore.getState().setDocument({ ...document, layers: [...document.layers, { ...look, blendMode }] });
+    });
+    ask.h.session.client.dispatch({ type: 'submit', text: 'crop to square', context: ask.view().inputContext });
+    await vi.waitFor(() => expect(visible ? ask.view().refusal : ask.view().publicationReview).not.toBeNull());
+    expect(ask.view().currentDraft === null).toBe(visible);
+  });
 
-    const masked = await reopenedWithLook(new Float32Array(400 * 300).fill(1));
-    const before = useEditorStore.getState().document;
-    masked.h.session.client.dispatch({ type: 'submit', text: 'rotate it 3 degrees', context: masked.view().inputContext });
-    await vi.waitFor(() => expect(masked.view().refusal).not.toBeNull());
-    expect(masked.h.commitDocumentGeometry).not.toHaveBeenCalled();
-    expect(useEditorStore.getState().document).toBe(before);
+  it.each([null, new Float32Array(400 * 300).fill(1)])('turns a reopened photo with a look on it, with or without a mask, in one Undo step', async mask => {
+    const ask = await reopenedWithLook(mask);
+    await ask.say('rotate it 3 degrees');
+    expect(ask.h.shownPreview()!.layers[1]!.rotation).toBeCloseTo(mask ? 3 * Math.PI / 180 : 0);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(ask.h.commitDocumentGeometry.mock.calls[0]![0]).toMatchObject({ kind: 'crop', angle: expect.any(Number) });
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toMatchObject({ width: 400, height: 300 });
+    if (mask) expect(ask.h.maskStore.get('look')!.data).toEqual(mask);
   });
 
   it('accepts the next request after a crop rebuilt the mask of a look kept earlier', async () => {

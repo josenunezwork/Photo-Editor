@@ -147,7 +147,8 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
       return undefined;
     }
     if (['Opacity', 'Rotate', 'Flip', 'Crop', 'Mask'].includes(verb)) {
-      await page.edit(verb, Number(value));
+      const [, what, amount] = /^(.*?)(?: (\d+))?$/u.exec(step);
+      await (step === 'Mask paint' ? page.paintMask() : page.edit(what, Number(amount)));
       const look = await settle(step);
       await remember(look, verb);
       return undefined;
