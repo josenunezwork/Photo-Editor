@@ -8591,7 +8591,6 @@ export function CanvasView() {
       let released = false;
       let resourcesMutated = false;
       let publicationStarted = false;
-      let committedAfter: EditorDocument | null = null;
       const current = () => {
         const state = useEditorStore.getState();
         return state.document === beforeDocument && state.history === initial.history && state.resourceBridge === bridge
@@ -8659,12 +8658,12 @@ export function CanvasView() {
           bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedBefore);
           bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedAfter);
         };
-        const restore = (predecessor: EditorDocument, predecessorPlan: typeof work.beforePlan, predecessorBundle: AgentDocumentGeometryResourceBundle,
+        // History has already matched the document to this step; a Redo republishes it as a new object, so only the pixels are compared here.
+        const restore = (predecessorPlan: typeof work.beforePlan, predecessorBundle: AgentDocumentGeometryResourceBundle,
           targetPlan: typeof work.beforePlan, targetBundle: AgentDocumentGeometryResourceBundle) => {
-          const state = useEditorStore.getState();
           const replayRuntime = compositorRef.current;
-          const replayBridge = state.resourceBridge;
-          if (state.document !== predecessor || !replayRuntime || !replayBridge || replayRuntime.isContextLost()
+          const replayBridge = useEditorStore.getState().resourceBridge;
+          if (!replayRuntime || !replayBridge || replayRuntime.isContextLost()
             || !captureEquals(replayRuntime, predecessorPlan, predecessorBundle)) {
             throw new Error('Geometry history predecessor is unavailable.');
           }
@@ -8695,11 +8694,8 @@ export function CanvasView() {
           historyLabel ?? geometryEditHistoryLabel(operation),
           beforeDocument,
           afterDocument,
-          () => restore(beforeDocument, work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
-          () => {
-            if (!committedAfter) throw new Error('Geometry history successor is unavailable.');
-            restore(committedAfter, work.afterPlan, retainedAfter, work.beforePlan, retainedBefore);
-          },
+          () => restore(work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
+          () => restore(work.afterPlan, retainedAfter, work.beforePlan, retainedBefore),
           undefined,
           accounting.retainedCpuBytes,
           {
@@ -8710,18 +8706,12 @@ export function CanvasView() {
             resourceReplayRecovery: {
               compensateRedo: () => compensate(work.beforePlan, retainedBefore),
               compensateUndo: () => compensate(work.afterPlan, retainedAfter),
-              verifyPublishedRedo: () => {
-                verifyReplay();
-                // History fences this callback with its exact published model.
-                // Redo uses a distinct immutable successor from initial commit;
-                // retain that identity for the next Undo predecessor check.
-                committedAfter = useEditorStore.getState().document;
-              },
+              verifyPublishedRedo: verifyReplay,
               verifyPublishedUndo: verifyReplay,
             },
           },
         );
-        committedAfter = useEditorStore.getState().document;
+        const committedAfter = useEditorStore.getState().document;
         publicationStarted = witness !== null || committedAfter !== beforeDocument || useEditorStore.getState().history !== initial.history;
         if (!witness || !committedAfter || committedAfter.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
         const liveRuntime = compositorRef.current;
