@@ -82,3 +82,48 @@ describe('cropped 8-bit selection snapshots', () => {
     expect(parkDocumentSelection({ ...createDocument({ name: 'P2', width: 200, height: 120 }), selection }, wrong)).toBe(false);
   });
 });
+
+describe('round-1 review fixes', () => {
+  const base = { width: 10, height: 10, feather: 0, blockSummary: null } as const;
+  const selection10 = (): Selection => makeSelection(10, 10, { x: 1, y: 1, w: 3, h: 3 });
+  const doc10 = () => ({ ...createDocument({ name: 'Bad', width: 10, height: 10 }), selection: selection10() });
+
+  it('refuses invalid storage windows when parking, and reports a -1 expected length', () => {
+    const windows = [
+      { x: 8, y: 0, w: 4, h: 2 },
+      { x: 0, y: 0, w: 0, h: 5 },
+      { x: 0, y: 0, w: -2, h: -2 },
+      { x: 0.5, y: 0, w: 2, h: 2 },
+    ];
+    const bytesFor = [8, 0, 4, 4];
+    windows.forEach((storage, index) => {
+      const snapshot = { ...base, bounds: storage, storage, bytes: new Uint8Array(bytesFor[index]!).fill(255) };
+      expect(selectionMask8ExpectedLength(snapshot)).toBe(-1);
+      expect(parkDocumentSelection(doc10(), snapshot)).toBe(false);
+    });
+  });
+
+  it('decodes truncated storage bytes without NaN and ignores an out-of-raster window', () => {
+    const truncated = { ...base, bounds: { x: 0, y: 0, w: 4, h: 2 }, storage: { x: 0, y: 0, w: 4, h: 2 }, bytes: new Uint8Array([255, 255]) };
+    const decoded = decodeSelectionMask8(truncated).data;
+    expect(decoded.some(Number.isNaN)).toBe(false);
+    const oob = { ...base, bounds: null, storage: { x: 8, y: 0, w: 4, h: 2 }, bytes: new Uint8Array(8).fill(255) };
+    expect(decodeSelectionMask8(oob).data[10]).toBe(0);
+  });
+
+  it('does not crop a selection whose data is not width * height long', () => {
+    const short: Selection = { id: 'short', width: 100, height: 100, data: new Float32Array(0), bounds: { x: 1, y: 1, w: 2, h: 2 }, feather: 0 };
+    const snapshot = encodeSelectionMask8(short);
+    expect(snapshot.bytes.length).toBe(0);
+    expect('storage' in snapshot).toBe(false);
+  });
+
+  it('hands out a copy of the compacted storage window', async () => {
+    let doc: ReturnType<typeof doc10> | null = { ...doc10(), selection: makeSelection(20, 20, { x: 2, y: 2, w: 4, h: 4 }) };
+    const endpoint = selectionHistoryEndpoint(doc);
+    expect(endpoint.compact()).toBe(true);
+    endpoint.snapshotStorage!.w = 0;
+    expect(endpoint.snapshotStorage).toEqual({ x: 2, y: 2, w: 4, h: 4 });
+    doc = null;
+  });
+});

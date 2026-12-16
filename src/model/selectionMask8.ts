@@ -32,7 +32,15 @@ export interface SelectionMask8Snapshot {
 /** Bytes a snapshot must hold: the storage window's area, else the full raster. */
 export function selectionMask8ExpectedLength(snapshot: Pick<SelectionMask8Snapshot, 'width' | 'height' | 'storage'>): number {
   const { storage } = snapshot;
-  return storage ? storage.w * storage.h : snapshot.width * snapshot.height;
+  if (!storage) return snapshot.width * snapshot.height;
+  return isValidStorageWindow(storage, snapshot.width, snapshot.height) ? storage.w * storage.h : -1;
+}
+
+/** True for an integer window that lies wholly inside the raster and has area. */
+function isValidStorageWindow(window: SelectionBounds, width: number, height: number): boolean {
+  const { x, y, w, h } = window;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(w) || !Number.isInteger(h)) return false;
+  return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height;
 }
 
 const CROP_AREA_FRACTION = 0.75;
@@ -41,8 +49,8 @@ function cropWindow(selection: Selection): SelectionBounds | null {
   const { bounds, width, height } = selection;
   if (!bounds) return null;
   const { x, y, w, h } = bounds;
-  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(w) || !Number.isInteger(h)) return null;
-  if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) return null;
+  if (selection.data.length !== width * height) return null;
+  if (!isValidStorageWindow(bounds, width, height)) return null;
   if (w * h >= width * height * CROP_AREA_FRACTION) return null;
   return { x, y, w, h };
 }
@@ -96,14 +104,19 @@ export function decodeSelectionMask8(snapshot: SelectionMask8Snapshot): Selectio
   const { bytes, storage } = snapshot;
   const data = new Float32Array(snapshot.width * snapshot.height);
   if (storage) {
+    if (!isValidStorageWindow(storage, snapshot.width, snapshot.height)) return finishDecode(snapshot, data);
     let read = 0;
     for (let row = storage.y; row < storage.y + storage.h; row += 1) {
       const end = row * snapshot.width + storage.x + storage.w;
-      for (let index = row * snapshot.width + storage.x; index < end; index += 1) data[index] = DECODE_TABLE[bytes[read++]!]!;
+      for (let index = row * snapshot.width + storage.x; index < end; index += 1) data[index] = DECODE_TABLE[bytes[read++] ?? 0]!;
     }
   } else {
     for (let index = 0; index < bytes.length; index += 1) data[index] = DECODE_TABLE[bytes[index]!]!;
   }
+  return finishDecode(snapshot, data);
+}
+
+function finishDecode(snapshot: SelectionMask8Snapshot, data: Float32Array): Selection {
   const selection: Selection = {
     id: createDecodedSelectionId(),
     width: snapshot.width,
@@ -210,7 +223,8 @@ export class SelectionHistoryEndpoint {
 
   /** The storage window of the compacted snapshot (null when it holds the full mask or is not compacted). */
   get snapshotStorage(): SelectionBounds | null {
-    return this.snapshot?.storage ?? null;
+    const storage = this.snapshot?.storage;
+    return storage ? { ...storage } : null;
   }
 
   /** The bytes this endpoint keeps alive for history: the Uint8 snapshot once compacted, else the Float32 mask. */
