@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "225d6946f9775988d024208e0721a55bb2f4e0dd",
-  "editorRevision": "225d6946f9775988d024208e0721a55bb2f4e0dd",
+  "qualifiedBase": "2a23607f0e7eb1ed7094d20b509b3aa6695b8fc7",
+  "editorRevision": "2a23607f0e7eb1ed7094d20b509b3aa6695b8fc7",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "ced12f56fc313e627445626e485bd9f553c3a9bd21aecb4e67f36aeb33554601",
-      "bytes": 213254
+      "sha256": "ba081a30ffb4e2235c2378d05718565587eee97f7ad156a7b3624d90129759d0",
+      "bytes": 213253
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -19926,8 +19926,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "cd15647aa069284aa01e409d43401c39e56f45e021c31ef3beb11261ed5f3bd2",
-      "bytes": 178368
+      "sha256": "0234672d967a0926c6ff1a3544de78b5c06bf52c9af6b8875228130e5331adc9",
+      "bytes": 185434
     }
   ]
 }
