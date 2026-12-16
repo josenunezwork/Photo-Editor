@@ -12,6 +12,7 @@
 //! - `bilateral_rgba` = `bilateral` (src/lib/pixelOps/bilateral.ts), same bytes.
 //! - `slic_rgba`     = `slicMosaic` (src/lib/pixelOps/slic.ts), same labels and bytes.
 //! - `match_color_rgba` = `matchColor` (src/lib/matchColor.ts), within 1/255 (log10 and pow are libm, not fdlibm).
+//! - `clahe_rgba`    = `clahe` (src/lib/pixelOps/clahe.ts), within 1/255 (exact f64 lumaBin + f32x4 ratio scale).
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
@@ -3235,5 +3236,476 @@ fn match_color(src: *const u8, dst: *mut u8, w: usize, h: usize, reference: *con
         mc_transfer_pixel_f64(data, out, i * 4, src_mean, ref_mean, k);
         i += 1;
     }
+    Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// CLAHE (Adaptive Equalize)
+//
+// `clahe` (src/lib/pixelOps/clahe.ts): per-tile Rec. 709 luma histograms (alpha-0 pixels skipped), uniform
+// clipping + redistribution, normalized CDF mappings (all in exact f64), precomputed x-spans with per-row
+// vertically blended 256-entry f32 LUTs (hoisted when tile width >= 32), and an f32x4 SIMD inner span.
+//
+// `lumaBin` parity: across all 16,777,216 RGB triples, `|y_f32 - y_f64| <= 2.54e-5`, so `floor(y_f32 + 0.5)`
+// matches JS `Math.round(0.2126*r + 0.7152*g + 0.0722*b)` with 0 misses whenever `|frac(y_f32) - 0.5| >= 1e-4`
+// (99.98% of RGB triples). The rare ~0.02% near-half triples refine their bin in exact f64, preventing any
+// 1-bin CDF jump while keeping the hot loops pure f32x4. Works both out-of-place and in-place (`src == dst`).
+
+const CLAHE_BINS: usize = 256;
+const CLAHE_WR: f64 = 0.2126;
+const CLAHE_WG: f64 = 0.7152;
+const CLAHE_WB: f64 = 0.0722;
+const CLAHE_WR_F32: f32 = 0.2126;
+const CLAHE_WG_F32: f32 = 0.7152;
+const CLAHE_WB_F32: f32 = 0.0722;
+const CLAHE_BIN_GUARD_EPS: f32 = 1e-4;
+
+#[inline(always)]
+fn clahe_luma_bin(r: u8, g: u8, b: u8) -> usize {
+    let y = CLAHE_WR * r as f64 + CLAHE_WG * g as f64 + CLAHE_WB * b as f64;
+    ((y + 0.5).floor() as usize).min(255)
+}
+
+#[inline(always)]
+unsafe fn clahe_bins4_exact(src_ptr: *const u8, o: usize, y_f32: v128) -> [usize; 4] {
+    let half = f32x4_splat(0.5);
+    let frac = f32x4_sub(y_f32, f32x4_floor(y_f32));
+    let dist = f32x4_abs(f32x4_sub(frac, half));
+    if i32x4_all_true(f32x4_ge(dist, f32x4_splat(CLAHE_BIN_GUARD_EPS))) {
+        let bins = i32x4_trunc_sat_f32x4(f32x4_add(y_f32, half));
+        [
+            i32x4_extract_lane::<0>(bins) as usize,
+            i32x4_extract_lane::<1>(bins) as usize,
+            i32x4_extract_lane::<2>(bins) as usize,
+            i32x4_extract_lane::<3>(bins) as usize,
+        ]
+    } else {
+        [
+            clahe_luma_bin(*src_ptr.add(o), *src_ptr.add(o + 1), *src_ptr.add(o + 2)),
+            clahe_luma_bin(*src_ptr.add(o + 4), *src_ptr.add(o + 5), *src_ptr.add(o + 6)),
+            clahe_luma_bin(*src_ptr.add(o + 8), *src_ptr.add(o + 9), *src_ptr.add(o + 10)),
+            clahe_luma_bin(*src_ptr.add(o + 12), *src_ptr.add(o + 13), *src_ptr.add(o + 14)),
+        ]
+    }
+}
+
+fn clahe_clip_histogram(hist: &mut [f64; CLAHE_BINS], clip_value: f64) {
+    if clip_value <= 0.0 {
+        return;
+    }
+    let mut excess = 0.0f64;
+    for h in hist.iter_mut() {
+        if *h > clip_value {
+            excess += *h - clip_value;
+            *h = clip_value;
+        }
+    }
+    let redistribute = excess / (CLAHE_BINS as f64);
+    for h in hist.iter_mut() {
+        *h += redistribute;
+    }
+}
+
+fn clahe_mapping_from_histogram(hist: &[f64; CLAHE_BINS], mapping: &mut [u8]) {
+    let mut total = 0.0f64;
+    for &h in hist {
+        total += h;
+    }
+    if total <= 0.0 {
+        for i in 0..CLAHE_BINS {
+            mapping[i] = i as u8;
+        }
+        return;
+    }
+    let mut cdf = 0.0f64;
+    let mut cdf_min = -1.0f64;
+    let mut cdfs = [0.0f64; CLAHE_BINS];
+    for i in 0..CLAHE_BINS {
+        cdf += hist[i];
+        cdfs[i] = cdf;
+        if cdf_min < 0.0 && hist[i] > 0.0 {
+            cdf_min = cdf;
+        }
+    }
+    let denom = total - if cdf_min < 0.0 { 0.0 } else { cdf_min };
+    if denom <= 0.0 {
+        for i in 0..CLAHE_BINS {
+            mapping[i] = i as u8;
+        }
+        return;
+    }
+    for i in 0..CLAHE_BINS {
+        let v = js_round_exact(((cdfs[i] - cdf_min) / denom) * 255.0);
+        mapping[i] = if v < 0.0 { 0 } else if v > 255.0 { 255 } else { v as u8 };
+    }
+}
+
+#[inline(always)]
+unsafe fn clahe_scale_pixel_scalar(src_ptr: *const u8, dst_ptr: *mut u8, o: usize, new_luma: f64) {
+    let r = *src_ptr.add(o) as f64;
+    let g = *src_ptr.add(o + 1) as f64;
+    let b = *src_ptr.add(o + 2) as f64;
+    let a = *src_ptr.add(o + 3);
+    let old_luma = CLAHE_WR * r + CLAHE_WG * g + CLAHE_WB * b;
+    if old_luma == 0.0 {
+        let v = u8_clamped(new_luma);
+        *dst_ptr.add(o) = v;
+        *dst_ptr.add(o + 1) = v;
+        *dst_ptr.add(o + 2) = v;
+    } else {
+        let max_ch = r.max(g).max(b);
+        let ratio = new_luma / old_luma;
+        let cap = 255.0 / max_ch;
+        let scale = if ratio < cap { ratio } else { cap };
+        *dst_ptr.add(o) = u8_clamped(r * scale);
+        *dst_ptr.add(o + 1) = u8_clamped(g * scale);
+        *dst_ptr.add(o + 2) = u8_clamped(b * scale);
+    }
+    *dst_ptr.add(o + 3) = a;
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn clahe_span_f32x4<const SAME_TILE: bool>(
+    src_ptr: *const u8,
+    dst_ptr: *mut u8,
+    row_off: usize,
+    x_start: usize,
+    x_end: usize,
+    left_lut: &[f32],
+    right_lut: &[f32],
+    x_fx: &[f32],
+) {
+    let left_ptr = left_lut.as_ptr();
+    let right_ptr = right_lut.as_ptr();
+    let fx_ptr = x_fx.as_ptr();
+
+    let mask255 = i32x4_splat(0xFF);
+    let zero_i = i32x4_splat(0);
+    let alpha_mask = i32x4_splat(0xFF00_0000u32 as i32);
+    let wr = f32x4_splat(CLAHE_WR_F32);
+    let wg = f32x4_splat(CLAHE_WG_F32);
+    let wb = f32x4_splat(CLAHE_WB_F32);
+    let zero_f = f32x4_splat(0.0);
+    let one_f = f32x4_splat(1.0);
+    let v255_f = f32x4_splat(255.0);
+
+    let mut x = x_start;
+    while x + 4 <= x_end {
+        let o = row_off + x * 4;
+        let px = v128_load(src_ptr.add(o) as *const v128);
+        let a_i = u32x4_shr(px, 24);
+        if !v128_any_true(a_i) {
+            if src_ptr != dst_ptr as *const u8 {
+                v128_store(dst_ptr.add(o) as *mut v128, px);
+            }
+            x += 4;
+            continue;
+        }
+        let r_f = f32x4_convert_i32x4(v128_and(px, mask255));
+        let g_f = f32x4_convert_i32x4(v128_and(u32x4_shr(px, 8), mask255));
+        let b_f = f32x4_convert_i32x4(v128_and(u32x4_shr(px, 16), mask255));
+        let old_luma = f32x4_add(f32x4_add(f32x4_mul(wr, r_f), f32x4_mul(wg, g_f)), f32x4_mul(wb, b_f));
+
+        let [b0, b1, b2, b3] = clahe_bins4_exact(src_ptr, o, old_luma);
+
+        let new_luma = if SAME_TILE {
+            f32x4(*left_ptr.add(b0), *left_ptr.add(b1), *left_ptr.add(b2), *left_ptr.add(b3))
+        } else {
+            let lv = f32x4(*left_ptr.add(b0), *left_ptr.add(b1), *left_ptr.add(b2), *left_ptr.add(b3));
+            let rv = f32x4(*right_ptr.add(b0), *right_ptr.add(b1), *right_ptr.add(b2), *right_ptr.add(b3));
+            let fx = v128_load(fx_ptr.add(x) as *const v128);
+            f32x4_add(lv, f32x4_mul(f32x4_sub(rv, lv), fx))
+        };
+
+        let is_black = f32x4_eq(old_luma, zero_f);
+        let max_ch = f32x4_pmax(r_f, f32x4_pmax(g_f, b_f));
+        let safe_old = v128_bitselect(one_f, old_luma, is_black);
+        let safe_max = v128_bitselect(one_f, max_ch, is_black);
+        let ratio = f32x4_div(new_luma, safe_old);
+        let cap = f32x4_div(v255_f, safe_max);
+        let scale = f32x4_pmin(ratio, cap);
+
+        let ro = v128_bitselect(new_luma, f32x4_mul(r_f, scale), is_black);
+        let go = v128_bitselect(new_luma, f32x4_mul(g_f, scale), is_black);
+        let bo = v128_bitselect(new_luma, f32x4_mul(b_f, scale), is_black);
+
+        let r_u = i32x4_trunc_sat_f32x4(f32x4_nearest(f32x4_pmin(v255_f, f32x4_pmax(zero_f, ro))));
+        let g_u = i32x4_trunc_sat_f32x4(f32x4_nearest(f32x4_pmin(v255_f, f32x4_pmax(zero_f, go))));
+        let b_u = i32x4_trunc_sat_f32x4(f32x4_nearest(f32x4_pmin(v255_f, f32x4_pmax(zero_f, bo))));
+        let rgb = v128_or(v128_or(r_u, i32x4_shl(g_u, 8)), i32x4_shl(b_u, 16));
+        let computed = v128_or(rgb, v128_and(px, alpha_mask));
+        let visible = i32x4_ne(a_i, zero_i);
+        v128_store(dst_ptr.add(o) as *mut v128, v128_bitselect(computed, px, visible));
+        x += 4;
+    }
+
+    while x < x_end {
+        let o = row_off + x * 4;
+        if *src_ptr.add(o + 3) == 0 {
+            if src_ptr != dst_ptr as *const u8 {
+                *dst_ptr.add(o) = *src_ptr.add(o);
+                *dst_ptr.add(o + 1) = *src_ptr.add(o + 1);
+                *dst_ptr.add(o + 2) = *src_ptr.add(o + 2);
+                *dst_ptr.add(o + 3) = 0;
+            }
+        } else {
+            let bin = clahe_luma_bin(*src_ptr.add(o), *src_ptr.add(o + 1), *src_ptr.add(o + 2));
+            let new_luma = if SAME_TILE {
+                left_lut[bin] as f64
+            } else {
+                let l = left_lut[bin] as f64;
+                l + (right_lut[bin] as f64 - l) * (x_fx[x] as f64)
+            };
+            clahe_scale_pixel_scalar(src_ptr, dst_ptr, o, new_luma);
+        }
+        x += 1;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn clahe_rgba(
+    src: *const u8, dst: *mut u8, w: u32, h: u32, tiles_x: u32, tiles_y: u32, clip_limit: f64,
+) -> u32 {
+    if w == 0 || h == 0 {
+        return 0;
+    }
+    if tiles_x < 1 || tiles_x > w || tiles_y < 1 || tiles_y > h || !clip_limit.is_finite() {
+        return 3;
+    }
+    match clahe_impl(src, dst, w as usize, h as usize, tiles_x as usize, tiles_y as usize, clip_limit) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+fn clahe_impl(
+    src: *const u8, dst: *mut u8, w: usize, h: usize, tiles_x: usize, tiles_y: usize, clip_limit: f64,
+) -> Option<()> {
+    let _n = w.checked_mul(h)?;
+    let num_tiles = tiles_x.checked_mul(tiles_y)?;
+    let mappings_len = num_tiles.checked_mul(CLAHE_BINS)?;
+
+    let tile_w = w as f64 / tiles_x as f64;
+    let tile_h = h as f64 / tiles_y as f64;
+
+    // Precompute per-tile column x ranges so the histogram pass scans each image row sequentially.
+    let mut tx_x0 = try_vec(tiles_x, 0usize)?;
+    let mut tx_x1 = try_vec(tiles_x, 0usize)?;
+    for tx in 0..tiles_x {
+        tx_x0[tx] = (tx as f64 * tile_w).floor() as usize;
+        tx_x1[tx] = if tx == tiles_x - 1 { w } else { ((tx + 1) as f64 * tile_w).floor() as usize };
+    }
+
+    let mut mappings = try_vec(mappings_len, 0u8)?;
+    let mut tile_hists = try_vec(tiles_x.checked_mul(CLAHE_BINS)?, 0u32)?;
+    let mut tile_counts = try_vec(tiles_x, 0u32)?;
+    let mut hist_f64 = [0.0f64; CLAHE_BINS];
+
+    let mask255 = i32x4_splat(0xFF);
+    let wr = f32x4_splat(CLAHE_WR_F32);
+    let wg = f32x4_splat(CLAHE_WG_F32);
+    let wb = f32x4_splat(CLAHE_WB_F32);
+
+    for ty in 0..tiles_y {
+        let y0 = (ty as f64 * tile_h).floor() as usize;
+        let y1 = if ty == tiles_y - 1 { h } else { ((ty + 1) as f64 * tile_h).floor() as usize };
+        tile_hists.fill(0);
+        tile_counts.fill(0);
+
+        for y in y0..y1 {
+            let row_off = y * w * 4;
+            for tx in 0..tiles_x {
+                let hist = &mut tile_hists[tx * CLAHE_BINS..(tx + 1) * CLAHE_BINS];
+                let mut cnt = tile_counts[tx];
+                let mut x = tx_x0[tx];
+                let end = tx_x1[tx];
+                while x + 4 <= end {
+                    let o = row_off + x * 4;
+                    unsafe {
+                        let px = v128_load(src.add(o) as *const v128);
+                        let a_i = u32x4_shr(px, 24);
+                        if !v128_any_true(a_i) {
+                            x += 4;
+                            continue;
+                        }
+                        let r_f = f32x4_convert_i32x4(v128_and(px, mask255));
+                        let g_f = f32x4_convert_i32x4(v128_and(u32x4_shr(px, 8), mask255));
+                        let b_f = f32x4_convert_i32x4(v128_and(u32x4_shr(px, 16), mask255));
+                        let y_f = f32x4_add(f32x4_add(f32x4_mul(wr, r_f), f32x4_mul(wg, g_f)), f32x4_mul(wb, b_f));
+                        let [b0, b1, b2, b3] = clahe_bins4_exact(src, o, y_f);
+
+                        if i32x4_all_true(a_i) {
+                            *hist.get_unchecked_mut(b0) += 1;
+                            *hist.get_unchecked_mut(b1) += 1;
+                            *hist.get_unchecked_mut(b2) += 1;
+                            *hist.get_unchecked_mut(b3) += 1;
+                            cnt += 4;
+                        } else {
+                            if *src.add(o + 3) != 0 { *hist.get_unchecked_mut(b0) += 1; cnt += 1; }
+                            if *src.add(o + 7) != 0 { *hist.get_unchecked_mut(b1) += 1; cnt += 1; }
+                            if *src.add(o + 11) != 0 { *hist.get_unchecked_mut(b2) += 1; cnt += 1; }
+                            if *src.add(o + 15) != 0 { *hist.get_unchecked_mut(b3) += 1; cnt += 1; }
+                        }
+                    }
+                    x += 4;
+                }
+                while x < end {
+                    let o = row_off + x * 4;
+                    unsafe {
+                        if *src.add(o + 3) != 0 {
+                            let bin = clahe_luma_bin(*src.add(o), *src.add(o + 1), *src.add(o + 2));
+                            *hist.get_unchecked_mut(bin) += 1;
+                            cnt += 1;
+                        }
+                    }
+                    x += 1;
+                }
+                tile_counts[tx] = cnt;
+            }
+        }
+
+        for tx in 0..tiles_x {
+            let hist = &tile_hists[tx * CLAHE_BINS..(tx + 1) * CLAHE_BINS];
+            for b in 0..CLAHE_BINS {
+                hist_f64[b] = hist[b] as f64;
+            }
+            let n_vis = tile_counts[tx] as f64;
+            let clip_value = if clip_limit > 0.0 && n_vis > 0.0 {
+                (clip_limit * n_vis) / (CLAHE_BINS as f64)
+            } else {
+                0.0
+            };
+            clahe_clip_histogram(&mut hist_f64, clip_value);
+            let map_off = (ty * tiles_x + tx) * CLAHE_BINS;
+            clahe_mapping_from_histogram(&hist_f64, &mut mappings[map_off..map_off + CLAHE_BINS]);
+        }
+    }
+    drop(tile_hists);
+    drop(tile_counts);
+
+    // Precompute xFx and coalesced (x_start, x_end, cx0, cx1) spans.
+    let mut x_fx = try_vec(w, 0.0f32)?;
+    let mut x_fx64 = try_vec(w, 0.0f64)?;
+    let mut spans: Vec<(usize, usize, usize, usize)> = Vec::new();
+    let max_tx = (tiles_x - 1) as isize;
+    for x in 0..w {
+        let gx = x as f64 / tile_w - 0.5;
+        let tx0 = gx.floor() as isize;
+        let fx = gx - tx0 as f64;
+        x_fx64[x] = fx;
+        x_fx[x] = fx as f32;
+        let cx0 = tx0.clamp(0, max_tx) as usize;
+        let cx1 = (tx0 + 1).clamp(0, max_tx) as usize;
+        if let Some(last) = spans.last_mut() {
+            if last.2 == cx0 && last.3 == cx1 {
+                last.1 = x + 1;
+                continue;
+            }
+        }
+        spans.try_reserve(1).ok()?;
+        spans.push((x, x + 1, cx0, cx1));
+    }
+
+    let max_ty = (tiles_y - 1) as isize;
+    let use_row_luts = w >= tiles_x.saturating_mul(32);
+
+    if use_row_luts {
+        let mut row_luts = try_vec(tiles_x.checked_mul(CLAHE_BINS)?, 0.0f32)?;
+        let mut cached_same_cy: usize = usize::MAX;
+
+        for y in 0..h {
+            let gy = y as f64 / tile_h - 0.5;
+            let ty0 = gy.floor() as isize;
+            let fy = gy - ty0 as f64;
+            let cy0 = ty0.clamp(0, max_ty) as usize;
+            let cy1 = (ty0 + 1).clamp(0, max_ty) as usize;
+
+            if cy0 == cy1 {
+                if cached_same_cy != cy0 {
+                    for tx in 0..tiles_x {
+                        let m0 = &mappings[(cy0 * tiles_x + tx) * CLAHE_BINS..][..CLAHE_BINS];
+                        let dst_lut = &mut row_luts[tx * CLAHE_BINS..][..CLAHE_BINS];
+                        for b in 0..CLAHE_BINS {
+                            dst_lut[b] = m0[b] as f32;
+                        }
+                    }
+                    cached_same_cy = cy0;
+                }
+            } else {
+                cached_same_cy = usize::MAX;
+                let fy_v = f32x4_splat(fy as f32);
+                for tx in 0..tiles_x {
+                    let m0 = &mappings[(cy0 * tiles_x + tx) * CLAHE_BINS..][..CLAHE_BINS];
+                    let m1 = &mappings[(cy1 * tiles_x + tx) * CLAHE_BINS..][..CLAHE_BINS];
+                    let dst_lut = &mut row_luts[tx * CLAHE_BINS..][..CLAHE_BINS];
+                    let dst_ptr = dst_lut.as_mut_ptr();
+                    let mut b = 0;
+                    while b < CLAHE_BINS {
+                        let a = f32x4(m0[b] as f32, m0[b + 1] as f32, m0[b + 2] as f32, m0[b + 3] as f32);
+                        let c = f32x4(m1[b] as f32, m1[b + 1] as f32, m1[b + 2] as f32, m1[b + 3] as f32);
+                        let v = f32x4_add(a, f32x4_mul(f32x4_sub(c, a), fy_v));
+                        unsafe { v128_store(dst_ptr.add(b) as *mut v128, v) };
+                        b += 4;
+                    }
+                }
+            }
+
+            let row_off = y * w * 4;
+            for &(x_start, x_end, cx0, cx1) in &spans {
+                let left_lut = &row_luts[cx0 * CLAHE_BINS..(cx0 + 1) * CLAHE_BINS];
+                let right_lut = &row_luts[cx1 * CLAHE_BINS..(cx1 + 1) * CLAHE_BINS];
+                unsafe {
+                    if cx0 == cx1 {
+                        clahe_span_f32x4::<true>(src, dst, row_off, x_start, x_end, left_lut, right_lut, &x_fx);
+                    } else {
+                        clahe_span_f32x4::<false>(src, dst, row_off, x_start, x_end, left_lut, right_lut, &x_fx);
+                    }
+                }
+            }
+        }
+    } else {
+        // Degenerate narrow tiles (tile width < 32): direct 4-tile lookup avoids O(256*W*H) LUT fills.
+        for y in 0..h {
+            let gy = y as f64 / tile_h - 0.5;
+            let ty0 = gy.floor() as isize;
+            let fy = gy - ty0 as f64;
+            let cy0 = ty0.clamp(0, max_ty) as usize;
+            let cy1 = (ty0 + 1).clamp(0, max_ty) as usize;
+            let row_off = y * w * 4;
+            for &(x_start, x_end, cx0, cx1) in &spans {
+                let m00 = &mappings[(cy0 * tiles_x + cx0) * CLAHE_BINS..][..CLAHE_BINS];
+                let m01 = &mappings[(cy1 * tiles_x + cx0) * CLAHE_BINS..][..CLAHE_BINS];
+                let m10 = &mappings[(cy0 * tiles_x + cx1) * CLAHE_BINS..][..CLAHE_BINS];
+                let m11 = &mappings[(cy1 * tiles_x + cx1) * CLAHE_BINS..][..CLAHE_BINS];
+                for x in x_start..x_end {
+                    let o = row_off + x * 4;
+                    unsafe {
+                        if *src.add(o + 3) == 0 {
+                            if src != dst as *const u8 {
+                                *dst.add(o) = *src.add(o);
+                                *dst.add(o + 1) = *src.add(o + 1);
+                                *dst.add(o + 2) = *src.add(o + 2);
+                                *dst.add(o + 3) = 0;
+                            }
+                            continue;
+                        }
+                        let bin = clahe_luma_bin(*src.add(o), *src.add(o + 1), *src.add(o + 2));
+                        let l0 = m00[bin] as f64;
+                        let left = if cy0 == cy1 { l0 } else { l0 + (m01[bin] as f64 - l0) * fy };
+                        let new_luma = if cx0 == cx1 {
+                            left
+                        } else {
+                            let r0 = m10[bin] as f64;
+                            let right = if cy0 == cy1 { r0 } else { r0 + (m11[bin] as f64 - r0) * fy };
+                            left + (right - left) * x_fx64[x]
+                        };
+                        clahe_scale_pixel_scalar(src, dst, o, new_luma);
+                    }
+                }
+            }
+        }
+    }
+
     Some(())
 }
