@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bcbf8c0500190d113442f1ea0e6153f05be2143b",
-  "editorRevision": "bcbf8c0500190d113442f1ea0e6153f05be2143b",
+  "qualifiedBase": "f3fe6e9cd0ccd9afc37f991bf3b6ac8865dc7de6",
+  "editorRevision": "f3fe6e9cd0ccd9afc37f991bf3b6ac8865dc7de6",
   "files": [
     {
       "path": "index.html",
@@ -10501,8 +10501,8 @@
     },
     {
       "path": "src/lib/selection/areaMaskFeather.ts",
-      "sha256": "ddb4c050f6fba13dd11b886603e2cc4e456706ffe0b51281e7ba02b70fb3f7bd",
-      "bytes": 7668
+      "sha256": "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec",
+      "bytes": 9176
     },
     {
       "path": "src/lib/selection/areaMaskOffMain.ts",
@@ -11526,8 +11526,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "c9a51b75d14ec74f14cd64da94056cc98b4f5867857aea1d70d31d45771ff255",
-      "bytes": 54952
+      "sha256": "4041a284fc62375dce7fa3da11c734f0733b7bd68f0fc19d34ee10e97b9f8760",
+      "bytes": 57154
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -11571,8 +11571,8 @@
     },
     {
       "path": "src/tools/paint/quickMaskStroke.ts",
-      "sha256": "5f547fb7439bb180600384f002cb1445db32b592b85b98de7bcc8062e629a988",
-      "bytes": 4632
+      "sha256": "89abdf65fb4f94288d4ddebee7625822e17684dd3a95d2516638b44834556c28",
+      "bytes": 6627
     },
     {
       "path": "src/tools/paint/redEye.ts",
@@ -13886,8 +13886,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "b8ca0ee8166c1ab3c81deb2ca7bf50a3ccbbc814e28f37cc23b80a23b858d56e",
-      "bytes": 569587
+      "sha256": "881a4c43f0de241224aeed7d0974476d517263300cda22099ba59db9b69e0cf4",
+      "bytes": 570005
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",

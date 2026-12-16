@@ -1,14 +1,14 @@
 {
-  "base": "91f6c845076cd929852fc496499e4b911d2241d8b98086584dc9e732ff511b66",
-  "accepted": "a11b7bbb795986108bc4624c4a38c49b4532f2045a83f5c79b30eacc5046f8b9",
+  "base": "a11b7bbb795986108bc4624c4a38c49b4532f2045a83f5c79b30eacc5046f8b9",
+  "accepted": "914288b60eff49ea2c873427adb8cca190d6751c97818de14b2eda2018b78b1e",
   "declarations": [
     {
-      "lane": "pf-rawsimd",
+      "lane": "pf-areamask",
       "files": [
-        "src/lib/image/rawImageDecode.ts"
+        "src/lib/selection/areaMaskFeather.ts"
       ],
       "kind": "equivalent",
-      "reason": "Updated RAW_WASM_SHA256 for the +simd128 3-row-ring Bayer develop() build of native/raw-wasm/raw_decoder.wasm and wrapped WebAssembly.instantiate failures as RawDecoderUnavailableError. Verified bit-identical output (maxAbsDiff = 0 across 56M+ synthetic pixels, all 8 EXIF orientations, all 4 Bayer CFAs, odd/even crops, 4-channel black levels, LinearRaw cpp=3, and 6x6 X-Trans) against the baseline binary and in src/lib/image/rawImageDecode.parity.test.ts."
+      "reason": "Feather blur reordered to stream rows (H1 H2 V1 V2) into one plane; areaMaskFeather.test.ts pins parity to the previous implementation within 1e-6 absolute on masks from 1x1 to 120x90, same snap and early returns."
     }
   ],
   "legacyIdentity": []

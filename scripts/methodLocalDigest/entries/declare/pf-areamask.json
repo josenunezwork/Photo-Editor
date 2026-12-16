@@ -1,1 +1,0 @@
-{ "lane": "pf-areamask", "files": ["src/lib/selection/areaMaskFeather.ts"], "kind": "equivalent", "reason": "Feather blur reordered to stream rows (H1 H2 V1 V2) into one plane; areaMaskFeather.test.ts pins parity to the previous implementation within 1e-6 absolute on masks from 1x1 to 120x90, same snap and early returns." }
