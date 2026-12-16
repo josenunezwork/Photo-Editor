@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
+import { PHOTO_NOISE_FILTER, WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
 import {
   LOCAL_BAND_FILTERS,
   planFilterBands,
@@ -13,6 +13,7 @@ import {
   WHOLE_LAYER_BAND_MIN_PIXELS,
   WholeLayerFilterWorkerHost,
 } from './wholeLayerFilterWorkerHost';
+import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterJobIdentity,
   WholeLayerFilterWorkerResponse,
@@ -299,9 +300,15 @@ describe('band pool sizing & planning', () => {
       'inkSketch',
       'medianDenoise',
       'oilPaintImage',
+      'reducePhotoNoise',
       'surfaceBlur',
     ]);
     for (const [method, spec] of Object.entries(LOCAL_BAND_FILTERS)) {
+      if (method === PHOTO_NOISE_METHOD) {
+        // Full size on both sides: a cap here is what made large photos blurry.
+        expect([spec.workingEdge, PHOTO_NOISE_FILTER.workingEdge]).toEqual([undefined, undefined]);
+        continue;
+      }
       expect(registry[method], `${method} must exist in WHOLE_LAYER_FILTERS`).toBeDefined();
       expect(spec.workingEdge, `${method} workingEdge drift`).toBe(registry[method]!.workingEdge);
     }
@@ -794,9 +801,19 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
         expectResample: false,
       },
       {
-        label: 'denoiseImage above workingEdge (1200x800 > 1024, 3-stage parallel resample+filter+resample)',
+        label: 'denoiseImage at 1200x800 stays at full size (WASM, mixed alpha)',
         method: 'denoiseImage',
         params: { patchRadius: 1, searchRadius: 2, h: 28 },
+        width: 1200,
+        height: 800,
+        alphaMode: 'mixed',
+        wasm: true,
+        expectResample: false,
+      },
+      {
+        label: 'denoiseImage from a saved recipe, above workingEdge (1200x800 > 1024, 3-stage parallel resample+filter+resample)',
+        method: 'denoiseImage',
+        params: { patchRadius: 1, searchRadius: 2, h: 28, savedKernel: 1 },
         width: 1200,
         height: 800,
         alphaMode: 'mixed',

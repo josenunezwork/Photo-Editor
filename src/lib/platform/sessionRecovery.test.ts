@@ -1216,6 +1216,129 @@ describe('IndexedDB recovery persistence', () => {
   });
 });
 
+describe('more recovery copies than one window can have tabs', () => {
+  const MANY = 60;
+  const viewport = { zoom: 1, panX: 0, panY: 0 };
+  let estimate: () => Promise<{ quota: number; usage: number }>;
+
+  beforeEach(() => {
+    resetAutosaveProtection();
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    estimate = async () => ({ quota: 1e12, usage: 0 });
+    vi.stubGlobal('navigator', { userAgent: 'recovery-many-copies-test', storage: { estimate: () => estimate() } });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function save(tabId: string, name: string, shade: number, write: typeof saveTiledRecoverySession = saveTiledRecoverySession) {
+    const layer = createRasterLayer({ name: 'Pixels', width: 2, height: 2 });
+    return write({
+      document: createDocument({ name, width: 2, height: 2, layers: [layer], activeLayerId: layer.id }),
+      readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(shade) }),
+      readMaskPixels: () => null,
+      tabId,
+      viewport,
+    });
+  }
+
+  /** What earlier crashes left: one copy for each tab that was open, never restored and never deleted. */
+  async function crashedCopies(count = MANY) {
+    for (let index = 0; index < count; index++) await save(`crashed-${index.toString()}`, `Crashed ${index.toString()}`, index);
+  }
+
+  async function shadeOf(tabId: string) {
+    const session = await loadRecoverySession(tabId);
+    if (!session || !isTiledRecoverySession(session)) return null;
+    const snapshot = await loadTiledRecoverySnapshot(session);
+    const pixels = snapshot && await loadTiledRecoveryPixels(snapshot, session.layerResources[0]!.source!);
+    snapshot?.release();
+    return pixels?.data[0] ?? null;
+  }
+
+  it('stores the newest work and each later edit of it, and deletes none of the others', async () => {
+    await crashedCopies();
+    await expect(save('newest', 'Newest', 201)).resolves.toMatchObject({ status: 'saved' });
+    await expect(save('newest', 'Newest, edited', 202)).resolves.toMatchObject({ status: 'saved' });
+    expect(autosaveProtectionSnapshot().code).toBe('protected');
+    expect(await shadeOf('newest')).toBe(202);
+
+    const stored = await loadRecoverySessions({ lockManager: null });
+    expect(stored).toHaveLength(MANY + 1);
+    expect(stored.filter((session) => session.tabId === 'newest')).toHaveLength(1);
+    for (const index of [0, 1, MANY - 1]) expect(await shadeOf(`crashed-${index.toString()}`)).toBe(index);
+  });
+
+  it('counts neither older-format copies nor the tabs of another window against it', async () => {
+    for (let index = 0; index < 20; index++) {
+      await saveRecoverySession(new Uint8Array([index + 1]), { name: 'Archive', width: 1, height: 1, layerCount: 1, savedAt: index + 1 }, `archive-${index.toString()}`);
+    }
+    vi.resetModules();
+    const other = await import('./sessionRecovery');
+    const tabs = Array.from({ length: 24 }, (_, index) => index);
+    const results = await Promise.all(tabs.flatMap((index) => [
+      save(`here-${index.toString()}`, 'Here', index + 1),
+      save(`there-${index.toString()}`, 'There', index + 101, other.saveTiledRecoverySession),
+    ]));
+    expect(results.map((result) => result.status)).toEqual(results.map(() => 'saved'));
+    for (const index of tabs) {
+      expect(await shadeOf(`here-${index.toString()}`)).toBe(index + 1);
+      expect(await shadeOf(`there-${index.toString()}`)).toBe(index + 101);
+    }
+    await saveRecoverySession(new Uint8Array([99]), { name: 'Archive', width: 1, height: 1, layerCount: 1, savedAt: 99 }, 'archive-late');
+    expect(await loadRecoverySessions({ lockManager: null })).toHaveLength(69);
+  });
+
+  it('stores the pixels again when another window cleans them up before the copy names them', async () => {
+    vi.resetModules();
+    const other = new (await import('./tileStore')).IndexedDbTileStore();
+    const put = IndexedDbTileStore.prototype.putResources;
+    let cleanups = 0;
+    const puts = vi.spyOn(IndexedDbTileStore.prototype, 'putResources').mockImplementation(async function (this: IndexedDbTileStore, records) {
+      const result = await put.call(this, records);
+      if (cleanups > 0) {
+        cleanups -= 1;
+        await other.collectUnreferencedResources();
+      }
+      return result;
+    });
+    cleanups = 1;
+    await expect(save('newest', 'Newest', 201)).resolves.toMatchObject({ status: 'saved' });
+    expect(puts).toHaveBeenCalledTimes(2);
+    expect(await shadeOf('newest')).toBe(201);
+
+    puts.mockClear();
+    cleanups = Infinity;
+    await expect(save('newest', 'Newest, edited', 202)).resolves.toMatchObject({ status: 'failed' });
+    expect(puts).toHaveBeenCalledTimes(5);
+    expect(await shadeOf('newest')).toBe(201);
+  });
+
+  it('says storage is full when it is, keeps every copy, and protects the work once there is room', async () => {
+    await crashedCopies();
+    await save('newest', 'Newest', 201);
+    estimate = async () => ({ quota: 1000, usage: 1000 });
+    await expect(save('newest', 'Newest, edited', 202)).resolves.toMatchObject({ status: 'quota' });
+    expect(autosaveProtectionSnapshot().code).toBe('quota');
+    expect(await shadeOf('newest')).toBe(201);
+    expect(await loadRecoverySessions({ lockManager: null })).toHaveLength(MANY + 1);
+
+    estimate = async () => ({ quota: 1e12, usage: 0 });
+    await expect(save('newest', 'Newest, edited', 202)).resolves.toMatchObject({ status: 'saved' });
+    expect(await shadeOf('newest')).toBe(202);
+  });
+
+  it('does not read every stored copy just to save one', async () => {
+    await crashedCopies(3);
+    const readAll = vi.spyOn(IndexedDbTileStore.prototype, 'loadDocuments');
+    await expect(save('newest', 'Newest', 201)).resolves.toMatchObject({ status: 'saved' });
+    expect(readAll).not.toHaveBeenCalled();
+  });
+});
+
 describe('recovery session ownership', () => {
   /**
    * A hand-rolled `RecoveryLockManager`. `held` models locks other contexts own;

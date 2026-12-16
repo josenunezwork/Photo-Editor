@@ -1,9 +1,9 @@
-import { solveLaplaceFill } from '@/lib/poisson';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
+import type { SelectionFillKind } from './pixelOps/selectionFillWorkerProtocol';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
@@ -273,6 +273,7 @@ import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
+import { wholeLayerFilterCoverage } from './pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -437,8 +438,6 @@ import {
   fillSelectionRegion,
   selectionSourceRect,
   selectionValue,
-  type RegionFillConfig,
-  type RegionFillFn,
 } from './pixelOps/coverage';
 import {
   createCompatibleRegionTileDiffCommandParts,
@@ -3425,6 +3424,7 @@ export function CanvasView() {
     let presentedQuickMaskGpu = false;
     let presentedQuickMaskCompositor: Compositor | null = null;
 
+    let resizingLayerDrawn = false;
     const renderFrame = (nowMs: number) => {
       const pendingPaintFlush = pendingPaintFlushRef.current;
       if (pendingPaintFlush) {
@@ -3443,6 +3443,11 @@ export function CanvasView() {
       ) {
         dirtyRef.current = true;
       }
+      // Turning or moving a layer keeps its averaged copy; only a new size would need another one each frame.
+      const transforming = interactionRef.current;
+      const resizingLayerId = transforming?.type === 'transform' && transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'
+        ? transforming.layerId : null;
+      if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
@@ -3542,7 +3547,7 @@ export function CanvasView() {
                     window.clearTimeout(interactiveSettleTimer);
                     interactiveSettleTimer = null;
                   }
-                  compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+                  compositor.render(renderDocument, latest.viewport, latest.canvasSize, resizingLayerId);
                 }
               }
               // …and act on it immediately after `render` returns, before this
@@ -3583,6 +3588,7 @@ export function CanvasView() {
           }
 
           dirtyRef.current = false;
+          resizingLayerDrawn = resizingLayerId !== null;
           lastPresentAtRef.current = nowMs;
           if (
             latest.document
@@ -7059,8 +7065,7 @@ export function CanvasView() {
 
   const runSelectionFill = useCallback(
     async (
-      config: RegionFillConfig,
-      pendingFill: RegionFillFn | Promise<RegionFillFn>,
+      kind: SelectionFillKind,
       label: string,
       messages: { noLayer: string; noSelection: string; success: string },
       options?: CanvasMutationOptions,
@@ -7107,10 +7112,28 @@ export function CanvasView() {
         return canvasActionNoOp(reason, revisionBefore);
       }
 
-      const fill = await pendingFill;
+      if (contentAwareScaleOperationRef.current) {
+        showToast(contentAwareScaleAlreadyRunningMessage, 'info');
+        return canvasActionNoOp(contentAwareScaleAlreadyRunningMessage, revisionBefore);
+      }
+      // Shares Content-Aware Scale's slot, which Escape, a changed document and a closing editor already abort.
+      const controller = new AbortController();
+      contentAwareScaleOperationRef.current = controller;
+      const signal = options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
+      const showProgress = (progressLabel: string): void => {
+        setBusyLabel(progressLabel);
+        setCancellableBusyWork({ cancel: () => cancelContentAwareScale(controller), label: progressLabel, owner: controller });
+      };
       let noOpReason: string | null = null;
 
-      await deferHeavyWork(label, () => {
+      await deferHeavyWork(label, async () => {
+        showProgress(label);
+        const engine = await import('./pixelOps/selectionFillWorkerFactory').catch(() => null);
+        if (!engine) {
+          noOpReason = 'The fill could not load. Check your connection and try again.';
+          showToast(noOpReason, 'error');
+          return;
+        }
         assertCanvasMutationActive(options);
         useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
         // Refuse if any tab, revision, active layer, bridge, or live raster gesture changed
@@ -7118,9 +7141,16 @@ export function CanvasView() {
         // is not redundant with the revision check: a stroke writes GPU coverage on every pointer
         // move and publishes to history only when it ends, so the revision can be unchanged while
         // the layer's pixels are not.
-        const live = useEditorStore.getState();
-        const liveLayer = activeRasterLayer(live.document);
-        if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== resourceBridge || !liveLayer || liveLayer.id !== layer.id || liveLayer.locked || hasActiveRasterEditSession(liveLayer.id)) {
+        const readLiveLayer = () => {
+          const live = useEditorStore.getState();
+          const liveLayer = activeRasterLayer(live.document);
+          if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== resourceBridge || !liveLayer || liveLayer.id !== layer.id || liveLayer.locked || hasActiveRasterEditSession(liveLayer.id)) {
+            return null;
+          }
+          return liveLayer;
+        };
+        const liveLayer = readLiveLayer();
+        if (!liveLayer) {
           noOpReason = 'The active document changed before the operation could begin.';
           return;
         }
@@ -7136,12 +7166,30 @@ export function CanvasView() {
           noOpReason = reason;
           return;
         }
-        const result = fillSelectionRegion(liveLayer, sourcePixels, selection, config, fill);
-        if ('skip' in result) {
-          showToast(result.skip.message, result.skip.tone);
-          noOpReason = result.skip.message;
+        const prepared = engine.prepareSelectionFill(liveLayer, sourcePixels, selection, kind);
+        if ('skip' in prepared) {
+          showToast(prepared.skip.message, prepared.skip.tone);
+          noOpReason = prepared.skip.message;
           return;
         }
+        let shown = 0;
+        const filled = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, prepared, {
+          signal,
+          // Quarters only: each change is also read out by a screen reader.
+          onProgress: (fraction) => {
+            const quarter = Math.min(3, Math.floor(fraction * 4));
+            if (quarter > shown) { shown = quarter; showProgress(`${label} · ${quarter * 25}%`); }
+          },
+        });
+        assertCanvasMutationActive(options);
+        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+        // The editor stayed usable while the worker ran, so the same fence decides again before anything is written.
+        if (filled.kind !== 'ok' || !readLiveLayer()) {
+          noOpReason = filled.kind === 'failed' ? filled.reason : `${label} was cancelled.`;
+          showToast(noOpReason, filled.kind === 'failed' ? 'error' : 'info');
+          return;
+        }
+        const result = engine.applySelectionFill(prepared, sourcePixels, filled.pixels);
 
         const backupId = createId('fill-backup');
         const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
@@ -7190,21 +7238,21 @@ export function CanvasView() {
         }
 
         showDocumentEditSuccess(showToast, messages.success, witness);
+      }).finally(() => {
+        if (contentAwareScaleOperationRef.current === controller) contentAwareScaleOperationRef.current = null;
+        setCancellableBusyWork((current) => current?.owner === controller ? null : current);
       });
 
       return noOpReason
         ? canvasActionNoOp(noOpReason, revisionBefore)
         : canvasActionApplied(label, revisionBefore);
     },
-    [healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, planLayerTileHistory, showToast, strokeRef],
+    [cancelContentAwareScale, healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, planLayerTileHistory, showToast, strokeRef],
   );
 
   const contentAwareFill = useCallback((options?: CanvasMutationOptions) => {
     return runSelectionFill(
-      // Source margin scales with the hole so PatchMatch has enough surrounding
-      // texture; bounded since the region is capped to 384px before search.
-      { margin: (w, h) => Math.min(256, Math.max(24, Math.round(0.6 * Math.max(w, h)))), cap: 384 },
-      import('@/lib/patchMatch').then(({ inpaint }) => (region, holeMask) => inpaint(region, holeMask, { seed: 1, patchSize: 7, iterations: 6 })),
+      'texture',
       'Content-aware fill',
       {
         noLayer: 'Select an unlocked raster layer to fill.',
@@ -7667,9 +7715,7 @@ export function CanvasView() {
 
   const smoothFill = useCallback(() => {
     return runSelectionFill(
-      // Laplace only needs the immediate boundary, so a small margin suffices.
-      { margin: () => 24, cap: 256 },
-      (region, holeMask) => solveLaplaceFill(region, holeMask),
+      'smooth',
       'Smooth fill',
       {
         noLayer: 'Select an unlocked raster layer to fill.',
@@ -7961,6 +8007,7 @@ export function CanvasView() {
         }
 
         const outcome = await workerHost.run({
+          coverage: wholeLayerFilterCoverage(method, params, layer, sourcePixels, currentDocument.selection),
           height: sourcePixels.height,
           identity,
           method,
@@ -10066,6 +10113,7 @@ export function CanvasView() {
           invalidate: () => renderer.invalidate(),
           uploadMaskDataTopDown: (id, width, height, data) => renderer.uploadMaskDataTopDown(id, width, height, data),
           readCompositePixelsSrgb: document => renderer.readCompositePixelsSrgb(document),
+          readEarlierCompositePixelsSrgb: document => renderer.readEarlierCompositePixelsSrgb(document),
           maxTextureSize: renderer.caps.maxTextureSize,
         } : null;
       },

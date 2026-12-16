@@ -14,8 +14,7 @@
  * so `sessionRecovery.ts` can publish into it without importing the editor (and
  * so a UI-less caller — tests, automation — sees the same truth):
  *
- * - Per tab, because each retained outcome belongs to one tab, even when a
- *   document or shared recovery limit refuses its checkpoint update.
+ * - Per tab, because each retained outcome belongs to one tab.
  * - Once per transition: a diagnostic is recorded only when a tab's protection
  *   actually changes, so a checkpoint firing every few seconds cannot flood the
  *   ring buffer, and the indicator's live region announces once rather than on
@@ -35,7 +34,7 @@ import type { TiledRecoverySaveStatus } from './sessionRecovery';
  *
  * - `protected` — a checkpoint exists and is current.
  * - `failed` — the write threw for an unclassified reason.
- * - `limit` — a document or shared recovery limit refuses the checkpoint update.
+ * - `limit` — the document is too large for a checkpoint.
  * - `quota` — the browser is out of storage.
  * - `unavailable` — this browser exposes no IndexedDB at all.
  */
@@ -43,8 +42,8 @@ export type AutosaveProtectionCode = 'protected' | 'failed' | 'limit' | 'quota' 
 
 /**
  * Worst-first. `unavailable` and `quota` are permanent until the environment
- * changes; `limit` records a document or shared recovery refusal, and saving
- * protects the affected work; `failed` is the residual unknown.
+ * changes; `limit` is a document too large for a checkpoint, and saving
+ * protects it; `failed` is the residual unknown.
  */
 const SEVERITY: readonly AutosaveProtectionCode[] = ['unavailable', 'quota', 'limit', 'failed'];
 
@@ -299,7 +298,7 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
     return {
       ariaLabel: 'Crash recovery reached a limit in ' + limitScope + ' — in each affected tab, save the project to keep your work',
       label: 'Recovery limit',
-      tooltip: 'A document or shared recovery limit prevented checkpoint updates in ' + limitScope + ' — in each affected tab, save the project to keep your work',
+      tooltip: 'The document is too large for a crash-recovery copy in ' + limitScope + ' — in each affected tab, save the project to keep your work',
     };
   }
 
@@ -318,7 +317,7 @@ export function autosaveDocumentProtectionMessage(
 ): string {
   const name = documentName?.trim() || 'Untitled';
   if (code === 'quota') {
-    return storageFullMessage(`${STORAGE_FULL_OPERATION.recovery} for “${name}”`, requiredBytes) + ' You can also save the project to a file.';
+    return storageFullMessage(`${STORAGE_FULL_OPERATION.recovery} for “${name}”`, requiredBytes) + ' You can also save the project to a file, or delete old copies in Review Recovery Checkpoints.';
   }
   if (code === 'unavailable') {
     return `Crash recovery is unavailable in this browser for “${name}”. Save the project to keep your work.`;
