@@ -85,7 +85,7 @@ describe('generativeSourcePlugin task-typed positive prompts', () => {
       expect(req.cropOnly).toBe(true);
       expect(req.patchKind).toBe('remove');
       expect(req.prompt).toContain('Edit Image 1 in place to return the 280x192 px photograph');
-      expect(req.prompt).toContain('remove the printed sticker, together with any shadow. Fill the space with the painted locker door already visible around it,');
+      expect(req.prompt).toContain('remove what is marked. Fill the space with the painted locker door already visible around it,');
       expect(req.prompt).not.toContain('Remove the mark inside the edit mask.');
       expect(req.prompt).not.toContain('Remove the printed sticker.');
       expect(req.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);

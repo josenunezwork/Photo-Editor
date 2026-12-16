@@ -65,7 +65,7 @@ async function run(options: {
   let result: Run['result'] = null, error: unknown = null;
   try {
     result = await adapter.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: `hm-${kind}`, intentEpoch: 0,
-      prompt: kind === 'add-integrate' ? 'a matte black recessed door handle' : paidPatchPrompt('Remove the red sticker.', { kind, width: 1024, height: 1024 }),
+      prompt: kind === 'add-integrate' ? 'a matte black recessed door handle' : paidPatchPrompt('the surface continuing unbroken where the red sticker was', { kind, width: 1024, height: 1024 }),
       source: asset('source', width, height, fixture.rgba), mask: asset('mask', width, height, fixture.mask),
       imageService, cropOnly: true, quality: 'low', patchKind: kind, maxCostMicros: cap, ...options.extra }, signal());
   } catch (caught) { error = caught; }

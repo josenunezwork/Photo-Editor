@@ -40,7 +40,7 @@ async function send(fields: ReturnType<typeof scene>, extra: Partial<GeneralImag
   let error: unknown = null;
   await adapter.imageEdit({
     version: GENERAL_IMAGE_PROTOCOL, taskId: 'maskgate', intentEpoch: 0, imageService, cropOnly: true, quality: 'low', patchKind: 'remove', maxCostMicros: cap,
-    prompt: paidPatchPrompt('Remove the cable.', { kind: 'remove', width: 1024, height: 1024 }), ...fields, ...extra,
+    prompt: paidPatchPrompt('the surface continuing unbroken where the cable was', { kind: 'remove', width: 1024, height: 1024 }), ...fields, ...extra,
   }, new AbortController().signal).catch((caught: unknown) => { error = caught; });
   return { body: sent[0] ? JSON.parse(sent[0]) as Body : null, error };
 }
