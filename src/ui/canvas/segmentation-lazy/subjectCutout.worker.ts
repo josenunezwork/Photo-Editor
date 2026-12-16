@@ -10,15 +10,7 @@ import type { SubjectCutoutWorkerRequest, SubjectCutoutWorkerResponse } from './
 import { measurePhotoMessage, type PhotoMeasurementWorkerRequest } from '@/lib/library/photoMeasurementWorker';
 import { analyzeProjectPhotoSubject } from './projectPhotoSubjectAnalyzer';
 
-let configured = false;
-const environment = self as typeof self & { Module?: { locateFile(path: string): string } };
 const jobs = new Map<number, AbortController>();
-
-function configure(wasmUrl: string): void {
-  if (configured) return;
-  environment.Module = { locateFile: path => new URL(path, wasmUrl).toString() };
-  configured = true;
-}
 
 /** A pick's subject matte from the same model a page-side pick loads, kept loaded here between clicks. */
 const retainedCutout = (source: Parameters<typeof computeSubjectCutout>[0], signal: AbortSignal) =>
@@ -31,7 +23,6 @@ async function preparePointObject(data: Extract<SubjectCutoutWorkerRequest, { ki
     // Taken right after the job module loads (the only await before it), as a pick's are, so a pick posted right after
     // finds these pixels; one that still wins the race answers sample-missing and the client resends them.
     if (!job.admitPointObjectSample(data.job)) return { id: data.id, ok: true, kind: 'point-object-prepare', prepared: false };
-    configure(data.wasmUrl);
     await configureSubjectCutoutRuntime(data.wasmUrl);
     const prepared = await job.preparePointObjectCutout({ ...data.job, sample: null }, retainedCutout);
     return { id: data.id, ok: true, kind: 'point-object-prepare', prepared };
@@ -51,7 +42,6 @@ async function runPointObject(
     const job = await import('./pointObjectWorkerJob');
     const sample = job.admitPointObjectSample(data.job);
     if (!sample) return { response: { id: data.id, ok: true, kind: 'point-object', pick: 'sample-missing' }, transfer: [] };
-    configure(data.wasmUrl);
     await configureSubjectCutoutRuntime(data.wasmUrl);
     // One subject matte per photo revision, shared with a prepare and with earlier picks on the same photo.
     const pick = await job.isolatePointForAsk({ ...data.job, sample }, signal,
@@ -88,7 +78,6 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
   let response: SubjectCutoutWorkerResponse;
   let personMatte = null as Uint8Array | null;
   try {
-    configure(data.wasmUrl);
     await configureSubjectCutoutRuntime(data.wasmUrl);
     let faceGrid: FaceConfidenceGridV1 | null = null;
     let refusalReason: SubjectCutoutRefusalReason | null = null;

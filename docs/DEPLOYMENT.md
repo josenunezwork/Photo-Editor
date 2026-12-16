@@ -147,13 +147,24 @@ therefore lose:
   longer denied by policy.
 - **`Referrer-Policy`**, **`Cross-Origin-Opener-Policy`**, and
   **`X-Content-Type-Options: nosniff`**.
+- **`Cross-Origin-Embedder-Policy`** — the page is not cross-origin isolated, so
+  the on-device models run on one thread. Results are the same, only slower.
 - The `no-store` shell and `immutable` asset **`Cache-Control`** tuning.
 
 Bottom line: **the CSP is preserved (except clickjacking) everywhere, but HSTS,
-clickjacking, Permissions-Policy, referrer, COOP, nosniff, and cache tuning are
-lost on a host that ignores `_headers`.** For a public deployment, use
+clickjacking, Permissions-Policy, referrer, COOP, COEP, nosniff, and cache
+tuning are lost on a host that ignores `_headers`.** For a public deployment, use
 Cloudflare Pages or Netlify, or front the header-less host with a proxy that
 re-adds these headers.
+
+### Rolling back past the isolation header
+
+Tabs opened on a build that sends `Cross-Origin-Embedder-Policy: require-corp`
+refuse worker scripts that arrive without it. Republishing a build from before
+the header existed therefore stops workers in tabs left open, until each is
+reloaded. To turn isolation off, or to roll back, keep the current build and
+delete that one line from `_headers`, or keep the line when an older build is
+republished.
 
 ---
 

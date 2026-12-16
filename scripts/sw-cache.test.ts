@@ -36,6 +36,8 @@ let deployed: Build;
 /** Replaces the host's normal answer, as a captive network or a proxy does. Returning false lets the host answer. */
 let intercept: ((path: string, response: ServerResponse) => boolean) | null;
 let requested: string[];
+/** The host's own value of the header that isolates a page, or null where it sends none. */
+let embedder: string | null;
 const signIn = (_path: string, response: ServerResponse) => {
   response.writeHead(200, { 'Content-Type': 'text/html' }).end(SIGN_IN);
   return true;
@@ -46,6 +48,7 @@ beforeAll(async () => {
     const path = request.url!.slice(1);
     requested.push(path);
     if (intercept?.(path, response)) return;
+    if (embedder) response.setHeader('Cross-Origin-Embedder-Policy', embedder);
     const text = deployed.files.get(path || 'index.html');
     // A static host's single-page fallback: a missing file answers 200 with the page.
     response.writeHead(200, text === undefined || !path ? { 'Content-Type': 'text/html' } : {});
@@ -55,7 +58,7 @@ beforeAll(async () => {
   scope = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/`;
 });
 afterAll(() => { server.closeAllConnections(); server.close(); });
-beforeEach(() => { intercept = null; requested = []; });
+beforeEach(() => { intercept = null; requested = []; embedder = null; });
 
 type Handler = (event: object) => void;
 
@@ -83,12 +86,12 @@ function makeBrowser() {
       active = worker;
       return true;
     },
-    async get(path: string, mode = 'cors') {
+    async get(path: string, mode = 'cors', destination = '') {
       let answer = undefined as Promise<Response> | undefined;
-      const request = { url: new URL(path, scope).href, method: 'GET', mode };
+      const request = { url: new URL(path, scope).href, method: 'GET', mode, destination };
       await run(active!, 'fetch', { request, respondWith: (value: Promise<Response>) => { answer = value; } });
       const response = await answer!;
-      return { status: response.status, text: await response.text() };
+      return { status: response.status, text: await response.text(), embedder: response.headers.get('Cross-Origin-Embedder-Policy') };
     },
     /** Whether the worker answers a request at all, rather than leave it to the browser. */
     async handles(url: string, method = 'GET', mode = 'cors') {
@@ -131,7 +134,7 @@ function makeBrowser() {
         if (browser.freeEntries <= 0) throw new DOMException('Quota exceeded', 'QuotaExceededError');
         browser.freeEntries -= 1;
         browser.log.push(url);
-        entries.set(url, { body, init: { status: response.status } });
+        entries.set(url, { body, init: { status: response.status, headers: [...response.headers] } });
       },
     };
   }
@@ -162,7 +165,7 @@ function makeBrowser() {
       },
       Date: class extends Date { static now() { return Date.now() + browser.clockOffset; } },
       setTimeout: (done: () => void, pause: number) => { browser.pauses.push(pause); if (browser.timers) browser.timers.push(done); else queueMicrotask(done); },
-      URL, Response, crypto, btoa,
+      URL, Response, Headers, crypto, btoa,
     });
     return handlers;
   }
@@ -247,6 +250,43 @@ describe('a wrong answer that arrives as a 200', () => {
     expect(await browser.text('account', 'navigate')).toBe(SIGN_IN);
     intercept = null;
     expect(await browser.text('./', 'navigate')).toContain('Editor A');
+  });
+});
+
+describe('moving to and from an isolated page', () => {
+  const script = 'assets/dialog-A.js';
+
+  it('gives an isolated page a worker script stored before the host sent the header', async () => {
+    const browser = await installed();
+    expect((await browser.get(script)).embedder).toBeNull();
+    embedder = 'require-corp';
+    expect(await browser.get(script, 'same-origin', 'worker')).toEqual({ status: 200, text: deployed.files.get(script), embedder: 'require-corp' });
+    deployed = makeBuild('B');
+    expect(await browser.update()).toBe(true);
+    // Now a script of the build before, asked for by a tab that was already open.
+    expect((await browser.get(script, 'same-origin', 'worker')).embedder).toBe('require-corp');
+  });
+
+  it('stores a page with its header set aside, so an earlier worker cannot serve it beside scripts that lack it', async () => {
+    const browser = await installed();
+    embedder = 'require-corp';
+    deployed = makeBuild('B');
+    expect(await browser.update({ activate: false })).toBe(true);
+    const stored = [...browser.storage.entries()].find(([name]) => name.includes('gimpshop-B'))![1].get(scope)!;
+    expect(new Headers(stored.init.headers).get('Cross-Origin-Embedder-Policy')).toBeNull();
+    const page = await browser.get('./', 'navigate');
+    expect(page.text).toContain('Editor B');
+    expect(page.embedder).toBe('require-corp');
+    browser.online = false;
+    expect((await browser.get('account', 'navigate')).embedder).toBe('require-corp');
+  });
+
+  it('never isolates a page whose host does not', async () => {
+    const browser = await installed();
+    expect((await browser.get('./', 'navigate')).embedder).toBeNull();
+    embedder = 'require-corp';
+    // The same build: the stored page is the one in use, and its header comes with the next deploy.
+    expect((await browser.get('./', 'navigate')).embedder).toBeNull();
   });
 });
 

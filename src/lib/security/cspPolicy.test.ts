@@ -183,6 +183,10 @@ describe('public/_headers hardening', () => {
     expect(headerValue('Cross-Origin-Opener-Policy')).toBe('same-origin');
   });
 
+  it('isolates the page, which lets on-device models use several threads', () => {
+    expect(headerValue('Cross-Origin-Embedder-Policy')).toBe('require-corp');
+  });
+
   it('caches non-hashed public assets with bounded revalidation', () => {
     for (const asset of [
       '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png',

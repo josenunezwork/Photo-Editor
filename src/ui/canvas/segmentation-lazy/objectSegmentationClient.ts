@@ -10,7 +10,7 @@ const failures = new Map<number, () => void>();
 
 export function connectObjectSegmentation(onFailure: () => void): ObjectSegmentationConnection {
   if (!worker) {
-    const started = createLiteRtWorker(workerUrl);
+    const started = createLiteRtWorker(workerUrl, { threads: true });
     const failed = () => {
       if (worker !== started) return;
       worker = null;

@@ -167,11 +167,12 @@ export const AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 1_150 * KB;
 // 425 kB per-chunk cap from creating multi-megabyte single-click downloads.
 export const FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 1_500 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
-// every gate. The current standalone baseline is the only two LiteRT binaries
-// reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
-// These fences leave roughly 2% / 3% routine packaging headroom.
-export const TOTAL_WASM_RAW_BUDGET_BYTES = 19_100 * KB;
-export const TOTAL_WASM_GZIP_BUDGET_BYTES = 5_850 * KB;
+// every gate. The current standalone baseline is the three LiteRT binaries this
+// app can load: 28,147,949 bytes raw / 8,541,329 bytes gzip. A browser downloads
+// one of them. The threaded one (docs/adr/draft-wasmthreads.md) raised the fences
+// by its own size, so the headroom is the same 398 kB / 173 kB as before it.
+export const TOTAL_WASM_RAW_BUDGET_BYTES = 28_546 * KB;
+export const TOTAL_WASM_GZIP_BUDGET_BYTES = 8_714 * KB;
 // ADR 0011's qualification candidate is not distribution-cleared. Any emitted
 // decoder artifact under raw-wasm/ therefore fails closed until a separately
 // reviewed, notice-corrected prebuilt artifact justifies non-zero budgets.
@@ -186,6 +187,8 @@ export const APPROVED_WASM_ARTIFACTS = {
     '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
   'litert-wasm/litert_wasm_internal.wasm':
     '7280cf4471774867e385e6c3cd53e2b45e2975b80fea338fff4ef359b0865614',
+  'litert-wasm/litert_wasm_threaded_internal.wasm':
+    'b5e54eca10f043497edf9a02186332707cae260c550d7ea22b2cae55669596cf',
 } as const satisfies Readonly<Record<string, string>>;
 
 /**
@@ -299,11 +302,13 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
 
 /** Exact same-origin LiteRT distribution; extra loader variants fail closed. */
 export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
-  'litert-wasm/NOTICE.txt': '204fb1354dabdb1f327868f26d6fb977c69476524de37cf82db41840f0e10ba5',
+  'litert-wasm/NOTICE.txt': '9cdb3b4490c30a791c70123aa85ae6e33ead2d1ad682a458bd027bde07bf5423',
   'litert-wasm/litert_wasm_compat_internal.js': 'e8c5f6cc6e559bcf543053e906b99756d0c025bfeff68c5af933764f571f7a55',
   'litert-wasm/litert_wasm_compat_internal.wasm': '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
   'litert-wasm/litert_wasm_internal.js': '4a2f5563316d8ee156605e54aa6e0be842eef3b849a766d8df346c960d7f3c98',
   'litert-wasm/litert_wasm_internal.wasm': '7280cf4471774867e385e6c3cd53e2b45e2975b80fea338fff4ef359b0865614',
+  'litert-wasm/litert_wasm_threaded_internal.js': '231ed1bd2dcac328d9944e43f0f8776dce31ceb3602a0ca336b78661f87c5aba',
+  'litert-wasm/litert_wasm_threaded_internal.wasm': 'b5e54eca10f043497edf9a02186332707cae260c550d7ea22b2cae55669596cf',
 } as const satisfies Readonly<Record<string, string>>;
 // NOT the whole of src/lib/automation: canvas pixel ops and the command
 // manifest legitimately keep `agent/`, `core/`, `spatial/`, and the two small

@@ -409,6 +409,13 @@ Deliberate details worth knowing:
 - A navigation with no cache and no network falls back to the cached shell. With neither, the
   worker returns `Offline` with HTTP 503.
 
+### On-device models use several cores where they can
+
+Cutting out a product and enlarging a photo run on this device. On a host that sends the app's own headers, and on a
+device with more than 4 GB of memory, they use up to four cores and leave at least half for the page. Anywhere else, or when
+several cores cannot be started, they use one. The result is the same either way; only the wait differs. The hosted
+build with sign-in always uses one.
+
 ### Optional payloads are fetched on first use, not at install
 
 Precaching everything would charge every visitor for features they may never open. Build policy

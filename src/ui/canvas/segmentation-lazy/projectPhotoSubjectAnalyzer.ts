@@ -13,8 +13,6 @@ export const analyzeProjectPhotoSubject: PhotoSubjectAnalyzer = async (frame, as
   try {
     const wasmUrl = assetsUrl ?? new URL('/litert-wasm/', self.location.origin).href;
     if (new URL(wasmUrl).origin !== self.location.origin) throw new Error('Local model assets must be on this device.');
-    const environment = self as typeof self & { Module?: { locateFile?: (path: string) => string } };
-    if (!runtime) environment.Module = { locateFile: path => new URL(path, wasmUrl).href };
     runtime ??= new LocalSegmentationRuntime({ wasmUrl });
     const rgba = new Uint8Array(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
     const source = {};

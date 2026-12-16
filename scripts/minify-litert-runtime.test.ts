@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 import { APPROVED_LITERT_RUNTIME_ARTIFACTS } from './check-bundle-budget';
-import { LITERT_LOADER_SOURCE_SHA256, minifyLiteRtLoader, minifyLiteRtRuntime } from './minify-litert-runtime';
+import { LITERT_LOADER_SOURCE_SHA256, minifyLiteRtLoader, minifyLiteRtRuntime, withoutIsolation } from './minify-litert-runtime';
 
 const root = resolve(import.meta.dirname, '..');
 const names = Object.keys(LITERT_LOADER_SOURCE_SHA256) as (keyof typeof LITERT_LOADER_SOURCE_SHA256)[];
@@ -29,6 +29,8 @@ async function initialize(source: string, name: string): Promise<Runtime> {
     module, exports: module.exports, require: createRequire(import.meta.url),
     __filename: resolve(directory, name), __dirname: directory,
     process, console, Buffer, setTimeout, clearTimeout, TextDecoder,
+    // The threaded build starts a worker for each core and reports that many threads; none are needed to start it.
+    navigator: { hardwareConcurrency: 0 },
   });
   const factory = module.exports as (options: object) => Promise<Runtime>;
   return factory({
@@ -52,7 +54,7 @@ describe('LiteRT production loader formatting', () => {
     expect(Object.keys(compactRuntime).sort()).toEqual(Object.keys(originalRuntime).sort());
     for (const runtime of [originalRuntime, compactRuntime]) {
       expect(runtime.calledRun).toBe(true);
-      expect(runtime.getThreadCount()).toBe(1);
+      expect(runtime.getThreadCount()).toBe(name.includes('threaded') ? 0 : 1);
       const pointer = runtime._malloc(4);
       expect(pointer).toBeGreaterThan(0);
       runtime.HEAPU8.set([0, 127, 128, 255], pointer);
@@ -88,6 +90,26 @@ describe('LiteRT production loader formatting', () => {
       }
       for (const [name, bytes] of Object.entries(untouched)) expect(await readFile(resolve(directory, name), 'utf8')).toBe(bytes);
     } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('drops only the isolation line from a hosted build, which an inspection then requires', async () => {
+    const headers = await readFile(resolve(root, 'public/_headers'), 'utf8');
+    expect(withoutIsolation(headers)).toBe(headers.replace('  Cross-Origin-Embedder-Policy: require-corp\n', ''));
+    expect(withoutIsolation(headers)).not.toBe(headers);
+    const outDir = await mkdtemp(resolve(tmpdir(), 'litert-hosted-'));
+    const before = process.env.VITE_HOSTED_ACCESS_ENABLED;
+    try {
+      await stage(outDir);
+      for (const [hosted, expected] of [['', headers], ['true', withoutIsolation(headers)]] as const) {
+        process.env.VITE_HOSTED_ACCESS_ENABLED = hosted;
+        await writeFile(resolve(outDir, '_headers'), headers);
+        await run(minifyLiteRtRuntime(), outDir);
+        expect(await readFile(resolve(outDir, '_headers'), 'utf8')).toBe(expected);
+      }
+    } finally {
+      if (before === undefined) delete process.env.VITE_HOSTED_ACCESS_ENABLED; else process.env.VITE_HOSTED_ACCESS_ENABLED = before;
       await rm(outDir, { recursive: true, force: true });
     }
   });

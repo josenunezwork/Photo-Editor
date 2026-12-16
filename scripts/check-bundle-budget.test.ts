@@ -1630,19 +1630,20 @@ describe('evaluateWasmBudget', () => {
   });
 
   it('keeps shipped WASM budgets above the measured LiteRT baseline and RAW at zero', () => {
-    expect(TOTAL_WASM_RAW_BUDGET_BYTES).toBeGreaterThan(18_702_115);
-    expect(TOTAL_WASM_GZIP_BUDGET_BYTES).toBeGreaterThan(5_677_239);
+    expect(TOTAL_WASM_RAW_BUDGET_BYTES).toBeGreaterThan(28_147_949);
+    expect(TOTAL_WASM_GZIP_BUDGET_BYTES).toBeGreaterThan(8_541_329);
     expect(RAW_WASM_RAW_BUDGET_BYTES).toBe(0);
     expect(RAW_WASM_GZIP_BUDGET_BYTES).toBe(0);
     expect(Object.keys(APPROVED_WASM_ARTIFACTS)).toEqual([
       'litert-wasm/litert_wasm_compat_internal.wasm',
       'litert-wasm/litert_wasm_internal.wasm',
+      'litert-wasm/litert_wasm_threaded_internal.wasm',
     ]);
   });
 });
 
 describe('evaluateLiteRtRuntimeArtifacts', () => {
-  it('pins the exact no-options runtime distribution', () => {
+  it('pins the exact runtime distribution', () => {
     expect(evaluateLiteRtRuntimeArtifacts(APPROVED_LITERT_RUNTIME_ARTIFACTS)).toEqual([]);
     expect(Object.keys(APPROVED_LITERT_RUNTIME_ARTIFACTS)).toEqual([
       'litert-wasm/NOTICE.txt',
@@ -1650,6 +1651,8 @@ describe('evaluateLiteRtRuntimeArtifacts', () => {
       'litert-wasm/litert_wasm_compat_internal.wasm',
       'litert-wasm/litert_wasm_internal.js',
       'litert-wasm/litert_wasm_internal.wasm',
+      'litert-wasm/litert_wasm_threaded_internal.js',
+      'litert-wasm/litert_wasm_threaded_internal.wasm',
     ]);
   });
 
@@ -1657,11 +1660,11 @@ describe('evaluateLiteRtRuntimeArtifacts', () => {
     const report = { ...APPROVED_LITERT_RUNTIME_ARTIFACTS } as Record<string, string>;
     delete report['litert-wasm/litert_wasm_internal.js'];
     report['litert-wasm/litert_wasm_compat_internal.js'] = '0'.repeat(64);
-    report['litert-wasm/litert_wasm_threaded_internal.js'] = '1'.repeat(64);
+    report['litert-wasm/litert_wasm_jspi_internal.js'] = '1'.repeat(64);
     expect(evaluateLiteRtRuntimeArtifacts(report)).toEqual([
       'LiteRT runtime artifact litert-wasm/litert_wasm_compat_internal.js has SHA-256 '
         + `${'0'.repeat(64)}, expected ${APPROVED_LITERT_RUNTIME_ARTIFACTS['litert-wasm/litert_wasm_compat_internal.js']}.`,
-      'Unapproved LiteRT runtime artifact litert-wasm/litert_wasm_threaded_internal.js.',
+      'Unapproved LiteRT runtime artifact litert-wasm/litert_wasm_jspi_internal.js.',
       'Approved LiteRT runtime artifact litert-wasm/litert_wasm_internal.js is missing from dist.',
     ]);
   });

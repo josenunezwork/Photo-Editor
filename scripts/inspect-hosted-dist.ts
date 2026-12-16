@@ -61,6 +61,9 @@ export function inspectHostedDist(dist: string, root: string): HostedDistInspect
   if (!/^\/sw\.js\s*\n\s+Cache-Control:\s*no-store, max-age=0, must-revalidate/im.test(headers)) {
     errors.push('Cloudflare headers must prevent service-worker script caching.');
   }
+  if (/^\s*Cross-Origin-Embedder-Policy:/im.test(headers)) {
+    errors.push('Hosted _headers must not send Cross-Origin-Embedder-Policy; it blocks the sign-in frame.');
+  }
   if (!indexHtml.includes(`content="${buildCspMetaValue('hosted')}"`)) {
     errors.push('Hosted index.html is missing the build-injected Content-Security-Policy meta tag.');
   }

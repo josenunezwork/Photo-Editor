@@ -10,8 +10,8 @@ import {
   type GeneralImageUpscaler,
 } from '@/lib/automation/generalImage/upscaleRaster';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { createLiteRtWorker } from './createLiteRtWorker';
-import { browserUrl, loadWasmOnce, type LiteRtModule } from './localSegmentationRuntime';
+import { createLiteRtWorker, loadWasmOnce } from './createLiteRtWorker';
+import { browserUrl, type LiteRtModule } from './localSegmentationRuntime';
 import type { UpscaleWorkerReply, UpscaleWorkerRequest } from './upscale.worker';
 
 export type UpscaleWorkerLike = Pick<Worker, 'postMessage' | 'terminate'> & {
@@ -187,7 +187,7 @@ export function createLocalUpscaleRuntime(options: LocalUpscaleRuntimeOptions = 
   const hasWorker = options.hasWorker ?? (() => typeof Worker !== 'undefined');
   const getWasmUrl = options.wasmUrl ?? (() => browserUrl('litert-wasm/'));
   const getModelUrl = options.modelUrl ?? (() => modelUrl);
-  const createWorker = options.createWorker ?? (() => createLiteRtWorker(workerUrl) as unknown as UpscaleWorkerLike);
+  const createWorker = options.createWorker ?? (() => createLiteRtWorker(workerUrl, { threads: true }) as unknown as UpscaleWorkerLike);
   const createDirect = options.createDirect ?? (() => createDirectDeviceUpscaler(getWasmUrl, getModelUrl));
 
   let workerClient = null as LocalUpscaleWorkerClient | null;

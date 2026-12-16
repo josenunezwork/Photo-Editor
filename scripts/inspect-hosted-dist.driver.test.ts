@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -32,6 +32,16 @@ function hostedFixture(): string {
 
 afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+describe('inspectHostedDist and the sign-in frame', () => {
+  it('fails a hosted dist that isolates its page', () => {
+    const dist = hostedFixture();
+    const headers = readFileSync(resolve(dist, '_headers'), 'utf8');
+    writeFileSync(resolve(dist, '_headers'), headers.replace('/*\n', '/*\n  Cross-Origin-Embedder-Policy: require-corp\n'));
+    expect(inspectHostedDist(dist, dist).errors).toEqual([
+      'Hosted _headers must not send Cross-Origin-Embedder-Policy; it blocks the sign-in frame.']);
+  });
 });
 
 describe('inspectHostedDist and the test-only agent driver', () => {

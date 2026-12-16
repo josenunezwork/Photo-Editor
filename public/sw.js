@@ -30,6 +30,37 @@ const ORDER = `${SCOPE}.build-order`;
 // Entries may carry `Vary: Origin`, and page module requests send an Origin where this worker's own do not.
 const MATCH = { ignoreVary: true };
 
+const EMBEDDER = 'Cross-Origin-Embedder-Policy';
+const STORED_EMBEDDER = 'X-Gimpshop-Embedder-Policy';
+
+function withHeaders(response, change) {
+  const headers = new Headers(response.headers);
+  change(headers);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/**
+ * An isolated page refuses a worker whose script lacks the embedder header, and a file stored before the host sent it
+ * still lacks it. A page is therefore stored with its header set aside: a worker from before this rule may serve that
+ * page while this one waits, beside worker scripts that have no header. Only code that also mends those scripts
+ * (`forWorker`) puts the page's header back.
+ */
+function forStorage(url, response) {
+  const policy = url === SCOPE && response.headers.get(EMBEDDER);
+  return policy ? withHeaders(response, (headers) => { headers.delete(EMBEDDER); headers.set(STORED_EMBEDDER, policy); }) : response;
+}
+
+function fromStorage(page) {
+  const policy = page?.headers.get(STORED_EMBEDDER);
+  return policy ? withHeaders(page, (headers) => { headers.set(EMBEDDER, policy); }) : page;
+}
+
+/** Changes nothing for a page that is not isolated. */
+function forWorker(response) {
+  return !response.ok || response.headers.has(EMBEDDER) ? response
+    : withHeaders(response, (headers) => { headers.set(EMBEDDER, 'require-corp'); });
+}
+
 /** The browser checks the bytes: anything but the file this build shipped rejects, as does a redirect. */
 async function fetchBuildFile(url) {
   if (url === SCOPE) return fetchPage();
@@ -82,7 +113,7 @@ async function newestComplete(names) {
  */
 async function storedPage() {
   const name = await newestComplete([CACHE_NAME, ...await otherBuildCaches()]);
-  return name && (await caches.open(name)).match(SCOPE, MATCH);
+  return name && fromStorage(await (await caches.open(name)).match(SCOPE, MATCH));
 }
 
 /** A tab on another build, opened before this worker took over or just ahead of the next one, asks for its own chunks. */
@@ -102,7 +133,7 @@ self.addEventListener('install', (event) => {
         const url = new URL(path, SCOPE).href;
         // Present after a rollback to a build still kept, or an attempt the browser stopped.
         if (await cache.match(url, MATCH)) return;
-        await cache.put(url, await fetchBuildFile(url));
+        await cache.put(url, forStorage(url, await fetchBuildFile(url)));
       }));
       const failure = results.find((result) => result.status === 'rejected');
       if (failure) {
@@ -186,7 +217,7 @@ async function restorePage(cache) {
   const integrity = INTEGRITY.get(SCOPE);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await page.arrayBuffer()));
   if (`sha256-${btoa(String.fromCharCode(...digest))}` === integrity) return;
-  await cache.put(SCOPE, await fetch(SCOPE, { integrity, redirect: 'error', cache: 'reload' }));
+  await cache.put(SCOPE, forStorage(SCOPE, await fetch(SCOPE, { integrity, redirect: 'error', cache: 'reload' })));
 }
 
 /** A file of this build: the stored copy, else a proven download, which is then kept. */
@@ -204,7 +235,7 @@ async function serveBuildFile(event, url) {
   try {
     const response = await fetchBuildFile(url);
     // A full disk must not cost the person the file that has just arrived.
-    if (cache) event.waitUntil(cache.put(url, response.clone()).catch(() => {}));
+    if (cache) event.waitUntil(cache.put(url, forStorage(url, response.clone())).catch(() => {}));
     return response;
   } catch {
     // The host may have moved on to a deploy without this file. Looking for it now brings up the update notice.
@@ -248,5 +279,6 @@ self.addEventListener('fetch', (event) => {
 
   url.hash = '';
   const file = url.href === `${SCOPE}index.html` ? SCOPE : url.href;
-  event.respondWith(INTEGRITY.has(file) ? serveBuildFile(event, file) : serveOther(request, file));
+  const answer = INTEGRITY.has(file) ? serveBuildFile(event, file) : serveOther(request, file);
+  event.respondWith(request.destination === 'worker' ? answer.then(forWorker) : answer);
 });
