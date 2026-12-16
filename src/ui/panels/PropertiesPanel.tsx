@@ -154,7 +154,7 @@ import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
-import { ParamControl } from './properties/ParamControl';
+import { ParamControl, ParamControlList } from './properties/ParamControl';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/properties/RangeAdjustmentEditor';
 import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
 import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
@@ -4113,18 +4113,17 @@ function NodeEditor({
           <RangeAdjustmentEditor admit={admit} createGesture={gestures.parameter} histogram={histogram}
             isComposing={isComposing} key={node.type} layout={rangeLayout} node={node} setParam={setParam} />
         ) : (
-          definition.params.filter(spec => spec.name !== 'space').map((spec) => (
-            <ParamControl
-              createGesture={gestures.parameter}
-              histogram={tone.histogram}
-              key={spec.name}
-              node={node}
-              openColorReview={openColorReview}
-              isComposing={isComposing}
-              setParam={setParam}
-              spec={spec}
-            />
-          ))
+          <ParamControlList
+            createGesture={gestures.parameter}
+            createGroupGesture={gestures.group}
+            histogram={tone.histogram}
+            isComposing={isComposing}
+            node={node}
+            openColorReview={openColorReview}
+            setParam={setParam}
+            skip="space"
+            specs={definition.params}
+          />
         )}
       </div>
       <AdjustmentDisclosure id="secondary">

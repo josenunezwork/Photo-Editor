@@ -1,4 +1,4 @@
-import { memo, useState, type CSSProperties } from 'react';
+import { memo, useMemo, useState, type CSSProperties } from 'react';
 import './colorBalanceTrack.css';
 import {
   HUE_RANGE_LABELS,
@@ -25,6 +25,19 @@ import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
 import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
 import { effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
+import { AngleDial } from './custom/AngleDial';
+import { CHANNEL_MIXER_CELLS, ChannelMixerMatrix, type ChannelMixerCell } from './custom/ChannelMixerMatrix';
+import { FillBar } from './custom/FillBar';
+import { HistogramThresholdTrack } from './custom/HistogramThresholdTrack';
+import { HueRangeRing } from './custom/HueRangeRing';
+import { NotchStepper } from './custom/NotchStepper';
+import { PointPad, type PointPadValue } from './custom/PointPad';
+import { RadiusGlyph } from './custom/RadiusGlyph';
+import { SeedControl } from './custom/SeedControl';
+import { SizePairPad, type SizePair } from './custom/SizePairPad';
+import { WaveScope } from './custom/WaveScope';
+import { WhiteBalancePad } from './custom/WhiteBalancePad';
+import { isHueRangeSpec, itemSpecs, planCustomControls, type CustomControlItem } from './custom/customControlRegistry';
 
 const BALANCE_TRACKS: Readonly<Record<string, string>> = {
   cyanRed: 'linear-gradient(to right, #00dce5, #777777 50%, #f04444)',
@@ -249,4 +262,154 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
       <ClampNotice text={clampNotice} />
     </div>
   );
+}
+
+/** Opens one native gesture that carries several parameters at once; one drag is one History entry. */
+export type ParamGroupGestureFactory = EffectGestureFactory<Record<string, AdjustmentParamValue>>;
+
+interface ParamControlListProps {
+  openColorReview?: OpenEffectColorReview;
+  isComposing?: () => boolean;
+  createGesture: (paramName: string) => EffectGestureFactory<AdjustmentParamValue>;
+  /** Without it, parameters that only make sense as a pair keep their own sliders. */
+  createGroupGesture?: ParamGroupGestureFactory;
+  histogram: HistogramData | null;
+  node: AdjustmentNode;
+  setParam: (paramName: string, value: AdjustmentParamValue) => void;
+  specs: readonly ParamSpec[];
+  /** A parameter another part of the panel draws (the colour space, tucked under "more"). */
+  skip?: string;
+}
+
+const PAIR_CONTROLS = new Set<CustomControlItem['control']>(['point', 'sizePair', 'whiteBalance']);
+
+/**
+ * Every effect parameter of one op, each drawn by the control the registry plan names. Controls still write through
+ * createGesture/setParam, so history, undo and automation recording see the same parameter writes as the sliders.
+ */
+export function ParamControlList({ createGesture, createGroupGesture, histogram, isComposing, node, openColorReview, setParam, skip, specs }: ParamControlListProps) {
+  const plan = useMemo(() => planCustomControls(node.type, specs.filter(spec => spec.name !== skip)
+    .map(spec => effectParamDisplaySpec(node.type, spec))), [node.type, skip, specs]);
+  return <>{plan.flatMap((item): CustomControlItem[] => PAIR_CONTROLS.has(item.control) && !createGroupGesture
+    ? itemSpecs(item).map(spec => ({ id: spec.name, control: 'plain' as const, spec }))
+    : [item]).map(item => item.control === 'plain'
+    ? <ParamControl createGesture={createGesture} histogram={histogram} isComposing={isComposing} key={item.id} node={node}
+      openColorReview={openColorReview} setParam={setParam} spec={item.spec} />
+    : <CustomParamControl createGesture={createGesture} createGroupGesture={createGroupGesture} histogram={histogram} item={item}
+      key={item.id} node={node} setParam={setParam} />)}</>;
+}
+
+interface CustomParamControlProps {
+  createGesture: ParamControlListProps['createGesture'];
+  createGroupGesture?: ParamGroupGestureFactory;
+  histogram: HistogramData | null;
+  item: CustomControlItem;
+  node: AdjustmentNode;
+  setParam: ParamControlListProps['setParam'];
+}
+
+/** Reads only the node id and the item's own parameters, so a drag tick on an unrelated sibling does not re-render it. */
+function sameCustomProps(previous: CustomParamControlProps, next: CustomParamControlProps): boolean {
+  return previous.item === next.item && previous.histogram === next.histogram && previous.createGesture === next.createGesture
+    && previous.createGroupGesture === next.createGroupGesture && previous.setParam === next.setParam
+    && previous.node.id === next.node.id
+    && itemSpecs(next.item).every(spec => Object.is(previous.node.params[spec.name], next.node.params[spec.name]));
+}
+
+const CustomParamControl = memo(CustomParamControlView, sameCustomProps);
+
+type Scalar = Extract<ParamSpec, { kind: 'slider' | 'angle' }>;
+
+function CustomParamControlView({ createGesture, createGroupGesture, histogram, item, node, setParam }: CustomParamControlProps) {
+  const num = (spec: Scalar): number => {
+    const value = node.params[spec.name];
+    return typeof value === 'number' && Number.isFinite(value) ? value : spec.defaultValue as number;
+  };
+  const suffix = (spec: Scalar) => spec.suffix?.trim() || undefined;
+  const set = (spec: Scalar) => (next: number) => setParam(spec.name, next);
+  const pairGesture = <Pair extends { x: number; y: number }>(x: Scalar, y: Scalar): EffectGestureFactory<Pair> =>
+    mapEffectGesture(createGroupGesture!, (pair: Pair) => ({ [x.name]: pair.x, [y.name]: pair.y }));
+
+  switch (item.control) {
+    case 'plain': return null;
+    case 'angle': {
+      const { spec } = item;
+      return <AngleDial createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
+        max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} value={num(spec)} />;
+    }
+    case 'seed': return <SeedItem createGesture={createGesture(item.spec.name)} spec={item.spec} value={num(item.spec)} />;
+    case 'notch': {
+      const { spec } = item;
+      return <NotchStepper createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
+        max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} suffix={suffix(spec)} value={num(spec)} />;
+    }
+    case 'threshold': {
+      const { spec } = item;
+      return <HistogramThresholdTrack createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number}
+        histogram={histogram} label={spec.label} max={spec.max} min={spec.min} step={spec.step} suffix={suffix(spec)} value={num(spec)} />;
+    }
+    case 'fill': {
+      const { spec } = item;
+      return <FillBar createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
+        max={spec.max} min={spec.min} step={spec.step} suffix={suffix(spec)} value={num(spec)} />;
+    }
+    case 'glyph': {
+      const { spec } = item;
+      return <RadiusGlyph createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
+        max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} suffix={suffix(spec)} value={num(spec)} variant={item.variant} />;
+    }
+    case 'hueRing': {
+      const { spec } = item;
+      const value = node.params[spec.name];
+      if (!Array.isArray(value) || value.length !== 7 || !value.every(entry => typeof entry === 'number' && Number.isFinite(entry))) return null;
+      return <HueRangeRing createGesture={createGesture(spec.name) as EffectGestureFactory<number[]>} defaultValue={spec.defaultValue as number[]}
+        label="Hue ring" max={spec.max} min={spec.min} step={1} value={value as number[]} />;
+    }
+    case 'point': {
+      const { x, y } = item;
+      return <PointPad createGesture={pairGesture<PointPadValue>(x, y)} defaultValue={{ x: x.defaultValue as number, y: y.defaultValue as number }}
+        label={item.label} max={{ x: x.max, y: y.max }} min={{ x: x.min, y: y.min }} step={{ x: x.step, y: y.step }}
+        value={{ x: num(x), y: num(y) }} />;
+    }
+    case 'sizePair': {
+      const { x, y } = item;
+      return <SizePairPad createGesture={pairGesture<SizePair>(x, y)} defaultValue={{ x: x.defaultValue as number, y: y.defaultValue as number }}
+        label={item.label} max={x.max} min={x.min} step={x.step} suffix={suffix(x)} value={{ x: num(x), y: num(y) }}
+        xLabel={item.xLabel} yLabel={item.yLabel} />;
+    }
+    case 'whiteBalance': {
+      const { temperature, tint } = item;
+      const range = (spec: Scalar) => ({ min: spec.min, max: spec.max, step: spec.step, defaultValue: spec.defaultValue as number });
+      return <WhiteBalancePad createGesture={mapEffectGesture(createGroupGesture!, (pair: { temperature: number; tint: number }) =>
+        ({ [temperature.name]: pair.temperature, [tint.name]: pair.tint }))}
+        onChange={() => undefined} temperature={num(temperature)} temperatureRange={range(temperature)} tint={num(tint)} tintRange={range(tint)} />;
+    }
+    case 'mixer': {
+      const { cells } = item;
+      const values = {} as Record<ChannelMixerCell, number>;
+      const defaults = {} as Record<ChannelMixerCell, number>;
+      for (const cell of CHANNEL_MIXER_CELLS) { values[cell] = num(cells[cell]); defaults[cell] = cells[cell].defaultValue as number; }
+      return <ChannelMixerMatrix createGesture={cell => createGesture(cell)()} defaultValues={defaults} label={item.label}
+        max={cells.rr.max} min={cells.rr.min} onChange={(cell, next) => setParam(cell, next)} step={cells.rr.step} values={values} />;
+    }
+    case 'waveScope': {
+      const { amplitude, wavelength, phase } = item;
+      const axis = (spec: Scalar) => ({ label: spec.label, value: num(spec), min: spec.min, max: spec.max, step: spec.step,
+        defaultValue: spec.defaultValue as number, createGesture: createGesture(spec.name) as EffectGestureFactory<number>, suffix: suffix(spec) });
+      return <WaveScope amplitude={axis(amplitude)} phase={phase ? num(phase) * 360 : 0} wavelength={axis(wavelength)} />;
+    }
+  }
+}
+
+/** The dice control needs a lock the registry does not store, so it is held here for as long as the control is shown. */
+function SeedItem({ createGesture, spec, value }: { createGesture: EffectGestureFactory<number>; spec: Scalar; value: number }) {
+  const [locked, setLocked] = useState(false);
+  return <SeedControl createGesture={createGesture} defaultValue={spec.defaultValue as number} label={spec.label} locked={locked}
+    max={spec.max} min={spec.min} onLockedChange={setLocked} step={spec.step} value={value} />;
+}
+
+/** The hue ring for Hue/Saturation's seven ranges, drawn above the per-range rows. Nothing when the node is not that shape. */
+export function HueRangeRingControl({ createGesture, node, setParam, spec }: { createGesture: ParamControlListProps['createGesture']; node: AdjustmentNode; setParam: ParamControlListProps['setParam']; spec: ParamSpec }) {
+  const item = useMemo((): CustomControlItem | null => isHueRangeSpec(spec) ? { id: spec.name + ':ring', control: 'hueRing', spec } : null, [spec]);
+  return item ? <CustomParamControl createGesture={createGesture} histogram={null} item={item} node={node} setParam={setParam} /> : null;
 }

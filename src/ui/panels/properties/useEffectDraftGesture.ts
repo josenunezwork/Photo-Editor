@@ -38,9 +38,26 @@ export function useEffectDraftGesture(layerId: string, nodeId: string) {
       cancel: () => settled(useEditorStore.getState().cancelEffectParamChange(token)),
     };
   }, [layerId, nodeId]);
+  // One native token for several parameters (a point's X and Y, a white-balance pair): the previews accumulate on the
+  // token's draft, so a drag is one History entry and the automation recorder sees the same parameter writes.
+  const beginGroup = useCallback((): EffectGesture<Record<string, AdjustmentParamValue>> | null => {
+    const result = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'param');
+    if (result.status !== 'started') return null;
+    const token = result.token;
+    return {
+      preview: values => {
+        const entries = Object.entries(values);
+        if (entries.length === 0) return false;
+        return entries.every(([name, value]) => useEditorStore.getState().previewEffectParam(token, name, value).status === 'previewed');
+      },
+      commit: () => settled(useEditorStore.getState().commitEffectParamChange(token)),
+      cancel: () => settled(useEditorStore.getState().cancelEffectParamChange(token)),
+    };
+  }, [layerId, nodeId]);
   // Stable for a node, so a memoised parameter control can skip a sibling's drag tick.
   return useMemo(() => ({
     parameter: (name: string): EffectGestureFactory<AdjustmentParamValue> => () => begin('param', name),
+    group: beginGroup,
     opacity: (): EffectGesture<number> | null => begin('opacity'),
-  }), [begin]);
+  }), [begin, beginGroup]);
 }

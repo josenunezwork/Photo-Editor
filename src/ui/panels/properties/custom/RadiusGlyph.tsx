@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { isScrubGesture } from '@/lib/shell/scrub';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
@@ -49,22 +49,35 @@ function useStill(): boolean {
   return still;
 }
 
-function Glyph({ variant, scale, dragging, still }: { variant: RadiusGlyphVariant; scale: number; dragging: boolean; still: boolean }) {
+/**
+ * The blur dot spreads across the whole range: a compact, crisp dot at the bottom, a wide feathered haze at the top.
+ * Size alone barely moved a soft-edged dot at mid values (blur 30 of 300 looked like blur 0), so the hard core shrinks
+ * as the value rises and the dot grows from a third of the box instead of a fifth.
+ */
+export function blurDotShape(t: number): { scale: number; core: number } {
+  const clamped = Math.min(1, Math.max(0, t));
+  return { scale: 0.35 + 0.65 * clamped, core: 0.8 * (1 - Math.sqrt(clamped)) };
+}
+
+function Glyph({ variant, scale, t, dragging, still }: { variant: RadiusGlyphVariant; scale: number; t: number; dragging: boolean; still: boolean }) {
+  const gradientId = 'radius-glyph-soft-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const dot = blurDotShape(t);
   // Growth is a transform only: the SVG strokes are non-scaling, so a bigger ring never gets a fatter line.
-  const grow = { transform: 'scale(' + scale.toFixed(3) + ')', transformOrigin: '12px 12px' };
+  const grow = { transform: 'scale(' + (variant === 'blur' ? dot.scale : scale).toFixed(3) + ')', transformOrigin: '12px 12px' };
   const ease = still ? undefined : 'transform 180ms var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
   const halo = still ? undefined : 'opacity 180ms var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
   const stroke = { vectorEffect: 'non-scaling-stroke' as const, strokeWidth: 1 };
   return <svg aria-hidden="true" className="h-full w-full overflow-visible" fill="none" viewBox="0 0 24 24">
     <defs>
-      <radialGradient id={'radius-glyph-soft-' + variant} cx="50%" cy="50%" r="50%">
+      <radialGradient id={gradientId} cx="50%" cy="50%" r="50%">
         <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.95" />
-        <stop offset="55%" stopColor="var(--accent)" stopOpacity="0.45" />
-        <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+        <stop offset={dot.core.toFixed(3)} stopColor="var(--accent)" stopOpacity="0.95" />
+        <stop offset={(dot.core + (1 - dot.core) * 0.5).toFixed(3)} stopColor="var(--accent)" stopOpacity="0.4" />
+        <stop offset="1" stopColor="var(--accent)" stopOpacity="0" />
       </radialGradient>
     </defs>
     <circle cx="12" cy="12" data-glyph-halo="" opacity={dragging ? 1 : 0} r="11.5" stroke="var(--accent)" strokeDasharray="1 3" style={{ transition: halo }} {...stroke} />
-    {variant === 'blur' ? <circle cx="12" cy="12" data-glyph-body="" fill={'url(#radius-glyph-soft-' + variant + ')'} r="11" style={{ ...grow, transition: ease }} /> : null}
+    {variant === 'blur' ? <circle cx="12" cy="12" data-glyph-body="" fill={'url(#' + gradientId + ')'} r="11" style={{ ...grow, transition: ease }} /> : null}
     {variant === 'radius' ? <>
       <circle cx="12" cy="12" data-glyph-body="" r="10" stroke="var(--accent)" style={{ ...grow, transition: ease }} {...stroke} />
       <circle cx="12" cy="12" fill="var(--text-muted)" r="1" />
@@ -203,7 +216,7 @@ export function RadiusGlyph({ createGesture, label, value, min, max, step, defau
         }}
         onPointerMove={onPointerMove}
         onPointerUp={event => settle(event, event.pointerId, false)}>
-        <Glyph dragging={dragging} scale={0.18 + 0.82 * t} still={still} variant={variant} />
+        <Glyph dragging={dragging} scale={0.18 + 0.82 * t} still={still} t={t} variant={variant} />
       </div>
       <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-[11px] text-muted">
         <EffectParameterLabel createGesture={createGesture} defaultValue={defaultNumber} label={label}
