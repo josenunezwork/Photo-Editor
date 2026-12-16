@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { clearRecoverySession, saveTiledRecoverySession, type TiledRecoverySaveStatus } from '@/lib/platform/sessionRecovery';
-import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 
 vi.mock('@/lib/platform/sessionRecovery', () => ({ clearRecoverySession: vi.fn(), saveTiledRecoverySession: vi.fn() }));
 function tab(id: string, dirty = true): DocumentTabSession {
@@ -88,5 +89,26 @@ describe('per-tab checkpoint confirmation', () => {
     });
     expect(await run(tabs)).toEqual({ ok: true, saved: 0, failed: [] });
     expect(clearRecoverySession).toHaveBeenCalledWith('First');
+  });
+  it('wires dirty-rect query and regional readback from Compositor in checkpointPixels', async () => {
+    const dirtyRect = { x: 512, y: 512, w: 64, h: 64 };
+    const regionPixels = { width: 512, height: 512, data: new Uint8Array(512 * 512 * 4) };
+    const compositor = {
+      readLayerPixelsSrgbAsync: vi.fn(),
+      readLayerRegionPixelsSrgbAsync: vi.fn(async () => regionPixels),
+      readMaskPixelsSrgbAsync: vi.fn(),
+      getLayerPixelRevisionToken: vi.fn(() => '1:6000x4000:1:2'),
+      getLayerDirtyRectSince: vi.fn(() => dirtyRect),
+      getMaskPixelRevisionToken: vi.fn(() => null),
+      maskGeometryToken: vi.fn(() => '0'),
+      maskIsGone: vi.fn(() => false),
+      reinstallMask: vi.fn(),
+    };
+    const wired = checkpointPixels(compositor as unknown as Parameters<typeof checkpointPixels>[0]);
+    const layer = createRasterLayer({ name: 'Photo', width: 6000, height: 4000 });
+    expect(wired.readLayerDirtyRect?.(layer, '1:6000x4000:1:1')).toEqual(dirtyRect);
+    expect(compositor.getLayerDirtyRectSince).toHaveBeenCalledWith(layer.id, '1:6000x4000:1:1');
+    expect(await wired.readLayerPixelsRegion?.(layer, dirtyRect)).toBe(regionPixels);
+    expect(compositor.readLayerRegionPixelsSrgbAsync).toHaveBeenCalledWith(layer, dirtyRect);
   });
 });

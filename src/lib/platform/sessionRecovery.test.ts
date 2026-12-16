@@ -1744,14 +1744,20 @@ describe('pooled recovery capture, batched writes, and concurrent decode guards'
 
   it('guard: concurrent decode of layers sharing one contentHash never detaches the shared buffer under a sibling', async () => {
     // 2050x2050 RGBA8 = 16.81 MiB > 16 MiB EAGER_SNAPSHOT_DECODE_MAX_RAW_BYTES so lazy worker decode runs.
+    // 2050x2050 >= 4 MP is stored as a 512x512 tiled CAS grid; distinct tile content ensures uniqueRawBytes > 16 MiB.
     const W = 2050;
     const H = 2050;
     const shared = new Uint8Array(W * H * 4);
-    for (let i = 0; i < shared.length; i += 4) {
-      shared[i] = ((i >> 2) & 0x7f) + 64;
-      shared[i + 1] = 120;
-      shared[i + 2] = 200;
-      shared[i + 3] = 255;
+    for (let y = 0; y < H; y += 1) {
+      const tileRow = y >> 9;
+      const rowOff = y * W * 4;
+      for (let x = 0; x < W; x += 1) {
+        const off = rowOff + x * 4;
+        shared[off] = ((x + tileRow * 37) & 0x7f) + 64;
+        shared[off + 1] = ((y + (x >> 9) * 53) & 0xff);
+        shared[off + 2] = 200;
+        shared[off + 3] = 255;
+      }
     }
 
     const layerA = createRasterLayer({ name: 'Shared A', width: W, height: H });
@@ -1767,25 +1773,30 @@ describe('pooled recovery capture, batched writes, and concurrent decode guards'
       transferReadbackBuffers: true,
     });
     expect(saved.status).toBe('saved');
-    expect(saved.writtenResources).toBe(1);
-    expect(saved.reusedResources).toBe(1);
+    // 2050x2050 at 512x512 = 5x5 = 25 unique tiles for layerA, all 25 reused by layerB.
+    expect(saved.writtenResources).toBe(25);
+    expect(saved.reusedResources).toBe(25);
 
     const offer = await loadRecoverySession('tab-shared-hash-guard');
     if (!offer || !isTiledRecoverySession(offer)) throw new Error('Expected tiled offer');
-    expect(offer.layerResources[0]!.source!.contentHash).toBe(offer.layerResources[1]!.source!.contentHash);
+    expect(offer.layerResources[0]!.source!.tiles).toEqual(offer.layerResources[1]!.source!.tiles);
 
     const snapshot = await loadTiledRecoverySnapshot(offer);
     expect(snapshot).not.toBeNull();
 
-    // Install a worker pool where worker 0's init yields so worker 1 receives and transfers first.
+    // Install a worker pool where worker 0's init yields until worker 1 has processed a shared tile first.
     let workerCalls = 0;
-    let releaseWorker0!: () => void;
+    let releaseWorker0: (() => void) | null = null;
+    let worker0Released = false;
     const transfersOnShared: number[] = [];
     setRecoveryResourceWorkerFactoryForTests(async () => {
       const idx = workerCalls;
       workerCalls += 1;
       if (idx === 0) {
-        await new Promise<void>((resolve) => { releaseWorker0 = resolve; });
+        await new Promise<void>((resolve) => {
+          if (worker0Released) resolve();
+          else releaseWorker0 = resolve;
+        });
       }
       const worker: RecoveryResourceWorkerLike = {
         onmessage: null,
@@ -1794,6 +1805,10 @@ describe('pooled recovery capture, batched writes, and concurrent decode guards'
           transfersOnShared.push(request.byteLength);
           const cloned = structuredClone(request, { transfer });
           const { response, transfer: resTransfer } = executeRecoveryWorkerRequest(cloned);
+          if (idx > 0 && !worker0Released) {
+            worker0Released = true;
+            releaseWorker0?.();
+          }
           queueMicrotask(() => {
             worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
           });
@@ -1803,13 +1818,12 @@ describe('pooled recovery capture, batched writes, and concurrent decode guards'
       return worker;
     });
 
-    const p0 = loadTiledRecoveryPixels(snapshot!, offer.layerResources[0]!.source!);
-    const p1 = loadTiledRecoveryPixels(snapshot!, offer.layerResources[1]!.source!);
-    const decoded1 = await p1;
-    releaseWorker0();
-    const decoded0 = await p0;
+    const [decoded0, decoded1] = await Promise.all([
+      loadTiledRecoveryPixels(snapshot!, offer.layerResources[0]!.source!),
+      loadTiledRecoveryPixels(snapshot!, offer.layerResources[1]!.source!),
+    ]);
 
-    expect(transfersOnShared.length).toBe(2);
+    expect(transfersOnShared.length).toBe(50);
     expect(decoded0).not.toBeNull();
     expect(decoded1).not.toBeNull();
     expect(decoded0!.data[0]).toBe(shared[0]);
