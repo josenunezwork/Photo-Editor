@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { OP_DEFINITIONS, getOpDefinition, type AdjustmentOpType, type ParamSpec } from '@/engine/ops/registry';
+import { OP_DEFINITIONS, getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
 
 import { itemSpecs, planCustomControls, type CustomControlItem } from './customControlRegistry';

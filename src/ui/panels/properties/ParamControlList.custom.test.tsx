@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getOpDefinition, type AdjustmentOpType } from '@/engine/ops/registry';
+import { getOpDefinition } from '@/engine/ops/registry';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
