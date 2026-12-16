@@ -74,6 +74,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
       'provider-quota': 'Restart the engine with a different model to carry on now, or wait until the quota resets and choose New Request.',
       'provider-unavailable': 'Choose Try Again in a moment; if it keeps happening, check that the engine is still running.',
       'turn-deadline': 'Choose Try Again in a moment. If it keeps happening, start a new request with fewer changes.',
+      'model-replaced': 'Restart the engine with a different model, or update GIMPshop Web, then choose New Request.',
     },
     /** The retryable causes when Try Again is not on offer (a partial result, or choices changed since Start). */
     modelRefusalFresh: {
