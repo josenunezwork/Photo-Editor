@@ -253,3 +253,17 @@ describe('exportEncode.worker: WASM preload before preview thumbnail resize', ()
     }
   });
 });
+
+describe('encodePixelsToBlob: a stalled filters.wasm fetch', () => {
+  it('falls back to JS resize instead of hanging the export', async () => {
+    const wasm = await import('@/lib/pixelOps/filtersWasm');
+    const { encodePixelsToBlob } = await import('./encoding');
+    wasm.resetFiltersWasmForTests(() => new Promise<BufferSource>(() => {}));
+    const source = syntheticPixels(8, 8, 5, true);
+    const outcome = await Promise.race([
+      encodePixelsToBlob(source, { format: 'png', scale: 0.5, omitColorProfile: true }).then(() => 'done' as const),
+      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 4_000)),
+    ]);
+    expect(outcome).toBe('done');
+  }, 10_000);
+});

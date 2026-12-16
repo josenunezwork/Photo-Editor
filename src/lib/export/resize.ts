@@ -61,8 +61,16 @@ function bound(value: number, low: number, high: number): number {
 }
 
 /** Preloads the WASM resize module before the first browser/worker resize so `resize` does not latch to JS. */
+const PRELOAD_TIMEOUT_MS = 2_000;
+/** Bounded: a stalled fetch resolves false after ~2 s so the export falls back to JS instead of hanging. */
 export function preloadExportResizeWasm(): Promise<boolean> {
-  return loadFiltersWasm();
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => resolve(false), PRELOAD_TIMEOUT_MS);
+    loadFiltersWasm().then(
+      (ok) => { clearTimeout(timer); resolve(ok); },
+      () => { clearTimeout(timer); resolve(false); },
+    );
+  });
 }
 
 /** Filter premultiplied linear light so edges do not pick up hidden RGB. */
