@@ -169,6 +169,14 @@ export function isSrgbEquivalent(profile: ParsedIccProfile): boolean {
 /** Converts colour samples (in units of 0..`max`; 0..1 for float) to straight 8-bit sRGB. */
 export interface SrgbConverter {
   convert(r: number, g: number, b: number, out: Uint8Array, at: number): void;
+  /**
+   * Bulk `convert` of `count` integer pixels (8-bit samples; the converter's `max` must be 255): colour
+   * samples start at `src[srcAt]` and advance `stride` samples per pixel; RGB lands in `out[outAt..]`
+   * four bytes apart (alpha untouched). Grey converters read one sample, RGB converters three.
+   */
+  convertRgba8(src: Uint8Array, srcAt: number, stride: number, count: number, out: Uint8Array, outAt: number): void;
+  /** As `convertRgba8` for 16-bit samples (the converter's `max` must be 65535). */
+  convertRgba16(src: Uint16Array, srcAt: number, stride: number, count: number, out: Uint8Array, outAt: number): void;
 }
 
 /** Linear 0..1 -> 8-bit sRGB, indexed by round(linear * ENCODE_STEPS). */
@@ -195,6 +203,7 @@ export function createSrgbConverter(profile: ParsedIccProfile | null, max: numbe
   const toIndex = (linear: number) => encode[Math.round((linear > 0 ? (linear < 1 ? linear : 1) : 0) * ENCODE_STEPS)]!;
   const curves = source.kind === 'grey' ? [source.curves[0]!, source.curves[0]!, source.curves[0]!] : source.curves;
   let linearOf: (channel: number, value: number) => number;
+  let lut = null as Float64Array[] | null;
   if (float) {
     linearOf = (channel, value) => (Number.isNaN(value) ? 0 : curves[channel]!(value));
   } else {
@@ -202,18 +211,65 @@ export function createSrgbConverter(profile: ParsedIccProfile | null, max: numbe
       if (channel > 0 && curve === curves[0]) return null;
       return Float64Array.from({ length: max + 1 }, (_, level) => curve(level / max));
     });
-    const lut = tables.map((table) => table ?? tables[0]!) as Float64Array[];
-    linearOf = (channel, value) => lut[channel]![value <= 0 ? 0 : value >= max ? max : Math.round(value)]!;
+    const built = tables.map((table) => table ?? tables[0]!) as Float64Array[];
+    lut = built;
+    linearOf = (channel, value) => built[channel]![value <= 0 ? 0 : value >= max ? max : Math.round(value)]!;
   }
+  // Bulk integer conversion: the same table lookups and arithmetic as `convert`, with the tables and the
+  // matrix hoisted out of the pixel loop. Samples are in range, so the level is the index.
+  const isGrey = source.kind === 'grey';
+  const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = source.toLinearSrgb as [number, number, number, number, number, number, number, number, number];
+  const bulk8 = (src: Uint8Array, srcAt: number, stride: number, count: number, out: Uint8Array, outAt: number) => {
+    if (!lut) throw new Error('Bulk conversion is for integer samples.');
+    const [lutR, lutG, lutB] = lut as [Float64Array, Float64Array, Float64Array];
+    if (isGrey) {
+      for (let pixel = 0, s = srcAt, t = outAt; pixel < count; pixel += 1, s += stride, t += 4) {
+        const v = toIndex(lutR[src[s]!]!);
+        out[t] = v; out[t + 1] = v; out[t + 2] = v;
+      }
+      return;
+    }
+    for (let pixel = 0, s = srcAt, t = outAt; pixel < count; pixel += 1, s += stride, t += 4) {
+      const lr = lutR[src[s]!]!;
+      const lg = lutG[src[s + 1]!]!;
+      const lb = lutB[src[s + 2]!]!;
+      out[t] = toIndex(m0 * lr + m1 * lg + m2 * lb);
+      out[t + 1] = toIndex(m3 * lr + m4 * lg + m5 * lb);
+      out[t + 2] = toIndex(m6 * lr + m7 * lg + m8 * lb);
+    }
+  };
+  const bulk16 = (src: Uint16Array, srcAt: number, stride: number, count: number, out: Uint8Array, outAt: number) => {
+    if (!lut) throw new Error('Bulk conversion is for integer samples.');
+    const [lutR, lutG, lutB] = lut as [Float64Array, Float64Array, Float64Array];
+    if (isGrey) {
+      for (let pixel = 0, s = srcAt, t = outAt; pixel < count; pixel += 1, s += stride, t += 4) {
+        const v = toIndex(lutR[src[s]!]!);
+        out[t] = v; out[t + 1] = v; out[t + 2] = v;
+      }
+      return;
+    }
+    for (let pixel = 0, s = srcAt, t = outAt; pixel < count; pixel += 1, s += stride, t += 4) {
+      const lr = lutR[src[s]!]!;
+      const lg = lutG[src[s + 1]!]!;
+      const lb = lutB[src[s + 2]!]!;
+      out[t] = toIndex(m0 * lr + m1 * lg + m2 * lb);
+      out[t + 1] = toIndex(m3 * lr + m4 * lg + m5 * lb);
+      out[t + 2] = toIndex(m6 * lr + m7 * lg + m8 * lb);
+    }
+  };
   if (source.kind === 'grey') {
     return {
       convert(r, _g, _b, out, at) {
         out[at] = out[at + 1] = out[at + 2] = toIndex(linearOf(0, r));
       },
+      convertRgba8: bulk8,
+      convertRgba16: bulk16,
     };
   }
   const m = source.toLinearSrgb;
   return {
+    convertRgba8: bulk8,
+    convertRgba16: bulk16,
     convert(r, g, b, out, at) {
       const lr = linearOf(0, r);
       const lg = linearOf(1, g);
