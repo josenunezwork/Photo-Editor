@@ -356,6 +356,54 @@ export interface GenerativeSoftZone {
   readonly core: Uint8Array;
   /** Pixels no write may touch (eroded product, on-product text, person marks), subtracted from zone and core. */
   readonly protectedPixels?: Uint8Array | null;
+  /** The whole area the reply may be written over, when that is not the mask it was sent with (`pasteBackArea`). */
+  readonly paste?: Uint8Array;
+}
+
+/** The blue plane of an encoded soft zone, or null when it names no paste-back area (then the mask itself is it). */
+export function softZonePastePlane(rgba: Uint8Array): Uint8Array | null {
+  const paste = Uint8Array.from({ length: rgba.length / 4 }, (_, i) => rgba[i * 4 + 2] ? 255 : 0);
+  return paste.some(Boolean) ? paste : null;
+}
+
+/**
+ * The masks a reply is composed with. A removal may be written over a wider area than the mask it was sent with, or keep
+ * out of a part of it; `paste` (target grid) replaces that mask from here on. It is cropped to the window the reply
+ * covers, so nothing is ever written where there is no reply. Call it only once the request is built.
+ */
+export function pasteBackArea<T extends Readonly<{ source: Uint8Array; mask: Uint8Array | null; width: number; height: number }>>(
+  sent: Readonly<{ mask: Uint8Array | null; target: T; focus: Readonly<{ x: number; y: number }> | null; width: number }>, paste: Uint8Array | null | undefined,
+): { mask: Uint8Array | null; target: T } {
+  const { mask, target, focus, width } = sent;
+  if (!paste || !mask || !target.mask || paste.length !== target.width * target.height) return { mask, target };
+  const window = new Uint8Array(target.mask.length), full = focus ? new Uint8Array(mask.length) : window;
+  for (let i = 0; i < paste.length; i++) {
+    if (!paste[i]) continue;
+    window.fill(255, i * 4, i * 4 + 4);
+    const at = focus ? ((focus.y + Math.floor(i / target.width)) * width + focus.x + i % target.width) * 4 : i * 4;
+    full.fill(255, at, at + 4);
+  }
+  return { mask: full, target: { ...target, mask: window } };
+}
+
+/** Levels within which a reply pixel counts as having kept the photo, when a whole-crop tone correction is judged. */
+const DRIFT_MATCHED_LEVELS = 12;
+/**
+ * How far a tone correction may raise the mean error (levels) of the zone pixels where the reply already matched the photo.
+ * The correction is fitted on the ring around the zone; where that ring is another surface (a bright wall around dark
+ * wood), it lifts the zone into a grey ghost. Measured on 69 saved replies: see ADR 0228.
+ */
+const DRIFT_MAX_ZONE_ERROR_RISE = 1.5;
+
+/** Mean error, in levels per channel, of `pixels` against the photo over the soft zone's pixels that `reply` kept. */
+function matchedZoneError(source: Uint8Array, reply: Uint8Array, pixels: Uint8Array, mask: Uint8Array, softZone: GenerativeSoftZone): number {
+  let sum = 0, count = 0;
+  for (let i = 0; i < softZone.core.length; i++) {
+    if (!mask[i * 4 + 3] || softZone.core[i] || softZone.protectedPixels?.[i] || maxChannelStep(source, reply, i) > DRIFT_MATCHED_LEVELS) continue;
+    for (let c = 0; c < 3; c++) sum += Math.abs(pixels[i * 4 + c]! - source[i * 4 + c]!);
+    count += 3;
+  }
+  return count ? sum / count : 0;
 }
 
 const SOFT_ZONE_RING_PX = 6;
@@ -716,6 +764,17 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
       ...(personMasks ? { personMasks } : {}),
     });
+    if (softZone && removalPatch && drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.applied) {
+      const before = matchedZoneError(target.source, candidateForDrift, candidateForDrift, target.mask!, softZone);
+      const after = matchedZoneError(target.source, candidateForDrift, drift.pixels, target.mask!, softZone);
+      if (trace) Object.assign(trace, { driftZoneErrorBefore: before, driftZoneErrorAfter: after });
+      // A reply that would be refused uncorrected (6 is the refusal below) keeps its correction: a tint beats losing it.
+      if (after - before > DRIFT_MAX_ZONE_ERROR_RISE && drift.measurements.driftDeltaEOutsideBefore <= 6) {
+        drift.pixels.set(candidateForDrift);
+        drift = { pixels: drift.pixels, measurements: { ...drift.measurements,
+          driftDeltaEOutsideAfter: drift.measurements.driftDeltaEOutsideBefore, driftSkipCode: DRIFT_SKIP_CODE.zoneWorse } };
+      }
+    }
     if (trace) Object.assign(trace, drift.measurements);
     if (input.regionalPatch && (drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused
       || drift.measurements.driftDeltaEOutsideAfter > 6)) {
