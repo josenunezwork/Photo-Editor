@@ -602,8 +602,8 @@ export function ProjectProductFamiliesGrid({
       >
       <div
         className={
-          'group absolute flex shrink-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
-          + (selected ? 'border-accent ring-2 ring-accent' : 'border-border')
+          'group absolute flex shrink-0 flex-col rounded bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
+          + (selected ? 'ring-2 ring-accent' : '')
         }
         data-product-family-tile={photo.id}
         data-project-doc-flag={flag ?? 'none'}
@@ -668,7 +668,7 @@ export function ProjectProductFamiliesGrid({
         style={{ width: tileSize.width, ...position }}
       >
         <div
-          className={'relative w-full overflow-hidden rounded-t border-b border-border bg-inset ' + (square ? '' : 'p-1')}
+          className={'relative w-full overflow-hidden rounded-t bg-inset ' + (square ? '' : 'p-1')}
           style={{ height: square ? undefined : tileSize.height, aspectRatio: square ? '1 / 1' : undefined }}
         >
           <button
@@ -700,10 +700,10 @@ export function ProjectProductFamiliesGrid({
           {flagLabel ? (
             <span
               className={
-                'pointer-events-none absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[11px] font-semibold text-primary '
+                'pointer-events-none absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-primary '
                 + (flag === 'pick'
-                  ? 'border-accent bg-accent-surface'
-                  : 'border-danger bg-danger-surface')
+                  ? 'bg-accent-surface'
+                  : 'bg-danger-surface')
               }
               data-project-doc-flag-badge={flag ?? 'none'}
             >
@@ -712,7 +712,7 @@ export function ProjectProductFamiliesGrid({
           ) : null}
           {rating !== null ? (
             <span
-              className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
+              className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
               data-project-doc-rating-badge={rating.toString()}
             >
               <span aria-hidden="true">{'★'.repeat(rating)}</span>
@@ -728,7 +728,7 @@ export function ProjectProductFamiliesGrid({
               <button
                 aria-disabled={(saving && !working) || undefined}
                 aria-label={PROJECT_GRID_COPY.details(photo.title)}
-                className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                 data-product-family-menu={photo.id}
                 disabled={working}
                 tabIndex={accessoryTabIndex}
@@ -911,7 +911,7 @@ export function ProjectProductFamiliesGrid({
 
       {statusNotice ? (
         <div
-          className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel px-2.5 py-1.5 text-[12px] text-secondary"
+          className="flex flex-wrap items-center gap-2 rounded bg-panel px-2.5 py-1.5 text-[12px] text-secondary"
           data-product-family-notice="true"
         >
           <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
@@ -920,7 +920,7 @@ export function ProjectProductFamiliesGrid({
               <ProjectUndoButton
                 aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
                 busy={busyRefusal !== null}
-                className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                 data-product-family-undo="true"
                 onFocusLost={() => { if (undonePhotoIdRef.current) revealPhoto(undonePhotoIdRef.current); else onUndoFocusLost(); }}
                 onUndo={() => onUndo(undoable)}
@@ -935,7 +935,7 @@ export function ProjectProductFamiliesGrid({
       {projection.flaggedFamilies.length > 0 ? (
         <section
           aria-labelledby="project-families-framing-finding"
-          className="rounded border border-warn-border bg-warn-surface px-3 py-2.5"
+          className="rounded bg-warn-surface px-3 py-2.5"
           data-project-families-finding="same-product-framed-differently"
         >
           <div className="flex flex-wrap items-center gap-2">
@@ -955,7 +955,7 @@ export function ProjectProductFamiliesGrid({
               >
                 <button
                   aria-label={COPY.jumpToFamilyLabel(family.label)}
-                  className="focus-ring inline-flex items-center gap-1.5 rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+                  className="focus-ring inline-flex min-h-8 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
                   onClick={() => {
                     const row = rowRefs.current.get(family.id);
                     if (family.photos[0]) revealPhoto(family.photos[0].id);
@@ -989,8 +989,8 @@ export function ProjectProductFamiliesGrid({
             <section
               aria-label={family.label}
               className={
-                'rounded border p-3 transition-colors duration-150 ease-pro '
-                + (isDropTarget ? 'border-accent bg-accent-surface' : 'border-border bg-input')
+                'rounded p-3 transition-colors duration-150 ease-pro '
+                + (isDropTarget ? 'bg-accent-surface ring-1 ring-accent' : 'bg-input')
               }
               data-product-family-framed-differently={finding ? 'true' : undefined}
               data-product-family-row={family.id}
@@ -1028,7 +1028,7 @@ export function ProjectProductFamiliesGrid({
                   <span className="numeric text-[11px] text-secondary">{countNoun(family.photos.length, 'photo')}</span>
                   {finding ? (
                     <span
-                      className="inline-flex items-center gap-1 rounded border border-warn-border bg-warn-surface px-2 py-0.5 text-[11px] font-medium text-primary"
+                      className="inline-flex items-center gap-1 rounded bg-warn-surface px-2 py-0.5 text-[11px] font-medium text-primary"
                       data-product-family-finding={family.id}
                     >
                       <AlertTriangle aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" />
@@ -1045,7 +1045,7 @@ export function ProjectProductFamiliesGrid({
                       <button
                         aria-disabled={busyRefusal !== null || undefined}
                         aria-label={refusedProjectControlName(COPY.groupFamilyAutomaticallyLabel(family.label), busyRefusal)}
-                        className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                        className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
                         data-product-family-group-auto={family.id}
                         onClick={() => {
                           if (busyRefusal === null) void applyOverrides(overriddenMembers.map(member => ({ refId: member.id, productFamily: null })));
@@ -1062,7 +1062,7 @@ export function ProjectProductFamiliesGrid({
                         <button
                           aria-disabled={makeRefusal !== null || undefined}
                           aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
-                          className="focus-ring inline-flex h-7 items-center rounded border border-action-border bg-action px-2.5 text-[11px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          className="focus-ring inline-flex min-h-8 items-center rounded bg-action px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
                           data-product-family-make-consistent={family.id}
                           onClick={event => {
                             if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
@@ -1077,7 +1077,7 @@ export function ProjectProductFamiliesGrid({
                         <button
                           aria-disabled={makeRefusal !== null || undefined}
                           aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
-                          className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
                           data-product-family-make-consistent={family.id}
                           onClick={event => {
                             if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
@@ -1100,8 +1100,8 @@ export function ProjectProductFamiliesGrid({
           <section
             aria-label={COPY.looseTitle}
             className={
-              'rounded border p-3 transition-colors duration-150 ease-pro '
-              + (dropTargetId === 'loose' ? 'border-accent bg-accent-surface' : 'border-border bg-input')
+              'rounded p-3 transition-colors duration-150 ease-pro '
+              + (dropTargetId === 'loose' ? 'bg-accent-surface ring-1 ring-accent' : 'bg-input')
             }
             data-product-family-loose="true"
             onDragLeave={event => {
