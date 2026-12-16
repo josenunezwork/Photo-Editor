@@ -3218,7 +3218,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         document: currentDocument,
         viewport: savingSession.viewport,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readMaskPixels: (layer) => compositor.readMaskPixelsForSave(layer),
         savedSelections: savingSavedSelections,
       });
       archiveByteSize = archive.byteLength;
@@ -4195,7 +4195,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       },
       readMaskPixels: (layer) => {
         assertCaptureStillMatches();
-        return compositor.readMaskPixelsSrgb(layer);
+        return compositor.readMaskPixelsForSave(layer);
       },
     });
 

@@ -74,6 +74,39 @@ describe('recovery inventory with corrupt original sources', () => {
   });
 });
 
+describe('a layer whose mask is gone', () => {
+  const save = async (tabId: string, document: ReturnType<typeof createDocument>, mask: number | null, gone: boolean, revision = gone ? null : 'mask-1') => {
+    const result = await saveTiledRecoverySession({
+      document, tabId, viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array(8).fill(9) }),
+      readMaskPixels: () => mask === null ? null : { width: 2, height: 1, data: new Uint8Array(8).fill(mask) },
+      readMaskPixelRevision: () => revision, maskIsGone: () => gone,
+    });
+    const offer = await loadRecoverySession(tabId);
+    const snapshot = offer && isTiledRecoverySession(offer) ? await loadTiledRecoverySnapshot(offer) : null;
+    const stored = snapshot?.consume(snapshot.session.layerResources[0]!.mask!)?.data[0];
+    const name = snapshot?.session.name;
+    snapshot?.release();
+    return { status: result.status, name, stored };
+  };
+  const layer = { ...createRasterLayer({ name: 'Layer', width: 2, height: 1 }), hasMask: true };
+  const photo = (name: string) => createDocument({ id: 'photo', name, width: 2, height: 1, layers: [layer] });
+
+  it('does not stop the photo from being checkpointed', async () => {
+    expect(await save('gone', photo('first'), 255, true)).toEqual({ status: 'saved', name: 'first', stored: 255 });
+  });
+
+  it('keeps the mask the last checkpoint stored', async () => {
+    expect(await save('kept', photo('first'), 77, false)).toEqual({ status: 'saved', name: 'first', stored: 77 });
+    expect(await save('kept', photo('later'), 255, true)).toEqual({ status: 'saved', name: 'later', stored: 77 });
+  });
+
+  it('leaves the last checkpoint alone when pixels cannot be read at all', async () => {
+    expect(await save('lost', photo('first'), 77, false)).toMatchObject({ status: 'saved' });
+    expect(await save('lost', photo('later'), null, false, null)).toEqual({ status: 'failed', name: 'first', stored: 77 });
+  });
+});
+
 describe('coherent consuming recovery snapshots', () => {
   it('refuses an older offered checkpoint after replacement even when resource keys are reused', async () => {
     const { offer, save } = await fixture('replaced');

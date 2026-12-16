@@ -8,7 +8,7 @@ import { recoveryProjectLinkCopy } from './recoveryProjectLink';
 
 type Pixels = Pick<
   SaveTiledRecoverySessionOptions,
-  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision' | 'transferReadbackBuffers'
+  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision' | 'maskIsGone' | 'transferReadbackBuffers'
 > & {
   prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;

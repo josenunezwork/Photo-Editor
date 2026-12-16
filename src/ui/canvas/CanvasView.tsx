@@ -5633,7 +5633,8 @@ export function CanvasView() {
         : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
       {
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgbAsync(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsSrgbAsync(layer),
+        readMaskPixels: (layer) => compositor.maskIsGone(layer) ? compositor.readMaskPixelsForSave(layer) : compositor.readMaskPixelsSrgbAsync(layer),
+        maskIsGone: (layer) => compositor.maskIsGone(layer),
         readLayerPixelRevision: (layer) => compositor.getLayerPixelRevisionToken(layer.id),
         readMaskPixelRevision: (layer) => compositor.getMaskPixelRevisionToken(layer.id),
         transferReadbackBuffers: true,

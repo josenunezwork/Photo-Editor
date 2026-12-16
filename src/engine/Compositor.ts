@@ -4569,6 +4569,21 @@ export class Compositor {
     return this.readTextureSrgb(texture, texture.width, texture.height, true);
   }
 
+  /** The layer names a mask that is not stored anywhere; it is drawn as if it had none. False while the mask could still return. */
+  maskIsGone(layer: Layer): boolean {
+    return layer.hasMask && !this.disposed && !this.isContextLost() && !this.resources.isLayerResourcePaged(layer.id)
+      && !this.resources.getMask(layer.id);
+  }
+
+  /** The mask a save stores. One that is gone is stored as the layer is drawn, so it cannot stop the whole document from being saved. */
+  readMaskPixelsForSave(layer: Layer): ReadbackPixels | null {
+    if (!this.maskIsGone(layer)) return this.readMaskPixelsSrgb(layer);
+    const { w: width, h: height } = layer.sourceSize;
+    const data = new Uint8Array(width * height * 4).fill(255);
+    if (layer.maskProperties?.inverted) for (let i = 0; i < data.length; i += 4) data.fill(0, i, i + 3);
+    return { width, height, data };
+  }
+
   async readMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {
     if (signal?.aborted || this.disposed || this.isContextLost() || !layer.hasMask) {
       return null;

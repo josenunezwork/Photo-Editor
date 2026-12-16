@@ -253,6 +253,8 @@ export interface SaveTiledRecoverySessionOptions {
   /** Optional revision tokens letting unchanged GPU resources retain their stored tile manifests without readback. */
   readLayerPixelRevision?: (layer: Layer) => string | null;
   readMaskPixelRevision?: (layer: Layer) => string | null;
+  /** True when the layer's mask is stored nowhere. Its last checkpointed mask is kept over what `readMaskPixels` makes up for it. */
+  maskIsGone?: (layer: Layer) => boolean;
   /** True when readback buffers are freshly allocated per call and may be transferred zero-copy to the compression worker. */
   transferReadbackBuffers?: boolean;
   /** Stored with the checkpoint so a restore can reconnect the tab to its project photo. */
@@ -680,6 +682,7 @@ async function runTiledRecoverySave({
   readMaskPixels,
   readLayerPixelRevision,
   readMaskPixelRevision,
+  maskIsGone,
   transferReadbackBuffers = false,
   projectLink,
   tabId,
@@ -810,6 +813,7 @@ async function runTiledRecoverySave({
         readMaskPixels,
         readLayerPixelRevision,
         readMaskPixelRevision,
+        maskIsGone,
         transferReadbackBuffers,
         committedState,
         knownHashes,
@@ -1983,6 +1987,7 @@ async function captureContentAddressedResources({
   readMaskPixels,
   readLayerPixelRevision,
   readMaskPixelRevision,
+  maskIsGone,
   transferReadbackBuffers,
   committedState,
   knownHashes,
@@ -1994,6 +1999,7 @@ async function captureContentAddressedResources({
   readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   readLayerPixelRevision?: (layer: Layer) => string | null;
   readMaskPixelRevision?: (layer: Layer) => string | null;
+  maskIsGone?: (layer: Layer) => boolean;
   transferReadbackBuffers: boolean;
   committedState: { previousSession: StoredTiledSession; state: SavedTabResourceState } | null;
   knownHashes: Set<string>;
@@ -2113,11 +2119,10 @@ async function captureContentAddressedResources({
       const resourceId = layerMaskResourceId(layer.id);
       const maskRevision = readMaskPixelRevision?.(layer) ?? null;
       if (
-        maskRevision !== null
-        && committedState?.state.layerMaskRevisions.get(layer.id) === maskRevision
+        (maskRevision !== null ? committedState?.state.layerMaskRevisions.get(layer.id) === maskRevision : maskIsGone?.(layer))
         && hasRetainableCommittedResource(previousRefs?.mask, resourceId, sourceSize.w, sourceSize.h, knownHashes)
       ) {
-        layerMaskRevisions.set(layer.id, maskRevision);
+        if (maskRevision !== null) layerMaskRevisions.set(layer.id, maskRevision);
         resourceIds.push(resourceId);
         reusedResources += 1;
         maskRef = { ...previousRefs!.mask! };
