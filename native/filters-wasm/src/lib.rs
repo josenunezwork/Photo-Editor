@@ -3,7 +3,7 @@
 //! Each op is a port of a JS function that stays the reference and the fallback:
 //! - `median_rgba`   = `medianFilter` (src/lib/pixelOps/median.ts), bit-identical.
 //! - `retinex_rgba`  = `multiScaleRetinex` (src/lib/pixelOps/retinex.ts), within 2/255.
-//! - `resize_rgba`   = `resizeExportPixels` (src/lib/export/resize.ts), within 1/255.
+//! - `resize_rgba` / `resize_rgba_band` = `resizeExportPixels` (src/lib/export/resize.ts), within 1/255.
 //! - `nlm_rgba`      = `nonLocalMeans` (src/lib/pixelOps/nlm.ts), within 1/255.
 //! - `kuwahara_rgba` = `anisotropicKuwahara` (src/lib/pixelOps/kuwahara.ts), within 1/255 (same bytes on every test cell).
 //! - `tv_rgba`       = `totalVariationDenoise` (src/lib/pixelOps/totalVariation.ts), within 1/255.
@@ -713,28 +713,42 @@ fn sinc(v: f64) -> f64 {
     rad.sin() / rad
 }
 
-fn weights(source: usize, target: usize) -> Vec<Weights> {
+fn weight_for(source: usize, i: usize, ratio: f64, reducing: bool, radius: f64) -> Option<Weights> {
+    let center = (i as f64 + 0.5) * ratio - 0.5;
+    let start = ((center - radius).ceil().max(0.0) as usize).min(source - 1);
+    let end = ((center + radius).floor() as i64).min(source as i64 - 1).max(0) as usize;
+    if end < start {
+        return None;
+    }
+    let len = end + 1 - start;
+    let mut values = try_vec(len, 0f64)?;
+    let mut sum = 0.0;
+    for (j, v) in values.iter_mut().enumerate() {
+        let distance = ((start + j) as f64 - center).abs();
+        let position = distance / ratio;
+        *v = if reducing { if position < 3.0 { sinc(position) * sinc(position / 3.0) } else { 0.0 } } else { 1.0 - distance };
+        sum += *v;
+    }
+    let core_start = ((center - ratio).floor() + 1.0).max(start as f64) as usize;
+    let core_end = ((center + ratio).ceil()).min((end + 1) as f64).max(0.0) as usize;
+    let mut out = Vec::new();
+    out.try_reserve_exact(len).ok()?;
+    for v in values {
+        out.push((v / sum) as f32);
+    }
+    Some(Weights { start, values: out, core_start, core_end })
+}
+
+fn weights_range(source: usize, target: usize, from: usize, to: usize) -> Option<Vec<Weights>> {
     let ratio = source as f64 / target as f64;
     let reducing = ratio > 1.0;
     let radius = if reducing { 3.0 * ratio } else { 1.0 };
-    (0..target)
-        .map(|i| {
-            let center = (i as f64 + 0.5) * ratio - 0.5;
-            let start = (center - radius).ceil().max(0.0) as usize;
-            let end = ((center + radius).floor() as i64).min(source as i64 - 1).max(0) as usize;
-            let mut values = vec![0f64; end + 1 - start];
-            let mut sum = 0.0;
-            for (j, v) in values.iter_mut().enumerate() {
-                let distance = ((start + j) as f64 - center).abs();
-                let position = distance / ratio;
-                *v = if reducing { if position < 3.0 { sinc(position) * sinc(position / 3.0) } else { 0.0 } } else { 1.0 - distance };
-                sum += *v;
-            }
-            let core_start = ((center - ratio).floor() + 1.0).max(start as f64) as usize;
-            let core_end = ((center + ratio).ceil()).min((end + 1) as f64).max(0.0) as usize;
-            Weights { start, values: values.iter().map(|v| (v / sum) as f32).collect(), core_start, core_end }
-        })
-        .collect()
+    let mut out = Vec::new();
+    out.try_reserve_exact(to.checked_sub(from)?).ok()?;
+    for i in from..to {
+        out.push(weight_for(source, i, ratio, reducing, radius)?);
+    }
+    Some(out)
 }
 
 #[inline]
@@ -742,27 +756,107 @@ fn bound4(v: v128, lo: v128, hi: v128) -> v128 {
     f32x4_pmin(hi, f32x4_pmax(lo, v))
 }
 
+/// Cap for the premultiplied-linear source-row ring (4M pixels = 64 MB of f32x4). Past this (extreme
+/// vertical shrink ratios on very wide rasters), fall back to a 1-row scratch slot so memory stays bounded.
+const RESIZE_RING_MAX_PIXELS: usize = 4_000_000;
+
 /// `tables` holds 256 f32 sRGB-byte-to-linear values followed by 255 f32 encode thresholds (byte k is chosen
 /// once linear >= threshold[k - 1]).
 #[no_mangle]
 pub extern "C" fn resize_rgba(src: *const u8, sw: u32, sh: u32, dst: *mut u8, tw: u32, th: u32, tables: *const f32) -> u32 {
-    match resize(src, sw as usize, sh as usize, dst, tw as usize, th as usize, tables) {
+    match resize_band(src, sw as usize, sh as usize, 0, sh as usize, dst, tw as usize, th as usize, 0, th as usize, tables) {
         Some(()) => 0,
         None => 1,
     }
 }
 
-fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usize, tables: *const f32) -> Option<()> {
-    let data = unsafe { core::slice::from_raw_parts(src, sw * sh * 4) };
-    let out = unsafe { core::slice::from_raw_parts_mut(dst, tw * th * 4) };
+/// Resizes target rows `[dst_y_start, dst_y_end)` of a `sw x sh -> tw x th` export resize, reading from
+/// `src` which holds global source rows `[src_y_start, src_y_start + src_band_h)` and writing into `dst`
+/// (`tw * (dst_y_end - dst_y_start) * 4` bytes). Weights and clamping use the full `(sh, th)`, so output
+/// rows are bit-identical to full-frame `resize_rgba`.
+#[no_mangle]
+pub extern "C" fn resize_rgba_band(
+    src: *const u8,
+    sw: u32,
+    sh: u32,
+    src_y_start: u32,
+    src_band_h: u32,
+    dst: *mut u8,
+    tw: u32,
+    th: u32,
+    dst_y_start: u32,
+    dst_y_end: u32,
+    tables: *const f32,
+) -> u32 {
+    match resize_band(
+        src,
+        sw as usize,
+        sh as usize,
+        src_y_start as usize,
+        src_band_h as usize,
+        dst,
+        tw as usize,
+        th as usize,
+        dst_y_start as usize,
+        dst_y_end as usize,
+        tables,
+    ) {
+        Some(()) => 0,
+        None => 1,
+    }
+}
+
+fn resize_band(
+    src: *const u8,
+    sw: usize,
+    sh: usize,
+    src_y_start: usize,
+    src_band_h: usize,
+    dst: *mut u8,
+    tw: usize,
+    th: usize,
+    dst_y_start: usize,
+    dst_y_end: usize,
+    tables: *const f32,
+) -> Option<()> {
+    if src.is_null() || dst.is_null() || tables.is_null() {
+        return None;
+    }
+    if sw == 0 || sh == 0 || tw == 0 || th == 0 || src_band_h == 0 || dst_y_start >= dst_y_end || dst_y_end > th {
+        return None;
+    }
+    let src_y_end = src_y_start.checked_add(src_band_h)?;
+    if src_y_end > sh {
+        return None;
+    }
+    let dst_band_h = dst_y_end - dst_y_start;
+    let src_row_bytes = sw.checked_mul(4)?;
+    let src_bytes = src_row_bytes.checked_mul(src_band_h)?;
+    let dst_row_bytes = tw.checked_mul(4)?;
+    let dst_bytes = dst_row_bytes.checked_mul(dst_band_h)?;
+
+    let xw = weights_range(sw, tw, 0, tw)?;
+    let yw = weights_range(sh, th, dst_y_start, dst_y_end)?;
+    for wy in &yw {
+        let wy_end = wy.start.checked_add(wy.values.len())?;
+        if wy.start < src_y_start || wy_end > src_y_end {
+            return None;
+        }
+    }
+
+    let data = unsafe { core::slice::from_raw_parts(src, src_bytes) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, dst_bytes) };
     let to_linear = unsafe { core::slice::from_raw_parts(tables, 256) };
     let thresholds = unsafe { core::slice::from_raw_parts(tables.add(256), 255) };
-    let xw = weights(sw, tw);
-    let yw = weights(sh, th);
     let kernel_rows = yw.iter().map(|w| w.values.len()).max().unwrap_or(1);
+    let ring_rows = if kernel_rows.checked_mul(sw).is_some_and(|n| n <= RESIZE_RING_MAX_PIXELS) {
+        kernel_rows
+    } else {
+        1
+    };
     // Ring of premultiplied linear rows, one f32x4 per pixel; rows needed by one output row never collide.
-    let mut ring = try_vec(kernel_rows * sw, f32x4_splat(0.0))?;
-    let mut tags = vec![usize::MAX; kernel_rows];
+    let mut ring = try_vec(ring_rows.checked_mul(sw)?, f32x4_splat(0.0))?;
+    let mut tags = try_vec(ring_rows, usize::MAX)?;
     let mut row = try_vec(sw, f32x4_splat(0.0))?;
     let vbounds = th < sh;
     let hbounds = tw < sw;
@@ -777,8 +871,7 @@ fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usi
         }
         lo as u8
     };
-    for y in 0..th {
-        let wy = &yw[y];
+    for (local_y, wy) in yw.iter().enumerate() {
         for v in row.iter_mut() {
             *v = f32x4_splat(0.0);
         }
@@ -788,11 +881,11 @@ fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usi
         }
         for (k, &weight) in wy.values.iter().enumerate() {
             let sy = wy.start + k;
-            let slot = sy % kernel_rows;
+            let slot = sy % ring_rows;
             let lin = &mut ring[slot * sw..(slot + 1) * sw];
             if tags[slot] != sy {
                 tags[slot] = sy;
-                let base = sy * sw * 4;
+                let base = (sy - src_y_start) * src_row_bytes;
                 for x in 0..sw {
                     let i = base + x * 4;
                     let a = data[i + 3] as f32 / 255.0;
@@ -822,7 +915,7 @@ fn resize(src: *const u8, sw: usize, sh: usize, dst: *mut u8, tw: usize, th: usi
                 row[x] = f32x4_replace_lane::<3>(c, a);
             }
         }
-        let orow = &mut out[y * tw * 4..(y + 1) * tw * 4];
+        let orow = &mut out[local_y * dst_row_bytes..(local_y + 1) * dst_row_bytes];
         for x in 0..tw {
             let wx = &xw[x];
             let mut acc = f32x4_splat(0.0);

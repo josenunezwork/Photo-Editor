@@ -250,7 +250,7 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
+import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
@@ -3784,7 +3784,10 @@ export function CanvasView() {
       }
 
       if (session && session.revision !== entry.strokeRevision) {
-        const dirtyRect = strokeDirtyRect(session.stroke);
+        // Only the dabs since the last refresh need re-tinting while the cache is fresh and already
+        // holds this stroke; the first frame after a rebuild repaints the cumulative rect.
+        const incremental = fresh && entry.strokeRevision !== null;
+        const dirtyRect = incremental ? strokePendingDirtyRect(session.stroke) : strokeDirtyRect(session.stroke);
 
         if (dirtyRect) {
           refreshQuickMaskTintRegion(
@@ -3800,6 +3803,7 @@ export function CanvasView() {
           );
         }
 
+        clearPendingStrokeBounds([session.stroke]);
         entry.strokeRevision = session.revision;
       }
 
