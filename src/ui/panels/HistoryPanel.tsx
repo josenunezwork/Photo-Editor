@@ -2348,7 +2348,7 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
       <img
         alt=""
         aria-hidden="true"
-        className="h-7 w-9 shrink-0 rounded-md bg-canvas object-cover"
+        className="h-7 w-9 shrink-0 rounded bg-canvas object-cover"
         src={thumbnail.dataUrl}
       />
     );
@@ -2357,7 +2357,7 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
   return (
     <span
       aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
-      className="flex h-7 w-9 shrink-0 items-center justify-center rounded-md bg-panel-raised text-[11px] text-secondary"
+      className="flex h-7 w-9 shrink-0 items-center justify-center rounded bg-panel-raised text-[11px] text-secondary"
       role="img"
     >
       {status === 'pending' ? '…' : '—'}

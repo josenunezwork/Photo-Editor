@@ -169,7 +169,7 @@ function ChannelRowItem({
       >
         <span
           aria-hidden="true"
-          className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-canvas"
+          className="grid h-6 w-6 shrink-0 place-items-center rounded bg-canvas"
           data-channel-thumb={row.id}
         >
           <span className="h-4 w-4 rounded-[4px]" style={{ backgroundImage: row.swatch }} />
