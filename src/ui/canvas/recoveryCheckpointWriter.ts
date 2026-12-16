@@ -2,19 +2,18 @@ import type { Compositor } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { clearRecoverySession, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions } from '@/lib/platform/sessionRecovery';
-import type { Layer } from '@/model/Layer';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
-import { settleMissingMasks, type LayerMaskStore } from './missingLayerMasks';
+import { settleMissingMasks, type LayerMaskStore, type SettledMasks } from './missingLayerMasks';
 import { recoveryProjectLinkCopy } from './recoveryProjectLink';
 
 type Pixels = Pick<
   SaveTiledRecoverySessionOptions,
-  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision' | 'transferReadbackBuffers'
+  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision' | 'readMaskGeometry' | 'transferReadbackBuffers'
 > & {
   readonly masks: LayerMaskStore;
-  readonly onLostMasks: (lost: readonly Layer[]) => void;
+  readonly onLostMasks: (settled: SettledMasks) => void;
   prepareDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
   releaseDocument?: (document: NonNullable<DocumentTabSession['session']>['document']) => Promise<void>;
 };
@@ -26,6 +25,7 @@ export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMa
     readMaskPixels: layer => compositor.readMaskPixelsSrgbAsync(layer),
     readLayerPixelRevision: layer => compositor.getLayerPixelRevisionToken(layer.id),
     readMaskPixelRevision: layer => compositor.getMaskPixelRevisionToken(layer.id),
+    readMaskGeometry: layer => compositor.maskGeometryToken(layer.id),
     masks: compositor,
     transferReadbackBuffers: true,
   };
@@ -56,9 +56,9 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
   try {
     await pixels.prepareDocument?.(document);
     const stored = await settleMissingMasks({ document, tabId: tab.id, masks, isCurrent: current });
-    if (current()) onLostMasks(stored.lost);
+    if (current()) onLostMasks(stored);
     const result = await saveTiledRecoverySession({
-      document, storedDocument: stored.document, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport,
+      document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport,
       projectLink: recoveryProjectLinkCopy(link), ...pixels,
     });
     if (result.status === 'superseded' && !readSession(tab.id)?.dirty) void clearRecoverySession(tab.id);

@@ -57,8 +57,15 @@ export const SNAPSHOT_CAPACITY_COPY = {
 const lostMasks = (names: readonly string[]): string => names.length === 1
   ? `The mask on “${names[0]!}” was lost` : `The masks on ${countNoun(names.length, 'layer')} were lost`;
 
+const unreadMasks = (names: readonly string[]): string => names.length === 1
+  ? `The mask on “${names[0]!}” couldn’t be read` : `The masks on ${countNoun(names.length, 'layer')} couldn’t be read`;
+
 export const MISSING_MASK_COPY = {
-  /** Autosave wrote no file, and Undo can still restore the mask at this point. */
-  noticed: (names: readonly string[]): string => `${lostMasks(names)}. Undo may bring ${names.length === 1 ? 'it' : 'them'} back.`,
+  noticed: (names: readonly string[]): string => `${lostMasks(names)}.`,
+  older: (names: readonly string[]): string => names.length === 1 ? `${lostMasks(names)}. An earlier version was put back, so check it.`
+    : `${lostMasks(names)}. Earlier versions were put back, so check them.`,
+  unreadSaved: (names: readonly string[]): string => `${unreadMasks(names)}, so the file was saved without ${names.length === 1 ? 'it' : 'them'}.`,
+  unreadGeometry: (names: readonly string[]): string => `${unreadMasks(names)}, so nothing was changed. Try again, or delete the ${names.length === 1 ? 'mask' : 'masks'}.`,
+  unreadRestored: (names: readonly string[]): string => `${unreadMasks(names)}, so ${names.length === 1 ? 'it isn’t' : 'they aren’t'} shown. The recovery copy was kept.`,
   saved: (names: readonly string[]): string => `${lostMasks(names)}, so the file was saved without ${names.length === 1 ? 'it' : 'them'}.`,
 };

@@ -7,12 +7,15 @@ import { Compositor } from '@/engine/Compositor';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import type { ProjectDocumentsModule } from '@/lib/library/projectDocumentAccess';
 import * as sessionRecovery from '@/lib/platform/sessionRecovery';
+import type { LibraryProject } from '@/lib/library/types';
+import { IndexedDbTileStore } from '@/lib/platform/tileStore';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { createBlankDocument, createDocument, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
+import { readProjectCollectionSave, recordProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
 import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type DocumentLifecyclePorts } from './useDocumentIO';
 
 const loadProjectDocuments = vi.hoisted(() => vi.fn<() => Promise<ProjectDocumentsModule>>());
@@ -32,6 +35,7 @@ const rgba = (value: number): Uint8Array => Uint8Array.from({ length: size * siz
 function engine(masks: Map<string, Pixels>, paged = new Set<string>()): Compositor {
   return Object.assign(Object.create(Compositor.prototype) as object, {
     disposed: false, isContextLost: () => false, invalidate: vi.fn(),
+    gl: { NO_ERROR: 0, getError: () => 0, isContextLost: () => false },
     materializeLazyBackupsForSource: vi.fn(), bumpLayerSourceRevision: vi.fn(),
     readCompositePixelsSrgb: () => ({ width: size, height: size, data: rgba(149) }),
     readLayerPixelsSrgb: () => ({ width: size, height: size, data: rgba(71) }),
@@ -65,11 +69,11 @@ async function checkpoint(document: Document, value: number): Promise<void> {
   expect((await sessionRecovery.saveTiledRecoverySession({
     document, tabId: 'source', viewport: { zoom: 1, panX: 0, panY: 0 },
     readLayerPixels: () => ({ width: size, height: size, data: rgba(71) }),
-    readMaskPixels: () => ({ width: size, height: size, data: rgba(value) }),
+    readMaskPixels: () => ({ width: size, height: size, data: rgba(value) }), readMaskGeometry: () => '0',
   })).status).toBe('saved');
 }
 
-function lifecycle(compositor: Compositor, showToast = vi.fn()) {
+function lifecycle(compositor: Compositor, showToast = vi.fn(), handles: [string, FileSystemFileHandle][] = []) {
   const tabs = { get current() { return useDocumentTabsStore.getState().tabs; }, set current(next: DocumentTabSession[]) { useDocumentTabsStore.getState().publish(next); } };
   const ports = {
     document: useEditorStore.getState().document, documentTabsRef: tabs,
@@ -83,12 +87,13 @@ function lifecycle(compositor: Compositor, showToast = vi.fn()) {
     recentCaptureStatesRef: { current: new Map() }, cloneRef: { current: null }, closeLoadedProjectLayers: vi.fn(),
     compositorRef: { current: compositor }, confirmDiscardIfNeeded: vi.fn().mockResolvedValue(true),
     deferHeavyWorkRef: { current: new Set() }, dirtyRef: { current: false },
-    documentFileHandlesRef: { current: new Map() }, documentFileHandleDocumentsRef: { current: new Map() },
+    documentFileHandlesRef: { current: new Map(handles) },
+    documentFileHandleDocumentsRef: { current: new Map(handles.map(([id]) => [id, useEditorStore.getState().document])) },
     saveInFlightRef: { current: new Set() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' },
     inlineTextEditRef: { current: null }, interactionRef: { current: null }, isPhotoshop: () => false,
     liquifyRef: { current: null }, moveRef: { current: null }, normalizeProjectFileName: (name: string) => name,
     remapImportedProjectIds: (next: Document) => ({ document: next, sourceLayerIdByRuntimeId: new Map() }),
-    setCloseDocumentRequest: vi.fn(), showToast, sourceDocumentDraftIsActive: () => false, sourceDocumentEditIsActive: () => false,
+    setCloseDocumentRequest: vi.fn((request: { resolve: (action: 'save') => void } | null) => request?.resolve('save')), showToast, sourceDocumentDraftIsActive: () => false, sourceDocumentEditIsActive: () => false,
     strokeRef: { current: null }, tabOperationBusyRef: { current: false }, tabTransitionRef: { current: false },
   } as unknown as DocumentLifecyclePorts;
   return { showToast, ...renderHook(() => useDocumentLifecycle(ports)) };
@@ -162,6 +167,21 @@ describe.each(Object.entries(saves))('%s of a layer whose mask is missing', (_na
     expect(useEditorStore.getState().document).toBe(document);
   });
 
+  it('stores the photo without a mask it cannot read, says so, and leaves the recovery copy in place', async () => {
+    const { document, layer } = photo();
+    open(document);
+    await checkpoint(document, 40);
+    const stored = recordSaves();
+    const showToast = vi.fn();
+    const read = vi.spyOn(IndexedDbTileStore.prototype, 'loadRecoveryResource').mockRejectedValue(new Error('busy'));
+    expect(await save(engine(new Map()), showToast)).toBe(true);
+    read.mockRestore();
+    expect(stored).toEqual([{ hasMask: false, mask: null }]);
+    expect(showToast).toHaveBeenCalledWith('The mask on “Product” couldn’t be read, so the file was saved without it.', 'info');
+    expect(sessionRecovery.recoverySavepointCovers('source', document)).toBe(false);
+    expect((await sessionRecovery.loadRecoveryLayerMasks('source', document.id, [layer])).get(layer.id)?.kind).toBe('recovered');
+  });
+
   it('stores the real mask, not the older recovery copy, while there is one', async () => {
     const { document, layer } = photo();
     open(document);
@@ -180,6 +200,58 @@ describe.each(Object.entries(saves))('%s of a layer whose mask is missing', (_na
     expect(await save(engine(masks, new Set([layer.id])))).toBe(false);
     expect(stored).toEqual([]);
     expect(masks.size).toBe(0);
+  });
+});
+
+describe('a save that left out an unreadable mask', () => {
+  const unread = () => vi.spyOn(IndexedDbTileStore.prototype, 'loadRecoveryResource').mockRejectedValue(new Error('busy'));
+  const file = () => ({ queryPermission: async () => 'granted', createWritable: async () => ({ write: vi.fn(), close: vi.fn() }) }) as unknown as FileSystemFileHandle;
+
+  it('keeps the tab unsaved and its recovery copy stored, until a save has the mask', async () => {
+    const { document, layer } = photo();
+    open(document);
+    await checkpoint(document, 40);
+    recordSaves();
+    const { result } = lifecycle(engine(new Map()), vi.fn(), [['source', file()]]);
+    const read = unread();
+    expect(await result.current.saveProject()).toBe(true);
+    read.mockRestore();
+    expect([useDocumentTabsStore.getState().tabs[0]!.dirty, useEditorStore.getState().dirty]).toEqual([true, true]);
+    expect((await sessionRecovery.loadRecoveryLayerMasks('source', document.id, [layer])).size).toBe(1);
+    expect(await result.current.saveProject()).toBe(true);
+    expect([useDocumentTabsStore.getState().tabs[0]!.dirty, useEditorStore.getState().dirty]).toEqual([false, false]);
+    await vi.waitFor(async () => { expect(await sessionRecovery.loadRecoverySession('source')).toBeNull(); });
+  });
+
+  it('does not let Save and Close delete the only copy of the mask', async () => {
+    const { document, layer } = photo();
+    open(document);
+    await checkpoint(document, 40);
+    const stored = recordSaves();
+    const { result } = lifecycle(engine(new Map()), vi.fn(), [['source', file()]]);
+    const read = unread();
+    await result.current.closeDocumentTab('source');
+    read.mockRestore();
+    expect(stored).toEqual([{ hasMask: false, mask: null }]);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect((await sessionRecovery.loadRecoveryLayerMasks('source', document.id, [layer])).size).toBe(1);
+  });
+
+  it('does not count as a saved library copy', async () => {
+    const { document } = photo();
+    open(document);
+    await checkpoint(document, 40);
+    recordSaves();
+    const receipt = { projectId: 'p', projectName: 'P', refId: 'r', tileDocumentId: 'library/saved', fidelity: 'editable' as const, savedAt: 1 };
+    const projects = [{ id: 'p', name: 'P', documents: [{ id: 'r', source: { kind: 'snapshot', tileDocumentId: 'library/saved' } }] }] as unknown as LibraryProject[];
+    recordProjectCollectionSave(document, receipt);
+    const compositor = engine(new Map());
+    const read = unread();
+    await saves['the library copy'](compositor);
+    read.mockRestore();
+    expect(readProjectCollectionSave(document, projects)).toBeNull();
+    await saves['the library copy'](compositor);
+    expect(readProjectCollectionSave(document, projects)).toEqual(receipt);
   });
 });
 
