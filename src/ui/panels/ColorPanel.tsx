@@ -587,7 +587,7 @@ function ColorPanelBody() {
   return (
     <div className={essentials ? 'space-y-3 p-3' : 'space-y-1 p-1'}>
       <div className="grid grid-cols-[72px_1fr] gap-3">
-        <div className="relative h-16 rounded border border-border bg-input">
+        <div className="relative h-16 rounded bg-control-fill">
           <RailSwatch
             active={activeColorTarget === 'background'}
             color={backgroundColor}
@@ -683,12 +683,12 @@ function ColorPanelBody() {
             aria-invalid={hexInvalid || undefined}
             aria-label={hexInputMeta.ariaLabel}
             className={clsx(
-              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-input px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-hover',
+              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-control-fill px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover',
               // The invalid state rides the border (3:1 floor), never the typed
               // value: `--danger` is 4.00:1 on panel / 3.28:1 on hover, under
               // the 4.5:1 text floor. `aria-invalid` plus the described-by
               // error line below carry the state without colour at all.
-              hexInvalid ? 'border-danger text-primary' : 'border-border text-primary',
+              hexInvalid ? 'border-danger text-primary' : 'border-transparent text-primary',
             )}
             id="color-panel-active-hex"
             onBlur={commitHexDraft}
@@ -1059,7 +1059,7 @@ function PinnedColorReadoutRow({
         <div className="min-w-0 flex-1">
           <input
             aria-label={'Rename saved pick ' + record.name}
-            className="focus-ring h-6 w-full rounded border border-transparent bg-transparent px-1 text-[11px] font-medium text-primary hover:border-border focus:border-accent focus:bg-input"
+            className="focus-ring h-6 w-full rounded border border-transparent bg-control-fill px-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
             maxLength={80}
             onBlur={commitName}
             onChange={(event) => setNameDraft(event.currentTarget.value)}
