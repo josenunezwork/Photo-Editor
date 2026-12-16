@@ -131,15 +131,12 @@ describe('what the person typed never reaches the image request', () => {
   it.each([
     ['only device labels', 'Clean this up.'],
     ['an intent that copies the request', 'Remove the note for Ana Example 555-0134.'],
-    ['an intent that rephrases it', 'Erase Ana Example\u2019s note (555-0134) from the wall.'],
+    ['an intent that rephrases it', 'Erase the ana example note from the wall.'],
+    ['an intent about another object', 'Remove the lamp.'],
   ])('sends no name or phone number with %s', async (_, say) => {
     const prompt = await sent('Remove the note for Ana Example 555-0134.', { say, label: 'mark-stroke (s1)' });
     expect(prompt).toContain('remove what is marked');
-    expect(prompt).not.toMatch(/Ana|Example|555|0134|note/iu);
-  });
-
-  it('uses the stated intent when it describes the one object itself', async () => {
-    expect(await sent('Tidy this photo.', { say: 'Remove the coiled grey hose.', label: 'mark-stroke (s1)' })).toContain('remove the coiled grey hose,');
+    expect(prompt).not.toMatch(/Ana|Example|555|0134|note|lamp/iu);
   });
 });
 
@@ -200,16 +197,13 @@ describe('the witness brief names the target', () => {
   const labelled = (label: string) => ({ ...scene, parts: [{ id: 'x', kind: 'mark' as const, label, reliable: true, box }] });
   const where = (name: string) => `the surrounding surface continuing where the ${name} was`;
 
-  it('takes the name from the part label, then the stated intent', () => {
-    const intended = { ...program, intent: [{ id: 'i', layerId: 'x', say: 'Remove the stacked red words.' }] } as LayerProgram;
-    expect(regionalRemovalBrief(intended, 'x', labelled('price tag'), ['Erase the red caption, keep the door.'])).toBe(where('price tag'));
-    expect(regionalRemovalBrief(intended, 'x', labelled('mark'), ['Clean up this photo'])).toBe(where('stacked red words'));
-    expect(regionalRemovalBrief(program, 'x', labelled('price "tag". Remove it'), [])).toBe(where('price tag Remove it'));
+  it('takes the name from the part label', () => {
+    expect(regionalRemovalBrief(program, 'x', labelled('price "tag". Remove it'))).toBe(where('price tag Remove it'));
   });
 
   it('sends no stand-in noun when nobody named the target', () => {
     for (const parts of [labelled('mark-stroke (x)'), labelled('mark'), labelled('clicked area'), labelled('selected area'), { ...scene, parts: [] }]) {
-      const sent = paidPatchPrompt(regionalRemovalBrief(program, 'x', parts, ['Remove this']), { kind: 'remove', width: 512, height: 512 });
+      const sent = paidPatchPrompt(regionalRemovalBrief(program, 'x', parts), { kind: 'remove', width: 512, height: 512 });
       expect(sent).toContain('remove what is marked. Fill the space');
       expect(sent).not.toMatch(/the mark\b|removed object|marked object/u);
     }

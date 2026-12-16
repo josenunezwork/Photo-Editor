@@ -10,7 +10,6 @@ import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalIm
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields, plainPartLabel } from '@/lib/automation/generalImage/paidRemovalBrief';
-import { removalTargetFromIntent } from '@/lib/automation/generalImage/removalTargetWords';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   buildRemovalZone,
@@ -1894,24 +1893,18 @@ export function removalTargetNoun(program: Pick<LayerProgram, 'queries'>, layer:
   return nouns.length ? nouns.join(' and ') : null;
 }
 
-/** The name in the layer's own stated intent when it describes one object in words the person did not type (`typed`). */
-function removalIntentName(program: LayerProgram, layerId: string, typed: readonly string[]): string | null {
-  return program.intent.filter(item => item.layerId === layerId).map(item => removalTargetFromIntent(item.say, typed)).find(Boolean) ?? null;
-}
-
 /**
  * The regional paid call's brief from structured fields only (paidRemovalBrief): the grounded target noun, else the target
- * part's label, else the layer's stated intent, plus the reliable neighbours the crop shows. A finding describes what is
- * wrong ("the cable and both plugs remain clearly visible as ghosts"); an image model given that sentence can redraw the
- * parts it names (live 2026-12-07: both plugs redrawn inside a matte that held them), and its wording changed every run.
- * What the person typed (`typed`) is never sent: it can name another layer's object or carry personal details.
+ * part's label, plus the reliable neighbours the crop shows. A finding describes what is wrong ("the cable and both plugs
+ * remain clearly visible as ghosts"); an image model given that sentence can redraw the parts it names (live 2026-12-07:
+ * both plugs redrawn inside a matte that held them), and its wording changed every run.
+ * Neither the request nor the layer's intent is read: either can name another object or carry personal details.
  */
 function regionalRemovalInstruction(
-  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, scene: LayerProgramWireScene, roi: PixelRect, working: Size, typed: readonly string[],
+  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, scene: LayerProgramWireScene, roi: PixelRect, working: Size,
 ): string {
   const fields = paidRemovalBriefFields({ where: layer.where, parts: scene.parts, roi, working });
-  const noun = removalTargetNoun(program, layer)
-    ?? (fields.target === PAID_REMOVAL_FALLBACK_TARGET ? removalIntentName(program, layer.id, typed) : null);
+  const noun = removalTargetNoun(program, layer);
   return paidRemovalBrief(noun ? { ...fields, target: noun, keep: fields.keep.filter(label => label !== noun.toLowerCase()) } : fields);
 }
 
@@ -2052,10 +2045,10 @@ function collectMatteParts(expr: MatteExpr | undefined, out: Array<PartRef>): vo
 /**
  * The paid `remove` detail for a witness escalation: one positive clause naming the grounded target noun and the
  * neighbours it must leave alone (the layer's protected parts, then reliable product parts touching the target), never
- * a reviewer's prose about what went wrong or what the person typed (`typed`, read only to refuse an intent that repeats
- * it). With no name the target is the fallback paidPatchPrompt recognises, so no stand-in noun reaches the image model.
+ * a reviewer's prose about what went wrong. With no name the target is the fallback paidPatchPrompt recognises, so no
+ * stand-in noun reaches the image model.
  */
-export function regionalRemovalBrief(program: LayerProgram, layerId: string, scene: LayerProgramWireScene, typed: readonly string[]): string {
+export function regionalRemovalBrief(program: LayerProgram, layerId: string, scene: LayerProgramWireScene): string {
   const layer = [...program.pre, ...program.post].find(item => item.id === layerId);
   const clean = (text: string, max = 60) => text.replace(/["“”.!?;:]+/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, max);
   const partOf = (ref: PartRef) =>
@@ -2069,7 +2062,7 @@ export function regionalRemovalBrief(program: LayerProgram, layerId: string, sce
   const targets: Array<PartRef> = [];
   collectMatteParts(layer?.where, targets);
   const targetNouns = [...new Set(targets.map(nounOf).filter((noun): noun is string => noun !== null))].slice(0, 2);
-  const named = layer ? removalTargetNoun(program, layer) ?? (targetNouns.length ? null : removalIntentName(program, layer.id, typed)) : null;
+  const named = layer ? removalTargetNoun(program, layer) : null;
   const target = named ? `the ${clean(named, 120).replace(/^(?:the|a|an)\s+/iu, '')}`
     : targetNouns.length ? targetNouns.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(' and ')
       : `the ${PAID_REMOVAL_FALLBACK_TARGET}`;
@@ -2212,7 +2205,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     ? (entry, signal, context) => input.groundQuery(entry, signal, { ...context, hasExternalWriteScope: true })
     : input.groundQuery;
   const goal = input.goal ?? '';
-  const typedWords = [input.steerDirection ?? '', plannerGoalPersonWords(goal)];
   const removesContent = /\b(?:remov(?:e|ing)|eras(?:e|ing)|delet(?:e|ing))\b/iu.test(goal);
   const namesSomethingToKeep = /\b(?:keep(?:ing)?|leav(?:e|ing))\s+(?!(?:the rest|everything else|all other pixels)\b)[^.!?]{1,120}\b(?:unchanged|untouched|intact)\b/iu.test(goal)
     || /\bpreserv(?:e|ing)\s+(?:the|a|an|its|their)\s+[^.!?]{1,120}\b/iu.test(goal);
@@ -3663,7 +3655,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return trace('feasibility', 'The surface needs a clean source photo.');
     }
     const brief = typeof instruction === 'string' ? instruction
-      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize, typedWords);
+      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize);
     const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(brief), refs: [] } };
     const attempt: Attempt = Object.freeze({
       attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
@@ -5731,7 +5723,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         for (const [layerId, { route, read }] of pass1Witness) {
           if (route !== 'witness') continue;
           witnessDispatched = await dispatchRegionalRepair('witness', activeProgram, layerId,
-            regionalRemovalBrief(activeProgram, layerId, scene, typedWords), execution, read);
+            regionalRemovalBrief(activeProgram, layerId, scene), execution, read);
           const halted = checkLive(program);
           if (halted) return halted;
           if (witnessDispatched) break;
@@ -5901,7 +5893,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (!layer || layer.kind !== 'patch'
               || isMarkUnmixSource(layer.source)) continue;
             cleanPlateFallback = await dispatchRegionalRepair('witness', activeProgram, layerId,
-              regionalRemovalBrief(activeProgram, layerId, scene, typedWords), execution, read);
+              regionalRemovalBrief(activeProgram, layerId, scene), execution, read);
             const halted = checkLive(program);
             if (halted) return halted;
             if (cleanPlateFallback) break;
