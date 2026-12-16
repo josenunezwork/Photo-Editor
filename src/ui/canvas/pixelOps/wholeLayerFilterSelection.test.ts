@@ -14,11 +14,7 @@ import type { WholeLayerFilterMethod } from './wholeLayerFilterCatalog';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
 import { resolveWholeLayerFilterParams } from './wholeLayerFilterResolvedParams';
-import {
-  wholeLayerFilterCoverage,
-  wholeLayerFilterCoverageForScope,
-  withWholeLayerFilterSelectionScope,
-} from './wholeLayerFilterSelection';
+import { wholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 
 const W = 12, H = 8;
 const PARAMS = { patchRadius: 2, searchRadius: 5, h: 32 };
@@ -96,8 +92,8 @@ function photoActionIdFor(method: WholeLayerFilterMethod): AutomationPhotoAction
 function createLivePixelFilterHarness(initial: Uint8ClampedArray, width: number, height: number, layer: Layer, selection: Selection | null) {
   let pixels: Uint8ClampedArray = initial.slice();
   let revision = 1;
-  const actions = createWholeLayerFilterActions(async (_entry, method, params) => {
-    const coverage = wholeLayerFilterCoverage(method, params, layer, { width, height }, selection);
+  const actions = createWholeLayerFilterActions(async (_entry, method, params, selectionScope) => {
+    const coverage = wholeLayerFilterCoverage(method, selectionScope, layer, { width, height }, selection);
     if (coverage === 'none') {
       return { documentRevisionAfter: revision, documentRevisionBefore: revision, reason: 'The selection does not overlap the active layer.', sideEffect: 'document', status: 'no-op' };
     }
@@ -133,7 +129,7 @@ const UNCLIPPED_FILTERS = [
 
 describe('keeping a whole-layer filter inside the selection', () => {
   it('changes nothing outside, everything inside, and half of a half-selected pixel', () => {
-    const coverage = wholeLayerFilterCoverageForScope('denoiseImage', 'selection', layerAt(0, 0), { width: W, height: H }, feathered());
+    const coverage = wholeLayerFilterCoverage('denoiseImage', 'selection', layerAt(0, 0), { width: W, height: H }, feathered());
     if (typeof coverage === 'string') throw new Error(coverage);
     const out = mergeInsideSelection(solid(100), solid(200), W, coverage);
     const row = Array.from({ length: W }, (_, x) => out[(3 * W + x) * 4]);
@@ -141,37 +137,42 @@ describe('keeping a whole-layer filter inside the selection', () => {
   });
 
   it('follows a moved or smaller layer, ignores layer mask presence, and reports a selection that misses it', () => {
-    const coverage = wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', layerAt(3, 0), { width: W, height: H }, feathered());
+    const coverage = wholeLayerFilterCoverage('surfaceBlur', 'selection', layerAt(3, 0), { width: W, height: H }, feathered());
     expect(coverage).toMatchObject({ rect: { x: 0, w: 6 } });
     // Smaller layer inside a larger document
     const small = layerAt(8, 6, 10, 8);
     const docSel = rectSelection(30, 24, 10, 8, 4, 4);
-    expect(wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', small, { width: 10, height: 8 }, docSel))
+    expect(wholeLayerFilterCoverage('surfaceBlur', 'selection', small, { width: 10, height: 8 }, docSel))
       .toMatchObject({ rect: { x: 2, y: 2, w: 4, h: 4 } });
     // Masked layer clips to the active selection identically
     const masked = createRasterLayer({ name: 'Masked', width: W, height: H, hasMask: true, maskEnabled: true });
-    expect(wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', masked, { width: W, height: H }, feathered()))
+    expect(wholeLayerFilterCoverage('surfaceBlur', 'selection', masked, { width: W, height: H }, feathered()))
       .toMatchObject({ rect: { x: 3, w: 6 } });
     // Selection missing the layer
-    expect(wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', layerAt(20, 0), { width: W, height: H }, feathered())).toBe('none');
+    expect(wholeLayerFilterCoverage('surfaceBlur', 'selection', layerAt(20, 0), { width: W, height: H }, feathered())).toBe('none');
   });
 
-  it('covers the whole layer with no selection, for whole scope, untagged params, saved recipes, and whole-layer filters', () => {
+  it('covers the whole layer with no selection, for whole scope, saved recipes, and whole-layer filters', async () => {
     const size = { width: W, height: H };
-    expect(wholeLayerFilterCoverageForScope('denoiseImage', 'selection', layerAt(0, 0), size, null)).toBe('whole');
-    expect(wholeLayerFilterCoverageForScope('oilPaintImage', 'whole', layerAt(0, 0), size, feathered())).toBe('whole');
-    expect(wholeLayerFilterCoverageForScope('oilPaintImage', 'whole', layerAt(20, 0), size, feathered())).toBe('whole');
-    // Untagged params fail closed to whole-layer coverage.
-    expect(wholeLayerFilterCoverage('oilPaintImage', WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.defaults, layerAt(0, 0), size, feathered())).toBe('whole');
-    // Even if tagged selection, savedKernel stays whole-layer.
-    expect(wholeLayerFilterCoverage('denoiseImage', withWholeLayerFilterSelectionScope({ ...PARAMS, savedKernel: 1 }, 'selection'), layerAt(0, 0), size, feathered())).toBe('whole');
+    expect(wholeLayerFilterCoverage('denoiseImage', 'selection', layerAt(0, 0), size, null)).toBe('whole');
+    expect(wholeLayerFilterCoverage('oilPaintImage', 'whole', layerAt(0, 0), size, feathered())).toBe('whole');
+    expect(wholeLayerFilterCoverage('oilPaintImage', 'whole', layerAt(20, 0), size, feathered())).toBe('whole');
+    // Saved recipes (`savedKernel`) fail closed to whole-layer scope even if `'selection'` is passed.
+    const seenScopes: string[] = [];
+    const savedActions = createWholeLayerFilterActions(async (_entry, method, _params, selectionScope) => {
+      seenScopes.push(selectionScope);
+      expect(wholeLayerFilterCoverage(method, selectionScope, layerAt(0, 0), size, feathered())).toBe('whole');
+      return { documentRevisionAfter: 2, documentRevisionBefore: 1, sideEffect: 'document', status: 'applied' };
+    });
+    await savedActions.denoiseImage(undefined, { ...PARAMS, savedKernel: 1 }, 'selection');
+    expect(seenScopes).toEqual(['whole']);
     for (const method of UNCLIPPED_FILTERS) {
-      expect(wholeLayerFilterCoverageForScope(method, 'selection', layerAt(0, 0), size, feathered()), method).toBe('whole');
+      expect(wholeLayerFilterCoverage(method, 'selection', layerAt(0, 0), size, feathered()), method).toBe('whole');
     }
   });
 
   it('does not let the colour of a transparent pixel into a feathered blend', () => {
-    const coverage = wholeLayerFilterCoverageForScope('denoiseImage', 'selection', layerAt(0, 0), { width: W, height: H }, feathered());
+    const coverage = wholeLayerFilterCoverage('denoiseImage', 'selection', layerAt(0, 0), { width: W, height: H }, feathered());
     if (typeof coverage === 'string') throw new Error(coverage);
     const out = mergeInsideSelection(solid(0, 0), solid(200, 255), W, coverage);
     expect(Array.from(out.subarray(3 * 4, 4 * 4))).toEqual([200, 200, 200, 128]);
@@ -365,7 +366,7 @@ describe('keeping a whole-layer filter inside the selection', () => {
     const selection = rectSelection(width, height, 0, 0, 10, height);
     const layer = layerAt(0, 0, width, height);
     const params = resolveWholeLayerFilterParams('surfaceBlur', { radius: 4, rangeSigma: 60 });
-    const coverage = wholeLayerFilterCoverageForScope('surfaceBlur', 'selection', layer, { width, height }, selection);
+    const coverage = wholeLayerFilterCoverage('surfaceBlur', 'selection', layer, { width, height }, selection);
     if (typeof coverage === 'string') throw new Error(`expected coverage object, got ${coverage}`);
 
     const a = makeWithRightHalf(100);

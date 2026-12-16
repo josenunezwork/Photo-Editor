@@ -7,7 +7,7 @@ import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
-  wholeLayerFilterCoverageForScope,
+  wholeLayerFilterCoverage,
   type WholeLayerFilterCoverage,
 } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
@@ -249,7 +249,7 @@ export function PhotoActionPreviewHost({
     const selection = currentDocument?.selection ?? null;
     const coverageForTier = (tier: { readonly width: number; readonly height: number }): WholeLayerFilterCoverage => (
       activeLayer && activeLayer.type === 'raster'
-        ? wholeLayerFilterCoverageForScope(
+        ? wholeLayerFilterCoverage(
             method,
             'selection',
             { ...activeLayer, sourceSize: { w: tier.width, h: tier.height } },

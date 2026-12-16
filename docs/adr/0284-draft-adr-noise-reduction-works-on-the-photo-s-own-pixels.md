@@ -39,9 +39,9 @@ The same whole-layer runner ignored the active selection, while the dialog said 
    - Every filter's dialog claim (`selectionClippable`) now matches its actual clipping behaviour (`clipsToSelection`).
    - **Scope belongs to the filter window.** Only the person at the filter window (`PhotoActionDialog` Apply and live
      preview in `PhotoActionPreviewHost`) passes `selectionScope = 'selection'` and clips to the active selection (using
-     the same `mergeInsideSelection` blend in both Apply and preview). Parameterized callers of `WholeLayerFilterActions`
-     and `wholeLayerFilterCoverageForScope` must supply their selection scope explicitly (`'selection' | 'whole'`), and
-     untagged or parameterless calls fail closed to `'whole'`.
+     the same `mergeInsideSelection` blend in both Apply and preview). Parameterized callers of `WholeLayerFilterActions`,
+     `runWholeLayerPixelOp`, and `wholeLayerFilterCoverage` must supply their selection scope explicitly
+     (`'selection' | 'whole'`), and parameterless or saved-recipe calls fail closed to `'whole'`.
 
 ## Consequences
 

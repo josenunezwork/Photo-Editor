@@ -8,15 +8,13 @@ import {
   type WholeLayerFilterMethod,
 } from './wholeLayerFilterCatalog';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
-import {
-  withWholeLayerFilterSelectionScope,
-  type WholeLayerFilterSelectionScope,
-} from './wholeLayerFilterSelection';
+import type { WholeLayerFilterSelectionScope } from './wholeLayerFilterSelection';
 
 type RunWholeLayerPixelOp = (
   entry: WholeLayerFilterCatalogEntry,
   method: WholeLayerFilterMethod,
   params: EditorCommandParameters,
+  selectionScope: WholeLayerFilterSelectionScope,
   options?: CanvasMutationOptions,
 ) => Promise<CanvasActionOutcome>;
 
@@ -79,13 +77,17 @@ export function createWholeLayerFilterActions(run: RunWholeLayerPixelOp): WholeL
           ?? WHOLE_LAYER_FILTER_PARAMS[method]?.defaults
           ?? {};
         // Only a parameterized caller that explicitly passes `'selection'` (the filter window)
-        // clips; parameterless automation calls and `'whole'` callers always run on the whole layer.
+        // clips; parameterless automation calls, saved recipes (`savedKernel`), and `'whole'`
+        // callers always run on the whole layer.
         const effectiveScope: WholeLayerFilterSelectionScope =
-          params !== undefined && selectionScope === 'selection' ? 'selection' : 'whole';
+          params !== undefined && selectionScope === 'selection' && baseParams.savedKernel === undefined
+            ? 'selection'
+            : 'whole';
         return run(
           WHOLE_LAYER_FILTER_CATALOG[method],
           method,
-          withWholeLayerFilterSelectionScope(baseParams, effectiveScope),
+          baseParams,
+          effectiveScope,
           options,
         );
       },

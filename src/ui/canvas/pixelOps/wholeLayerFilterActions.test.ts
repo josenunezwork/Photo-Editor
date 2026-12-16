@@ -35,6 +35,7 @@ describe('createWholeLayerFilterActions', () => {
       WHOLE_LAYER_FILTER_CATALOG.dehazeImage,
       'dehazeImage',
       WHOLE_LAYER_FILTER_PARAMS.dehazeImage.defaults,
+      'whole',
       undefined,
     );
   });
@@ -79,11 +80,12 @@ describe('createWholeLayerFilterActions', () => {
       WHOLE_LAYER_FILTER_CATALOG.denoiseImage,
       'denoiseImage',
       { ...WHOLE_LAYER_FILTER_PARAMS.denoiseImage.defaults, savedKernel: 1 },
+      'whole',
       options,
     );
   });
 
-  it('passes explicit parameters through and binds the required selectionScope', async () => {
+  it('passes explicit parameters and required selectionScope directly to the runner', async () => {
     const run = vi.fn().mockResolvedValue({ documentRevisionAfter: 2, documentRevisionBefore: 1, sideEffect: 'document', status: 'applied' });
     const actions = createWholeLayerFilterActions(run);
     const layer = createRasterLayer({ name: 'Photo', width: 12, height: 12 });
@@ -94,18 +96,28 @@ describe('createWholeLayerFilterActions', () => {
       WHOLE_LAYER_FILTER_CATALOG.denoiseImage,
       'denoiseImage',
       { patchRadius: 2, searchRadius: 5, h: 48 },
+      'selection',
       undefined,
     );
-    const dialogParams = run.mock.calls[0]![2];
-    expect(wholeLayerFilterCoverage('denoiseImage', dialogParams, layer, { width: 12, height: 12 }, sel))
+    expect(wholeLayerFilterCoverage('denoiseImage', run.mock.calls[0]![3], layer, { width: 12, height: 12 }, sel))
       .toMatchObject({ rect: { x: 2, y: 2, w: 8, h: 8 } });
 
     await actions.oilPaintImage(undefined, WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.defaults, 'whole');
-    const headlessParams = run.mock.calls[1]![2];
-    expect(wholeLayerFilterCoverage('oilPaintImage', headlessParams, layer, { width: 12, height: 12 }, sel)).toBe('whole');
+    expect(run).toHaveBeenLastCalledWith(
+      WHOLE_LAYER_FILTER_CATALOG.oilPaintImage,
+      'oilPaintImage',
+      WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.defaults,
+      'whole',
+      undefined,
+    );
+    expect(wholeLayerFilterCoverage('oilPaintImage', run.mock.calls[1]![3], layer, { width: 12, height: 12 }, sel)).toBe('whole');
 
     await actions.oilPaintImage({ assertActive: () => {} });
-    const recipeParams = run.mock.calls[2]![2];
-    expect(wholeLayerFilterCoverage('oilPaintImage', recipeParams, layer, { width: 12, height: 12 }, sel)).toBe('whole');
+    expect(run.mock.calls[2]![3]).toBe('whole');
+    expect(wholeLayerFilterCoverage('oilPaintImage', run.mock.calls[2]![3], layer, { width: 12, height: 12 }, sel)).toBe('whole');
+
+    await actions.denoiseImage(undefined, { patchRadius: 2, searchRadius: 5, h: 32, savedKernel: 1 }, 'selection');
+    expect(run.mock.calls[3]![3]).toBe('whole');
+    expect(wholeLayerFilterCoverage('denoiseImage', run.mock.calls[3]![3], layer, { width: 12, height: 12 }, sel)).toBe('whole');
   });
 });
