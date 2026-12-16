@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "496f08b913ed0f83d563746dfd7e1e560212523a",
-  "editorRevision": "496f08b913ed0f83d563746dfd7e1e560212523a",
+  "qualifiedBase": "01e31ea66236ae9eaf6d2568eb07a8b1a8582d72",
+  "editorRevision": "01e31ea66236ae9eaf6d2568eb07a8b1a8582d72",
   "files": [
     {
       "path": "index.html",
@@ -17351,8 +17351,8 @@
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
-      "sha256": "3509ccd99ab887d786a4f0674f303eb116a2f989b6692061ce40d4c7533b3676",
-      "bytes": 7893
+      "sha256": "aa863a246f264ed088bd2e618163f3112506227efd1cdb86f14045f5d4879f03",
+      "bytes": 8510
     },
     {
       "path": "src/ui/panels/properties/SaveLookWorkspace.tsx",
@@ -17456,8 +17456,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/HueRangeRing.tsx",
-      "sha256": "ac41341c8c7016f4b87ad0a0c81473ee513487d0081271ab9b36b794fa8a83a2",
-      "bytes": 13260
+      "sha256": "fe118011fcf3f7c2c3806517fac3d6575e567ef47b374ee66d9992dffb5bcb14",
+      "bytes": 13750
     },
     {
       "path": "src/ui/panels/properties/custom/NotchStepper.tsx",
