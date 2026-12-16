@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ba8a9f9b07d64f09f2e7404863eec6dd903a9b6c",
-  "editorRevision": "ba8a9f9b07d64f09f2e7404863eec6dd903a9b6c",
+  "qualifiedBase": "8a8fca45d0e35ac5a531d60d5f143452976afb26",
+  "editorRevision": "8a8fca45d0e35ac5a531d60d5f143452976afb26",
   "files": [
     {
       "path": "index.html",
@@ -10256,8 +10256,8 @@
     },
     {
       "path": "src/lib/platform/tileEncodeClient.ts",
-      "sha256": "7002d1a5e5693c835e99c331ba5206acf40f51d8b4721f657ec37e29a2a86c28",
-      "bytes": 4978
+      "sha256": "acebe1a433a2ed2c48908fd1855469e20c8a366dd7457ecac25dad2413cd890e",
+      "bytes": 11624
     },
     {
       "path": "src/lib/platform/tileEncodeWorkerFactory.ts",
