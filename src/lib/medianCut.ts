@@ -36,29 +36,37 @@ interface Box {
   count: number;
 }
 
-const packKey = (r: number, g: number, b: number): number => ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+const KEY_SPACE = 32768;
 
 function buildBuckets(data: Uint8ClampedArray, count: number): Bucket[] {
-  const map = new Map<number, { r: number; g: number; b: number; count: number }>();
-  for (let i = 0; i < count; i += 1) {
-    if (data[i * 4 + 3] === 0) continue; // skip fully transparent
-    const r = data[i * 4];
-    const g = data[i * 4 + 1];
-    const b = data[i * 4 + 2];
-    const key = packKey(r, g, b);
-    const e = map.get(key);
-    if (e) {
-      e.r += r;
-      e.g += g;
-      e.b += b;
-      e.count += 1;
-    } else {
-      map.set(key, { r, g, b, count: 1 });
+  // Flat typed-array histogram; the first-seen key list reproduces the old Map's
+  // insertion order so box order (and therefore the palette) is unchanged.
+  const sumR = new Float64Array(KEY_SPACE);
+  const sumG = new Float64Array(KEY_SPACE);
+  const sumB = new Float64Array(KEY_SPACE);
+  const counts = new Uint32Array(KEY_SPACE);
+  const order = new Uint16Array(KEY_SPACE);
+  let distinct = 0;
+  for (let i = 0, o = 0; i < count; i += 1, o += 4) {
+    if (data[o + 3] === 0) continue; // skip fully transparent
+    const r = data[o];
+    const g = data[o + 1];
+    const b = data[o + 2];
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    if (counts[key] === 0) {
+      order[distinct] = key;
+      distinct += 1;
     }
+    counts[key] += 1;
+    sumR[key] += r;
+    sumG[key] += g;
+    sumB[key] += b;
   }
   const buckets: Bucket[] = [];
-  for (const [key, e] of map) {
-    buckets.push({ key, r: e.r / e.count, g: e.g / e.count, b: e.b / e.count, count: e.count });
+  for (let i = 0; i < distinct; i += 1) {
+    const key = order[i];
+    const c = counts[key];
+    buckets.push({ key, r: sumR[key] / c, g: sumG[key] / c, b: sumB[key] / c, count: c });
   }
   return buckets;
 }
@@ -99,14 +107,50 @@ function widestChannel(box: Box): [number, number] {
  */
 export function medianCut(img: QuantizeImage, options: QuantizeOptions = {}): { image: QuantizeImage; palette: Array<[number, number, number]> } {
   const { width, height, data } = img;
-  const out: QuantizeImage = { width, height, data: new Uint8ClampedArray(data) };
-  const colors = Math.max(2, Math.min(256, Math.floor(options.colors ?? 16)));
   const n = width * height;
+  const { palette, boxes } = buildPalette(data, n, options);
+  const out: QuantizeImage = { width, height, data: new Uint8ClampedArray(data) };
+  if (boxes.length === 0) return { image: out, palette: [] };
 
-  const buckets = buildBuckets(data, n);
-  if (buckets.length === 0) {
-    return { image: out, palette: [] };
+  // Per-key palette LUTs (every opaque pixel's key belongs to exactly one box).
+  const lutR = new Uint8Array(KEY_SPACE);
+  const lutG = new Uint8Array(KEY_SPACE);
+  const lutB = new Uint8Array(KEY_SPACE);
+  boxes.forEach((box, paletteIndex) => {
+    const [r, g, b] = palette[paletteIndex];
+    for (const e of box.buckets) {
+      lutR[e.key] = r;
+      lutG[e.key] = g;
+      lutB[e.key] = b;
+    }
+  });
+
+  // Map pixels through the palette (transparent pixels keep their original RGB).
+  const od = out.data;
+  for (let i = 0, o = 0; i < n; i += 1, o += 4) {
+    if (data[o + 3] === 0) continue;
+    const key = ((data[o] >> 3) << 10) | ((data[o + 1] >> 3) << 5) | (data[o + 2] >> 3);
+    od[o] = lutR[key];
+    od[o + 1] = lutG[key];
+    od[o + 2] = lutB[key];
   }
+
+  return { image: out, palette };
+}
+
+/** Palette only: same palette as medianCut(...).palette without the output image or remap. */
+export function medianCutPalette(img: QuantizeImage, options: QuantizeOptions = {}): Array<[number, number, number]> {
+  return buildPalette(img.data, img.width * img.height, options).palette;
+}
+
+function buildPalette(
+  data: Uint8ClampedArray,
+  n: number,
+  options: QuantizeOptions,
+): { palette: Array<[number, number, number]>; boxes: Box[] } {
+  const colors = Math.max(2, Math.min(256, Math.floor(options.colors ?? 16)));
+  const buckets = buildBuckets(data, n);
+  if (buckets.length === 0) return { palette: [], boxes: [] };
 
   // Recursive median-cut: split the widest box until we reach `colors` boxes.
   const boxes: Box[] = [boxOf(buckets)];
@@ -150,10 +194,9 @@ export function medianCut(img: QuantizeImage, options: QuantizeOptions = {}): { 
     boxes.splice(target, 1, left, right);
   }
 
-  // Palette = count-weighted average per box; map each bucket key → palette index.
+  // Palette = count-weighted average per box.
   const palette: Array<[number, number, number]> = [];
-  const keyToPalette = new Map<number, number>();
-  boxes.forEach((box, paletteIndex) => {
+  for (const box of boxes) {
     let sr = 0;
     let sg = 0;
     let sb = 0;
@@ -163,23 +206,9 @@ export function medianCut(img: QuantizeImage, options: QuantizeOptions = {}): { 
       sg += e.g * e.count;
       sb += e.b * e.count;
       c += e.count;
-      keyToPalette.set(e.key, paletteIndex);
     }
     const safe = c > 0 ? c : 1;
     palette.push([Math.round(sr / safe), Math.round(sg / safe), Math.round(sb / safe)]);
-  });
-
-  // Map pixels through the palette (transparent pixels keep their original RGB).
-  for (let i = 0; i < n; i += 1) {
-    if (data[i * 4 + 3] === 0) continue;
-    const key = packKey(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
-    const pi = keyToPalette.get(key);
-    if (pi === undefined) continue;
-    const [r, g, b] = palette[pi];
-    out.data[i * 4] = r;
-    out.data[i * 4 + 1] = g;
-    out.data[i * 4 + 2] = b;
   }
-
-  return { image: out, palette };
+  return { palette, boxes };
 }
