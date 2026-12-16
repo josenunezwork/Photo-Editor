@@ -67,7 +67,6 @@ function boxBlurColumnsInPlace(plane: Float32Array, width: number, height: numbe
 function boxBlurMaskTwiceInPlace(plane: Float32Array, width: number, height: number, radius: number): void {
   const invSpan = 1 / (2 * radius + 1);
   const scratchA = new Float32Array(width);
-  const scratchB = new Float32Array(width);
   for (let y = 0; y < height; y += 1) {
     const row = plane.subarray(y * width, (y + 1) * width);
     const first = row[0]!;
