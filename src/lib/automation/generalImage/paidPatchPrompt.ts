@@ -384,7 +384,7 @@ const OWN_WORK_RE = /\b(?:lama|inpaint\w*|drafts?|patched|artefacts?|artifacts?)
 const SURROUND = 'the surface';
 /** The flow's removal brief (paidRemovalBrief, regionalRemovalBrief), and what a stored request parses back to. */
 const REMOVAL_BRIEF_RE = /^(.+?) continuing(?: unbroken)? where (.+?) was(?:, and (.+) left intact|, keeping (.+) unchanged)?$/iu;
-const UNNAMED_TARGET_RE = /^(?:(?:marked|removed) (?:object|area)|what is marked)$/iu;
+const UNNAMED_TARGET_RE = /^(?:(?:marked|removed) (?:object|area)|mark|what is marked)$/iu;
 const UNNAMED_SURFACE_RE = /^(?:the )?(?:surrounding )?surface(?: texture)?$/iu;
 const UNNAMED_TARGET = 'what is marked';
 const ANY_SHADOW = ', together with any shadow';

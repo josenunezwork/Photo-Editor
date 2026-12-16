@@ -21,10 +21,16 @@ export const PAID_REMOVAL_FALLBACK_TARGET = 'marked object';
 const NOT_NEIGHBOURS: ReadonlySet<string> = new Set(['backdrop', 'mark', 'text', 'interior-hole']);
 
 /** Labels the device writes for its own finds; they say how a part was found, not what it is. */
-const DEVICE_LABEL_RE = /^(?:matching colou?r|mark-stroke\b.*|whole photo)$/iu;
+const DEVICE_LABEL_RE = /^(?:matching colou?r|(?:clicked|marked|selected) area|mark|capability \(.*\)|mark-stroke\b.*|whole photo)$/iu;
+
+/** A part's label as a person would say it, or null when it only says how the device found the part. */
+export function plainPartLabel(label: string): string | null {
+  const text = label.replace(/\s*\/\s*background plane$/iu, '').trim();
+  return text && !DEVICE_LABEL_RE.test(text) ? text : null;
+}
 
 function cleanLabel(label: string): string {
-  const words = label.toLowerCase().replace(/\s*\/\s*background plane$/u, '').replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/gu, ' ').trim()
+  const words = (plainPartLabel(label) ?? '').toLowerCase().replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/gu, ' ').trim()
     .replace(/^(?:the|a|an) /u, '').split(' ');
   let text = '';
   for (const word of words) {
@@ -63,7 +69,7 @@ export function paidRemovalBriefFields(input: Readonly<{
 }>): PaidRemovalBriefFields {
   const { where, parts, roi, working } = input;
   const targets = targetPartRefs(where, parts);
-  const target = parts.filter(part => targets.has(part.id) && !DEVICE_LABEL_RE.test(part.label)).map(part => cleanLabel(part.label)).find(Boolean) ?? PAID_REMOVAL_FALLBACK_TARGET;
+  const target = parts.filter(part => targets.has(part.id)).map(part => cleanLabel(part.label)).find(Boolean) ?? PAID_REMOVAL_FALLBACK_TARGET;
   const grow = Math.ceil(Math.max(roi.width, roi.height) / 2);
   const x0 = Math.max(0, roi.x - grow), y0 = Math.max(0, roi.y - grow);
   const x1 = Math.min(working.width, roi.x + roi.width + grow), y1 = Math.min(working.height, roi.y + roi.height + grow);

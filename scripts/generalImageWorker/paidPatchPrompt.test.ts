@@ -108,6 +108,7 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     expect(prompt).toContain('Fill the space with the surface already visible around it,');
     expect(prompt).toMatch(/the framing exactly as they are\.$/u);
     expect(prompt).not.toMatch(/locks|labels|hardware/u);
+    expect(paidPatchPrompt('the surrounding surface continuing where the mark was', { kind: 'remove' })).toContain('remove what is marked. Fill');
     expect(paidPatchPrompt('Remove the mark and continue the brushed steel.')).toContain('remove what is marked. Fill the space with the brushed steel already visible around it,');
     expect(paidPatchPrompt('Remove the red sticker.')).toContain('remove the red sticker, together with any shadow. Fill');
     expect(paidPatchPrompt('Add dark blue serif lettering "EST. 1998" on wood.', { kind: 'add-integrate' }))

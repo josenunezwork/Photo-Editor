@@ -9,7 +9,7 @@ import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structura
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
-import { paidRemovalBrief, paidRemovalBriefFields } from '@/lib/automation/generalImage/paidRemovalBrief';
+import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields, plainPartLabel } from '@/lib/automation/generalImage/paidRemovalBrief';
 import { removalTargetFromWords } from '@/lib/automation/generalImage/removalTargetWords';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
@@ -1894,6 +1894,12 @@ export function removalTargetNoun(program: Pick<LayerProgram, 'queries'>, layer:
   return nouns.length ? nouns.join(' and ') : null;
 }
 
+/** The target's grounded noun, else the first name in the person's words, else in the layer's own stated intent. */
+function removalTargetName(program: LayerProgram, layer: Pick<Layer, 'id' | 'where'>, words: readonly string[]): string | null {
+  const said = program.intent.filter(item => item.layerId === layer.id).map(item => item.say);
+  return removalTargetNoun(program, layer) ?? [...words, ...said].map(removalTargetFromWords).find(Boolean) ?? null;
+}
+
 /**
  * The one regional paid call's brief for a reviewer finding, from structured fields only (paidRemovalBrief): the grounded
  * target noun, else the target part's label, plus the reliable neighbours the crop shows. A finding describes what is
@@ -1905,7 +1911,7 @@ function regionalRemovalInstruction(
   program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, scene: LayerProgramWireScene, roi: PixelRect, working: Size, words: readonly string[],
 ): string {
   const fields = paidRemovalBriefFields({ where: layer.where, parts: scene.parts, roi, working });
-  const noun = removalTargetNoun(program, layer) ?? words.map(removalTargetFromWords).find(Boolean);
+  const noun = removalTargetName(program, layer, words);
   return paidRemovalBrief(noun ? { ...fields, target: noun, keep: fields.keep.filter(label => label !== noun.toLowerCase()) } : fields);
 }
 
@@ -2046,9 +2052,10 @@ function collectMatteParts(expr: MatteExpr | undefined, out: Array<PartRef>): vo
 /**
  * The paid `remove` detail for a witness escalation: one positive clause naming the grounded target noun and the
  * neighbours it must leave alone (the layer's protected parts, then reliable product parts touching the target), never
- * a reviewer's prose about what went wrong.
+ * a reviewer's prose about what went wrong. `words` is what the person asked, newest first; with no name anywhere the
+ * target is the fallback paidPatchPrompt recognises, so no stand-in noun reaches the image model.
  */
-export function regionalRemovalBrief(program: LayerProgram, layerId: string, scene: LayerProgramWireScene): string {
+export function regionalRemovalBrief(program: LayerProgram, layerId: string, scene: LayerProgramWireScene, words: readonly string[]): string {
   const layer = [...program.pre, ...program.post].find(item => item.id === layerId);
   const clean = (text: string, max = 60) => text.replace(/["“”.!?;:]+/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, max);
   const partOf = (ref: PartRef) =>
@@ -2056,18 +2063,17 @@ export function regionalRemovalBrief(program: LayerProgram, layerId: string, sce
   const nounOf = (ref: PartRef): string | null => {
     const query = 'part' in ref ? program.queries.find(item => item.id === ref.part)?.query : undefined;
     if (query?.kind === 'find') return clean(query.noun) || null;
-    if (query?.kind === 'mark-stroke') return 'mark';
-    const label = partOf(ref)?.label;
+    const label = plainPartLabel(partOf(ref)?.label ?? '');
     return label ? clean(label) || null : null;
   };
   const targets: Array<PartRef> = [];
   collectMatteParts(layer?.where, targets);
   const targetNouns = [...new Set(targets.map(nounOf).filter((noun): noun is string => noun !== null))].slice(0, 2);
-  // The same grounded noun the review-finding route names (every included text find); part labels only without one.
-  const named = layer ? removalTargetNoun(program, layer) : null;
+  // The same name the review-finding route uses; part labels only without one.
+  const named = layer ? removalTargetName(program, layer, words) : null;
   const target = named ? `the ${clean(named, 120).replace(/^(?:the|a|an)\s+/iu, '')}`
     : targetNouns.length ? targetNouns.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(' and ')
-      : 'the removed object';
+      : `the ${PAID_REMOVAL_FALLBACK_TARGET}`;
   const protectedRefs: Array<PartRef> = [];
   collectMatteParts(layer?.protect, protectedRefs);
   const targetParts = targets.map(partOf).filter(part => part !== undefined);
@@ -2079,7 +2085,7 @@ export function regionalRemovalBrief(program: LayerProgram, layerId: string, sce
   const neighbours = [...new Set([
     ...protectedRefs.map(nounOf),
     ...scene.parts.filter(part => part.reliable && BRIEF_NEIGHBOUR_KINDS.has(part.kind) && !targetIds.has(part.id) && touches(part.box))
-      .map(part => clean(part.label) || null),
+      .map(part => clean(plainPartLabel(part.label) ?? '') || null),
   ].filter((noun): noun is string => noun !== null && !targetNouns.includes(noun)))].slice(0, 3);
   const keep = neighbours.length
     ? `, keeping ${neighbours.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(', ')} unchanged` : '';
@@ -2207,6 +2213,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     ? (entry, signal, context) => input.groundQuery(entry, signal, { ...context, hasExternalWriteScope: true })
     : input.groundQuery;
   const goal = input.goal ?? '';
+  const personWords = [input.steerDirection ?? '', plannerGoalPersonWords(goal)];
   const removesContent = /\b(?:remov(?:e|ing)|eras(?:e|ing)|delet(?:e|ing))\b/iu.test(goal);
   const namesSomethingToKeep = /\b(?:keep(?:ing)?|leav(?:e|ing))\s+(?!(?:the rest|everything else|all other pixels)\b)[^.!?]{1,120}\b(?:unchanged|untouched|intact)\b/iu.test(goal)
     || /\bpreserv(?:e|ing)\s+(?:the|a|an|its|their)\s+[^.!?]{1,120}\b/iu.test(goal);
@@ -3656,7 +3663,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return trace('feasibility', 'The surface needs a clean source photo.');
     }
     const brief = typeof instruction === 'string' ? instruction
-      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize, [input.steerDirection ?? '', plannerGoalPersonWords(goal)]);
+      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize, personWords);
     const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(brief), refs: [] } };
     const attempt: Attempt = Object.freeze({
       attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
@@ -5724,7 +5731,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         for (const [layerId, { route, read }] of pass1Witness) {
           if (route !== 'witness') continue;
           witnessDispatched = await dispatchRegionalRepair('witness', activeProgram, layerId,
-            regionalRemovalBrief(activeProgram, layerId, scene), execution, read);
+            regionalRemovalBrief(activeProgram, layerId, scene, personWords), execution, read);
           const halted = checkLive(program);
           if (halted) return halted;
           if (witnessDispatched) break;
@@ -5894,7 +5901,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (!layer || layer.kind !== 'patch'
               || isMarkUnmixSource(layer.source)) continue;
             cleanPlateFallback = await dispatchRegionalRepair('witness', activeProgram, layerId,
-              regionalRemovalBrief(activeProgram, layerId, scene), execution, read);
+              regionalRemovalBrief(activeProgram, layerId, scene, personWords), execution, read);
             const halted = checkLive(program);
             if (halted) return halted;
             if (cleanPlateFallback) break;
