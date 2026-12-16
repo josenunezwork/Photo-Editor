@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "636410b876f9f00b8defacfb0d1ec020d9a42c26",
-  "editorRevision": "636410b876f9f00b8defacfb0d1ec020d9a42c26",
+  "qualifiedBase": "d13d2b94c2189d427eef8488254673c14216a9da",
+  "editorRevision": "d13d2b94c2189d427eef8488254673c14216a9da",
   "files": [
     {
       "path": "index.html",
@@ -4056,8 +4056,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts",
-      "sha256": "a63c2a987dcdaa694b4395792da14d96077b5b9c1ecbcd60f8df13a96a401368",
-      "bytes": 7332
+      "sha256": "b981e68c451d82fa4c44c4c3b3be983ec63dd04b1697d480482931e6718d0d1e",
+      "bytes": 8497
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/contactShadowIntent.ts",
@@ -4161,8 +4161,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/replyLine.ts",
-      "sha256": "94b14af2cd57764fdd857634ab7fc07ed94c718655aea708192adbd3c0188f6b",
-      "bytes": 76102
+      "sha256": "c3f02ff9a8f8c8420c943289ff3537df43dcefcf75ba08484066cab8b23bffe1",
+      "bytes": 76138
     },
     {
       "path": "src/lib/automation/agent/creativePartner/resources/captureCache.ts",
@@ -10576,8 +10576,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundColours.ts",
-      "sha256": "8768259a0833a9aa43e51250d61c67c468c3d98effdd020440c97865a48b3de5",
-      "bytes": 6286
+      "sha256": "f76b6372c08b11835837e77038e02ec6f6f146fdbb477440b0d2504a74a7cd78",
+      "bytes": 7465
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
