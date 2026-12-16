@@ -51,7 +51,7 @@ import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts } from './askRequestParts';
 import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits } from './askExperienceHelpers';
-import { isOpenEndedStarter, ASK_ENGINE_GLYPH, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
+import { isOpenEndedStarter, ASK_ENGINE_GLYPH, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
 import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -798,7 +798,7 @@ export function AskExperience(props: AskExperienceProps) {
         canOfferEngine && !engineHeld && !(props.engineAutoOpenPaused === true && declinedRemoval && onReviewDeclinedRemoval !== undefined) && (enginePrompt.kind !== 'none' || engineReplyShown || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;
   const unservedReply = replySettled && !currentRequestDrafted && askCanReviewKeep(view)
-    ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? ASK_COPY.previousDraftStillReady
+    ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? askPreviousDraftLine(view.refusal)
       : unservedReason ? ASK_COPY.requestNotApplied(areaWords(unservedReason) ?? unservedReason) : null)
     : null;
   const engineFallbackReply = !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;

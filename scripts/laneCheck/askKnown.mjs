@@ -68,4 +68,11 @@ export const KNOWN = [
   'large: Mask add > Mask paint > make it warmer > Strength 50 > Keep > Undo > Redo > Reload > brighten it > Keep',
   'textured: Mask add > Mask paint > crop to square > Keep > brighten it > Keep > Undo > Undo > Redo > Redo > Reload',
   'tilted: Mask add > Mask paint > rotate it 3 degrees > Keep > Undo > Redo > Reload',
+  // 2026-12-16: a look asked for on an open crop or turn, or a crop or turn on an open look, was refused.
+  'masked: rotate it 3 degrees > add a vignette > Keep > Undo > Redo > Reload',
+  'masked: rotate it 3 degrees > brighten it > Keep > Undo > Redo',
+  'masked: brighten it > crop to square > Keep > Undo > Redo',
+  'plain: brighten it > rotate it 3 degrees > Keep > Undo > Redo',
+  'plain: remove the background > Keep > Reload > crop to square > add a vignette > Keep > Undo > Redo',
+  'plain: remove the background > Keep > Reload > rotate it 3 degrees and add a vignette > Keep',
 ];

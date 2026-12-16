@@ -46,6 +46,7 @@ import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/c
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
+  creativeAssignmentFrameFollowUpV1,
   findWholePhotoCropV1,
   isStraightenRequestV1,
   readCropIntentV1,
@@ -1511,6 +1512,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
         }
         if (interpreted.code === 'interpreted') {
+          // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
+          const sorted = interpreted;
+          const followed = request.attempt.origin === 'local' ? creativeAssignmentFrameFollowUpV1(interpreted.graph, interpretGraph) : interpreted.graph;
           if (
             markedAreaRegion
             && !unmasked.graph.regions.some(item => item.regionId === markedAreaRegion!.regionId)
@@ -1552,6 +1556,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
           if (wholeFrame.includingBackground && !briefWhite) automaticProtectionOff = true;
           if ((!framedCompound || briefWhite) && lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite, wholePhotoKeptLooks());
+          // Sorted by kind, the looks lie on the old frame. Where the frame change cannot carry them there, the draft
+          // keeps the order asked instead, which lays them on the new frame over the whole photo, as one message does.
+          if (followed !== sorted.graph && !markedAreaRegion && !briefWhite && interpreted.code === 'interpreted'
+            && adapter?.frameNeedsRequestOrder?.(interpreted.graph)) interpreted = { ...sorted, graph: followed };
         }
       }
       return interpreted;

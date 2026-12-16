@@ -646,3 +646,20 @@ export function orderedCreativeAssignmentFrameV1(graph: CreativeAssignmentGraphV
       || op.kind === 'straighten' && op.angleMillidegrees !== 0)
     && graph.operations.some(op => op.kind !== 'crop' && op.kind !== 'straighten');
 }
+
+/**
+ * A look asked for while a crop or turn draft is open, or a crop or turn asked for while a look draft is open, is
+ * the compound that both said in one message make: it keeps the order they were asked in. Sorted by kind instead, the
+ * look would lie on the old frame, where a crop lays a vignette out again and a turn cannot carry the product-only
+ * mask a light background gives a look, so the draft was refused. `before` is the draft the request was sent to;
+ * with no operation of it left, the request alone decided the order.
+ */
+export function creativeAssignmentFrameFollowUpV1(graph: CreativeAssignmentGraphV1, before: CreativeAssignmentGraphV1): CreativeAssignmentGraphV1 {
+  if (graph.operationOrder === 'request') return graph;
+  const asked = new Map(before.operations.map((operation, index) => [operation.instanceId, index]));
+  const earlier = graph.operations.filter(operation => asked.has(operation.instanceId));
+  const ordered: CreativeAssignmentGraphV1 = { ...graph, operationOrder: 'request',
+    operations: [...earlier.sort((a, b) => asked.get(a.instanceId)! - asked.get(b.instanceId)!),
+      ...graph.operations.filter(operation => !asked.has(operation.instanceId))] };
+  return earlier.length > 0 && earlier.length < graph.operations.length && orderedCreativeAssignmentFrameV1(ordered) ? ordered : graph;
+}

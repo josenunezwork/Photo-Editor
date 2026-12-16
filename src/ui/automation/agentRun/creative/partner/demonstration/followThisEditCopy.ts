@@ -43,6 +43,7 @@ const ASSIGNMENT_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   unsupported: 'This request cannot use the selected edit as a direction. Your manual edit remains applied.',
   'mark-removal-not-isolated': 'This request couldn’t isolate the mark. Your manual edit remains applied.',
   'mask-hides-photo': 'This request cannot change a photo whose mask hides part of it. Your manual edit remains applied.',
+  'turn-hides-backdrop': 'This request cannot turn a photo with a see-through background and add that look at once. Your manual edit remains applied.',
   'needs-source': 'Open or create a document before preparing this direction.',
   'needs-target': 'This request needs a current target before it can use the edit as a direction.',
   'needs-clarification': 'This request needs clarification before it can use the edit as a direction.',

@@ -69,6 +69,7 @@ import {
   buildGeometryKeepOperationV1,
   createSessionDenoiseRunnerV1,
   installOrderedFrameEffectsV1,
+  previewMaskedLayersOnFrameV1,
   prepareDenoisePreviewDocumentV1,
   prepareSubjectFrameOrShadowPreviewDocumentV1,
   splitCreativeAssignmentGraphV1,
@@ -178,6 +179,12 @@ export interface CreativePartnerCandidateAdapterV1 {
   getSubjectBackgroundCapability(): SubjectBackgroundCapabilityV1 | undefined;
   /** The photo's own mask hides part of it: only looks, cropping and turning can be drafted. */
   readonly maskHidesPhoto: boolean;
+  /**
+   * Whether a draft joining a frame change and looks must keep the order they were asked in to be drafted: sorted by
+   * kind, the looks lie on the old frame, which a crop or turn cannot carry when one is kept to the product (other than
+   * by a crop alone of a photo whose own layers it only moves), or is a vignette, grain or pattern on a layered photo.
+   */
+  frameNeedsRequestOrder?(graph: CreativeAssignmentGraphV1): boolean;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
   /** Looks a Keep left inside the photo along with a change to its pixels or frame. */
@@ -496,6 +503,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     return !!photo && photo.offset.x === 0 && photo.offset.y === 0
       && [photo.size, photo.sourceSize].every(size => size.w === width && size.h === height);
   };
+  /**
+   * A turn on a photo with a see-through background: the compositor draws that background in place wherever its layer
+   * lies, so a draft whose preview is the cropped photo itself cannot show it turned, and a sorted draft cannot carry a
+   * vignette, grain or pattern on its layered photo either.
+   */
+  const turnHidesBackdrop = (split: SplitCreativeAssignmentGraphV1) => split.straighten !== null
+    && anchor.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
+      && layer.effects.some(effect => effect.enabled && effect.type === 'color-fill' && effect.params.transparent === true));
   function localMaskedCrop(split: SplitCreativeAssignmentGraphV1) {
     if (!split.crop || split.straighten || split.denoise || split.frameSubject || split.floorShadow
       || !split.mappedGraph.regions.length
@@ -511,16 +526,22 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   /**
    * The crop this draft's Keep will make, or why it cannot: the one check that both drafting and Keep use, so a draft
    * that could not be kept is refused before it is shown. Null for a draft that does not change the frame.
+   * `shownOnNewFrame`: the draft is a frame and looks in the order asked, whose preview is the cropped photo itself
+   * (see `show`), so what a crop lays out again is what the draft shows; only layers with a mask keep their old layout
+   * there (`previewMaskedLayersOnFrameV1`).
    */
-  function geometryKeepPlan(split: SplitCreativeAssignmentGraphV1, compiled: Document, live: Pick<CreativePartnerNativeEnvironmentV1, 'document' | 'history'>) {
+  function geometryKeepPlan(split: SplitCreativeAssignmentGraphV1, compiled: Document, live: Pick<CreativePartnerNativeEnvironmentV1, 'document' | 'history'>,
+    shownOnNewFrame = false) {
     if (!split.crop && !split.straighten) return null;
     const masked = localMaskedCrop(split);
     const plan = planDocumentGeometry(masked ? compiled : live.document, masked ?? buildGeometryKeepOperationV1(live.document, split.crop, split.straighten));
     if (plan.kind === 'no-op') return null;
     const refusal = { code: 'refused' as const, reason: 'unsupported' as const };
     // Dissolve lays its speckle out from the frame's edges too, on any layer.
-    if (plan.kind !== 'planned' || admittedTier === 'S4' && compiled.layers.some(layer => layer.visible && (layer.blendMode === 'dissolve' || layer.blendMode === 'legacy-dissolve')
-      || layer.type !== 'raster' && layer.effects.some(effect => effect.enabled && !FRAME_FREE_EFFECTS.has(effect.type)))) return refusal;
+    if (plan.kind !== 'planned') return refusal;
+    if (admittedTier === 'S4' && compiled.layers.some(layer => (!shownOnNewFrame || masked !== null || layer.hasMask)
+      && (layer.visible && (layer.blendMode === 'dissolve' || layer.blendMode === 'legacy-dissolve')
+      || layer.type !== 'raster' && layer.effects.some(effect => effect.enabled && !FRAME_FREE_EFFECTS.has(effect.type))))) return { ...refusal, laidOut: true };
     const { w, h } = plan.outputSize;
     return Math.max(w, h) <= (renderer.caps?.maxTextureSize ?? Infinity) && admitPredictedDocumentByteGrowth({
       beforeDocument: live.document, predictedAfterRetainedBytes: plan.predictedRetainedBytes, historyBytes: live.history.estimatedMemoryBytes,
@@ -713,7 +734,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const plan = planDocumentGeometry(base, geometry);
         const after = plan.kind === 'planned' ? materializeDocumentGeometryPlan(plan, base) : null;
         if (!after) return refused('proof-unavailable');
-        previewDocument = installOrderedFrameEffectsV1(after, c.compiled.document, c.draft.graph, c.ids.globalEffects, c.frameEffectLayerId);
+        previewDocument = installOrderedFrameEffectsV1(previewMaskedLayersOnFrameV1(after, base, geometry), c.compiled.document, c.draft.graph,
+          c.ids.globalEffects, c.frameEffectLayerId);
       } else if (c.split.straighten) {
         previewDocument = applyStraightenPreviewTransformV1(previewDocument, c.split.straighten, c.split.crop !== null);
       }
@@ -1076,8 +1098,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const documentUnitInstanceIds = unitIds(split.mappedGraph, attempt.origin);
         const compiled = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: split.mappedGraph, ownedIds: nativeIds, regions: split.mappedGraph.regions, subjectBackgroundCapability, attemptOrigin: attempt.origin, documentUnitInstanceIds });
         if (compiled.code !== 'compiled') return compiled;
-        const keepPlan = geometryKeepPlan(split, compiled.document, anchor);
-        if (keepPlan?.code === 'refused') return refused(keepPlan.reason);
+        const shownOnNewFrame = orderedCreativeAssignmentFrameV1(draft.graph);
+        const keepPlan = geometryKeepPlan(split, compiled.document, anchor, shownOnNewFrame);
+        // Only a frame-anchored look laid out again around a turned see-through background gets the plain reason.
+        const hidden = turnHidesBackdrop(split) && split.mappedGraph.operations.some(look => FRAME_ANCHORED_KINDS.has(look.kind));
+        if (keepPlan?.code === 'refused') return refused(hidden && 'laidOut' in keepPlan ? 'turn-hides-backdrop' : keepPlan.reason);
+        // A preview on the new frame cannot show the turned backdrop, so this stays refused as the full layer check refused it.
+        if (keepPlan && hidden && shownOnNewFrame && admittedTier === 'S4') return refused('turn-hides-backdrop');
         let markRepair: Candidate['markRepair'] = null;
         if (markPatch && split.markRemoval) {
           const { renderMarkRemovalPatch } = await import('@/lib/automation/agent/creativePartner/markRemovalPatch');
@@ -1444,6 +1471,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     },
     getSubjectBackgroundCapability: () => subjectBackgroundCapability,
     maskHidesPhoto: ownMaskHides,
+    frameNeedsRequestOrder(graph) {
+      const split = splitCreativeAssignmentGraphV1(graph), looks = split.mappedGraph.operations;
+      if (!split.crop && !split.straighten) return false;
+      if (turnHidesBackdrop(split)) return false;
+      return looks.some(look => look.scope.kind === 'region') && !localMaskedCrop(split)
+        || admittedTier === 'S4' && looks.some(look => FRAME_ANCHORED_KINDS.has(look.kind));
+    },
     async freezeProtection(input, signal) {
       if (signal.aborted || !anchorCurrent() || pendingResources) return refused('unsupported');
       const mask = masks.get(input.region.acceptanceId);

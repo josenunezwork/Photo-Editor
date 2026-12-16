@@ -1,6 +1,6 @@
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
-import { layerRotationCenter } from '@/lib/layer/layerTransform';
+import { layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentNativeEffectIdV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { Compositor } from '@/engine/Compositor';
@@ -358,6 +358,33 @@ export function installOrderedFrameEffectsV1(
     id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing, adjustmentSelection: 'ignore',
   }));
   return { ...after, layers };
+}
+
+/**
+ * The cropped photo for a preview, with each look layer that has a mask moved and turned whole, as a turn's preview
+ * shows it. A preview only lays the crop out; it cannot cut a mask on the frame's grid as Keep does, and an uncut
+ * mask under a layer the size of the new frame would show out of place.
+ */
+export function previewMaskedLayersOnFrameV1(after: Document, before: Document,
+  crop: Extract<DocumentGeometryOperation, { kind: 'crop' }>): Document {
+  const angle = crop.angle ?? 0, scale = (crop.outputSquarePixels ?? crop.width) / crop.width;
+  const center = { x: before.width / 2, y: before.height / 2 };
+  // A see-through background is drawn in place whatever its layer's place is, so moving its layer would misplace it.
+  const moved = new Map(before.layers.filter(layer => layer.type !== 'raster' && layer.hasMask
+    && !layer.effects.some(effect => effect.type === 'color-fill' && effect.params.transparent === true)).map(layer => {
+    const turned = rotatePointAround(layerRotationCenter(layer), center, angle);
+    const size = { w: layer.size.w * scale, h: layer.size.h * scale };
+    const placed = mapLayerMaskOffset(layer, offset => {
+      const point = rotatePointAround(offset, { x: 0, y: 0 }, angle);
+      return { x: point.x * scale, y: point.y * scale };
+    });
+    return [layer.id, { ...placed, size, rotation: layer.rotation + angle,
+      offset: { x: (turned.x - crop.x) * scale - size.w / 2, y: (turned.y - crop.y) * scale - size.h / 2 } }] as const;
+  }));
+  return moved.size === 0 ? after : { ...after, layers: after.layers.map(layer => {
+    const whole = moved.get(layer.id);
+    return whole ? { ...whole, effects: layer.effects } : layer;
+  }) };
 }
 
 export const SUBJECT_FRAME_PREVIEW_MAX_EDGE = 1000;
