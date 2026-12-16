@@ -677,7 +677,7 @@ interface EdtScratch {
 
 function createEdtScratch(width: number, height: number): EdtScratch {
   const count = width * height;
-  // Same squared-distance range guard as src/lib/marketplace/morphology.ts:82:
+  // Same squared-distance range guard as squaredDistanceTransformInto in src/lib/marketplace/morphology.ts:
   // (width - 1)^2 + (height - 1)^2 must stay below EDT_NO_SITE so both colDist and h = colDist + q^2 fit Int32.
   const useInt32 = width > 0 && height > 0
     && (width - 1) * (width - 1) + (height - 1) * (height - 1) < EDT_NO_SITE;
