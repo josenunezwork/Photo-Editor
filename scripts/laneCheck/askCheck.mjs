@@ -76,6 +76,7 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
       await remember(look, step);
     } else if (kept) {
       const now = await remember(look, `Keep: ${asked}`);
+      if (!look.kept) await fail('Keep landed but Ask says otherwise', asked, `"${look.reply}"`);
       if (look.depth !== before.depth + 1) await fail('Keep is not one step', asked, `History ${before.depth} to ${look.depth}`);
       if (draft !== null) { const d = await page.compare(draft, now.id); if (!d.size && !keptAsDrafted(d)) await fail('kept photo is not the draft', asked, `${d.mean.toFixed(1)}/255 on average`); }
       if (lookTwice(look.layers) && !lookTwice(before.layers)) await fail('look applied twice', asked, look.layers.join(' '));
@@ -90,7 +91,9 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
 
   const request = async (words) => {
     const before = await page.look();
-    if (!(await page.send(words))) { await fail('request is not taken', words, 'Ask left the words in its box or never answered'); return; }
+    const sent = await page.send(words);
+    if (sent === 'locked') { await fail('Ask is locked', '', 'it asks to continue from this photo, and that button is off'); return; }
+    if (sent === 'ignored') { await fail('request is not taken', words, 'Ask never answered'); return; }
     const look = await settle(words);
     if (/^undo/u.test(words) && look.depth === before.depth - 1) { await landed(look.depth, 'Undo', made[before.depth]); return; }
     await untouched(look, before.depth, words);

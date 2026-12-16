@@ -14,5 +14,7 @@ export const KNOWN = [
   'masked: make it warmer > Keep > Rotate > Reload > brighten it > Keep > Reopen',
   'textured: brighten it > Keep while opacity at 0',
   'plain: brighten it > reduce noise > Keep while opacity at 30',
+  // Ask took no more requests after the photo was edited during Keep.
+  'plain: cinematic > crop to 4:5 > Keep while opacity at 30 > brighten it',
   'tilted: straighten it > brighten it > Strength 0 > Keep',
 ];

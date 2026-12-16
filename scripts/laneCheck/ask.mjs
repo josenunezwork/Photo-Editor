@@ -53,10 +53,11 @@ async function explain(browser, sequence, failures) {
     // Shortening can slide from the branch's fault to an older one of the same name; then both builds are asked each time.
     if (short !== sequence && has(await runOn(browser, base, short), wanted)) short = await shrink(sequence, onlyBranch);
     const branch = [], older = [], shot = join(out, `${String(++pictures).padStart(2, '0')}-${failure.rule.replace(/\W+/gu, '-')}.png`);
-    let baseSaid = [];
+    let baseSaid = [], also = [];
     for (let time = 0; time < 3; time++) {
       const again = await runOn(browser, head, short, shot);
-      for (const other of again) explained.add(signature(other));
+      also = again.filter((other) => signature(other) !== wanted);
+      for (const other of also) explained.add(signature(other));
       branch.push(has(again, wanted));
       baseSaid = await runOn(browser, base, short);
       older.push(has(baseSaid, wanted));
@@ -64,7 +65,7 @@ async function explain(browser, sequence, failures) {
     const kind = verdict(branch, older);
     if (kind !== 'WORSE') settled.set(wanted, unsure.has(wanted) ? 2 : 1);
     unsure.add(wanted);
-    report({ kind, failure, sequence: short, shot, times: `branch ${branch.filter(Boolean).length} of 3, base ${older.filter(Boolean).length} of 3`, baseSaid });
+    report({ kind, failure, sequence: short, shot, also: also.filter((other) => !has(baseSaid, signature(other))), times: `branch ${branch.filter(Boolean).length} of 3, base ${older.filter(Boolean).length} of 3`, baseSaid });
   }
 }
 
@@ -108,9 +109,10 @@ try {
     worse = findings.filter((finding) => finding.kind === 'WORSE');
     const older = findings.filter((finding) => finding.kind === 'OLDER');
     if (older.length > 0) console.log(`\nOLDER (the base does this too)\n${older.map(({ failure, sequence }) => `   ${failure.rule} (${failure.about}): "${formatSequence(sequence)}"`).join('\n')}`);
-    for (const kind of ['UNSTEADY', 'WORSE']) for (const { failure, sequence, shot, times, baseSaid, at } of findings.filter((finding) => finding.kind === kind)) {
+    for (const kind of ['UNSTEADY', 'WORSE']) for (const { failure, sequence, shot, times, also, baseSaid, at } of findings.filter((finding) => finding.kind === kind)) {
       console.log(`\n${kind}  ${failure.rule} (${failure.about}), found at ${at}\n   ${failure.detail}\n   ${replayLine(sequence)}`);
       console.log(`   ${times}; picture ${relative(root, shot)}`);
+      for (const other of also) console.log(`   Then also: ${other.rule} (${other.about}): ${other.detail}`);
       if (kind === 'WORSE' && baseSaid.length > 0) console.log(`   The base also fails here, in another way: ${baseSaid[0].rule} (${baseSaid[0].about})`);
     }
     const tally = (kind) => findings.filter((finding) => finding.kind === kind).length;

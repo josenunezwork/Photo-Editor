@@ -48,10 +48,16 @@ function run(command, args, options) {
 /** Returns `{ name, dir, cached }`; the same source files are only ever built once. */
 export async function buildApp(root, ref, log) {
   const about = describe(root, ref);
+  if (!running.has(about.key)) running.set(about.key, build(root, about, log));
+  return { ...about, ...(await running.get(about.key)) };
+}
+const running = new Map();
+
+async function build(root, about, log) {
   const dir = join(CACHE, about.key);
   if (existsSync(join(dir, 'index.html'))) {
     utimesSync(dir, new Date(), new Date());
-    return { ...about, dir, cached: true };
+    return { dir, cached: true };
   }
   log(`building ${about.name} (about a minute; cached afterwards)`);
   const work = join(CACHE, `work-${about.key}-${process.pid}`);
@@ -73,7 +79,7 @@ export async function buildApp(root, ref, log) {
   }
   const builds = readdirSync(CACHE).filter((name) => /^[0-9a-f]{16}$/u.test(name)).map((name) => ({ path: join(CACHE, name), at: statSync(join(CACHE, name)).mtimeMs }));
   for (const old of builds.sort((a, b) => b.at - a.at).slice(KEEP_BUILDS)) rmSync(old.path, { recursive: true, force: true });
-  return { ...about, dir, cached: false };
+  return { dir, cached: false };
 }
 
 /** A plain file server; the app needs nothing else. */

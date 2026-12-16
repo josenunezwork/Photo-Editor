@@ -20,14 +20,15 @@ function installReaders(barSelector) {
     const bar = document.querySelector(barSelector), state = lane.store?.getState(), doc = state?.document;
     const buttons = [...document.querySelectorAll('button')].filter(visible);
     const keep = bar && [...bar.querySelectorAll('button')].find((node) => /^Keep/.test(node.textContent.trim()));
-    // The conversation's last answer; a refusal may only be said in Ask's status line.
-    const said = [...document.querySelectorAll('[data-ask-reply], [data-ask-header-band] ~ * [role="status"], [role="status"]:not([data-state])')].map((node) => node.textContent.trim()).filter(Boolean);
+    const texts = (selector) => [...document.querySelectorAll(selector)].map((node) => node.textContent.trim()).filter(Boolean);
+    // The conversation's last answer; a refusal may only be said in a status line, where an old "Undid …" can linger.
+    const said = [...texts('[role="status"]:not([data-state])').sort((a, b) => Number(/^Undid|^Redid/.test(b)) - Number(/^Undid|^Redid/.test(a))), ...texts('[data-ask-reply]')];
     const status = bar?.querySelector('[data-ask-draft-status]');
     return {
       open: !!doc, bar: !!bar, status: status?.textContent ?? '',
       keepReady: !!keep && !keep.disabled && keep.getAttribute('aria-disabled') !== 'true',
       busy: buttons.some((node) => node.textContent.trim() === 'Stop') || /^(Checking|Keeping)…/.test(status?.textContent ?? ''),
-      reply: said.at(-1) ?? '', requests: document.querySelectorAll('[data-ask-request-options] li').length, left: document.querySelector('textarea')?.value ?? '', dirty: state?.dirty ?? false,
+      reply: said.at(-1) ?? '', kept: said.some((text) => /^Kept|was kept/.test(text)), requests: document.querySelectorAll('[data-ask-request-options] li').length, left: document.querySelector('textarea')?.value ?? '', dirty: state?.dirty ?? false,
       depth: state?.history.undoStack.length ?? 0, redo: state?.history.redoStack.length ?? 0,
       step: state?.history.undoStack.at(-1)?.label ?? '', revision: doc?.revision, w: doc?.width, h: doc?.height,
       layers: doc?.layers.map((layer) => `${layer.type}${layer.hasMask ? '+mask' : ''}${layer.opacity === 1 ? '' : `@${layer.opacity}`}[${layer.effects.map((effect) => effect.type).join(',')}]`) ?? [],
@@ -135,11 +136,14 @@ export class AskPage {
   compare(a, b) { return this.page.evaluate(([x, y]) => __laneCheck.compare(x, y), [a, b]); }
   wait(test, arg, limit = SLACK_MS) { return this.page.waitForFunction(test, arg, { timeout: limit, polling: 30 }).then(() => true, () => false); }
 
-  /** Types a request and sends it. False when Ask never took it, not even to refuse it. */
+  /** Types a request and sends it: 'sent', 'ignored' (not even refused), or 'locked' (Ask takes no request at all). */
   async send(words) {
     // After an edit made by hand Ask waits for this click; a person would give it.
     const go = this.page.getByRole('button', { name: 'Continue From This Photo' }).first();
-    if (await go.isVisible()) { await go.click(); await this.settle(); }
+    if (await go.isVisible()) {
+      if (!(await go.click({ timeout: SLACK_MS }).then(() => true, () => false))) return 'locked';
+      await this.settle();
+    }
     const box = this.page.locator('textarea').first(), before = await this.look();
     for (let attempt = 0; attempt < 3; attempt++) {
       await box.click();
@@ -149,10 +153,10 @@ export class AskPage {
         const look = __laneCheck.look();
         return look.busy || look.requests > last.requests || look.reply !== last.reply || JSON.stringify(look.draft) !== JSON.stringify(last.draft);
       }, before, 2_500);
-      if (answered) return true;
+      if (answered) return 'sent';
     }
     // The same refusal twice in a row changes nothing on the page, and leaves the words in the box.
-    return (await this.look()).left === words && before.reply !== '';
+    return (await this.look()).left === words && before.reply !== '' ? 'sent' : 'ignored';
   }
 
   button(name) { return this.page.locator(`${BAR} button`).filter({ hasText: name }).first(); }
