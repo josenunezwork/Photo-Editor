@@ -833,6 +833,15 @@ describe('document-relative on-device nodes', () => {
       opacity: 1,
     }]);
 
+    // Only a mask that carries a floor shadow says so, and only about itself.
+    const floorShadow = { floorShadow: '1x1:/w==', floorShadowPlace: [1, 0, 0, 0, 1, 0] }, { attemptOrigin, ...held } = { attemptOrigin: 'local' as const, sourceDocument: document, anchorDocument: document, graph: solidGraph, ownedIds: owned, regions: [localRegion] };
+    const attempt = { sessionId: 's', assignmentId: 'a', intentRevision: 1, workEpoch: 1, attemptId: 'attempt-1', source: localRegion.source, parentBranchId: null, origin: attemptOrigin };
+    const paramsWith = (regions: readonly CreativeAssignmentRegionV1[], shaded: CreativeAssignmentRegionV1) => compile({ ...held, attemptOrigin,
+      subjectBackgroundCapability: issueSubjectBackgroundCapabilityV1(attempt, regions, value => value === shaded ? floorShadow : null)! }).document.layers[1]!.effects[0]!.params;
+    const other: CreativeAssignmentRegionV1 = { ...localRegion, regionId: 'other', acceptanceId: 'other-acceptance' };
+    expect(paramsWith([localRegion], localRegion)).toEqual({ color: '#e2e4e7', opacity: 1, subjectSafeMask: true, ...floorShadow });
+    expect(paramsWith([localRegion, other], other)).toEqual({ color: '#e2e4e7', opacity: 1, subjectSafeMask: true });
+
     const wholePhotoFill: CreativeAssignmentGraphV1 = {
       ...solidGraph,
       regions: [],
