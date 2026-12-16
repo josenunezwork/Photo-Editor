@@ -142,6 +142,7 @@ import {
   extendSmudgeStroke,
   materializeSmudgePixels,
   smudgeStrokeDirtyRect,
+  smudgeStrokeTouchedTileRects,
   type SmudgeOptions,
 } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
@@ -888,7 +889,7 @@ function tryScheduleSmudgeAsyncCommit(
 ): boolean {
   const pendingRef = session.frameFlush?.pendingAsyncCommitRef;
   if (!pendingRef) return false;
-  const rects = regionTileRects(dirtyRect, target.width, target.height);
+  const rects = smudgeStrokeTouchedTileRects(session.stroke) ?? regionTileRects(dirtyRect, target.width, target.height);
   return tryScheduleAsyncLayerTileCommit(
     pendingRef as MutableRefObject<PendingAsyncTileCommit | null>,
     target,
@@ -1824,7 +1825,7 @@ const smudgeSessionMachine = createLayerSessionMachine<
     const plan = ports.planTileHistory(
       target,
       session.backupId,
-      dirtyRect ? regionTileRects(dirtyRect, target.width, target.height) : [],
+      dirtyRect ? smudgeStrokeTouchedTileRects(session.stroke) ?? regionTileRects(dirtyRect, target.width, target.height) : [],
     );
     return { kind: 'history', label: 'Smudge stroke', finalIdPrefix: 'smudge-final', plan, options: { consumesFreshCanvas: true } };
   },

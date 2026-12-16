@@ -440,6 +440,7 @@ describe('raster session-machine behavior wiring', () => {
       'session.wholeDrawableRewrite = true',
       "kind: 'smoothed'",
       "continueExtent: 'identity'",
+      'smudgeStrokeTouchedTileRects(session.stroke)',
       'regionTileRects',
       "'Smudge stroke'",
       '{ consumesFreshCanvas: true }',
