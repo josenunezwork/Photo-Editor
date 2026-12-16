@@ -18,9 +18,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf, createRasterLayer } from '@/model/Layer';
+import { rasterizeRectangle } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { strokeCoverageSource, strokeDirtyRect, type BrushStroke } from '@/tools/paint/brush';
-import { convolveStroke, type ConvolveMode } from '@/tools/paint/convolve';
+import { convolveCenterWeight, convolveStroke, type ConvolveMode } from '@/tools/paint/convolve';
 import {
   useCanvasInteraction,
   useCanvasInteractionState,
@@ -346,5 +347,176 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected))).toBe(true);
     act(() => useEditorStore.getState().undo());
     expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+  });
+
+  it.each(['blur', 'sharpen'] as const)('routes %s through applyGpuBrushDabs with zero CPU readbacks and commits tight tile history', (mode) => {
+    const original = photoPixels();
+    const backend = createPixelBackend(original, true);
+    const applyGpuBrushDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>((layerId, _kind, _backupId, _key, width, _height, rect) => {
+      const target = backend.drawables.get(layerId);
+      if (!target) return false;
+      // Mutate a pixel inside the written rect so tile-history pruning sees a real change.
+      const idx = (rect.y * width + rect.x) * 4;
+      target[idx] = (target[idx]! + 17) & 255;
+      return true;
+    });
+    const captureTileRects: Array<readonly { x: number; y: number; width: number; height: number }[]> = [];
+    const captureDrawableTiles = vi.fn<NonNullable<LayerResourceBridge['captureDrawableTiles']>>((_layerId, _kind, sourceId, rects) => (
+      rects.map((r) => ({
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        storage: 'rgba8' as const,
+        bytes: packRegion(backend.drawables.get(sourceId)!, { x: r.x, y: r.y, w: r.width, h: r.height }),
+      }))
+    ));
+    const captureDrawableTilePair = vi.fn<NonNullable<LayerResourceBridge['captureDrawableTilePair']>>((_layerId, _kind, beforeId, afterId, rects) => {
+      captureTileRects.push(rects);
+      const pack = (id: string) => rects.map((r) => ({
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        storage: 'rgba8' as const,
+        bytes: packRegion(backend.drawables.get(id)!, { x: r.x, y: r.y, w: r.width, h: r.height }),
+      }));
+      return { before: pack(beforeId), after: pack(afterId) };
+    });
+    const restoreDrawableTilesChecked = vi.fn<NonNullable<LayerResourceBridge['restoreDrawableTilesChecked']>>((layerId, _kind, desired) => {
+      const target = backend.drawables.get(layerId);
+      if (!target) return false;
+      for (const tile of desired) {
+        const bytes = tile.bytes as Uint8Array;
+        for (let row = 0; row < tile.height; row += 1) {
+          target.set(bytes.subarray(row * tile.width * 4, (row + 1) * tile.width * 4), ((tile.y + row) * WIDTH + tile.x) * 4);
+        }
+      }
+      return true;
+    });
+    const loadGpuPaint = vi.fn(async () => true);
+    const gpuBridge: LayerResourceBridge = {
+      ...backend.bridge,
+      applyGpuBrushDabs,
+      captureDrawableTiles,
+      captureDrawableTilePair,
+      restoreDrawableTilesChecked,
+    };
+    const gpuCompositor = {
+      ...backend.compositor,
+      loadGpuPaint,
+    } as unknown as Compositor;
+
+    openPhoto({ ...backend, bridge: gpuBridge, compositor: gpuCompositor }, mode);
+    // Brush Opacity < 100 must NOT dampen Blur/Sharpen (CPU convolveRegion mixes by coverage with opacity = 1).
+    useEditorStore.setState({ toolOptions: { ...useEditorStore.getState().toolOptions, brushOpacity: 35 } });
+
+    drawStroke(gpuCompositor);
+
+    expect(loadGpuPaint).toHaveBeenCalled();
+    expect(backend.readLayerPixelsSrgb).not.toHaveBeenCalled();
+    expect(backend.sourceReads).toEqual([]);
+    expect(backend.uploads).toEqual([]);
+    expect(applyGpuBrushDabs.mock.calls.length).toBeGreaterThan(MOVES / 2);
+
+    const expectedEffect = { type: 'convolve', mode, centerWeight: convolveCenterWeight(mode, 50) };
+    expect(applyGpuBrushDabs.mock.calls[0]?.[8]).toBe(true); // restyle on opening frame
+    expect(applyGpuBrushDabs.mock.calls[1]?.[8]).toBe(false); // incremental on subsequent frames
+    for (const call of applyGpuBrushDabs.mock.calls) {
+      expect(call[10]).toBe(1); // opacity is always 1 for Blur/Sharpen
+      expect(call[13]).toEqual(expectedEffect);
+    }
+
+    expect(captureDrawableTilePair).toHaveBeenCalled();
+    const capturedTiles = captureTileRects.flat();
+    expect(capturedTiles.length).toBeGreaterThan(0);
+    const capturedArea = capturedTiles.reduce((sum, r) => sum + r.width * r.height, 0);
+    expect(capturedArea).toBeLessThan((WIDTH * HEIGHT) / 2);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe(mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke');
+    act(() => useEditorStore.getState().undo());
+    expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+  });
+
+  it('passes translation-only selection clips to GPU dabs and falls back to CPU for rotated selection or perspective quad layers', () => {
+    const original = photoPixels();
+    const selection = rasterizeRectangle({ x: 100, y: 100, w: 600, h: 500 }, { width: WIDTH, height: HEIGHT, antialias: false });
+
+    // 1. Translation-only layer + selection -> GPU with selectionClip
+    const gpuBackend = createPixelBackend(original, true);
+    const gpuDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
+    openPhoto({ ...gpuBackend, bridge: { ...gpuBackend.bridge, applyGpuBrushDabs: gpuDabs } }, 'blur');
+    act(() => {
+      const doc = useEditorStore.getState().document!;
+      useEditorStore.getState().setDocument({ ...doc, selection });
+    });
+    drawStroke(gpuBackend.compositor);
+    expect(gpuDabs).toHaveBeenCalled();
+    expect(gpuDabs.mock.calls[0]?.[14]).toEqual({ selection, shiftX: 0, shiftY: 0 });
+    expect(gpuBackend.uploads).toEqual([]);
+
+    // 2. Rotated layer + selection -> CPU fallback
+    const rotBackend = createPixelBackend(original, true);
+    const rotDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
+    openPhoto({ ...rotBackend, bridge: { ...rotBackend.bridge, applyGpuBrushDabs: rotDabs } }, 'blur');
+    act(() => {
+      const doc = useEditorStore.getState().document!;
+      const layer = doc.layers[0]!;
+      useEditorStore.getState().setDocument({ ...doc, selection, layers: [{ ...layer, rotation: 0.25 }] });
+    });
+    drawStroke(rotBackend.compositor);
+    expect(rotDabs).not.toHaveBeenCalled();
+    expect(rotBackend.uploads.length).toBeGreaterThan(0);
+
+    // 3. Perspective-quad layer -> CPU fallback
+    const quadBackend = createPixelBackend(original, true);
+    const quadDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
+    openPhoto({ ...quadBackend, bridge: { ...quadBackend.bridge, applyGpuBrushDabs: quadDabs } }, 'sharpen');
+    act(() => {
+      const doc = useEditorStore.getState().document!;
+      const layer = doc.layers[0]!;
+      useEditorStore.getState().setDocument({
+        ...doc,
+        layers: [{ ...layer, quad: [{ x: 0, y: 0 }, { x: WIDTH, y: 0 }, { x: WIDTH, y: HEIGHT }, { x: 0, y: HEIGHT }] }],
+      });
+    });
+    drawStroke(quadBackend.compositor);
+    expect(quadDabs).not.toHaveBeenCalled();
+    expect(quadBackend.uploads.length).toBeGreaterThan(0);
+  });
+
+  it('falls back cleanly to CPU when applyGpuBrushDabs refuses on frame 1 or mid-stroke without losing dabs', () => {
+    const original = photoPixels();
+
+    // Case A: frame-1 refusal (e.g. loadGpuPaint has not finished yet)
+    const frame1Backend = createPixelBackend(original, true);
+    const frame1Dabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => false);
+    openPhoto({ ...frame1Backend, bridge: { ...frame1Backend.bridge, applyGpuBrushDabs: frame1Dabs } }, 'blur');
+    const frame1Stroke = drawStroke(frame1Backend.compositor);
+    expect(frame1Dabs).toHaveBeenCalledOnce();
+    const expected1 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(frame1Stroke), strokeDirtyRect(frame1Stroke), 'blur', 50);
+    expect(Buffer.from(frame1Backend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected1))).toBe(true);
+    act(() => useEditorStore.getState().undo());
+    expect(Buffer.from(frame1Backend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
+
+    // Case B: frame 1 succeeds on GPU, frame 2 refuses -> retires GPU and recomputes cumulative stroke on CPU
+    const midBackend = createPixelBackend(original, true);
+    let callIndex = 0;
+    const midDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>((layerId, _kind, _backupId, _key, width, _height, rect) => {
+      callIndex += 1;
+      if (callIndex === 1) {
+        const target = midBackend.drawables.get(layerId)!;
+        const idx = (rect.y * width + rect.x) * 4;
+        target[idx] = 255;
+        return true;
+      }
+      return false;
+    });
+    openPhoto({ ...midBackend, bridge: { ...midBackend.bridge, applyGpuBrushDabs: midDabs } }, 'sharpen');
+    const midStroke = drawStroke(midBackend.compositor);
+    expect(midDabs).toHaveBeenCalledTimes(2);
+    const expected2 = convolveStroke(original, WIDTH, HEIGHT, strokeCoverageSource(midStroke), strokeDirtyRect(midStroke), 'sharpen', 50);
+    expect(Buffer.from(midBackend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected2))).toBe(true);
+    act(() => useEditorStore.getState().undo());
+    expect(Buffer.from(midBackend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
   });
 });
