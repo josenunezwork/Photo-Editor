@@ -74,7 +74,9 @@ export function computeProjectBatchPoolLimits(input: BatchPoolSizingInput) {
   // escape V8's heap limit, and the candidate window has its own queued buffers.
   const ceiling = input.deviceMemoryGiB !== null && input.deviceMemoryGiB >= 8 ? MEASURED_POOL_CEILING_BYTES : BASE_POOL_CEILING_BYTES;
   const poolBudgetBytes = Math.min(ceiling, deviceBudget);
-  const cpuCap = Math.min(9, Math.max(1, Math.floor(input.hardwareConcurrency / 2)));
+  // Two cores stay with the page; never fewer workers than the old half-the-cores rule gave.
+  const cpuCap = Math.max(Math.min(9, Math.max(1, Math.floor(input.hardwareConcurrency / 2))),
+    Math.min(16, input.hardwareConcurrency - 2));
   const memCap = Math.max(1, Math.floor(poolBudgetBytes / perWorkerPeakBytes));
   const applyWorkers = Math.min(input.targetCount, cpuCap, memCap);
   return { applyWorkers, keepWorkers: Math.min(4, applyWorkers), perWorkerPeakBytes, poolBudgetBytes,

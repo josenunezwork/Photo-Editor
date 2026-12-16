@@ -511,6 +511,35 @@ function rasterFrameFlush(
   };
 }
 
+function scheduleRasterFrame(
+  flush: RasterFrameFlush | null | undefined,
+  layerId: string,
+  forceSync: boolean,
+  run: () => void,
+): boolean {
+  if (!flush || forceSync || !flush.flushedOnce || !flush.scheduleFrameFlush) return false;
+  if (!flush.pendingFrameFlush) {
+    flush.pendingFrameFlush = true;
+    const queuedIn = useEditorStore.getState().document;
+    flush.scheduleFrameFlush(() => {
+      flush.pendingFrameFlush = false;
+      if (!flush.isActive() || drawableBecameHidden(queuedIn, layerId)) return;
+      run();
+    });
+  }
+  return true;
+}
+
+function completeRasterFrameFlush(
+  flush: RasterFrameFlush | null | undefined,
+  wasFlushedOnce: boolean,
+  presentAfter: boolean,
+): void {
+  if (!flush) return;
+  flush.flushedOnce = true;
+  if (presentAfter && wasFlushedOnce) flush.presentNow?.();
+}
+
 const coalescedDocSamples = new WeakMap<PointerEvent<HTMLElement>, readonly CoalescedDocSample[]>();
 const GPU_CLONE_VISIBLE_SENTINEL = new Uint8Array([0, 0, 0, 255]);
 const GPU_CLONE_EMPTY_SENTINEL = new Uint8Array(4);
@@ -639,6 +668,7 @@ function tryGpuCloneFrame(session: CloneSession, target: DrawableTarget, opacity
   if (!session.gpuClone) return false;
   if (flushGpuCloneSession(session, target, opacity, forceSync)) return true;
   session.gpuClone = null;
+  session.needsCumulativeFlush = true;
   return false;
 }
 
@@ -1249,44 +1279,57 @@ type ApplyImageRegionPort = (
 ) => boolean;
 
 /**
- * One Clone frame, scoped to the stroke's dirty rect when the seam allows it.
- * The rect MUST be `strokeDirtyRect` (cumulative), never the pending one:
- * coverage grows monotonically, so a dab overlapping an earlier one raises that
- * pixel's coverage and every covered pixel has to be re-composited against the
- * backup each frame — a pending-only rect would leave the overlap stale and too
- * light for the rest of the gesture. See {@link applyImageRegion} for why one
- * scissored pass stands in for both the restore and the whole-drawable upload,
- * and for why the scoped and unscoped paths agree byte for byte.
- *
- * The fallback is today's exact path and recomputes the whole-drawable buffer,
- * because the scoped one is rect-packed. Heal never takes the scoped path: its
- * membrane solve indexes the result with the full `stroke.width` stride.
+ * One Clone frame, scoped to `strokePendingDirtyRect` when the seam allows it.
+ * Pixels inside the pending rect are recomposited with their full accumulated
+ * coverage over pristine `session.backupId`, while pixels outside it had
+ * unchanged coverage and already hold the exact earlier composite over the
+ * backup — so pending-only flushes stay byte-identical to cumulative ones.
+ * Cumulative `strokeDirtyRect` is used only on mid-gesture GPU retirement or
+ * opacity change; whole-drawable fallback still recomputes the entire stroke
+ * when the region seam refuses.
  */
 export function applyCloneFrame(
   ports: Pick<CloneContinuePorts, 'applyImage' | 'applyImageRegion' | 'restoreTarget' | 'toolOptions'>,
   session: CloneSession,
   target: DrawableTarget,
+  forceSync = false,
+  presentAfter = forceSync,
 ): void {
   const opacity = ports.toolOptions.brushOpacity / 100;
-  if (tryGpuCloneFrame(session, target, opacity)) return;
-  const rect = session.mode === 'heal' ? null : strokeDirtyRect(session.stroke);
-  // A Clone stroke with no coverage yet (every dab so far clipped away by the selection) has
-  // nothing to paint, and coverage only grows, so no earlier frame painted either: the drawable
-  // still equals the backup. The whole-drawable fallback below would read the entire source
-  // back from the GPU and re-upload a transparent image every pointer sample to prove it.
-  // `planFinish` discards a stroke whose output never gained visible alpha.
-  if (session.mode === 'clone' && !rect) return;
+  if (tryGpuCloneFrame(session, target, opacity, forceSync)) return;
+  const flush = session.mode === 'clone' ? session.frameFlush : null;
+  if (scheduleRasterFrame(flush, session.layerId, forceSync, () => applyCloneFrame(ports, session, target, true, false))) return;
+  if (flush) flush.pendingFrameFlush = false;
+  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  const needCumulative = Boolean(session.needsCumulativeFlush)
+    || (session.lastAppliedOpacity !== undefined && session.lastAppliedOpacity !== opacity);
+  const rect = session.mode === 'heal'
+    ? null
+    : needCumulative ? strokeDirtyRect(session.stroke) : strokePendingDirtyRect(session.stroke);
+  if (session.mode === 'clone') {
+    clearPendingStrokeBounds([session.stroke]);
+    if (!rect) {
+      if (presentAfter && wasFlushedOnce) flush?.presentNow?.();
+      return;
+    }
+  }
 
-  if (rect) {
+  if (rect && !session.wholeDrawableRewrite) {
     const scoped = cloneFramePixels(session, rect);
 
     if (ports.applyImageRegion(target, session.backupId, rect, scoped, opacity)) {
       session.outputPixels = scoped;
+      session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(scoped);
+      session.needsCumulativeFlush = false;
+      session.lastAppliedOpacity = opacity;
+      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
       return;
     }
   }
 
   session.wholeDrawableRewrite = true;
+  session.needsCumulativeFlush = false;
+  session.lastAppliedOpacity = opacity;
   if (session.sourceSnapshot) {
     const source = session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.sourceSnapshot.width, h: session.sourceSnapshot.height });
     if (!source) throw new Error('Could not read the Clone source.');
@@ -1295,8 +1338,10 @@ export function applyCloneFrame(
   session.outputPixels = session.mode === 'heal' && session.destPixels
     ? healPixelsFromStroke(session.stroke, session.sourcePixels, session.destPixels, session.sampleOffset, session.sampleSpace, session.layerGeometry)
     : clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset, session.sampleSpace, session.layerGeometry);
+  session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(session.outputPixels);
   ports.restoreTarget(target, session.backupId);
   ports.applyImage(target, session.outputPixels, opacity);
+  completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
 }
 
 interface CloneBeginPorts {
@@ -1472,6 +1517,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       smoother: createSmoother(initialSample),
       lastRaw: initialSample,
       gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged: ports.toolOptions.cloneSampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
+      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
     return {
       kind: 'session',
@@ -1494,9 +1540,9 @@ const cloneSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
-    if (session.gpuClone && !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true)) applyCloneFrame(ports, session, target);
+    if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode === 'clone') applyCloneFrame(ports, session, target, true);
     session.sourceSnapshot?.dispose();
-    if (ports.toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) return { kind: 'discard' };
+    if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
     const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
     if (session.gpuClone && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);

@@ -1,30 +1,23 @@
 {
-  "base": "b6c010265add90a114e86b443121258f4568a8f7442668b20c17fd0510e3f64f",
-  "accepted": "edd6ec612ab6fbb6b1d0e4db8bfec9b1bb34e59d7220192d2cd886587761489c",
+  "base": "3a0d28597b82e9a34141a8fd716df13a442e89905f31660204b32b604468b131",
+  "accepted": "ad922180f333ef4de31f4b711d98505be6033220d62b35756392e5bf0d8d06ec",
   "declarations": [
     {
-      "lane": "pf-matterim",
+      "lane": "pf-poolcaps",
+      "files": [
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only the number of workers a batch or Keep run may start changes (CPU cap now cores - 2, ceiling 16, memory budgets unchanged); each worker runs the same method code on one photo, so no saved Look's output or holds change."
+    },
+    {
+      "lane": "pf-silhouette",
       "files": [
         "src/lib/automation/generalImage/matteEdge.ts"
       ],
       "kind": "equivalent",
-      "reason": "Row-major two-sweep EDT with reusable scratch and Float64 Int32-range guard, exact radius-2 dOut disk check, sparse Float32-rounded linear rim map, single-pass rim list collection, and exact 65,536-entry encodeLinear LUT; matteEdge.decontaminate.test.ts and 2000x2000/6000x4000 SHA-256 parity checks prove bit-identical raster, foreground, alpha, and counters."
-    },
-    {
-      "lane": "pf-pngdec",
-      "files": [
-        "src/lib/image/pngDecoder.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Decoder speed-up only: fflate inflate, Adler-32 check, slicing-by-8 CRC32 and integer Paeth; decoded RGBA output is bit-identical (pngDecoder, pngCodecExactness, pngSizePack parity tests) and tampering/truncation/trailing bytes are still rejected."
-    },
-    {
-      "lane": "pf-tiffdec",
-      "files": [
-        "src/lib/image/tiffIcc.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Only adds bulk convertRgba8/convertRgba16 methods to the SrgbConverter; convert() and every table are unchanged, and tiffDecoder.fastPath.test.ts asserts byte-identical (maxAbsDiff 0) decode output against the general path with ICC profiles."
+      "reason": "refineSilhouette performance only: plain loops, contour test before pixel reads, inlined ray offsets, exact 65,536-bucket encode table; output bit-identical to main on frozen-hash synthetic scenes (matteEdge.silhouette.test.ts) with and without backdrop and protection"
     }
   ],
   "legacyIdentity": []

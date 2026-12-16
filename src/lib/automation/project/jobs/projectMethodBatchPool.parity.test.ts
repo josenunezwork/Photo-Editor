@@ -387,8 +387,8 @@ it('bounds renderer memory for shop photos and always admits a single camera fil
   expect(computeProjectBatchPoolLimits({ ...sizing, maxTargetPixels: 2_680_000 })).toMatchObject({
     applyWorkers: 6, keepWorkers: 4, maxInFlightCandidateBytes: 384 * 1024 ** 2,
   });
-  expect(computeProjectBatchPoolLimits({ ...sizing, maxTargetPixels: 1_000_000 })).toMatchObject({ applyWorkers: 9, keepWorkers: 4 });
-  expect(computeProjectBatchPoolLimits({ ...sizing, hardwareConcurrency: 8, maxTargetPixels: 1_000_000 })).toMatchObject({ applyWorkers: 4 });
+  expect(computeProjectBatchPoolLimits({ ...sizing, maxTargetPixels: 1_000_000 })).toMatchObject({ applyWorkers: 12, keepWorkers: 4 });
+  expect(computeProjectBatchPoolLimits({ ...sizing, hardwareConcurrency: 8, maxTargetPixels: 1_000_000 })).toMatchObject({ applyWorkers: 6 });
   expect(computeProjectBatchPoolLimits({ ...sizing, maxTargetPixels: 22_118_400 })).toMatchObject({ applyWorkers: 1 });
   expect(computeProjectBatchPoolLimits({ ...sizing, maxTargetPixels: 50_000_000 })).toMatchObject({ applyWorkers: 1 });
   expect(computeProjectBatchPoolLimits({ ...sizing, deviceMemoryGiB: null, maxTargetPixels: 22_118_400 })).toMatchObject({ applyWorkers: 1 });

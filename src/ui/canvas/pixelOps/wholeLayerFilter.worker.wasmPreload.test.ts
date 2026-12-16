@@ -207,3 +207,53 @@ describe('whole-layer worker: filters WASM preload on first Denoise (w-nlmwasm)'
     }
   });
 });
+
+describe('whole-layer worker: filters WASM preload on first Median Denoise (pf-median)', () => {
+  it.each([1, 2])('the first Median Denoise (radius=%i) on a fresh worker awaits WASM and matches JS bit-identically', async (radius) => {
+    const w = 64, h = 48, params = { radius };
+    const pixels = noise(w, h, 31 + radius);
+    vi.resetModules();
+    const ref = await import('@/lib/pixelOps/filtersWasm');
+    ref.setFiltersWasmEnabled(false);
+    const { WHOLE_LAYER_FILTERS } = await import('./wholeLayerFilterRegistry');
+    const expected = new Uint8ClampedArray(
+      WHOLE_LAYER_FILTERS.medianDenoise.process({ width: w, height: h, data: pixels.slice() }, params).data,
+    );
+    ref.setFiltersWasmEnabled(true);
+
+    let loads = 0;
+    await freshWorker(async () => { loads += 1; await new Promise((r) => setTimeout(r, 5)); return WASM_BYTES; });
+    expect(loads).toBe(0);
+
+    deliver(run('medianDenoise', pixels, w, h, 1, params));
+    await settle();
+
+    expect(loads).toBe(1);
+    expect(wasm.filtersWasmCallCount()).toBe(1);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.message.kind).toBe('ok');
+    expect(new Uint8ClampedArray(posted[0]!.message.pixels as ArrayBuffer)).toEqual(expected);
+  });
+
+  it('falls back to JS bit-identically for Median Denoise radius=2 when the module source fails', async () => {
+    const w = 32, h = 24, params = { radius: 2 };
+    const pixels = noise(w, h, 47);
+    vi.resetModules();
+    const ref = await import('@/lib/pixelOps/filtersWasm');
+    ref.setFiltersWasmEnabled(false);
+    const { WHOLE_LAYER_FILTERS } = await import('./wholeLayerFilterRegistry');
+    const expected = new Uint8ClampedArray(
+      WHOLE_LAYER_FILTERS.medianDenoise.process({ width: w, height: h, data: pixels.slice() }, params).data,
+    );
+    ref.setFiltersWasmEnabled(true);
+
+    await freshWorker(async () => { throw new Error('offline'); });
+    deliver(run('medianDenoise', pixels, w, h, 1, params));
+    await settle();
+
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.message.kind).toBe('ok');
+    expect(wasm.filtersWasmCallCount()).toBe(0);
+    expect(new Uint8ClampedArray(posted[0]!.message.pixels as ArrayBuffer)).toEqual(expected);
+  });
+});
