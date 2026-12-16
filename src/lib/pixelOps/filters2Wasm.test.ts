@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { dehaze } from './dehaze';
 import { exposureFusionWeights, fuseExposures } from './exposureFusion';
 import {
   FILTERS2_WASM_MAX_PIXELS,
   FILTERS2_WASM_SHA256,
+  dehazeRgbaWasm,
   expandPlaneWasm,
   filters2WasmCallCount,
   gaussianBlurPlaneWasm,
@@ -287,6 +289,117 @@ describe('filters2.wasm end-to-end focusStack and fuseExposures parity', () => {
   });
 });
 
+describe('filters2.wasm dehaze parity, edge cases, and alpha-0 semantics', () => {
+  it('stays within 1/255 of the JS reference across sizes and alpha modes (exact alpha preservation)', () => {
+    for (const [w, h] of SIZES) {
+      for (const kind of ['opaque', 'holes', 'ramp'] as const) {
+        const src = syntheticImage(w, h, kind, w * 11 + h + 5);
+        const beforeData = src.data.slice();
+        const callsBefore = filters2WasmCallCount();
+        const actual = dehaze(src);
+        expect(filters2WasmCallCount(), `dehaze ${w}x${h} ${kind}`).toBe(callsBefore + 1);
+        expect(sameBytes(src.data, beforeData), 'input image must not be mutated').toBe(true);
+        const expected = jsOnly(() => dehaze(src));
+        const d = byteStats(actual.data, expected.data);
+        expect(d.max, `dehaze ${w}x${h} ${kind} max=${d.max}`).toBeLessThanOrEqual(1);
+        expect(d.alphaMax, `dehaze ${w}x${h} ${kind} alpha=${d.alphaMax}`).toBe(0);
+      }
+    }
+  });
+
+  it('matches JS within 1/255 across smoothRadius=0, omega=0 on wide holes, large radii, and dark/uniform frames', () => {
+    const wideHole = syntheticImage(64, 48, 'opaque', 77);
+    for (let y = 0; y < 48; y += 1) {
+      for (let x = 0; x < 32; x += 1) {
+        const i = (y * 64 + x) * 4;
+        wideHole.data[i] = 17;
+        wideHole.data[i + 1] = 240;
+        wideHole.data[i + 2] = 99;
+        wideHole.data[i + 3] = 0;
+      }
+    }
+
+    const darkImg = syntheticImage(37, 29, 'opaque', 101);
+    for (let i = 0; i < darkImg.data.length; i += 4) {
+      darkImg.data[i] = darkImg.data[i]! & 7;
+      darkImg.data[i + 1] = darkImg.data[i + 1]! & 7;
+      darkImg.data[i + 2] = darkImg.data[i + 2]! & 7;
+    }
+
+    const allBlack: RgbaImage = {
+      width: 19,
+      height: 17,
+      data: Uint8ClampedArray.from({ length: 19 * 17 * 4 }, (_, i) => (i % 4 === 3 ? 255 : 0)),
+    };
+    const allWhite: RgbaImage = {
+      width: 19,
+      height: 17,
+      data: new Uint8ClampedArray(19 * 17 * 4).fill(255),
+    };
+    const allTransparent: RgbaImage = {
+      width: 19,
+      height: 17,
+      data: Uint8ClampedArray.from({ length: 19 * 17 * 4 }, (_, i) => (i % 4 === 3 ? 0 : (i * 13) & 255)),
+    };
+
+    const cases: Array<[string, RgbaImage, Parameters<typeof dehaze>[1]]> = [
+      ['smoothRadius=0 opaque', syntheticImage(48, 36, 'opaque', 3), { patchRadius: 5, smoothRadius: 0 }],
+      ['smoothRadius=0 holes', wideHole, { patchRadius: 5, smoothRadius: 0 }],
+      ['omega=0 wide holes (no 0*Inf NaN)', wideHole, { patchRadius: 4, omega: 0, smoothRadius: 8 }],
+      ['radii > dimensions', syntheticImage(17, 13, 'holes', 9), { patchRadius: 25, smoothRadius: 30 }],
+      ['dark frame t0=0.01 omega=1', darkImg, { patchRadius: 3, omega: 1, t0: 0.01, smoothRadius: 5 }],
+      ['all-black opaque', allBlack, { patchRadius: 5, smoothRadius: 6 }],
+      ['all-white opaque', allWhite, { patchRadius: 5, smoothRadius: 6 }],
+      ['all-transparent', allTransparent, { patchRadius: 5, smoothRadius: 6 }],
+    ];
+
+    for (const [label, src, opts] of cases) {
+      const callsBefore = filters2WasmCallCount();
+      const actual = dehaze(src, opts);
+      expect(filters2WasmCallCount(), label).toBe(callsBefore + 1);
+      const expected = jsOnly(() => dehaze(src, opts));
+      const d = byteStats(actual.data, expected.data);
+      expect(d.max, `${label} max=${d.max}`).toBeLessThanOrEqual(1);
+      expect(d.alphaMax, `${label} alpha=${d.alphaMax}`).toBe(0);
+    }
+  });
+
+  it('preserves alpha-0 hidden-RGB invariance and exact hidden bytes under WASM', () => {
+    const mkHoled = (hidden: number): RgbaImage => {
+      const img = syntheticImage(64, 48, 'opaque', 55);
+      for (let y = 0; y < 48; y += 1) {
+        for (let x = 32; x < 64; x += 1) {
+          const i = (y * 64 + x) * 4;
+          img.data[i] = hidden;
+          img.data[i + 1] = hidden;
+          img.data[i + 2] = hidden;
+          img.data[i + 3] = 0;
+        }
+      }
+      return img;
+    };
+    const a0 = mkHoled(0);
+    const a255 = mkHoled(255);
+    const before = filters2WasmCallCount();
+    const out0 = dehaze(a0);
+    const out255 = dehaze(a255);
+    expect(filters2WasmCallCount()).toBe(before + 2);
+    for (let y = 0; y < 48; y += 1) {
+      for (let x = 0; x < 32; x += 1) {
+        const i = (y * 64 + x) * 4;
+        expect([out0.data[i], out0.data[i + 1], out0.data[i + 2], out0.data[i + 3]]).toEqual([
+          out255.data[i], out255.data[i + 1], out255.data[i + 2], out255.data[i + 3],
+        ]);
+      }
+      for (let x = 32; x < 64; x += 1) {
+        const i = (y * 64 + x) * 4;
+        expect([out0.data[i], out0.data[i + 1], out0.data[i + 2], out0.data[i + 3]]).toEqual([0, 0, 0, 0]);
+        expect([out255.data[i], out255.data[i + 1], out255.data[i + 2], out255.data[i + 3]]).toEqual([255, 255, 255, 0]);
+      }
+    }
+  });
+});
+
 describe('filters2.wasm loader, guards, and session determinism', () => {
   afterEach(async () => {
     resetFilters2WasmForTests();
@@ -311,6 +424,10 @@ describe('filters2.wasm loader, guards, and session determinism', () => {
     expect(expandPlaneWasm(tiny, 1, 1, over, 1)).toBeNull();
     expect(laplacian3x3Wasm(tiny, over, 1)).toBeNull();
     expect(pyramidAccumBandWasm(new Float32Array(0), new Float32Array(0), new Float32Array(0), null)).toBe(false);
+    expect(dehazeRgbaWasm(new Uint8ClampedArray(4), over, 1, 7, 0.95, 0.1, 12)).toBeNull();
+    expect(dehazeRgbaWasm(new Uint8ClampedArray(4), 1, 1, 0, 0.95, 0.1, 12)).toBeNull();
+    expect(dehazeRgbaWasm(new Uint8ClampedArray(4), 1, 1, 7, Number.NaN, 0.1, 12)).toBeNull();
+    expect(dehazeRgbaWasm(new Uint8ClampedArray(4), 1, 1, 7, 0.95, 0.1, -1)).toBeNull();
   });
 
   it('refuses a tampered binary (sha256 mismatch) and falls back cleanly to JS', async () => {
@@ -364,6 +481,28 @@ describe('filters2.wasm loader, guards, and session determinism', () => {
     const frames = [syntheticImage(48, 36, 'opaque', 41), syntheticImage(48, 36, 'opaque', 42)];
     focusStack(frames);
     expect(filters2WasmCallCount()).toBeGreaterThan(0);
+  });
+
+  it('browser-like load: dehaze latches independently of pyramid (JS when unawaited, WASM when awaited)', async () => {
+    resetFilters2WasmForTests(browserLikeSource);
+    const img = syntheticImage(48, 36, 'holes', 61);
+    const first = dehaze(img);
+    expect(filters2WasmCallCount()).toBe(0);
+    expect(await loadFilters2Wasm()).toBe(true);
+    // Still latched to JS for dehaze, even after load completes:
+    const second = dehaze(img);
+    expect(filters2WasmCallCount()).toBe(0);
+    expect(sameBytes(second.data, first.data)).toBe(true);
+    // Pyramid was not latched yet, so it uses WASM once loaded:
+    focusStack([img, syntheticImage(48, 36, 'holes', 62)]);
+    expect(filters2WasmCallCount()).toBeGreaterThan(0);
+
+    // Fresh session where loadFilters2Wasm() is awaited before first dehaze runs WASM immediately:
+    resetFilters2WasmForTests(browserLikeSource);
+    expect(await loadFilters2Wasm()).toBe(true);
+    const before = filters2WasmCallCount();
+    dehaze(img);
+    expect(filters2WasmCallCount()).toBe(before + 1);
   });
 
   it('pyramidAccumBandWasm leaves acc untouched when a later chunk fails (no double accumulate in the JS fallback)', async () => {
