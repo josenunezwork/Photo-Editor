@@ -146,6 +146,7 @@ export async function loadPaidCarrierCassette(directory: string): Promise<PaidCa
   const resultRecord = await readJson(directory, 'replay-result.json');
   const firstResult = resultRecord && Array.isArray(resultRecord.results) && isRecord(resultRecord.results[0]) ? resultRecord.results[0] : null;
   const resultPlane = firstResult ? await readPlane(directory, text(firstResult.pixels)) : null;
+  const softZone = softZonePlane ? softZoneFor(softZonePlane.data, focus) : null;
   return {
     directory,
     fidelity: full ? 'full' : 'regional-only',
@@ -156,9 +157,11 @@ export async function loadPaidCarrierCassette(directory: string): Promise<PaidCa
     composition: checkTrace => ({
       frame: new Uint8Array(frame.data),
       source: new Uint8Array(source),
-      mask: mask ? new Uint8Array(mask) : null,
       width, height,
-      target: { source: new Uint8Array(targetSource.data), mask: targetMask ? new Uint8Array(targetMask.data) : null, width: targetSource.width, height: targetSource.height },
+      ...pasteBackArea({
+        mask: mask ? new Uint8Array(mask) : null, focus, width,
+        target: { source: new Uint8Array(targetSource.data), mask: targetMask ? new Uint8Array(targetMask.data) : null, width: targetSource.width, height: targetSource.height },
+      }, softZone?.paste),
       focus,
       fullFrame: true,
       gateMode: 'off',
@@ -168,7 +171,7 @@ export async function loadPaidCarrierCassette(directory: string): Promise<PaidCa
       ...(regionalPatch ? { regionalPatch } : {}),
       registrationReference: registrationReference ? new Uint8Array(registrationReference.data) : null,
       carrierRegistration: carrierRegistration ? { ...carrierRegistration } : null,
-      ...(softZonePlane ? { softZone: softZoneFor(softZonePlane.data, focus) } : {}),
+      ...(softZone ? { softZone } : {}),
       checkTrace,
     }),
   };
