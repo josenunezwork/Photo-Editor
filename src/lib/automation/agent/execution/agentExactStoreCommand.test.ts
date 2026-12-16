@@ -92,6 +92,11 @@ describe('exact agent document command', () => {
     expect(await run(unaligned, null, 0)).toBe('committed');
     for (const position of [0, 1, 513, 1023, 1024, 1025, 1026]) for (const flip of [0x01, 0x80]) expect(await run(aligned, position, flip)).toBe('plan-rejected');
     for (let position = 0; position < 13; position += 1) for (let bit = 0; bit < 8; bit += 1) expect(await run(unaligned, position, 1 << bit)).toBe('plan-rejected');
+    // Four-lane groups: every byte of fields of 3, 7 and 8 words past the 4-word group boundary (word i feeds lane i mod 4).
+    for (const size of [16, 28, 36, 70]) {
+      const field = () => new Uint8Array(size).map((_, index) => index * 13 + 5);
+      for (let position = 0; position < size; position += 1) expect(await run(field, position, 0x04)).toBe('plan-rejected');
+    }
     // The float selection mask: first, middle and last byte.
     for (const byte of [0, 800, 1599]) {
       const document = fixture(); document.selection = createFullSelection(document.width, document.height); useEditorStore.getState().setDocument(document);

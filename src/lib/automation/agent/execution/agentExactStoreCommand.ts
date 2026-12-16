@@ -152,7 +152,7 @@ const secondLaneStep = (lane: number, input: number): number => {
 };
 
 /**
- * Two independent 32-bit lanes over one binary field: its kind and byte length first, then every byte. Bytes are
+ * Four independent 32-bit lanes over one binary field: its kind and byte length first, then every byte. Bytes are
  * taken four at a time as words at 4-byte-aligned buffer offsets (platform byte order; the value is only ever
  * compared within this page), and the bytes before the first and after the last aligned word one at a time. The
  * field must still have the length the walk recorded (a resizable buffer can change it): otherwise it is refused.
@@ -170,10 +170,21 @@ function hashBinaryView(entry: FingerprintView): string | null {
     for (let index = 0; index < head; index += 1) { first = firstLaneStep(first, bytes[index]!); second = secondLaneStep(second, bytes[index]!); }
     if (wordCount > 0) {
       const words = new Uint32Array(bytes.buffer, bytes.byteOffset + head, wordCount);
-      for (let index = 0; index < wordCount; index += 1) { const word = words[index]!; first = firstLaneStep(first, word); second = secondLaneStep(second, word); }
+      // Four independent lanes take 16 bytes per iteration (word i goes to lane i mod 4), so the multiplies of one
+      // lane do not wait on another's. Two lanes continue the prefix state; the other two start from fixed seeds.
+      let third = 0x85ebca77 | 0; let fourth = 0xc2b2ae3d | 0;
+      const groups = wordCount & ~3;
+      let index = 0;
+      for (; index < groups; index += 4) {
+        first = firstLaneStep(first, words[index]!); second = secondLaneStep(second, words[index + 1]!);
+        third = firstLaneStep(third, words[index + 2]!); fourth = secondLaneStep(fourth, words[index + 3]!);
+      }
+      for (; index < wordCount; index += 1) { const word = words[index]!; first = firstLaneStep(first, word); second = secondLaneStep(second, word); }
+      for (let tail = head + wordCount * 4; tail < length; tail += 1) { first = firstLaneStep(first, bytes[tail]!); second = secondLaneStep(second, bytes[tail]!); }
+      return `${first >>> 0}:${second >>> 0}:${third >>> 0}:${fourth >>> 0}`;
     }
-    for (let index = head + wordCount * 4; index < length; index += 1) { first = firstLaneStep(first, bytes[index]!); second = secondLaneStep(second, bytes[index]!); }
-    return `${first >>> 0}:${second >>> 0}`;
+    for (let index = head; index < length; index += 1) { first = firstLaneStep(first, bytes[index]!); second = secondLaneStep(second, bytes[index]!); }
+    return `${first >>> 0}:${second >>> 0}:0:0`;
   } catch { return null; }
 }
 
