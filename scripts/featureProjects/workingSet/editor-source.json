@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "96a4c6178c9711b26bc2a374bf5bc0ec27538f95",
-  "editorRevision": "96a4c6178c9711b26bc2a374bf5bc0ec27538f95",
+  "qualifiedBase": "9d3c1eab89c2e9c15b23494fe6bb90151ca9260a",
+  "editorRevision": "9d3c1eab89c2e9c15b23494fe6bb90151ca9260a",
   "files": [
     {
       "path": "index.html",
@@ -10181,23 +10181,23 @@
     },
     {
       "path": "src/lib/platform/recoveryResource.worker.ts",
-      "sha256": "6349899742efbce1685a5c4045dd3bf27fb339a869d14fdf3cbf3127f601e435",
-      "bytes": 2864
+      "sha256": "741c50b78294362a9018fade09ec42a9e3658bc1a082d5dc932c910c93702686",
+      "bytes": 2954
     },
     {
       "path": "src/lib/platform/recoveryResourceClient.ts",
-      "sha256": "a5511f9f950f097f36d7a81f5a2f681e592604282c92d50170db2ae24e2a0c4f",
-      "bytes": 7814
+      "sha256": "598d8a4a0326391c7e44c7d4e7dd056f0d046c580a2e5dab4f82a51ef1a966d9",
+      "bytes": 7891
     },
     {
       "path": "src/lib/platform/recoveryResourceCodec.ts",
-      "sha256": "cbef67fa57ea8ab935bff4fa2901992d37c6a3d3ffedbf5ac04135d2257a9680",
-      "bytes": 6585
+      "sha256": "81c01c086a7c0939a7d0e9994d6d78a03eb91b79d7ed41b64f2301f8e91867bd",
+      "bytes": 8977
     },
     {
       "path": "src/lib/platform/recoveryResourceHash.ts",
-      "sha256": "0109fe483d573c2344bae59e53199e32c32c85198944dd10aad77f79133bde9b",
-      "bytes": 6045
+      "sha256": "f819ed64802cb01bb0adbd691b265fbd799f7e6db687a94aeb8124a791e4b0ca",
+      "bytes": 6921
     },
     {
       "path": "src/lib/platform/recoveryResourceWorkerFactory.ts",
@@ -10206,8 +10206,8 @@
     },
     {
       "path": "src/lib/platform/recoveryResourceWorkerProtocol.ts",
-      "sha256": "418d050979cd9106a85a49823a8555a25323b7c6d122244d7e0535493ee029cc",
-      "bytes": 1911
+      "sha256": "4868a26ba49334b750669318c4e8eaffa5719281b100235ea0ab9c7a3c61b4e4",
+      "bytes": 2098
     },
     {
       "path": "src/lib/platform/recoverySavedSelections.ts",
@@ -10286,8 +10286,8 @@
     },
     {
       "path": "src/lib/platform/tileStore.ts",
-      "sha256": "fe1aaae19c89b6b01238e14177f9813ea33fae9febcd2b6798058ac636b74007",
-      "bytes": 84295
+      "sha256": "43636215b9409a42dec42b75e4ef3294da189e4b342425921744f8e20440cb16",
+      "bytes": 84280
     },
     {
       "path": "src/lib/poisson.ts",
