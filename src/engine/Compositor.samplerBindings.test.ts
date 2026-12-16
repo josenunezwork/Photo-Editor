@@ -1,10 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
+import { rasterizeQuickMaskTintPixels } from '@/ui/canvas/overlay/quickMaskOverlay';
 import type { Texture } from './gl/texture';
 import type { Framebuffer } from './gl/framebuffer';
 import { Compositor } from './Compositor';
+import { presentFragmentShader } from './Compositor.shaders';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 
 function texture() {
@@ -110,4 +114,205 @@ describe('optional compositor sampler bindings', () => {
       expect(shader.setUniform).toHaveBeenCalledWith('uHasClipBase', { kind: 'int', value: 0 });
     },
   );
+});
+
+describe('GPU Quick Mask present path (uMaskView == 3)', () => {
+  function createPresentHarness() {
+    const shader = program();
+    const accTex = texture();
+    const fb = framebuffer(accTex);
+    const selTex = { width: 16, height: 12, bind: vi.fn(), setFilter: vi.fn() } as unknown as Texture;
+    const maskTex = { width: 16, height: 12, bind: vi.fn(), setFilter: vi.fn() } as unknown as Texture;
+    const updateSelectionTexture = vi.fn();
+    const getSelectionTexture = vi.fn((): Texture | null => selTex);
+    const getMask = vi.fn((): Texture | null => maskTex);
+    const invalidateComparisonCapture = vi.fn();
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      gl: {
+        NEAREST: 1,
+        LINEAR: 2,
+        FRAMEBUFFER: 3,
+        COLOR_BUFFER_BIT: 4,
+        bindFramebuffer: vi.fn(),
+        viewport: vi.fn(),
+        clearColor: vi.fn(),
+        clear: vi.fn(),
+      },
+      backdrop: [0.1, 0.1, 0.1],
+      channelView: 'all',
+      maskView: null,
+      quickMaskView: false,
+      syncedSelectionId: null,
+      pendingSelectionSync: null,
+      homographyScratch: new Float32Array(9),
+      presentProgram: shader,
+      quad: { drawFullscreen: vi.fn() },
+      resources: { updateSelectionTexture, getSelectionTexture, getMask },
+      invalidateComparisonCapture,
+    }) as unknown as Compositor;
+    return { compositor, shader, accTex, fb, selTex, maskTex, updateSelectionTexture, getSelectionTexture, invalidateComparisonCapture };
+  }
+
+  it('uploads selection once and pan/zoom presents with uMaskView == 3 and 0 re-uploads', () => {
+    const h = createPresentHarness();
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 16, height: 12 });
+    const data = new Float32Array(16 * 12);
+    data[0] = 1;
+    const selection = createSelectionFromMask(16, 12, data);
+    const doc = { ...createDocument({ id: 'doc', name: 'Doc', width: 16, height: 12, layers: [layer] }), selection };
+
+    h.compositor.setQuickMaskView(true);
+    expect(h.invalidateComparisonCapture).toHaveBeenCalledTimes(1);
+    // Idempotent second call does not invalidate again.
+    h.compositor.setQuickMaskView(true);
+    expect(h.invalidateComparisonCapture).toHaveBeenCalledTimes(1);
+
+    h.compositor.present(h.fb, { zoom: 1, panX: 0, panY: 0 }, { width: 100, height: 80, dpr: 1 }, doc);
+    expect(h.updateSelectionTexture).toHaveBeenCalledTimes(1);
+    expect(h.selTex.bind).toHaveBeenCalledWith(1);
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskView', { kind: 'int', value: 3 });
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uInspectMask', { kind: 'sampler2D', value: 1 });
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskSize', [16, 12]);
+
+    // Subsequent pan & zoom frames reuse the uploaded selection texture with 0 CPU/GPU uploads.
+    h.shader.setUniform.mockClear();
+    (h.selTex.bind as ReturnType<typeof vi.fn>).mockClear();
+    h.compositor.present(h.fb, { zoom: 2.5, panX: -12, panY: 7 }, { width: 100, height: 80, dpr: 1 }, doc);
+    expect(h.updateSelectionTexture).toHaveBeenCalledTimes(1);
+    expect(h.selTex.bind).toHaveBeenCalledWith(1);
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskView', { kind: 'int', value: 3 });
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uInspectMask', { kind: 'sampler2D', value: 1 });
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskSize', [16, 12]);
+  });
+
+  it('rebinds uInspectMask to unit 0 with uMaskSize [0, 0] when Quick Mask is active and selection is null', () => {
+    const h = createPresentHarness();
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 16, height: 12 });
+    const doc = createDocument({ id: 'doc', name: 'Doc', width: 16, height: 12, layers: [layer] });
+
+    h.compositor.setQuickMaskView(true);
+    h.compositor.present(h.fb, { zoom: 1, panX: 0, panY: 0 }, { width: 100, height: 80, dpr: 1 }, doc);
+
+    expect(h.updateSelectionTexture).not.toHaveBeenCalled();
+    expect(h.selTex.bind).not.toHaveBeenCalled();
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskView', { kind: 'int', value: 3 });
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uInspectMask', { kind: 'sampler2D', value: 0 });
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskSize', [0, 0]);
+
+    // Turning Quick Mask off resets uMaskView to 0 and keeps uInspectMask on unit 0.
+    h.shader.setUniform.mockClear();
+    h.compositor.setQuickMaskView(false);
+    expect(h.invalidateComparisonCapture).toHaveBeenCalledTimes(2);
+    h.compositor.present(h.fb, { zoom: 1, panX: 0, panY: 0 }, { width: 100, height: 80, dpr: 1 }, doc);
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskView', { kind: 'int', value: 0 });
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uInspectMask', { kind: 'sampler2D', value: 0 });
+  });
+
+  it('keeps layer mask inspection (uMaskView == 2) distinct from Quick Mask (uMaskView == 3)', () => {
+    const h = createPresentHarness();
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 16, height: 12, hasMask: true });
+    const doc = createDocument({ id: 'doc', name: 'Doc', width: 16, height: 12, layers: [layer] });
+
+    h.compositor.setQuickMaskView(true);
+    h.compositor.setMaskView({ documentId: 'doc', layerId: 'layer', mode: 'overlay' });
+    h.compositor.present(h.fb, { zoom: 1, panX: 0, panY: 0 }, { width: 100, height: 80, dpr: 1 }, doc);
+
+    expect(h.maskTex.bind).toHaveBeenCalledWith(1);
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskView', { kind: 'int', value: 2 });
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uInspectMask', { kind: 'sampler2D', value: 1 });
+
+    // Clearing layer mask inspect restores Quick Mask uMaskView == 3.
+    h.shader.setUniform.mockClear();
+    h.compositor.setMaskView({ documentId: null, layerId: null, mode: null });
+    h.compositor.present(h.fb, { zoom: 1, panX: 0, panY: 0 }, { width: 100, height: 80, dpr: 1 }, doc);
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskView', { kind: 'int', value: 3 });
+  });
+
+  it('keeps uMaskView == 3 pure red with top-down floor(imagePx) alignment distinct from uMaskView == 2 in shader source', () => {
+    expect(presentFragmentShader).toContain('if (uMaskView == 1 || uMaskView == 2)');
+    expect(presentFragmentShader).toContain('vec3(1.0, 0.0, 0.12)');
+    expect(presentFragmentShader).toContain('if (uMaskView == 3)');
+    expect(presentFragmentShader).toContain('ivec2 docPx = ivec2(floor(imagePx));');
+    expect(presentFragmentShader).toContain('texelFetch(uInspectMask, docPx, 0).r');
+    expect(presentFragmentShader).toContain('mix(display, vec3(1.0, 0.0, 0.0), (1.0 - coverage) * 0.5)');
+    // uMaskView == 3 must execute after uChannelMode computes display so Quick Mask overlays channel views cleanly.
+    expect(presentFragmentShader.indexOf('if (uMaskView == 3)')).toBeGreaterThan(presentFragmentShader.indexOf('if (uChannelMode != 0)'));
+  });
+
+  it('matches the CPU overlay pixel alignment and sRGB tint colour within 1/255 across fractional pan/zoom', () => {
+    const docSize = { width: 17, height: 13 };
+    const selData = new Float32Array(docSize.width * docSize.height);
+    for (let y = 0; y < docSize.height; y += 1) {
+      for (let x = 0; x < docSize.width; x += 1) {
+        // Asymmetric top/bottom gradient catches any accidental Y-flip immediately.
+        selData[y * docSize.width + x] = y < 4 ? 1 : (x + y * 2) / (docSize.width + docSize.height * 2);
+      }
+    }
+    const selection = createSelectionFromMask(docSize.width, docSize.height, selData);
+    const canvasSize = { width: 30, height: 24 };
+    const display = [0.25, 0.6, 0.85] as const;
+
+    for (const { sel, viewport } of [
+      { sel: selection, viewport: { zoom: 1.35, panX: 3.4, panY: 2.2 } },
+      { sel: selection, viewport: { zoom: 0.65, panX: -2.1, panY: 4.8 } },
+      { sel: null, viewport: { zoom: 1.5, panX: 4, panY: 3 } },
+    ]) {
+      const cpuTint = rasterizeQuickMaskTintPixels(sel, docSize, viewport, canvasSize);
+      expect(cpuTint).not.toBeNull();
+      if (!cpuTint) return;
+
+      for (let y = 0; y < canvasSize.height; y += 1) {
+        for (let x = 0; x < canvasSize.width; x += 1) {
+          // Exact presentFragmentShader math at dpr = 1.
+          const screenX = x + 0.5;
+          const screenY = y + 0.5;
+          const imageX = (screenX - viewport.panX) / viewport.zoom;
+          const imageY = (screenY - viewport.panY) / viewport.zoom;
+          const inDoc = imageX >= 0 && imageY >= 0 && imageX < docSize.width && imageY < docSize.height;
+          const offset = (y * canvasSize.width + x) * 4;
+          const cpuR = cpuTint.data[offset]!;
+          const cpuA = cpuTint.data[offset + 3]!;
+
+          if (!inDoc) {
+            expect(cpuR).toBe(0);
+            expect(cpuA).toBe(0);
+            continue;
+          }
+
+          expect(cpuR).toBe(255);
+          const docX = Math.floor(imageX);
+          const docY = Math.floor(imageY);
+          const cov = sel ? Math.min(1, Math.max(0, sel.data[docY * docSize.width + docX]!)) : 0;
+          const gpuAlpha = (1 - cov) * 0.5;
+          const cpuAlpha = cpuA / 255;
+
+          const gpuOut = [
+            display[0] + (1 - display[0]) * gpuAlpha,
+            display[1] * (1 - gpuAlpha),
+            display[2] * (1 - gpuAlpha),
+          ];
+          const cpuOut = [
+            display[0] + (1 - display[0]) * cpuAlpha,
+            display[1] * (1 - cpuAlpha),
+            display[2] * (1 - cpuAlpha),
+          ];
+          for (let c = 0; c < 3; c += 1) {
+            expect(Math.abs(gpuOut[c]! - cpuOut[c]!)).toBeLessThanOrEqual(1 / 255 + 1e-6);
+          }
+        }
+      }
+    }
+  });
+
+  it('wires CanvasView GPU/2D Quick Mask handoff and forwards quickMaskView to draft previews', () => {
+    const compositorSource = readFileSync(new URL('./Compositor.ts', import.meta.url), 'utf8');
+    const canvasViewSource = readFileSync(new URL('../ui/canvas/CanvasView.tsx', import.meta.url), 'utf8');
+
+    expect(compositorSource).toContain('child.setQuickMaskView(this.quickMaskView);');
+    expect(canvasViewSource).toContain('compositor.setQuickMaskView(quickMaskGpuActive);');
+    expect(canvasViewSource).toContain('wantQuickMaskGpu !== presentedQuickMaskGpu');
+    expect(canvasViewSource).toContain('if (quickMaskActive && quickMaskSession !== null) {');
+    expect(canvasViewSource).toContain('cache?.tint ?? null');
+    expect(canvasViewSource).toContain('cache.strokeSession === session');
+  });
 });
