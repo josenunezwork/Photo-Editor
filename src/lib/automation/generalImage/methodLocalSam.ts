@@ -67,6 +67,8 @@ export interface SubjectAdmissionRecord {
   readonly failedCapability?: LocalMethodFailedCapability;
   /** Corner logo or badge pieces the classical matte left out before counting products. */
   readonly cornerMarksSetAside?: number;
+  /** Specks of compression noise the classical matte left out, whichever way it was then answered. */
+  readonly noiseCleared?: number;
 }
 
 const PRODUCT_NOUNS = ['product', 'footwear', 'bottle', 'container', 'bag', 'item'] as const;
@@ -355,7 +357,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const classicalReason = initial.reason;
   const outcome = (
     route: string,
-    result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability'>,
+    result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability' | 'platesGivenBack' | 'noiseCleared'>,
   ) => {
     if (busyScene) options.onSceneEvidence?.(busyScene, hasPerson, classical.workingAlpha ? initial.borderContact : null);
     let alpha = result.alpha;
@@ -377,6 +379,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
         attempts,
         ...(result.failedCapability ? { failedCapability: result.failedCapability } : {}),
         ...(alpha && initial.cornerMarksSetAside ? { cornerMarksSetAside: initial.cornerMarksSetAside } : {}),
+        ...(initial.noiseCleared ? { noiseCleared: initial.noiseCleared } : {}),
       },
     };
   };
@@ -571,7 +574,9 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
   const explicitSelection = subjectOverride && !GENERIC_NOUNS.has(subjectOverride.toLowerCase());
   if (initial.alpha && !classicalReason) {
-    return tryPostSubjectCapability(outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence }));
+    return tryPostSubjectCapability(outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence,
+      ...(initial.platesGivenBack ? { platesGivenBack: true as const } : {}),
+      ...(initial.noiseCleared ? { noiseCleared: initial.noiseCleared } : {}) }));
   }
   if (anchorClipped && classicalReason === 'more-than-one-product') {
     return tryPostSubjectCapability(refuse(initial.route, classicalReason));

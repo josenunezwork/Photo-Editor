@@ -102,7 +102,8 @@ export interface LocalPhotoFrameFacts {
 
 export function readLocalPhotoFrameFacts(source: RgbaImage): LocalPhotoFrameFacts | null {
   const { evidence, working, workingAlpha } = deriveClassicalSubject({ width: source.width, height: source.height, rgba: source.data });
-  const matte = evidence.alpha;
+  // This frame can land on any background, so plates given back on their shape alone do not make an outline here.
+  const matte = evidence.platesGivenBack ? null : evidence.alpha;
   const refractiveTrimap = evidence.route === STUDIO_GLASS_SUBJECT_ROUTE;
   const sourceAlphaCutout = evidence.route === 'source-alpha';
   if (!matte || (evidence.route !== 'plain-background' && !sourceAlphaCutout && !refractiveTrimap)) return null;
