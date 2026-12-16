@@ -455,6 +455,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/maskSanity.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMattePreparation.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/contactShadowRoi.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
   // Ask Point picks run in the subject-cutout worker; prefix rules would place these in marketplace-batch / agent-run (UI).

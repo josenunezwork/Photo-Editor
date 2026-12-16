@@ -169,6 +169,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/image/rawImageDecode.ts',
   'src/lib/selection/subjectMask.ts',
   'src/lib/selection/subjectMattePreparation.ts',
+  'src/lib/selection/contactShadowRoi.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
   'src/lib/selection/groundedContactShadow.ts',
   'src/tools/select/fuzzy.ts',
