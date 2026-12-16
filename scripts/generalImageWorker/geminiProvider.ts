@@ -11,7 +11,7 @@ import { ImageServiceFailure } from './imageServiceFailure';
 import { matchesProviderRoutingPolicy } from './policyIdentity';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import {
-  boundedGeminiJson, createGeminiRoutingPolicy, geminiPlannerPricingReady, parseGeminiProviderUsage, resolveGeminiRoutingPolicy, upperGeminiModelCostMicros,
+  boundedGeminiJson, createGeminiRoutingPolicy, geminiModelCostMicros, geminiPlannerPricingReady, parseGeminiProviderUsage, resolveGeminiRoutingPolicy, upperGeminiModelCostMicros,
   type GeminiPlannerRoutingConfiguration,
 } from './geminiProviderRouting';
 
@@ -89,6 +89,11 @@ export function geminiResponseSchemaFor(value: unknown, mode: GeminiResponseSche
   return visit(base, 0, []);
 }
 
+/** An over-limit reply at the price in force; null, which keeps the whole hold, when the model's price ended during the call. */
+function usageOverage(value: unknown, model: string) {
+  const now = Date.now();
+  return geminiPlannerPricingReady({ model }, now) ? collectionRepairUsageOverage(value, 'gemini', (input, output) => geminiModelCostMicros(model, input, output, now)) : null;
+}
 /** One fixed Gemini recipient serves every planner/critic route; image services remain separately composed. */
 export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralImageProviderOptions): GeneralImageProviderBackend {
   const key = options.environment.GEMINI_API_KEY?.trim() ?? '';
@@ -265,7 +270,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       if (!sample) active();
       if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
       const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens)
-        ?? (sample ? collectionRepairUsageOverage(payload.usageMetadata, 'gemini', (input, output) => upperGeminiModelCostMicros(selected.model, input, output)) : null);
+        ?? (sample ? usageOverage(payload.usageMetadata, selected.model) : null);
       if (usage === null) throw new GeneralImageModelTurnError('provider-refused', hold);
       const receipt = { ...hold, usage };
       if (sample && (signal.aborted || usage.inputTokens > policy.maxInputTokens || usage.outputTokens > policy.maxOutputTokens || usage.estimatedCostMicros > reservedMicros)) throw new GeneralImageModelTurnError('provider-refused', receipt);
@@ -339,7 +344,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
       }
       if (!isRecord(payload) || payload.modelVersion !== selected.model) throw new GeneralImageModelTurnError('provider-refused', hold);
-      const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens) ?? collectionRepairUsageOverage(payload.usageMetadata, 'gemini', (input, output) => upperGeminiModelCostMicros(selected.model, input, output));
+      const usage = parseGeminiProviderUsage(payload.usageMetadata, selected.model, policy.maxInputTokens, policy.maxOutputTokens) ?? usageOverage(payload.usageMetadata, selected.model);
       if (usage === null) throw new GeneralImageModelTurnError('provider-refused', hold);
       const receipt = { ...hold, usage };
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new GeneralImageModelTurnError('provider-refused', receipt);

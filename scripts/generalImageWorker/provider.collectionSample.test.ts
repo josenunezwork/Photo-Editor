@@ -10,8 +10,8 @@ import { observedGeneralImageModelCost } from './modelObservedCost';
 
 const signal = new AbortController().signal;
 const chosen = { kind: 'chosen', chosenIndex: 1, reason: 'Visible detail' };
-function fixture(provider: 'openai' | 'gemini', decision: unknown = chosen, patch: Record<string, unknown> = {}) {
-  const policy = provider === 'openai' ? createRoutingPolicy('gpt-6.2-sol', 'gpt-6.2-sol') : createGeminiRoutingPolicy();
+function fixture(provider: 'openai' | 'gemini', decision: unknown = chosen, patch: Record<string, unknown> = {}, gemini: { model?: string } = {}) {
+  const policy = provider === 'openai' ? createRoutingPolicy('gpt-6.2-sol', 'gpt-6.2-sol') : createGeminiRoutingPolicy(gemini);
   const request: GeneralImageCollectionSampleModelRequest = { selectionId: 'private-selection', routingPolicyId: policy.policyId, model: policy.routine.model, modelCeilingMicros: policy.routine.maxCostMicrosPerCall, sampleContext: { kind: 'collection-sample' }, goal: 'Recolor chair', visualRequirements: [], method: { name: 'Recolor', purpose: 'Change paint', appliesWhen: 'Visible chair', excludes: '', parameters: [] }, sheet: { dataUrl: 'data:image/png;base64,' + Buffer.from(encodeRgba8Png({ width: 1152, height: 320, data: new Uint8Array(1152 * 320 * 4) })).toString('base64'), width: 1152, height: 320, cells: [0, 1].map(index => ({ index, x: index * 384, y: 0, width: 384, height: 320 })) } };
   const fetcher = vi.fn<typeof fetch>(async url => {
     const address = String(url);
@@ -21,7 +21,7 @@ function fixture(provider: 'openai' | 'gemini', decision: unknown = chosen, patc
     if (address.endsWith(':countTokens')) return new Response(JSON.stringify({ totalTokens: 100 }));
     return new Response(JSON.stringify(provider === 'openai' ? { model: policy.routine.model, status: 'completed', service_tier: 'default', usage: { input_tokens: 100, output_tokens: 10 }, output_text: JSON.stringify(decision), ...patch } : { modelVersion: policy.routine.model, candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify(decision) }] } }], usageMetadata: { serviceTier: 'standard', promptTokenCount: 100, candidatesTokenCount: 10, thoughtsTokenCount: 0, totalTokenCount: 110 }, ...patch }));
   });
-  const backend = provider === 'openai' ? createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test' }, workerId: 'worker', fetcher }) : createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test' }, workerId: 'worker', fetcher });
+  const backend = provider === 'openai' ? createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test' }, workerId: 'worker', fetcher }) : createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test' }, workerId: 'worker', fetcher, ...gemini });
   const generations = () => fetcher.mock.calls.filter(([url]) => String(url).endsWith('/responses') || String(url).endsWith(':generateContent'));
   return { backend, fetcher, request, policy, generations };
 }
@@ -75,4 +75,18 @@ describe('bounded collection sample selection transport', () => {
       }
     });
   }
+  it('keeps the whole hold when the model price ends while an over-limit call is in flight', async () => {
+    vi.setSystemTime(new Date('2026-12-14T23:59:59Z'));
+    const usageMetadata = { serviceTier: 'standard', promptTokenCount: 100000, candidatesTokenCount: 10000, totalTokenCount: 110000 };
+    const f = fixture('gemini', chosen, { usageMetadata }, { model: 'gemini-4-argon' });
+    const answer = f.fetcher.getMockImplementation()!;
+    f.fetcher.mockImplementation(async (url, init) => {
+      const response = await answer(url, init);
+      if (String(url).endsWith(':generateContent')) vi.setSystemTime(new Date('2026-12-15T00:00:01Z'));
+      return response;
+    });
+    await f.backend.status(signal);
+    await expect(f.backend.selectRepresentative!(f.request, signal)).rejects.toMatchObject({ receipt: { reservedMicros: 420_000, usage: null } });
+    expect(f.generations()).toHaveLength(1);
+  });
 });
