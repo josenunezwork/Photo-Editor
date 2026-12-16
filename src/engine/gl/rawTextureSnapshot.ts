@@ -1,5 +1,11 @@
 import type { Texture } from './texture';
 import { glPerCallErrorChecksEnabled, throwOnGlBatchError, throwOnGlCallError } from './glErrorPolicy';
+import {
+  acquireHalfPackStrip,
+  MAX_HALF_PACK_STRIP_BYTES,
+  unpackHalfPackedRows,
+  withHalfPackStripPass,
+} from './halfPacker';
 import { waitGpuFenceAsync } from './waitGpuFence';
 
 /**
@@ -378,8 +384,21 @@ export function writeFloat32AsHalfBits(source: Float32Array, target: Uint16Array
   const bits = new Uint32Array(source.buffer, source.byteOffset, source.length);
   for (let index = 0; index < bits.length; index += 1) {
     const value = bits[index]!;
-    // Fast paths for the two most common texels in a layer: transparent zero and opaque one.
-    target[targetOffset + index] = value === 0 ? 0 : value === 0x3f80_0000 ? 0x3c00 : float32BitsToHalfBits(value);
+    // Fast paths for transparent zero, opaque one, and finite normal half exponents (1..30).
+    if (value === 0) {
+      target[targetOffset + index] = 0;
+    } else if (value === 0x3f80_0000) {
+      target[targetOffset + index] = 0x3c00;
+    } else {
+      const exponent = (value >>> 23) & 0xff;
+      if (exponent > 112 && exponent < 143) {
+        // Round-to-nearest-even inlined; a mantissa carry at exponent 142 lands on 0x7c00 (Infinity).
+        target[targetOffset + index] = ((value >>> 16) & 0x8000)
+          | (((exponent - 112) << 10) + (((value & 0x7f_ffff) + 0x0fff + ((value >>> 13) & 1)) >>> 13));
+      } else {
+        target[targetOffset + index] = float32BitsToHalfBits(value);
+      }
+    }
   }
 }
 
@@ -468,15 +487,17 @@ export function expandBytesToHalfBits(bytes: Uint8Array): Uint16Array {
   return halfBits;
 }
 
-/** Rows per Float32 conversion strip: bounds the scratch to 8 MiB whatever the texture size. */
-const CONVERSION_STRIP_BYTES = 8_388_608;
+/** Rows per conversion or GPU half-pack strip: bounds scratch and strip FBO to 8 MiB whatever the texture size. */
+const CONVERSION_STRIP_BYTES = MAX_HALF_PACK_STRIP_BYTES;
 
 /**
- * Reads `(x, y, width, height)` from the bound read framebuffer into `out` in
- * `storage` layout. Pack state must already be set by the caller.
+ * Reads `(x, y, width, height)` from `texture` (attached to the bound read
+ * framebuffer) into `out` in `storage` layout. Pack state must already be set
+ * by the caller.
  */
 function readRectInto(
   gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
   x: number,
   y: number,
   width: number,
@@ -489,6 +510,36 @@ function readRectInto(
     gl.readPixels(x, y, width, height, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), out);
     return;
   }
+  const target = out as Uint16Array;
+  const packedWidth = (width + 1) >>> 1;
+  const packedRowBytes = packedWidth * 16;
+  const packedStripRows = Math.max(1, Math.min(height, Math.floor(CONVERSION_STRIP_BYTES / Math.max(1, packedRowBytes))));
+  const packer = acquireHalfPackStrip(gl, packedWidth, packedStripRows, CONVERSION_STRIP_BYTES);
+  if (packer) {
+    const rowValues = width * RGBA_CHANNELS;
+    const needsRowUnpack = (width & 1) !== 0 || (target.byteOffset & 3) !== 0;
+    const scratchU32 = needsRowUnpack ? new Uint32Array(packedStripRows * packedWidth * 4) : null;
+    const scratchU16 = scratchU32 ? new Uint16Array(scratchU32.buffer) : null;
+    withHalfPackStripPass(gl, packer, texture.handle, (drawStrip) => {
+      for (let row = 0; row < height; row += packedStripRows) {
+        const rows = Math.min(packedStripRows, height - row);
+        drawStrip(x, y + row, width, rows, packedWidth);
+        if (scratchU32) {
+          const stripU32 = scratchU32.subarray(0, rows * packedWidth * 4);
+          gl.readPixels(0, 0, packedWidth, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, stripU32);
+          unpackHalfPackedRows(scratchU16!, target, row, rows, width, packedWidth);
+        } else {
+          const dstU32 = new Uint32Array(
+            target.buffer,
+            target.byteOffset + row * rowValues * 2,
+            rows * packedWidth * 4,
+          );
+          gl.readPixels(0, 0, packedWidth, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, dstU32);
+        }
+      }
+    });
+    return;
+  }
   const rowValues = width * RGBA_CHANNELS;
   const stripRows = Math.max(1, Math.min(height, Math.floor(CONVERSION_STRIP_BYTES / (rowValues * 4))));
   const scratch = new Float32Array(stripRows * rowValues);
@@ -496,7 +547,7 @@ function readRectInto(
     const rows = Math.min(stripRows, height - row);
     const strip = scratch.subarray(0, rows * rowValues);
     gl.readPixels(x, y + row, width, rows, gl.RGBA, gl.FLOAT, strip);
-    writeFloat32AsHalfBits(strip, out as Uint16Array, row * rowValues);
+    writeFloat32AsHalfBits(strip, target, row * rowValues);
   }
 }
 
@@ -562,7 +613,14 @@ function captureTextureSnapshot(
   const transfer = transferStorageFor(gl, texture, storage);
   checkedRawTextureSnapshotByteLength(texture.width, texture.height, storage, maxBytes);
   const data = allocateRawStorage(storage, texture.width * texture.height * rawStorageChannels(storage));
+  const maybeGl = gl as Partial<WebGL2RenderingContext>;
+  const separateBindings = maybeGl.READ_FRAMEBUFFER !== undefined
+    && maybeGl.DRAW_FRAMEBUFFER !== undefined
+    && maybeGl.READ_FRAMEBUFFER_BINDING !== undefined;
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const previousReadFramebuffer = separateBindings
+    ? (gl.getParameter(maybeGl.READ_FRAMEBUFFER_BINDING!) as WebGLFramebuffer | null)
+    : previousFramebuffer;
   const viewportValue = gl.getParameter(gl.VIEWPORT) as Int32Array;
   const previousViewport: readonly [number, number, number, number] = [
     viewportValue[0] ?? 0,
@@ -596,10 +654,15 @@ function captureTextureSnapshot(
     gl.viewport(0, 0, texture.width, texture.height);
     if (previousPackAlignment !== null) gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
     throwOnGlCallError(gl, 'Preparing raw texture capture');
-    readRectInto(gl, 0, 0, texture.width, texture.height, storage, transfer, data);
+    readRectInto(gl, texture, 0, 0, texture.width, texture.height, storage, transfer, data);
     throwOnGlBatchError(gl, 'Raw texture readback');
   } finally {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    if (separateBindings) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousReadFramebuffer);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousFramebuffer);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    }
     if (previousPackAlignment !== null) gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
     gl.viewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
     gl.deleteFramebuffer(framebuffer);
@@ -755,7 +818,14 @@ function readRawTextureRect(
   height: number,
 ): Float32Array | Uint16Array | Uint8Array {
   const data = allocateRawStorage(storage, width * height * rawStorageChannels(storage));
+  const maybeGl = gl as Partial<WebGL2RenderingContext>;
+  const separateBindings = maybeGl.READ_FRAMEBUFFER !== undefined
+    && maybeGl.DRAW_FRAMEBUFFER !== undefined
+    && maybeGl.READ_FRAMEBUFFER_BINDING !== undefined;
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const previousReadFramebuffer = separateBindings
+    ? (gl.getParameter(maybeGl.READ_FRAMEBUFFER_BINDING!) as WebGLFramebuffer | null)
+    : previousFramebuffer;
   const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
   const framebuffer = gl.createFramebuffer();
   if (!framebuffer) {
@@ -769,14 +839,177 @@ function readRawTextureRect(
     }
     gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
     throwOnGlCallError(gl, 'Preparing raw texture capture');
-    readRectInto(gl, x, y, width, height, storage, transfer, data);
+    readRectInto(gl, texture, x, y, width, height, storage, transfer, data);
     throwOnGlBatchError(gl, 'Raw texture readback');
   } finally {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    if (separateBindings) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousReadFramebuffer);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, previousFramebuffer);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    }
     gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
     gl.deleteFramebuffer(framebuffer);
   }
   return data;
+}
+
+/**
+ * GPU half-packed PBO strip reader for `rgba16f-half` when `HALF_FLOAT` reads
+ * are not native: packs 2 RGBA16F pixels per `RGBA32UI` texel into a bounded
+ * <= 8 MiB strip FBO, halving DMA and eliminating main-thread float->half work.
+ */
+async function readHalfPackedRectAsync(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  packedWidth: number,
+  packedRowBytes: number,
+  maxStripRows: number,
+  signal?: AbortSignal,
+): Promise<Uint16Array> {
+  const valueLength = width * height * RGBA_CHANNELS;
+  const byteLength = packedRowBytes * height;
+  const initialGeneration = texture.storageMutationGeneration;
+  const invalidated = () => signal?.aborted
+    || gl.isContextLost()
+    || (initialGeneration !== undefined && texture.storageMutationGeneration !== initialGeneration);
+
+  const pbos: Array<{ pbo: WebGLBuffer | null; rowStart: number; rows: number; packedUint32Length: number }> = [];
+  let sync = null as WebGLSync | null;
+  try {
+    let submissionSliceStart = performance.now();
+    for (let stripY = 0; stripY < height; stripY += maxStripRows) {
+      const rows = Math.min(maxStripRows, height - stripY);
+      const packer = acquireHalfPackStrip(gl, packedWidth, rows, CONVERSION_STRIP_BYTES);
+      if (!packer) {
+        throw new Error('Unable to acquire half-pack strip framebuffer for raw texture capture.');
+      }
+      const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+      const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+      const previousPackRowLength = gl.getParameter(gl.PACK_ROW_LENGTH) as number;
+      const previousPackSkipRows = gl.getParameter(gl.PACK_SKIP_ROWS) as number;
+      const previousPackSkipPixels = gl.getParameter(gl.PACK_SKIP_PIXELS) as number;
+      try {
+        withHalfPackStripPass(gl, packer, texture.handle, (drawStrip) => {
+          gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+          gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
+          gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
+          gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
+          throwOnGlCallError(gl, 'Preparing async raw texture capture');
+          drawStrip(x, y + stripY, width, rows, packedWidth);
+          const pbo = gl.createBuffer();
+          if (!pbo) {
+            throw new Error('Unable to create PIXEL_PACK_BUFFER for raw texture capture.');
+          }
+          pbos.push({
+            pbo,
+            rowStart: stripY,
+            rows,
+            packedUint32Length: rows * packedWidth * 4,
+          });
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+          gl.bufferData(gl.PIXEL_PACK_BUFFER, rows * packedRowBytes, gl.STREAM_READ);
+          gl.readPixels(0, 0, packedWidth, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, 0);
+          throwOnGlCallError(gl, 'Submitting async raw texture capture strip');
+        });
+      } finally {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
+        gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
+        gl.pixelStorei(gl.PACK_ROW_LENGTH, previousPackRowLength);
+        gl.pixelStorei(gl.PACK_SKIP_ROWS, previousPackSkipRows);
+        gl.pixelStorei(gl.PACK_SKIP_PIXELS, previousPackSkipPixels);
+      }
+
+      if (
+        initialGeneration !== undefined
+        && stripY + maxStripRows < height
+        && performance.now() - submissionSliceStart >= 3.5
+      ) {
+        if (!glPerCallErrorChecksEnabled()) throwOnGlBatchError(gl, 'Submitting async raw texture capture strip');
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (invalidated()) {
+          throw new Error('Raw texture capture invalidated during strip submission.');
+        }
+        submissionSliceStart = performance.now();
+      }
+    }
+
+    sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) {
+      throw new Error('Unable to create GPU fence for raw texture capture.');
+    }
+    gl.flush();
+    throwOnGlBatchError(gl, 'Submitting async raw texture capture');
+
+    const signaled = await waitGpuFenceAsync(gl, sync, signal);
+    if (!signaled || invalidated()) {
+      throw new Error('Raw texture capture invalidated while awaiting GPU fence.');
+    }
+
+    const data = new Uint16Array(valueLength);
+    if (byteLength >= 16_777_216) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      if (invalidated()) {
+        throw new Error('Raw texture capture invalidated after buffer allocation.');
+      }
+    }
+    let sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
+    const rowValues = width * RGBA_CHANNELS;
+    const needsRowUnpack = (width & 1) !== 0 || (data.byteOffset & 3) !== 0;
+    const packedScratch = needsRowUnpack ? new Uint32Array(maxStripRows * packedWidth * 4) : null;
+    const packedScratchU16 = packedScratch ? new Uint16Array(packedScratch.buffer) : null;
+
+    for (let index = 0; index < pbos.length; index += 1) {
+      const entry = pbos[index]!;
+      if (!entry.pbo) continue;
+      const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+      try {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, entry.pbo);
+        if (packedScratch) {
+          const stripU32 = packedScratch.subarray(0, entry.packedUint32Length);
+          gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, stripU32);
+          unpackHalfPackedRows(packedScratchU16!, data, entry.rowStart, entry.rows, width, packedWidth);
+        } else {
+          const dstU32 = new Uint32Array(
+            data.buffer,
+            data.byteOffset + entry.rowStart * rowValues * 2,
+            entry.packedUint32Length,
+          );
+          gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, dstU32);
+        }
+      } finally {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
+        try { gl.deleteBuffer(entry.pbo); } catch { /* Ignore cleanup on lost context. */ }
+        entry.pbo = null;
+      }
+
+      const now = typeof performance !== 'undefined' ? performance.now() : 0;
+      if (index + 1 < pbos.length && now - sliceStart >= 3.5) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (invalidated()) {
+          throw new Error('Raw texture capture invalidated during strip readback.');
+        }
+        sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
+      }
+    }
+
+    throwOnGlBatchError(gl, 'Raw texture async readback');
+    return data;
+  } finally {
+    if (sync) {
+      try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
+    }
+    for (const entry of pbos) {
+      if (entry.pbo) {
+        try { gl.deleteBuffer(entry.pbo); } catch { /* Ignore cleanup on lost context. */ }
+        entry.pbo = null;
+      }
+    }
+  }
 }
 
 /**
@@ -796,6 +1029,14 @@ async function readRawTextureRectAsync(
   height: number,
   signal?: AbortSignal,
 ): Promise<Float32Array | Uint16Array | Uint8Array> {
+  if (storage === 'rgba16f-half' && transfer !== storage) {
+    const packedWidth = (width + 1) >>> 1;
+    const packedRowBytes = packedWidth * 16;
+    const maxStripRows = Math.max(1, Math.min(height, Math.floor(CONVERSION_STRIP_BYTES / Math.max(1, packedRowBytes))));
+    if (acquireHalfPackStrip(gl, packedWidth, maxStripRows, CONVERSION_STRIP_BYTES)) {
+      return readHalfPackedRectAsync(gl, texture, x, y, width, height, packedWidth, packedRowBytes, maxStripRows, signal);
+    }
+  }
   // `transfer` sizes the PBOs; `storage` is what the caller receives. They differ only
   // for half colour read as Float32, which converts strip by strip on the way out.
   const valueLength = width * height * rawStorageChannels(storage);
