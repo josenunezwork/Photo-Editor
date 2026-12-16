@@ -47,9 +47,9 @@ amount to scale. Strength scales the look of the pixels and never their
 geometry: a crop, a straighten or a reframe stays exactly as it was asked for,
 and has no strength of its own. Words follow the same rule: "a bit less" on a
 request with a look changes the look alone, and on a crop or straighten alone
-still adjusts that. A later crop or straighten leaves the Strength of the
-draft's newest look in place, and both the slider and the words go on changing
-that look. Removing a vignette affects only Ask's owned slot. Existing command
+still adjusts that. Words always mean the newest request. Strength alone looks
+back: after a later crop or straighten it stays, and still scales the draft's
+newest look. Removing a vignette affects only Ask's owned slot. Existing command
 IDs, record versions, consent, spending and worker protocols remain unchanged.
 Older builds cannot parse newly admitted operation kinds.
 

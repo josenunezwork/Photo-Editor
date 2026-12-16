@@ -301,7 +301,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   };
   const strengthView = () => { const step = steps[lookStepIndex()]; return step ? Object.freeze({ percent: step.percent }) : null; };
   function conversation(): CreativeAssignmentConversationV1 {
-    const unkept = unkeptStep(), last = steps[lookStepIndex()] ?? steps[steps.length - 1];
+    const last = steps[steps.length - 1], unkept = unkeptStep();
     const first = steps.length > keptDepth ? steps[keptDepth]! : null;
     const snapshot = (step: DraftStep) => Object.freeze({
       before: writeCreativeAssignmentGraphV1(step.before), after: writeCreativeAssignmentGraphV1(step.after),

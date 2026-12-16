@@ -527,11 +527,21 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(exposure(ask.operation('exposure'))).toBe(asked / 2);
     expect(ask.operation('straighten')).toEqual(level);
     expect(ask.view().reply?.text).not.toMatch(/straighten/i);
-    // Words after the straighten mean the look too.
-    await ask.say('a bit less');
-    expect(exposure(ask.operation('exposure'))).toBeLessThan(asked / 2);
-    expect(ask.operation('straighten')).toEqual(level);
   });
+
+  it.each([['too much', -1], ['a bit less', -1], ['half that', -1], ['more', 1]] as const)(
+    'reads "%s" after a straighten as the straighten, never the look before it', async (words, way) => {
+      const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+      const angle = () => Math.abs((ask.operation('straighten') as { angleMillidegrees: number }).angleMillidegrees);
+      await ask.say('brighten it');
+      await ask.say('straighten it');
+      const look = ask.operation('exposure'), level = angle();
+      await ask.say(words);
+      expect(Math.sign(angle() - level)).toBe(way);
+      expect(ask.operation('exposure')).toEqual(look);
+      // Strength still looks back to the newest look.
+      expect(ask.view().strength).toEqual({ percent: 100 });
+    });
 
   it('steps back over a straighten to the look at the strength it was given', async () => {
     const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
