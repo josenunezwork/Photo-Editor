@@ -905,6 +905,7 @@ export async function runCatalogue(
     const result = await runRoleProgramBatch({
       program: await readJson(programPath), assets: options.assets, destination, names: options.photos,
       dryRun: options.dryRun, resume: options.resume ?? false, log,
+      ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}),
     });
     if (result) log(JSON.stringify({
       count: result.photos.length + result.failedInputs.length,
