@@ -6,6 +6,7 @@ import { STORAGE_FULL_OPERATION, storageFullErrorFor, type StorageFullError } fr
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
+import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
 import { readAskPhotoEditMemory, rememberAskPhotoBakedSnapshot } from '@/lib/library/askPhotoEditMemory';
@@ -121,6 +122,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   const installed = result.project.documents.find(item => item.id === ref.id)!;
   recordProjectDocumentCommit(document, result.project, installed);
   refreshProjectPhotoCache(result.project);
+  askToKeepProjectsAfterSave();
   return installed;
 }
 

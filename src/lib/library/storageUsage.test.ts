@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 
@@ -9,6 +9,7 @@ import {
   requestBrowserStoragePersistence,
   storageMeterMeta,
 } from './storageUsage';
+import { askToKeepProjectsAfterSave, onProjectsKeptAfterSave, resetKeepProjectsAskForTests } from './storagePersistence';
 
 const desktopHost = Object.freeze({
   ...webPlatformHost,
@@ -117,6 +118,111 @@ describe('requestBrowserStoragePersistence', () => {
     });
 
     expect(await requestBrowserStoragePersistence()).toBe(false);
+  });
+});
+
+describe('askToKeepProjectsAfterSave', () => {
+  const CHROME = 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0 Safari/537.36';
+  const FIREFOX = 'Mozilla/5.0 (Macintosh; rv:150.0) Gecko/20100101 Firefox/150.0';
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  function browser(userAgent: string, persist: () => Promise<boolean>, options: { persisted?: boolean; touched?: boolean } = {}) {
+    const request = vi.fn(persist);
+    vi.stubGlobal('navigator', { userAgent, userActivation: { hasBeenActive: options.touched ?? true },
+      storage: { persisted: () => Promise.resolve(options.persisted ?? false), persist: request } });
+    return request;
+  }
+
+  function storedKeys() {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } });
+  }
+
+  beforeEach(() => {
+    resetKeepProjectsAskForTests();
+    storedKeys();
+  });
+
+  it('asks on the first save only, and tells the Projects page when the browser agrees', async () => {
+    const request = browser(CHROME, () => Promise.resolve(true));
+    const kept = vi.fn();
+    onProjectsKeptAfterSave(kept);
+    askToKeepProjectsAfterSave();
+    askToKeepProjectsAfterSave();
+    await settle();
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(kept).toHaveBeenCalledTimes(1);
+  });
+
+  it('never asks before the person has touched the page, then asks once they have', async () => {
+    const early = browser(CHROME, () => Promise.resolve(true), { touched: false });
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(early).not.toHaveBeenCalled();
+    const later = browser(CHROME, () => Promise.resolve(true));
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(later).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask when storage is already protected', async () => {
+    const request = browser(CHROME, () => Promise.resolve(true), { persisted: true });
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('asks a browser without a prompt again on the next visit after a refusal', async () => {
+    const request = browser(CHROME, () => Promise.resolve(false));
+    for (let visit = 0; visit < 2; visit++) {
+      resetKeepProjectsAskForTests();
+      askToKeepProjectsAfterSave();
+      await settle();
+    }
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks Firefox once ever, whether a save or the button asked first', async () => {
+    const request = browser(FIREFOX, () => Promise.resolve(false));
+    for (let visit = 0; visit < 3; visit++) {
+      resetKeepProjectsAskForTests();
+      askToKeepProjectsAfterSave();
+      await settle();
+    }
+    expect(request).toHaveBeenCalledTimes(1);
+
+    storedKeys();
+    await requestBrowserStoragePersistence();
+    resetKeepProjectsAskForTests();
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves Firefox alone when it cannot remember having asked', async () => {
+    const request = browser(FIREFOX, () => Promise.resolve(false));
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new Error('blocked'); } });
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet when the browser refuses, fails or has no such feature', async () => {
+    const kept = vi.fn();
+    for (const answer of [() => Promise.resolve(false), () => Promise.reject(new Error('broken')), () => { throw new Error('broken'); }]) {
+      resetKeepProjectsAskForTests();
+      onProjectsKeptAfterSave(kept);
+      browser(CHROME, answer);
+      expect(() => askToKeepProjectsAfterSave()).not.toThrow();
+      await settle();
+    }
+    resetKeepProjectsAskForTests();
+    vi.stubGlobal('navigator', {});
+    expect(() => askToKeepProjectsAfterSave()).not.toThrow();
+    await settle();
+    expect(kept).not.toHaveBeenCalled();
   });
 });
 

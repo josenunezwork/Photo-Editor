@@ -25,6 +25,7 @@ import {
   LIBRARY_STORAGE_COPY,
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
+import { onProjectsKeptAfterSave } from '@/lib/library/storagePersistence';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
@@ -1001,8 +1002,10 @@ export function ProjectsSection() {
         setPersisted(value);
       }
     });
+    const unsubscribe = onProjectsKeptAfterSave(() => setPersisted(true));
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
 
