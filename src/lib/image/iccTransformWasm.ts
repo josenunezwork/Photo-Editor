@@ -138,6 +138,18 @@ export async function transformIccRgba8Wasm(
   rgba: Uint8Array | Uint8ClampedArray,
   intent: number = ICC_INTENT.perceptual,
 ): Promise<boolean> {
+  const outcome = { partial: false };
+  const done = await convert(icc, rgba, intent, outcome);
+  if (outcome.partial) throw new IccPartialConversionError();
+  return done;
+}
+
+async function convert(
+  icc: Uint8Array,
+  rgba: Uint8Array | Uint8ClampedArray,
+  intent: number,
+  outcome: { partial: boolean },
+): Promise<boolean> {
   if (icc.byteLength < MIN_ICC_BYTES || rgba.length === 0 || rgba.length % 4 !== 0) return false;
   let wasm = await readyInstance();
   // Re-check after awaiting: another call may have trapped (latched) or retired the instance.
@@ -189,8 +201,7 @@ export async function transformIccRgba8Wasm(
       if (prepared) wasm.clear_transform();
       if (wasm.memory.buffer.byteLength > RETAIN_MEMORY_BYTES) instance = null;
     }
-    // Thrown from `finally` so it wins over the `return false` above; a clean refusal never reaches here.
-    if (failedAfterConversionBegan) throw new IccPartialConversionError();
+    outcome.partial = failedAfterConversionBegan;
   }
 }
 
