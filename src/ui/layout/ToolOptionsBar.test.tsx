@@ -1763,7 +1763,7 @@ describe('the clone and healing source have a control, not only a key', () => {
  */
 describe('sr-only hosts are containing blocks', () => {
   const HOSTS: readonly (readonly [string, string])[] = [
-    ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 items-center overflow-hidden rounded border'],
+    ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 items-center overflow-hidden rounded bg-control-fill'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 max-w-[248px] items-center overflow-hidden rounded'],
   ];

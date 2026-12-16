@@ -51,14 +51,14 @@ const STATUS_LABELS: Readonly<Record<AgentProjectFanOutItemStatusV1, string>> = 
 });
 
 const STATUS_CLASSES: Readonly<Record<AgentProjectFanOutItemStatusV1, string>> = Object.freeze({
-  pending: 'border-border bg-input',
-  reserved: 'border-warn bg-warn-surface',
-  open: 'border-accent bg-panel-raised',
-  running: 'border-accent bg-panel-raised',
-  'awaiting-review': 'border-warn bg-warn-surface',
-  reviewed: 'border-success bg-success-surface',
-  skipped: 'border-border bg-input',
-  uncertain: 'border-warn bg-warn-surface',
+  pending: 'bg-panel',
+  reserved: 'bg-warn-surface',
+  open: 'bg-accent-surface',
+  running: 'bg-accent-surface',
+  'awaiting-review': 'bg-warn-surface',
+  reviewed: 'bg-success-surface',
+  skipped: 'bg-panel',
+  uncertain: 'bg-warn-surface',
 });
 
 function countSentence(count: number): string {
@@ -164,19 +164,19 @@ export function ProjectFanOutPanel({
     <section
       aria-busy={busy || savingDecision}
       aria-labelledby={headingId}
-      className="grid min-w-0 gap-3 rounded border border-border bg-panel p-3 text-[12px] text-primary"
+      className="grid min-w-0 gap-3 rounded-floating bg-panel p-3 text-[12px] text-primary"
     >
       <h2 className="text-[13px] font-semibold leading-5 text-primary" id={headingId}>
         {countSentence(record.items.length)}
       </h2>
 
       {record.lifecycle === 'closed' ? (
-        <p className="rounded border border-border bg-input p-2 leading-5 text-secondary" role="status">
+        <p className="rounded bg-inset p-2 leading-5 text-secondary" role="status">
           {closedSummary(record, completed)}
         </p>
       ) : null}
       {record.lifecycle === 'parked' ? (
-        <p className="rounded border border-warn bg-warn-surface p-2 leading-5 text-primary" role="status">
+        <p className="rounded bg-warn-surface p-2 leading-5 text-primary" role="status">
           Fan-out is parked. Resume it before opening another photo.
         </p>
       ) : null}
@@ -190,7 +190,7 @@ export function ProjectFanOutPanel({
         <p className="text-[11px] text-secondary" role="status">Decision saved. Waiting for fan-out state to refresh.</p>
       ) : null}
       {decisionError ? (
-        <p className="rounded border border-danger bg-danger-surface p-2 text-[11px] text-primary" role="alert">
+        <p className="rounded bg-danger-surface p-2 text-[11px] text-primary" role="alert">
           The decision could not be saved. Review it and try again.
         </p>
       ) : null}
@@ -220,7 +220,7 @@ export function ProjectFanOutPanel({
           return (
             <li
               aria-current={isCurrent && active ? 'step' : undefined}
-              className="grid min-w-0 gap-2 rounded border border-border bg-input p-2"
+              className="grid min-w-0 gap-2 rounded bg-inset p-2"
               key={item.documentRefId}
               ref={isCurrent ? currentRowRef : undefined}
               tabIndex={isCurrent ? -1 : undefined}
@@ -233,7 +233,7 @@ export function ProjectFanOutPanel({
                   <p className="break-words font-medium text-primary" title={title}>{title}</p>
                 </div>
                 <span
-                  className={`shrink-0 rounded border px-2 py-1 text-[10px] font-medium text-primary ${STATUS_CLASSES[item.status]}`}
+                  className={`shrink-0 rounded px-2 py-1 text-[10px] font-medium text-primary ${STATUS_CLASSES[item.status]}`}
                 >
                   {STATUS_LABELS[item.status]}
                 </span>
@@ -255,7 +255,7 @@ export function ProjectFanOutPanel({
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'canary-accept',
@@ -268,7 +268,7 @@ export function ProjectFanOutPanel({
                       Accept this result
                     </button>
                     <button
-                      className="focus-ring min-h-11 rounded border border-danger bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      className="focus-ring min-h-8 rounded bg-control-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'canary-reject',
@@ -288,7 +288,7 @@ export function ProjectFanOutPanel({
                 <div className="flex flex-wrap gap-2 border-t border-border pt-2">
                   {canReviewTarget ? (
                     <button
-                      className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'reviewed-continue',
@@ -303,7 +303,7 @@ export function ProjectFanOutPanel({
                   ) : null}
                   {showSkip ? (
                     <button
-                      className="focus-ring min-h-11 rounded border border-control bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      className="focus-ring min-h-8 rounded bg-control-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => setSkipEditor({ fanOutId: record.id, ordinal: item.ordinal, reason: '' })}
                       ref={isCurrent ? skipButtonRef : undefined}
@@ -314,7 +314,7 @@ export function ProjectFanOutPanel({
                   ) : null}
                   {showStop ? (
                     <button
-                      className="focus-ring min-h-11 rounded border border-danger bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      className="focus-ring min-h-8 rounded bg-control-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => void decide({
                         kind: 'stop',
@@ -331,11 +331,11 @@ export function ProjectFanOutPanel({
               ) : null}
 
               {showSkipEditor ? (
-                <div className="grid gap-2 rounded border border-border bg-panel p-2">
+                <div className="grid gap-2 rounded bg-panel p-2">
                   <label className="font-medium text-primary" htmlFor={skipReasonId}>Why skip this photo?</label>
                   <input
                     autoFocus
-                    className="focus-ring min-h-11 w-full rounded border border-control bg-input px-2 text-primary placeholder:text-muted"
+                    className="focus-ring min-h-8 w-full rounded bg-control-fill px-2 text-primary placeholder:text-muted [@media(pointer:coarse)]:min-h-11"
                     id={skipReasonId}
                     maxLength={MAX_AGENT_PROJECT_FANOUT_SKIP_REASON_CHARS}
                     onChange={(event) => setSkipEditor({
@@ -350,7 +350,7 @@ export function ProjectFanOutPanel({
                   />
                   <div className="flex flex-wrap gap-2">
                     <button
-                      className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      className="focus-ring min-h-8 rounded bg-action px-3 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked || trimmedSkipReason.length === 0}
                       onClick={() => void (async () => {
                         const saved = await decide({
@@ -370,7 +370,7 @@ export function ProjectFanOutPanel({
                       Confirm skip
                     </button>
                     <button
-                      className="focus-ring min-h-11 rounded border border-border bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      className="focus-ring min-h-8 rounded bg-control-fill px-3 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                       disabled={actionsLocked}
                       onClick={() => {
                         setSkipEditor(null);
