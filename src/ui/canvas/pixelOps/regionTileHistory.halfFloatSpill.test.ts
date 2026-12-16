@@ -1,3 +1,4 @@
+import { deflateSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 
 import { pageTransitionDocument, hydrateDocumentResources } from '@/ui/canvas/hooks/documentTabPaging';
@@ -17,7 +18,8 @@ vi.mock('./regionTileSpillStore', () => ({
   writeRegionTileSpillRecord: async (id: string, bytes: Uint8Array) => { records.set(id, bytes.slice()); return 'opfs'; },
 }));
 
-import { resetRegionTileCodecForTests } from './regionTileCodec';
+import * as regionTileCodec from './regionTileCodec';
+import { loadRegionTileCodec, resetRegionTileCodecForTests } from './regionTileCodec';
 import { createCompatibleRegionTileDiffCommandParts } from './regionTileHistory';
 
 function halfTile(values: number[]): RawTextureTileSnapshot {
@@ -99,6 +101,201 @@ describe('region tile history — half-float layer tiles through the spill store
 
     expect(await spilled).toBe(false);
     expect(records.size).toBe(0);
+  });
+
+  it('skips loadRegionTileCodec when spilling and hydrating rgba16f-half and rgba16f-float32 tiles', async () => {
+    resetRegionTileCodecForTests();
+    records.clear();
+    const loadSpy = vi.spyOn(regionTileCodec, 'loadRegionTileCodec');
+    try {
+      const before = halfTile([0x3c00, 0x0001, 0x3800, 0x3c00, 0x1234, 0xabcd, 0x7bff, 0x3c00]);
+      const after = halfTile([0x0002, 0x8000, 0x3555, 0x3c00, 0x4000, 0xc000, 0x0400, 0x3bff]);
+      const floatBefore: RawTextureTileSnapshot = {
+        role: 'resource-color',
+        storage: 'rgba16f-float32',
+        x: 2,
+        y: 0,
+        width: 1,
+        height: 1,
+        glY: 0,
+        data: new Float32Array([0.125, 0.25, 0.5, 1.0]),
+      };
+      const floatAfter: RawTextureTileSnapshot = {
+        role: 'resource-color',
+        storage: 'rgba16f-float32',
+        x: 2,
+        y: 0,
+        width: 1,
+        height: 1,
+        glY: 0,
+        data: new Float32Array([0.875, 0.75, 0.5, 1.0]),
+      };
+      const restore = vi.fn();
+      const parts = createCompatibleRegionTileDiffCommandParts(
+        { layerId: 'layer', kind: 'layer' },
+        { before: [before, floatBefore], after: [after, floatAfter], bytes: 64 },
+        () => ({ restoreDrawableTilesChecked: restore }),
+      );
+
+      expect(await parts.spill.beginSpill()).toBe(true);
+      expect(loadSpy).not.toHaveBeenCalled();
+      const stored = records.get('spill-1');
+      expect(stored).toBeDefined();
+      // First entry header encodingCode is 0 (raw).
+      expect(stored![12 + 3]).toBe(0);
+
+      expect(await parts.spill.hydrate()).toBe(true);
+      expect(loadSpy).not.toHaveBeenCalled();
+
+      parts.undo();
+      const [, , restored, expected] = restore.mock.calls[0]!;
+      expect(Array.from(restored[0].data)).toEqual(Array.from(before.data as Uint16Array));
+      expect(Array.from(restored[1].data)).toEqual(Array.from(floatBefore.data as Float32Array));
+      expect(Array.from(expected[0].data)).toEqual(Array.from(after.data as Uint16Array));
+      expect(Array.from(expected[1].data)).toEqual(Array.from(floatAfter.data as Float32Array));
+      parts.dispose();
+    } finally {
+      loadSpy.mockRestore();
+    }
+  });
+
+  it('loads the codec on demand to hydrate legacy deflated GUS1 half-float spill records', async () => {
+    resetRegionTileCodecForTests();
+    records.clear();
+    const before = halfTile([0x3c00, 0x3c00, 0x3c00, 0x3c00, 0x3800, 0x3800, 0x3800, 0x3c00]);
+    const after = halfTile([0x0000, 0x0000, 0x0000, 0x3c00, 0x3400, 0x3400, 0x3400, 0x3c00]);
+    const restore = vi.fn();
+    const parts = createCompatibleRegionTileDiffCommandParts(
+      { layerId: 'layer', kind: 'layer' },
+      { before: [before], after: [after], bytes: 32 },
+      () => ({ restoreDrawableTilesChecked: restore }),
+    );
+
+    expect(await parts.spill.beginSpill()).toBe(true);
+    // Replace the stored spill blob with a legacy main-shaped encodingCode=1 deflated GUS1 record.
+    const rawBefore = new Uint8Array(before.data.buffer, before.data.byteOffset, before.data.byteLength);
+    const rawAfter = new Uint8Array(after.data.buffer, after.data.byteOffset, after.data.byteLength);
+    const defBefore = deflateSync(rawBefore, { level: 1 });
+    const defAfter = deflateSync(rawAfter, { level: 1 });
+    const legacyBuf = new ArrayBuffer(12 + 28 + defBefore.byteLength + 28 + defAfter.byteLength);
+    const legacy = new Uint8Array(legacyBuf);
+    const view = new DataView(legacyBuf);
+    legacy.set([0x47, 0x55, 0x53, 0x31], 0);
+    view.setUint32(4, 1, true);
+    view.setUint32(8, 1, true);
+    let offset = 12;
+    for (const payload of [defBefore, defAfter]) {
+      legacy[offset] = 0; // kindCode: raw
+      legacy[offset + 1] = 0; // roleCode: resource-color
+      legacy[offset + 2] = 4; // storageCode: rgba16f-half
+      legacy[offset + 3] = 1; // encodingCode: deflated (legacy main format)
+      view.setInt32(offset + 4, 0, true);
+      view.setInt32(offset + 8, 0, true);
+      view.setUint32(offset + 12, 2, true);
+      view.setUint32(offset + 16, 1, true);
+      view.setInt32(offset + 20, 0, true);
+      view.setUint32(offset + 24, payload.byteLength, true);
+      legacy.set(payload, offset + 28);
+      offset += 28 + payload.byteLength;
+    }
+    records.set('spill-1', legacy);
+
+    resetRegionTileCodecForTests();
+    const loadSpy = vi.spyOn(regionTileCodec, 'loadRegionTileCodec');
+    try {
+      expect(await parts.spill.hydrate()).toBe(true);
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+
+      parts.undo();
+      const [, , restored, expected] = restore.mock.calls[0]!;
+      expect(restored[0].storage).toBe('rgba16f-half');
+      expect(restored[0].data).toBeInstanceOf(Uint16Array);
+      expect(Array.from(restored[0].data)).toEqual(Array.from(before.data as Uint16Array));
+      expect(Array.from(expected[0].data)).toEqual(Array.from(after.data as Uint16Array));
+      parts.dispose();
+    } finally {
+      loadSpy.mockRestore();
+    }
+  });
+
+  it('loads the codec when hydrating a spilled mask8-deflate command so synchronous undo succeeds', async () => {
+    await loadRegionTileCodec();
+    records.clear();
+    const makeMask = (v: number): RawTextureTileSnapshot => {
+      const data = new Uint8Array(16 * 16 * 4);
+      for (let i = 0; i < 16 * 16; i += 1) {
+        data[i * 4] = v;
+        data[i * 4 + 1] = v;
+        data[i * 4 + 2] = v;
+        data[i * 4 + 3] = 255;
+      }
+      return { role: 'resource-mask', storage: 'rgba8', x: 0, y: 0, width: 16, height: 16, glY: 0, data };
+    };
+    const beforeMask = makeMask(255);
+    const afterMask = makeMask(64);
+    const restore = vi.fn();
+    const parts = createCompatibleRegionTileDiffCommandParts(
+      { layerId: 'mask-1', kind: 'mask' },
+      { before: [beforeMask], after: [afterMask], bytes: 0 },
+      () => ({ restoreDrawableTilesChecked: restore }),
+    );
+
+    expect(await parts.spill.beginSpill()).toBe(true);
+    // Simulate codec unloaded before hydrate.
+    resetRegionTileCodecForTests();
+    const loadSpy = vi.spyOn(regionTileCodec, 'loadRegionTileCodec');
+    try {
+      expect(await parts.spill.hydrate()).toBe(true);
+      expect(loadSpy).toHaveBeenCalledTimes(1);
+      parts.undo();
+      const [, , restored, expected] = restore.mock.calls[0]!;
+      expect(Array.from(restored[0].data)).toEqual(Array.from(beforeMask.data as Uint8Array));
+      expect(Array.from(expected[0].data)).toEqual(Array.from(afterMask.data as Uint8Array));
+      parts.dispose();
+    } finally {
+      loadSpy.mockRestore();
+    }
+  });
+
+  it('refuses to populate resident tiles if disposed while awaiting loadRegionTileCodec during hydrate', async () => {
+    await loadRegionTileCodec();
+    records.clear();
+    const maskData = new Uint8Array(16 * 16 * 4).fill(255);
+    const afterData = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < 16 * 16; i += 1) {
+      afterData[i * 4 + 3] = 255;
+    }
+    const beforeMask: RawTextureTileSnapshot = {
+      role: 'resource-mask', storage: 'rgba8', x: 0, y: 0, width: 16, height: 16, glY: 0, data: maskData,
+    };
+    const afterMask: RawTextureTileSnapshot = {
+      role: 'resource-mask', storage: 'rgba8', x: 0, y: 0, width: 16, height: 16, glY: 0, data: afterData,
+    };
+    const parts = createCompatibleRegionTileDiffCommandParts(
+      { layerId: 'mask-1', kind: 'mask' },
+      { before: [beforeMask], after: [afterMask], bytes: 0 },
+      () => ({ restoreDrawableTilesChecked: vi.fn() }),
+    );
+    expect(await parts.spill.beginSpill()).toBe(true);
+
+    resetRegionTileCodecForTests();
+    let resolveCodec = null as ((codec: regionTileCodec.RegionTileCodec) => void) | null;
+    const deferred = new Promise<regionTileCodec.RegionTileCodec>((resolve) => {
+      resolveCodec = resolve;
+    });
+    const loadSpy = vi.spyOn(regionTileCodec, 'loadRegionTileCodec').mockReturnValue(deferred);
+    try {
+      const hydrating = parts.spill.hydrate();
+      await vi.waitFor(() => {
+        expect(loadSpy).toHaveBeenCalledTimes(1);
+      });
+      parts.dispose();
+      resolveCodec!({ deflateSync, inflateSync: (b) => b });
+      expect(await hydrating).toBe(false);
+      expect(() => parts.undo()).toThrow('Retained raster tile history has been disposed.');
+    } finally {
+      loadSpy.mockRestore();
+    }
   });
 });
 

@@ -334,6 +334,23 @@ function retainedTileEntriesByteLength(entries: readonly RetainedTileEntry[]): n
 }
 
 /**
+ * Half-float and float32 color tiles serialize raw (GUS1 encodingCode 0) and
+ * compressed-mask entries already hold their encoded payloads, so neither needs
+ * fflate to spill. Kept inline here so regionTileSpillSerialization stays lazy.
+ */
+function retainedEntriesNeedSpillCodec(
+  before: readonly RetainedTileEntry[],
+  after: readonly RetainedTileEntry[],
+): boolean {
+  const needs = (entry: RetainedTileEntry) => (
+    entry.kind === 'raw'
+    && entry.tile.storage !== 'rgba16f-half'
+    && entry.tile.storage !== 'rgba16f-float32'
+  );
+  return before.some(needs) || after.some(needs);
+}
+
+/**
  * Owns replay, on-device tile spilling, and retirement for a tile pair already
  * admitted by the planner.
  *
@@ -426,9 +443,12 @@ export function createCompatibleRegionTileDiffCommandParts(
       const snapshot = resident;
       const id = spillId ?? (spillId = createRegionTileSpillId());
 
-      // The first spill of a session waits here for the codec; the command stays resident
-      // and replayable until the record is on disk.
-      spillPromise = Promise.all([loadRegionTileCodec(), import('./regionTileSpillSerialization')]).then(([codec, { serializeRetainedTilePair }]) => (
+      // Half-float and float32 layer tiles serialize raw with GUS1 encodingCode 0;
+      // only load the deflate codec when at least one entry uses zlib.
+      const codecPromise = retainedEntriesNeedSpillCodec(snapshot.before, snapshot.after)
+        ? loadRegionTileCodec()
+        : Promise.resolve(null);
+      spillPromise = Promise.all([codecPromise, import('./regionTileSpillSerialization')]).then(([codec, { serializeRetainedTilePair }]) => (
         disposed
           ? 'unavailable' as const
           : writeRegionTileSpillRecord(id, serializeRetainedTilePair(snapshot.before, snapshot.after, codec))
@@ -478,10 +498,13 @@ export function createCompatibleRegionTileDiffCommandParts(
       }
 
       const id = spillId;
-      hydratePromise = Promise.all([readRegionTileSpillRecord(id), loadRegionTileCodec(), import('./regionTileSpillSerialization')]).then(
-        ([bytes, codec, { deserializeRetainedTilePair }]) => {
-          hydratePromise = null;
+      hydratePromise = Promise.all([readRegionTileSpillRecord(id), import('./regionTileSpillSerialization')]).then(
+        async ([bytes, { deserializeRetainedTilePair, spillBlobNeedsCodec }]) => {
           if (disposed || !bytes) {
+            return false;
+          }
+          const codec = spillBlobNeedsCodec(bytes) ? await loadRegionTileCodec() : null;
+          if (disposed) {
             return false;
           }
           const decoded = deserializeRetainedTilePair(bytes, codec);
@@ -491,6 +514,11 @@ export function createCompatibleRegionTileDiffCommandParts(
           resident = decoded;
           logicalSpilled = false;
           return true;
+        },
+      ).then(
+        (ok) => {
+          hydratePromise = null;
+          return ok;
         },
         () => {
           hydratePromise = null;
