@@ -230,7 +230,7 @@
     {
       "file": "src/lib/automation/generalImage/matteEdge.ts",
       "row": "07d4be76b695b5bfcef1a0bff165296c282ab7a47140a96d011390821b52596d",
-      "accepted": "07d4be76b695b5bfcef1a0bff165296c282ab7a47140a96d011390821b52596d"
+      "accepted": "8492b90048f92f1ca8f4f37872808852910cd75ddea241ccb40b38fbf5dc7e9d"
     },
     {
       "file": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
@@ -645,7 +645,7 @@
     {
       "file": "src/lib/image/pngDecoder.ts",
       "row": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b",
-      "accepted": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b"
+      "accepted": "d67683ae4ee2afbdf1b75c681889c849e072d93ff93678c6fef3c0a9bc73401e"
     },
     {
       "file": "src/lib/image/plainPng.ts",
@@ -660,7 +660,7 @@
     {
       "file": "src/lib/image/tiffIcc.ts",
       "row": "0862945e4f87dfdc41d29a02172f6919522afc406365658401bd08e44bbcbfb9",
-      "accepted": "0862945e4f87dfdc41d29a02172f6919522afc406365658401bd08e44bbcbfb9"
+      "accepted": "46ef7cf85589e7fdb56a648608b3af680ddc78c9124953422177ca03ab4e10c0"
     },
     {
       "file": "scripts/catalogue/localMethod.ts",

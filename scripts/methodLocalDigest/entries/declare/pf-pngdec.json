@@ -1,1 +1,0 @@
-{ "lane": "pf-pngdec", "files": ["src/lib/image/pngDecoder.ts"], "kind": "equivalent", "reason": "Decoder speed-up only: fflate inflate, Adler-32 check, slicing-by-8 CRC32 and integer Paeth; decoded RGBA output is bit-identical (pngDecoder, pngCodecExactness, pngSizePack parity tests) and tampering/truncation/trailing bytes are still rejected." }

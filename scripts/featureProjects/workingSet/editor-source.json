@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4f437a5858ac7bb7500748302c70ef11505bb741",
-  "editorRevision": "4f437a5858ac7bb7500748302c70ef11505bb741",
+  "qualifiedBase": "ba8a9f9b07d64f09f2e7404863eec6dd903a9b6c",
+  "editorRevision": "ba8a9f9b07d64f09f2e7404863eec6dd903a9b6c",
   "files": [
     {
       "path": "index.html",
@@ -5866,8 +5866,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "07d4be76b695b5bfcef1a0bff165296c282ab7a47140a96d011390821b52596d",
-      "bytes": 51407
+      "sha256": "8492b90048f92f1ca8f4f37872808852910cd75ddea241ccb40b38fbf5dc7e9d",
+      "bytes": 66067
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -9066,8 +9066,8 @@
     },
     {
       "path": "src/lib/image/pngDecoder.ts",
-      "sha256": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b",
-      "bytes": 21958
+      "sha256": "d67683ae4ee2afbdf1b75c681889c849e072d93ff93678c6fef3c0a9bc73401e",
+      "bytes": 23388
     },
     {
       "path": "src/lib/image/rawImageDecode.ts",
@@ -9091,8 +9091,8 @@
     },
     {
       "path": "src/lib/image/tiffDecoder.ts",
-      "sha256": "1083363d85fd0972fa56f264470f0450d0fc04c5ede440e029e78aa2bc62c52c",
-      "bytes": 29586
+      "sha256": "c92455d2be38a9687af36f0dd1b9e363ef784d9484961441b8611306b6686ebe",
+      "bytes": 36768
     },
     {
       "path": "src/lib/image/tiffIcc.testing.ts",
@@ -9101,8 +9101,8 @@
     },
     {
       "path": "src/lib/image/tiffIcc.ts",
-      "sha256": "0862945e4f87dfdc41d29a02172f6919522afc406365658401bd08e44bbcbfb9",
-      "bytes": 12394
+      "sha256": "46ef7cf85589e7fdb56a648608b3af680ddc78c9124953422177ca03ab4e10c0",
+      "bytes": 15374
     },
     {
       "path": "src/lib/image/tiffLayers.ts",

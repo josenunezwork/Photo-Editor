@@ -1,14 +1,30 @@
 {
-  "base": "92bd628c9b5d9be91615f241ab6a5eb6602606679ca62e93eaebdfe4c165bdd5",
-  "accepted": "b6c010265add90a114e86b443121258f4568a8f7442668b20c17fd0510e3f64f",
+  "base": "b6c010265add90a114e86b443121258f4568a8f7442668b20c17fd0510e3f64f",
+  "accepted": "edd6ec612ab6fbb6b1d0e4db8bfec9b1bb34e59d7220192d2cd886587761489c",
   "declarations": [
     {
-      "lane": "pf-mlprep",
+      "lane": "pf-matterim",
       "files": [
-        "src/lib/segmentation/salientObjectModel.ts"
+        "src/lib/automation/generalImage/matteEdge.ts"
       ],
       "kind": "equivalent",
-      "reason": "preprocessForSalientObject now sums each source row horizontally into integer Uint32 sums instead of a Float64 accumulator; the sums are exact integers either way and the final expression is unchanged, so the output tensor is bit-identical (promptObjectModelParity.test.ts compares against the previous implementation with toEqual)."
+      "reason": "Row-major two-sweep EDT with reusable scratch and Float64 Int32-range guard, exact radius-2 dOut disk check, sparse Float32-rounded linear rim map, single-pass rim list collection, and exact 65,536-entry encodeLinear LUT; matteEdge.decontaminate.test.ts and 2000x2000/6000x4000 SHA-256 parity checks prove bit-identical raster, foreground, alpha, and counters."
+    },
+    {
+      "lane": "pf-pngdec",
+      "files": [
+        "src/lib/image/pngDecoder.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Decoder speed-up only: fflate inflate, Adler-32 check, slicing-by-8 CRC32 and integer Paeth; decoded RGBA output is bit-identical (pngDecoder, pngCodecExactness, pngSizePack parity tests) and tampering/truncation/trailing bytes are still rejected."
+    },
+    {
+      "lane": "pf-tiffdec",
+      "files": [
+        "src/lib/image/tiffIcc.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only adds bulk convertRgba8/convertRgba16 methods to the SrgbConverter; convert() and every table are unchanged, and tiffDecoder.fastPath.test.ts asserts byte-identical (maxAbsDiff 0) decode output against the general path with ICC profiles."
     }
   ],
   "legacyIdentity": []
