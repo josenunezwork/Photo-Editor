@@ -18,16 +18,50 @@ export interface RecoveryResourceWorkerLike {
 
 export type RecoveryResourceWorkerFactory = () => Promise<RecoveryResourceWorkerLike> | RecoveryResourceWorkerLike;
 
-interface PendingJob {
-  resolve: (response: RecoveryResourceWorkerResponse) => void;
-  reject: (error: Error) => void;
+interface WorkerSlot {
+  readonly id: number;
+  worker: RecoveryResourceWorkerLike | null;
+  pendingInit: Promise<RecoveryResourceWorkerLike | null> | null;
+  readonly inFlight: Set<number>;
+  disposed: boolean;
 }
 
+interface PendingJob {
+  readonly slot: WorkerSlot;
+  readonly resolve: (response: RecoveryResourceWorkerResponse) => void;
+  readonly reject: (error: Error) => void;
+}
+
+const MIN_POOL_SIZE = 1;
+const MAX_POOL_SIZE = 4;
+const DEFAULT_HARDWARE_CONCURRENCY = 4;
+
 let customWorkerFactory: RecoveryResourceWorkerFactory | null = null;
-let activeWorker: RecoveryResourceWorkerLike | null = null;
-let pendingWorkerPromise: Promise<RecoveryResourceWorkerLike | null> | null = null;
+let poolGeneration = 0;
+let nextSlotId = 0;
+let nextTieBreakIndex = 0;
+const workerPool: WorkerSlot[] = [];
 let nextRequestId = 0;
 const pendingJobs = new Map<number, PendingJob>();
+
+/**
+ * Bounded pool size for parallel recovery and snapshot pixel codecs:
+ * `max(1, min(4, floor(hardwareConcurrency / 2)))`. Capping at 4 keeps peak
+ * transient decoded RAM near 450 MB on 24 MP multi-layer documents.
+ */
+export function getRecoveryResourcePoolSize(): number {
+  const cores = typeof navigator !== 'undefined'
+    && typeof navigator.hardwareConcurrency === 'number'
+    && Number.isFinite(navigator.hardwareConcurrency)
+    && navigator.hardwareConcurrency > 0
+    ? navigator.hardwareConcurrency
+    : DEFAULT_HARDWARE_CONCURRENCY;
+  return Math.max(MIN_POOL_SIZE, Math.min(MAX_POOL_SIZE, Math.floor(cores / 2)));
+}
+
+function canUseWorkers(): boolean {
+  return customWorkerFactory !== null || typeof Worker !== 'undefined';
+}
 
 function detachOwnedTransferBuffer(bytes: Uint8Array, allowTransfer: boolean): {
   buffer: ArrayBuffer;
@@ -58,18 +92,48 @@ function detachOwnedTransferBuffer(bytes: Uint8Array, allowTransfer: boolean): {
   };
 }
 
-function tearDownActiveWorker(reason: Error): void {
-  const worker = activeWorker;
-  activeWorker = null;
-  pendingWorkerPromise = null;
-  if (worker) {
-    worker.onmessage = null;
-    worker.onerror = null;
-    try {
-      worker.terminate();
-    } catch {
-      // Ignore worker teardown errors during fault recovery.
-    }
+function terminateWorkerQuietly(worker: RecoveryResourceWorkerLike | null): void {
+  if (!worker) return;
+  worker.onmessage = null;
+  worker.onerror = null;
+  try {
+    worker.terminate();
+  } catch {
+    // Ignore worker teardown errors during fault recovery.
+  }
+}
+
+function tearDownSlot(slot: WorkerSlot, reason: Error): void {
+  slot.disposed = true;
+  const idx = workerPool.indexOf(slot);
+  if (idx >= 0) {
+    workerPool.splice(idx, 1);
+  }
+  const worker = slot.worker;
+  slot.worker = null;
+  slot.pendingInit = null;
+  terminateWorkerQuietly(worker);
+
+  const slotRequestIds = [...slot.inFlight];
+  slot.inFlight.clear();
+  for (const requestId of slotRequestIds) {
+    const job = pendingJobs.get(requestId);
+    if (!job) continue;
+    pendingJobs.delete(requestId);
+    job.reject(reason);
+  }
+}
+
+function tearDownPool(reason: Error): void {
+  poolGeneration += 1;
+  const slots = workerPool.splice(0, workerPool.length);
+  for (const slot of slots) {
+    slot.disposed = true;
+    const worker = slot.worker;
+    slot.worker = null;
+    slot.pendingInit = null;
+    slot.inFlight.clear();
+    terminateWorkerQuietly(worker);
   }
   const waiting = [...pendingJobs.values()];
   pendingJobs.clear();
@@ -78,12 +142,14 @@ function tearDownActiveWorker(reason: Error): void {
   }
 }
 
-function bindWorkerEvents(worker: RecoveryResourceWorkerLike): RecoveryResourceWorkerLike {
+function bindWorkerEvents(slot: WorkerSlot, worker: RecoveryResourceWorkerLike): RecoveryResourceWorkerLike {
   worker.onmessage = (event: MessageEvent<RecoveryResourceWorkerResponse>) => {
     const response = event.data;
     const job = pendingJobs.get(response.requestId);
     if (!job) return;
     pendingJobs.delete(response.requestId);
+    // Decrement the owning slot's load (also handles single-self test doubles sharing one global postMessage).
+    job.slot.inFlight.delete(response.requestId);
     if (response.type === 'error') {
       job.reject(new Error(response.message));
       return;
@@ -91,69 +157,139 @@ function bindWorkerEvents(worker: RecoveryResourceWorkerLike): RecoveryResourceW
     job.resolve(response);
   };
   worker.onerror = (event: ErrorEvent) => {
-    tearDownActiveWorker(new Error(event.message || 'Recovery resource worker terminated unexpectedly.'));
+    tearDownSlot(slot, new Error(event.message || 'Recovery resource worker terminated unexpectedly.'));
   };
   return worker;
 }
 
-async function acquireWorker(): Promise<RecoveryResourceWorkerLike | null> {
-  if (activeWorker) return activeWorker;
-  if (pendingWorkerPromise) return pendingWorkerPromise;
-
-  if (!customWorkerFactory && typeof Worker === 'undefined') {
-    return null;
-  }
-
-  pendingWorkerPromise = (async () => {
+function createWorkerSlot(): WorkerSlot {
+  nextSlotId += 1;
+  const slot: WorkerSlot = {
+    id: nextSlotId,
+    worker: null,
+    pendingInit: null,
+    inFlight: new Set<number>(),
+    disposed: false,
+  };
+  const generation = poolGeneration;
+  const factory = customWorkerFactory;
+  slot.pendingInit = (async () => {
     try {
-      const worker = customWorkerFactory
-        ? await customWorkerFactory()
+      const worker = factory
+        ? await factory()
         : (await import('./recoveryResourceWorkerFactory')).createRecoveryResourceWorker();
-      activeWorker = bindWorkerEvents(worker);
-      pendingWorkerPromise = null;
-      return activeWorker;
+      if (slot.disposed || generation !== poolGeneration) {
+        terminateWorkerQuietly(worker);
+        return null;
+      }
+      slot.worker = bindWorkerEvents(slot, worker);
+      slot.pendingInit = null;
+      return slot.worker;
     } catch {
-      pendingWorkerPromise = null;
+      slot.pendingInit = null;
+      if (!slot.disposed && generation === poolGeneration) {
+        slot.disposed = true;
+        const idx = workerPool.indexOf(slot);
+        if (idx >= 0) workerPool.splice(idx, 1);
+      }
       return null;
     }
   })();
-  return pendingWorkerPromise;
+  workerPool.push(slot);
+  return slot;
+}
+
+function reserveLeastLoadedSlot(requestId: number): WorkerSlot {
+  // Reuse an idle live slot first so serial callers keep the pool lazy (1 worker).
+  for (const slot of workerPool) {
+    if (!slot.disposed && slot.inFlight.size === 0) {
+      slot.inFlight.add(requestId);
+      return slot;
+    }
+  }
+  const maxPoolSize = getRecoveryResourcePoolSize();
+  if (workerPool.length < maxPoolSize) {
+    const slot = createWorkerSlot();
+    slot.inFlight.add(requestId);
+    return slot;
+  }
+  // All slots busy and pool is at cap: pick the least-loaded slot with round-robin tie-breaking.
+  let bestSlot = workerPool[0]!;
+  let bestLoad = Number.POSITIVE_INFINITY;
+  const count = workerPool.length;
+  const start = nextTieBreakIndex % count;
+  nextTieBreakIndex = (start + 1) % count;
+  for (let offset = 0; offset < count; offset += 1) {
+    const candidate = workerPool[(start + offset) % count]!;
+    if (candidate.disposed) continue;
+    if (candidate.inFlight.size < bestLoad) {
+      bestLoad = candidate.inFlight.size;
+      bestSlot = candidate;
+    }
+  }
+  bestSlot.inFlight.add(requestId);
+  return bestSlot;
+}
+
+async function resolveSlotWorker(slot: WorkerSlot): Promise<RecoveryResourceWorkerLike | null> {
+  if (slot.disposed) return null;
+  if (slot.worker) return slot.worker;
+  if (slot.pendingInit) return slot.pendingInit;
+  return null;
 }
 
 function dispatchWorkerRequest(
+  slot: WorkerSlot,
   worker: RecoveryResourceWorkerLike,
   request: RecoveryResourceWorkerRequest,
   transfer: Transferable[],
 ): Promise<RecoveryResourceWorkerResponse> {
   return new Promise<RecoveryResourceWorkerResponse>((resolve, reject) => {
-    pendingJobs.set(request.requestId, { resolve, reject });
+    if (slot.disposed || slot.worker !== worker) {
+      slot.inFlight.delete(request.requestId);
+      reject(new Error('Recovery worker was reset before dispatch.'));
+      return;
+    }
+    pendingJobs.set(request.requestId, { slot, resolve, reject });
     try {
       worker.postMessage(request, transfer);
     } catch (error) {
       pendingJobs.delete(request.requestId);
+      slot.inFlight.delete(request.requestId);
       reject(error instanceof Error ? error : new Error('Unable to post message to recovery worker.'));
     }
   });
 }
 
 /**
- * Hashes and compresses a recovery pixel resource in a background Worker when
+ * Hashes and compresses a recovery pixel resource in a background Worker pool when
  * available, falling back to the pure codec in non-Worker test environments.
  * Pass `transferInput: true` only when the caller no longer reads `pixels`.
  */
 export async function encodeRecoveryPixelResourceAsync(
   input: EncodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
 ): Promise<EncodedRecoveryPixelResource> {
-  const worker = await acquireWorker();
-  if (!worker) {
+  if (!canUseWorkers()) {
     const { encodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
     return encodeRecoveryPixelResource(input);
   }
 
   nextRequestId += 1;
   const requestId = nextRequestId;
+  // Isolate non-transferring buffers synchronously before awaiting worker init so a
+  // concurrent sibling call cannot detach a shared ArrayBuffer during the yield.
   const payload = detachOwnedTransferBuffer(input.pixels, input.transferInput === true);
+  const knownHashesSnapshot = input.knownHashes ? [...input.knownHashes] : [];
+  const slot = reserveLeastLoadedSlot(requestId);
+  const worker = await resolveSlotWorker(slot);
+  if (!worker) {
+    slot.inFlight.delete(requestId);
+    const { encodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
+    return encodeRecoveryPixelResource(input);
+  }
+
   const response = await dispatchWorkerRequest(
+    slot,
     worker,
     {
       type: 'encode',
@@ -164,7 +300,7 @@ export async function encodeRecoveryPixelResourceAsync(
       buffer: payload.buffer,
       byteOffset: payload.byteOffset,
       byteLength: payload.byteLength,
-      knownHashes: input.knownHashes ? [...input.knownHashes] : [],
+      knownHashes: knownHashesSnapshot,
     },
     payload.transfer,
   );
@@ -186,14 +322,13 @@ export async function encodeRecoveryPixelResourceAsync(
 }
 
 /**
- * Inflates and verifies a stored recovery pixel resource in a background Worker
+ * Inflates and verifies a stored recovery pixel resource in a background Worker pool
  * when available, falling back to the pure codec in non-Worker environments.
  */
 export async function decodeRecoveryPixelResourceAsync(
   input: DecodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
 ): Promise<DecodedRecoveryPixelResource | null> {
-  const worker = await acquireWorker();
-  if (!worker) {
+  if (!canUseWorkers()) {
     const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
     return decodeRecoveryPixelResource(input);
   }
@@ -201,8 +336,17 @@ export async function decodeRecoveryPixelResourceAsync(
   nextRequestId += 1;
   const requestId = nextRequestId;
   const payload = detachOwnedTransferBuffer(input.compressed, input.transferInput === true);
+  const slot = reserveLeastLoadedSlot(requestId);
+  const worker = await resolveSlotWorker(slot);
+  if (!worker) {
+    slot.inFlight.delete(requestId);
+    const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
+    return decodeRecoveryPixelResource(input);
+  }
+
   try {
     const response = await dispatchWorkerRequest(
+      slot,
       worker,
       {
         type: 'decode',
@@ -235,11 +379,11 @@ export async function decodeRecoveryPixelResourceAsync(
 }
 
 export function setRecoveryResourceWorkerFactoryForTests(factory: RecoveryResourceWorkerFactory | null): void {
-  tearDownActiveWorker(new Error('Recovery worker reset for test.'));
+  tearDownPool(new Error('Recovery worker reset for test.'));
   customWorkerFactory = factory;
 }
 
 export function resetRecoveryResourceWorkerClient(): void {
-  tearDownActiveWorker(new Error('Recovery worker reset.'));
+  tearDownPool(new Error('Recovery worker reset.'));
   customWorkerFactory = null;
 }
