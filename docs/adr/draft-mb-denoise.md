@@ -24,7 +24,9 @@ The same whole-layer runner ignored the active selection, while the dialog said 
    depend on the strip or worker band it was computed in. The page measures the noise once and gives it to every band.
 5. **Saved recipes keep the old result.** A recipe step and an agent photo action name no parameters. They get
    `savedDefaults`, whose `savedKernel: 1` selects the old kernel, and go on covering the whole layer.
-6. **Selections.** `clipsToSelection` in `wholeLayerFilterParams.ts` is one switch per filter. Where it is set, the
+6. **Ask uses the same filter.** Keep hands every pixel to it; the draft cleans a 1792 px picture (896 before) with the
+   same window and its own noise measurement; at 896 px it smoothed texture that Keep leaves. The old kernel stays for saved recipes only.
+7. **Selections.** `clipsToSelection` in `wholeLayerFilterParams.ts` is one switch per filter. Where it is set, the
    filter still reads the whole layer and only the selected part is written, blended by the selection's own softness.
    Noise reduction is the first to set it.
 
