@@ -38,4 +38,11 @@ export const KNOWN = [
   // "Checking…" never ended: the same words sent again at once, and a drag past the strongest the look can go.
   'tilted: brighten it > Twice remove the background > Keep',
   'plain: reduce noise > sharpen it > sharpen it > sharpen it > Strength 150 > Keep',
+  // 2026-12-16: a photo reopened with a look or a removed background on it could not be cropped or turned.
+  'masked: crop tighter > Keep > crop to 4:5 > Keep > Undo > Undo > Redo > Redo > Reload',
+  'masked: Mask off > crop to square > Keep > Reload',
+  'masked: crop to 4:5 > Keep while opacity at 30 > Undo > Redo',
+  'plain: remove the background > Keep > Reload > crop tighter > Keep > Undo > Redo > Reload',
+  'large: brighten it > Keep > Reload > crop to 4:5 > Keep > Undo > Redo > Reload',
+  'tilted: crop to 4:5 > Keep > make it warmer > Keep > Reload > rotate it 3 degrees > Keep > Undo > Redo > Reload',
 ];

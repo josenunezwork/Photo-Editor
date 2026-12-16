@@ -519,8 +519,9 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(again.session.client.getView().currentDraft!.graph.operations).toEqual(half);
   });
 
-  const conversing = async (pixels?: Uint8Array) => {
+  const conversing = async (pixels?: Uint8Array, beforeAdmission?: (h: ReturnType<typeof createRealSessionHarness>) => void) => {
     const h = createRealSessionHarness({ width: 400, height: 300, ...(pixels ? { pixels } : {}) });
+    beforeAdmission?.(h);
     expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
     const view = () => h.session.client.getView();
     const settled = () => vi.waitFor(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
@@ -1533,6 +1534,46 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(await h.session.keep(view().publicationReview!)).toMatchObject({ code: 'committed' });
     expect(exposures()).toHaveLength(1);
     expect(exposures()[0]!.params.exposure).toBeGreaterThan(once!.params.exposure as number);
+  });
+
+  /** A photo reopened with a look already on it: the look is a layer of its own, with or without a mask. */
+  const reopenedWithLook = (mask: Float32Array | null, maskEnabled = true) => conversing(undefined, h => {
+    const document = useEditorStore.getState().document!;
+    const look = { ...createAdjustmentLayer({ id: 'look', name: 'Look', width: 400, height: 300,
+      effects: [{ id: 'look-exposure', type: 'exposure', enabled: true, params: { exposure: 0.2 } }] }), hasMask: mask !== null, maskEnabled };
+    if (mask) h.maskStore.set('look', { width: 400, height: 300, data: mask, storageMutationGeneration: 1 });
+    useEditorStore.getState().setDocument({ ...document, layers: [...document.layers, look] });
+  });
+
+  it.each([true, false])('crops the mask of a look on a reopened photo with the photo, and Undo and Redo put it back (mask on: %s)', async maskEnabled => {
+    const mask = Float32Array.from({ length: 400 * 300 }, (_, i) => (i % 251) / 250);
+    const ask = await reopenedWithLook(mask, maskEnabled);
+    await ask.say('crop to square');
+    expect(ask.view().refusal).toBeNull();
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const [operation] = ask.h.commitDocumentGeometry.mock.calls[0]! as [Extract<DocumentGeometryOperation, { kind: 'crop' }>];
+    const cropped = Float32Array.from({ length: 300 * 300 }, (_, i) => mask[Math.floor(i / 300) * 400 + operation.x + i % 300]!);
+    const { undo, redo } = useEditorStore.getState();
+    for (const [step, size, expected] of [[() => {}, 300, cropped], [undo, 400, mask], [redo, 300, cropped]] as const) {
+      step();
+      expect(useEditorStore.getState().document!.width).toBe(size);
+      expect(useEditorStore.getState().document!.layers[1]).toMatchObject({ id: 'look', hasMask: true, maskEnabled });
+      expect(ask.h.maskStore.get('look')!.data).toEqual(expected);
+    }
+  });
+
+  it('turns a reopened photo whose look has no mask, and leaves one with a mask as it was', async () => {
+    const plain = await reopenedWithLook(null);
+    await plain.say('rotate it 3 degrees');
+    expect(await plain.h.session.keep(plain.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(plain.h.commitDocumentGeometry.mock.calls[0]![0]).toMatchObject({ kind: 'crop', angle: expect.any(Number) });
+
+    const masked = await reopenedWithLook(new Float32Array(400 * 300).fill(1));
+    const before = useEditorStore.getState().document;
+    masked.h.session.client.dispatch({ type: 'submit', text: 'rotate it 3 degrees', context: masked.view().inputContext });
+    await vi.waitFor(() => expect(masked.view().refusal).not.toBeNull());
+    expect(masked.h.commitDocumentGeometry).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before);
   });
 
   it('accepts the next request after a crop rebuilt the mask of a look kept earlier', async () => {
