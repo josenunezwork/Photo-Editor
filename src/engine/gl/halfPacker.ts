@@ -55,6 +55,9 @@ out uvec4 outPacked;
 // non-finite inputs on every implementation (Inf -> NaN, NaN payloads canonicalised, and a NaN lane
 // can corrupt its finite partner), so non-finite values are converted from their float32 bits and
 // finite values go through packHalf2x16 one lane at a time.
+// NaN payload and sign bits carry no image meaning, so on drivers whose floatBitsToUint canonicalises
+// NaN (ANGLE Metal) every NaN restores as 0x7e00; that is accepted. Finite, +-0, +-Inf and denormals
+// stay exact everywhere.
 uint halfBitsOf(float v) {
   uint b = floatBitsToUint(v);
   if ((b & 0x7f800000u) == 0x7f800000u) {

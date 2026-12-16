@@ -986,6 +986,23 @@ describe('GPU RGBA32UI packHalf2x16 checkpoint readback and fast JS fallback', (
     expect(mismatches).toBe(0);
   });
 
+  it('pixel-checkpoint contract: every non-NaN half restores exactly and any NaN restores as a NaN', () => {
+    // Orchestrator ruling: NaN payload/sign carry no image meaning, so drivers that canonicalise NaN are accepted.
+    const width = 256;
+    const height = 256;
+    const bits = new Uint16Array(width * height * 4);
+    for (let i = 0; i < 65_536; i += 1) bits.fill(i, i * 4, i * 4 + 4);
+    const mock = halfPackerGl(width, height, bits);
+    const snap = captureCheckpointTextureSnapshot(mock.gl, mock.texture, 'resource-color', 16 * 1024 * 1024);
+    const isNaNHalf = (h: number) => (h & 0x7c00) === 0x7c00 && (h & 0x03ff) !== 0;
+    let bad = 0;
+    for (let i = 0; i < 65_536; i += 1) {
+      const got = snap.data[i * 4]!;
+      if (isNaNHalf(i) ? !isNaNHalf(got) : got !== i) bad += 1;
+    }
+    expect(bad).toBe(0);
+  });
+
   it('recovers when releaseCachedTileAtlas runs during an async submission yield between strips', async () => {
     vi.useFakeTimers();
     const clock = vi.spyOn(performance, 'now');
