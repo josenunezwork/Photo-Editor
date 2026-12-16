@@ -6,17 +6,19 @@ import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 
 // A cabinet on white with one white patch on its door, drawn pixel by pixel; no photo.
 const S = 900, BODY = [40, 92, 132] as const, INK = [24, 24, 24] as const;
-type Patch = 'none' | 'blank plate' | 'thin plate' | 'printed plate' | 'dusty gap';
+type Patch = 'none' | 'blank plate' | 'thin plate' | 'printed plate' | 'dusty gap' | 'stray marks';
 const inside = (x: number, y: number, x0: number, y0: number, w: number, h: number) => x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
 /** The outline is supplied and covers the whole cabinet, so the render alone decides what each patch is. */
 async function source(patch: Patch): Promise<LocalMethodSource> {
   const rgba = new Uint8Array(S * S * 4).fill(255), alpha = new Uint8Array(S * S);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    if (!inside(x, y, 250, 150, 400, 600)) continue;
+    const stray = patch === 'stray marks' && (inside(x, y, 300, 775, 60, 3) || inside(x, y, 500, 775, 60, 3));
+    if (stray) rgba.set([208, 208, 208], (y * S + x) * 4);
+    if (!stray && !inside(x, y, 250, 150, 400, 600)) continue;
     alpha[y * S + x] = 255;
     const plate = patch !== 'none' && (patch === 'dusty gap' ? inside(x, y, 350, 300, 200, 200) : inside(x, y, 400, 300, 60, patch === 'thin plate' ? 5 : 24));
     const ink = patch === 'printed plate' && inside(x, y, 408, 306, 44, 12) && x % 9 < 3 || patch === 'dusty gap' && plate && x % 37 === 0 && y % 41 === 0;
-    if (!plate || ink) rgba.set(ink ? INK : BODY, (y * S + x) * 4);
+    if (!stray && (!plate || ink)) rgba.set(ink ? INK : BODY, (y * S + x) * 4);
   }
   return { width: S, height: S, rgba, identity: patch, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
     evidence: { width: S, height: S, pixelDigest: await sha256Bytes(rgba), alpha, confidence: 0.99, route: 'sam31-text' } };
@@ -52,6 +54,11 @@ describe('old backdrop that would show on the new background', () => {
     const method = await look('#2f4858', 900), photo = await source('thin plate');
     const full = await runLocalMethod(method, photo), draft = await runLocalMethod(method, photo, {}, undefined, undefined, 'review');
     expect([full.status, full.receipt.failures, draft.status, draft.receipt.failures]).toEqual(['needs-check', HOLD, 'needs-check', HOLD]);
+  });
+
+  it.each(['#ffffff', '#c8c8c8'])('holds stray marks under the product on %s, also where the new colour nearly hides them', async background => {
+    const run = await runLocalMethod(await look(background, 900), await source('stray marks'));
+    expect([run.status, run.receipt.failures]).toEqual(['needs-check', ['detached-ink-islands']]);
   });
 
   it.each([
