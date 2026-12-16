@@ -188,7 +188,7 @@ describe('composeQuickMaskSelection tile fast path', () => {
   ] as const)('is bit-identical to the per-pixel path: %s', (_name, baseKind, gray, kind, opacity) => {
     const stroke = sparseStroke();
     const reader = strokeCoverageSource(stroke);
-    expect(isTiledStrokeCoverageReader(reader)).toBe(true);
+    if (!isTiledStrokeCoverageReader(reader)) throw new Error('expected a tiled sparse reader');
     const base = baseKind === 'base' ? baseSelection() : null;
     const rect = strokeDirtyRect(stroke);
 
