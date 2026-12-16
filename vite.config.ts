@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, resolve, sep } from 'node:path';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { argv as nodeArgv, env as nodeEnv } from 'node:process';
 import { defineConfig, type Plugin } from 'vite';
 import { deriveCacheVersion, offlinePreloadPlugin, stampServiceWorker, standalonePrecachePaths } from './scripts/sw-build';
@@ -2065,6 +2065,155 @@ export function libheifFromPageChunk(): Plugin {
   };
 }
 
+export interface SharedLazyWasmSpec {
+  readonly sourcePath: string;
+  readonly outputRoot: 'assets' | typeof HEIC_DECODER_ROOT;
+}
+
+/**
+ * Per-feature lazy WASM binaries shared by the page build and separate worker builds.
+ * Each is emitted once by the page build at `<outputRoot>/<stem>-<8-char sha256>.wasm`,
+ * and every worker build references that same URL relative to `self.location.href` instead
+ * of emitting a duplicate copy under `worker-lazy/`.
+ */
+export const SHARED_LAZY_WASM_SPECS: readonly SharedLazyWasmSpec[] = [
+  { sourcePath: 'native/filters-wasm/filters.wasm', outputRoot: 'assets' },
+  { sourcePath: 'native/filters2-wasm/filters2.wasm', outputRoot: 'assets' },
+  { sourcePath: 'native/jpeg-wasm/jpeg_encoder.wasm', outputRoot: 'assets' },
+  { sourcePath: 'native/heal-wasm/heal.wasm', outputRoot: 'assets' },
+  { sourcePath: 'native/png-wasm/png_encoder.wasm', outputRoot: 'assets' },
+  { sourcePath: 'native/colour-wasm/icc_transform.wasm', outputRoot: HEIC_DECODER_ROOT },
+];
+
+export interface SharedLazyWasmBuildState {
+  readonly pageRefs: Map<string, string>;
+  readonly workerSources: Set<string>;
+}
+
+/** Fresh per-build registry coordinating single-copy WASM emission between the page and worker passes. */
+export function createSharedLazyWasmBuildState(): SharedLazyWasmBuildState {
+  return { pageRefs: new Map(), workerSources: new Set() };
+}
+
+const WASM_IMPORT_META_URL_PATTERN = /\bnew\s+URL\(\s*(['"])([^'"]+\.wasm)\1\s*,\s*import\.meta\.url\s*\)/g;
+
+/** Deterministic content-hashed output path for one shared lazy WASM binary; read lazily on demand, never at config import. */
+export function sharedLazyWasmFileName(sourcePath: string, rootDir: string = import.meta.dirname): string {
+  const spec = SHARED_LAZY_WASM_SPECS.find((entry) => entry.sourcePath === sourcePath);
+  if (!spec) throw new Error(`Unknown shared lazy WASM module: ${sourcePath}`);
+  const stem = basename(spec.sourcePath, '.wasm');
+  const hash = createHash('sha256').update(readFileSync(resolve(rootDir, spec.sourcePath))).digest('hex').slice(0, 8);
+  return `${spec.outputRoot}/${stem}-${hash}.wasm`;
+}
+
+function findSharedLazyWasmSpec(id: string, specifier: string, rootDir: string): { spec: SharedLazyWasmSpec; absolute: string } | null {
+  const cleanId = id.split('?', 1)[0]!;
+  const absolute = resolve(dirname(cleanId), specifier);
+  const rel = relative(rootDir, absolute).split(sep).join('/');
+  const spec = SHARED_LAZY_WASM_SPECS.find((entry) => entry.sourcePath === rel);
+  return spec ? { spec, absolute } : null;
+}
+
+function isSrcModule(id: string, rootDir: string): boolean {
+  const cleanRoot = rootDir.replace(/\\/g, '/').replace(/\/$/, '');
+  const cleanId = id.split('?', 1)[0]!.replace(/\\/g, '/');
+  return cleanId.startsWith(`${cleanRoot}/src/`);
+}
+
+/**
+ * Page-build plugin that emits each registered lazy WASM module once at its deterministic
+ * content-hashed path and rewrites `new URL('.../*.wasm', import.meta.url)` to Rollup's
+ * chunk-depth-aware file URL reference. Also emits any worker-only binary referenced solely
+ * by a separate worker pass.
+ */
+export function sharedLazyWasmPagePlugin(
+  rootDir: string = import.meta.dirname,
+  state: SharedLazyWasmBuildState = createSharedLazyWasmBuildState(),
+): Plugin {
+  return {
+    name: 'shared-lazy-wasm:page-pass',
+    apply: 'build',
+    enforce: 'pre',
+    buildStart() {
+      state.pageRefs.clear();
+      state.workerSources.clear();
+    },
+    transform(source, id) {
+      if (!isSrcModule(id, rootDir) || !source.includes('.wasm') || !source.includes('import.meta.url')) return null;
+      let changed = false;
+      const code = source.replace(WASM_IMPORT_META_URL_PATTERN, (match, _quote: string, specifier: string) => {
+        const hit = findSharedLazyWasmSpec(id, specifier, rootDir);
+        if (!hit) return match;
+        let refId = state.pageRefs.get(hit.spec.sourcePath);
+        if (refId === undefined) {
+          this.addWatchFile(hit.absolute);
+          refId = this.emitFile({
+            type: 'asset',
+            fileName: sharedLazyWasmFileName(hit.spec.sourcePath, rootDir),
+            source: readFileSync(hit.absolute),
+          });
+          state.pageRefs.set(hit.spec.sourcePath, refId);
+        }
+        changed = true;
+        return `new URL(import.meta.ROLLUP_FILE_URL_${refId}, import.meta.url)`;
+      });
+      return changed ? { code, map: null } : null;
+    },
+    generateBundle(_options, bundle) {
+      for (const sourcePath of state.workerSources) {
+        if (state.pageRefs.has(sourcePath)) continue;
+        const fileName = sharedLazyWasmFileName(sourcePath, rootDir);
+        if (fileName in bundle) continue;
+        this.emitFile({
+          type: 'asset',
+          fileName,
+          source: readFileSync(resolve(rootDir, sourcePath)),
+        });
+      }
+    },
+  };
+}
+
+/**
+ * Worker-build plugin that rewrites every registered lazy WASM `new URL(..., import.meta.url)`
+ * to the single page-emitted URL (`../<outputRoot>/<stem>-<hash>.wasm` relative to `self.location.href`)
+ * without emitting any `.wasm` file into the worker bundle, and fails the build if a worker pass
+ * emits a `.wasm` asset or places an entry at a directory depth other than 1.
+ */
+export function sharedLazyWasmWorkerPlugin(
+  rootDir: string = import.meta.dirname,
+  state: SharedLazyWasmBuildState = createSharedLazyWasmBuildState(),
+): Plugin {
+  return {
+    name: 'shared-lazy-wasm:worker-pass',
+    apply: 'build',
+    enforce: 'pre',
+    transform(source, id) {
+      if (!isSrcModule(id, rootDir) || !source.includes('.wasm') || !source.includes('import.meta.url')) return null;
+      let changed = false;
+      const code = source.replace(WASM_IMPORT_META_URL_PATTERN, (match, _quote: string, specifier: string) => {
+        const hit = findSharedLazyWasmSpec(id, specifier, rootDir);
+        if (!hit) return match;
+        state.workerSources.add(hit.spec.sourcePath);
+        const fileName = sharedLazyWasmFileName(hit.spec.sourcePath, rootDir);
+        changed = true;
+        return `new URL(${JSON.stringify(`../${fileName}`)}, self.location.href)`;
+      });
+      return changed ? { code, map: null } : null;
+    },
+    generateBundle(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        if (output.type === 'asset' && output.fileName.endsWith('.wasm')) {
+          this.error(`Worker bundle emitted duplicate WebAssembly asset ${output.fileName}; register it in SHARED_LAZY_WASM_SPECS (vite.config.ts) so the page and workers share one copy.`);
+        }
+        if (output.type === 'chunk' && output.isEntry && output.fileName.split('/').length !== 2) {
+          this.error(`Worker entry ${output.fileName} is not one directory below the app root; relative ../ URLs for shared lazy WASM require depth 1.`);
+        }
+      }
+    },
+  };
+}
+
 export function sharedChunkFileName(chunk: {
   readonly name: string;
   readonly facadeModuleId: string | null;
@@ -2116,6 +2265,7 @@ export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
+  const sharedLazyWasmState = createSharedLazyWasmBuildState();
   const speed = buildSpeedOptions(process.env);
   return {
   base: './',
@@ -2264,7 +2414,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk()],
+    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState)],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently
@@ -2279,7 +2429,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [exportJpegEncoderPlugin(), libheifGluePlugin(), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,

@@ -191,9 +191,10 @@ export const APPROVED_WASM_ARTIFACTS = {
 /**
  * ADR 0011 amendment (2026-12-11): per-feature lazy WASM modules. Each is a compute kernel with a JavaScript
  * reference path, fetched on the feature's first use, built outside `npm run build` from `native/<feature>-wasm/`
- * and pinned here by SHA-256 with its own byte budget. Vite emits it as `<dir>/<stem>-<hash>.wasm` (once per
- * bundle graph that fetches it: main thread and/or a worker), so the gate matches by digest, not by path; each
- * emitted copy counts against the budgets. Rebuilding a module means changing its entry in the same commit.
+ * and pinned here by SHA-256 with its own byte budget. Vite emits it once as `<dir>/<stem>-<hash>.wasm` (shared
+ * by the page build and separate worker builds via `sharedLazyWasmPagePlugin` / `sharedLazyWasmWorkerPlugin`), so
+ * the gate matches by digest and refuses duplicate copies. Rebuilding a module means changing its entry in the
+ * same commit.
  */
 export interface LazyWasmModule {
   /** Feature name used in gate messages. */
@@ -213,13 +214,12 @@ export interface LazyWasmModule {
 export const LAZY_WASM_MODULE_MAX_RAW_BYTES = 512 * KB;
 export const LAZY_WASM_MODULE_MAX_GZIP_BYTES = 192 * KB;
 /** Shared cap over every feature module together, separate from the LiteRT TOTAL_WASM_* fences. */
-// Measured on the pf-pngwasm build (2026-12-16): 1192.22 kB raw / 502.88 kB gzip, headroom ~10%. Every non-reviewed
-// module is emitted twice (assets/ for the page, worker-lazy/ for the workers, separate Rollup builds), so the total
-// counts both copies of the median/retinex/NLM/Kuwahara/TV/XDoG/SLIC filters, filters2, JPEG export, PNG export and
-// ICC transform modules. Lazy WASM is fetched only on first use, so this total does not affect startup; the
-// entry, boot and install-precache budgets are untouched.
-export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 1_312 * KB;
-export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 554 * KB;
+// Measured after deduplicating page and worker copies (pf-wasmdedupe, 2026-12-16): 626.25 kB raw / 262.71 kB gzip
+// across all six non-reviewed modules (filters, filters2, JPEG export, heal, PNG export, ICC transform), headroom ~10%.
+// Each module is emitted once and shared by the page and workers; lazy WASM is fetched only on first use, so this
+// total does not affect startup and the entry, boot and install-precache budgets are untouched.
+export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 689 * KB;
+export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 289 * KB;
 /** A module at or under this gzip size may stay in the install precache (offline use); larger ones may not. */
 export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
@@ -286,8 +286,8 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
   },
   {
     // In-place HEIC ICC colour conversion (pf-iccwasm): moxcms (BSD-3-Clause OR Apache-2.0) without WebP/CMYK/LUT
-    // codecs, built with +simd128 -C opt-level=z: 186,016 B raw / 84,401 B gzip. Emitted in heic-lazy/ and
-    // worker-lazy/ (never install-precached, over the 64 kB gzip precache ceiling); offline fallback uses the
+    // codecs, built with +simd128 -C opt-level=z: 186,162 B raw / 84,455 B gzip. Emitted once in heic-lazy/ (shared
+    // by page and workers; never install-precached, over the 64 kB gzip precache ceiling); offline fallback uses the
     // stand-in PNG + browser decode route.
     feature: 'icc-transform',
     sourcePath: 'native/colour-wasm/icc_transform.wasm',
@@ -1491,9 +1491,9 @@ export interface LazyWasmContext {
 }
 
 /**
- * ADR 0011 (2026-12-11) feature-module rule. Every hashed `.wasm` asset must be a listed module (digest + stem), within
- * its own budget and the per-module ceiling, the modules together within the shared caps (a `reviewedCodec` answers
- * to its own budget alone), never named by a boot
+ * ADR 0011 (2026-12-11) feature-module rule. Every hashed `.wasm` asset must be a listed module (digest + stem),
+ * emitted at most once (shared by the page and workers), within its own budget and the per-module ceiling, the
+ * modules together within the shared caps (a `reviewedCodec` answers to its own budget alone), never named by a boot
  * chunk or index.html, and out of the install precache above {@link LAZY_WASM_PRECACHE_MAX_GZIP_BYTES}. Every listed
  * module must be emitted. The fixed-name LiteRT and raw-wasm roots are left to {@link evaluateWasmBudget}.
  */
@@ -1519,8 +1519,8 @@ export function evaluateLazyWasmModules(
   const emitted = new Set<LazyWasmModule>();
   for (const [path, module] of Object.entries(matched)) {
     const size = report.files[path]!;
-    if (module.reviewedCodec && emitted.has(module)) {
-      errors.push(`Lazy WebAssembly module ${module.feature} is emitted more than once (${path}); a reviewed codec ships one copy that the page and workers share.`);
+    if (emitted.has(module)) {
+      errors.push(`Lazy WebAssembly module ${module.feature} is emitted more than once (${path}); every lazy module ships one copy that the page and workers share.`);
     }
     emitted.add(module);
     if (!module.reviewedCodec) {
