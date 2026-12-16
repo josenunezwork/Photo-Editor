@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "021cc0216e402f5803f46b2116928e0789318d60",
-  "editorRevision": "021cc0216e402f5803f46b2116928e0789318d60",
+  "qualifiedBase": "db5f8d142517ad41e0aa400670b5b896d804052f",
+  "editorRevision": "db5f8d142517ad41e0aa400670b5b896d804052f",
   "files": [
     {
       "path": "index.html",
@@ -17370,14 +17370,29 @@
       "bytes": 1521
     },
     {
+      "path": "src/ui/panels/properties/custom/FillBar.tsx",
+      "sha256": "61a176781207822063d4bcd040949d66903490656e4e53ccf816542e1c600d80",
+      "bytes": 11620
+    },
+    {
       "path": "src/ui/panels/properties/custom/HueRangeRing.tsx",
       "sha256": "ac41341c8c7016f4b87ad0a0c81473ee513487d0081271ab9b36b794fa8a83a2",
       "bytes": 13260
     },
     {
+      "path": "src/ui/panels/properties/custom/PointPad.tsx",
+      "sha256": "39e451b3417b7ed12a39f13cf1ef16a3c3499a6033787fc58d22f0d6875b8b39",
+      "bytes": 15890
+    },
+    {
+      "path": "src/ui/panels/properties/custom/RadiusGlyph.tsx",
+      "sha256": "bd70e080da5405176abe2de043b85e9a313da5a084ff29b2b13b855f3d480da5",
+      "bytes": 11558
+    },
+    {
       "path": "src/ui/panels/properties/custom/SeedControl.tsx",
-      "sha256": "6b4a2dc26145b8778402ea4e7a60de4e3ab8f3c9e0bdd7df4ad6deb37036826f",
-      "bytes": 9697
+      "sha256": "4d4d96c2e947bb1e0bf467148ed5d1381d075ea6bee3d68d407e889e14c950de",
+      "bytes": 6097
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewCopy.ts",
