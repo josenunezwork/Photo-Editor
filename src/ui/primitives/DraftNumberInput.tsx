@@ -2,11 +2,19 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { flushSync } from 'react-dom';
 
 import { isInsideOpenModalLayer } from '@/lib/shell/focusLayer';
+import { evaluateNumberExpression } from '@/lib/shell/numberMath';
+import { scrubMultiplier } from '@/lib/shell/scrub';
 
 import { resolveNumericDraft } from './draftInput';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 
-export interface DraftNumberInputProps extends Omit<NumberInputProps, 'onChange' | 'value'> {
+export interface DraftNumberInputProps extends Omit<NumberInputProps, 'expression' | 'onChange' | 'value'> {
+  /**
+   * Accept simple arithmetic on commit: "120+15", "*2" and "/2" (relative to the current value), "(10+5)*3".
+   * The field then types as text, because a native number input refuses those characters. Off by default so
+   * a field keeps its native number input. Parsed by a small safe parser, never eval.
+   */
+  math?: boolean;
   /**
    * Told when a typed entry was moved into the field's own `min`/`max`, with the
    * number typed and the number kept, so the caller can say why the field
@@ -61,9 +69,10 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * With no draft held the field always shows the value's canonical text, so
  * "05" over 5 reads "5" after blur and Escape (see the layout effect below).
  */
-export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, inputRef, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommit, value, inputRef, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelledRef = useRef(false);
+  const selectOnPointerUpRef = useRef(false);
   const fieldRef = useRef<HTMLInputElement | null>(null);
   const setFieldRef = useCallback((node: HTMLInputElement | null) => {
     fieldRef.current = node;
@@ -93,8 +102,17 @@ export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, inpu
     }
   }, [rest.disabled]);
 
+  // The number a typed draft stands for: arithmetic in a `math` field, a plain number otherwise. Null when the
+  // edit should be skipped (not started, blank, unreadable, unchanged).
+  const resolveDraft = (text: string | null): number | null => {
+    if (!math) return resolveNumericDraft(text, value);
+    if (text === null) return null;
+    const result = evaluateNumberExpression(text, value);
+    return result === null || result === value ? null : result;
+  };
+
   const commitDraft = () => {
-    const next = resolveNumericDraft(draft, value);
+    const next = resolveDraft(draft);
     setDraft(null);
     if (next === null) {
       return;
@@ -124,14 +142,35 @@ export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, inpu
     commitDraft();
   };
 
+  // Shift steps ten times as far and Alt a tenth, the same as a label drag. A native number input already steps
+  // on a plain arrow, so only a modified arrow (or any arrow in a text-typed `math` field) is taken over here.
+  const stepWithArrow = (event: KeyboardEvent<HTMLInputElement>): void => {
+    const field = event.currentTarget;
+    const multiplier = scrubMultiplier({ alt: event.altKey, shift: event.shiftKey });
+    const step = Number(field.step);
+    const base = math ? evaluateNumberExpression(field.value, value) : (field.value.trim() === '' ? null : Number(field.value));
+    const from = base !== null && Number.isFinite(base) ? base : value;
+    const direction = event.key === 'ArrowUp' ? 1 : -1;
+    const amount = (step > 0 && Number.isFinite(step) ? step : 1) * multiplier;
+    const next = clampToFieldBounds(Number((from + direction * amount).toFixed(6)), rest.min, rest.max);
+    event.preventDefault();
+    setDraft(String(next));
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !rest.disabled && !rest.readOnly
+      && !event.nativeEvent.isComposing && (math || event.shiftKey || event.altKey)
+      && !event.ctrlKey && !event.metaKey) {
+      stepWithArrow(event);
+      return;
+    }
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
 
     const field = event.currentTarget;
     const inModal = isInsideOpenModalLayer(field);
     if (event.key === 'Enter') {
-      const entered = field.valueAsNumber;
+      const entered = math ? (evaluateNumberExpression(field.value, value) ?? Number.NaN) : field.valueAsNumber;
       if (!onEnterCommit && inModal && field.form?.querySelector('[data-dialog-form-submit]')) {
         // Render the typed value before native submission reads the form.
         // An unfinished draft restores the field without applying the dialog.
@@ -144,8 +183,9 @@ export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, inpu
       }
 
       event.preventDefault();
-      if (inModal) commitDraft();
-      else field.blur();
+      // Enter commits and keeps the field focused, so a second value can be typed straight away.
+      commitDraft();
+      queueMicrotask(() => { if (field.ownerDocument.activeElement === field) field.select(); });
       if (Number.isFinite(entered)) onEnterCommit?.(clampToFieldBounds(entered, rest.min, rest.max));
     } else if (inModal) {
       // Dialog lets the first Escape revert the draft. Keep the field focused
@@ -166,11 +206,24 @@ export function DraftNumberInput({ onClamp, onCommit, onEnterCommit, value, inpu
     <NumberInput
       scrub
       {...rest}
+      expression={math}
       inputRef={setFieldRef}
       data-draft-active={draft === null ? undefined : 'true'}
       data-unsettled-number={draft === null ? undefined : 'true'}
       onBlur={handleBlur}
       onChange={(event) => setDraft(event.currentTarget.value)}
+      onFocus={(event) => {
+        rest.onFocus?.(event);
+        // Typing replaces the figure. The pointer-up that finishes the click would drop the selection again.
+        event.currentTarget.select();
+        selectOnPointerUpRef.current = true;
+      }}
+      onMouseUp={(event) => {
+        rest.onMouseUp?.(event);
+        if (!selectOnPointerUpRef.current) return;
+        selectOnPointerUpRef.current = false;
+        event.preventDefault();
+      }}
       onKeyDown={handleKeyDown}
       value={draft ?? value}
     />

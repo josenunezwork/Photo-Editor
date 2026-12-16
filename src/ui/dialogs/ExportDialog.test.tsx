@@ -1857,7 +1857,7 @@ describe('ExportDialog', () => {
       const group = document.querySelector('[aria-label="' + label + '"][role="radiogroup"]');
       expect(group, label).toBeTruthy();
 
-      for (const item of Array.from(group!.children)) {
+      for (const item of Array.from(group!.children).filter((child) => child.getAttribute('aria-hidden') !== 'true')) {
         const control = item.matches('button, [role="radio"]') ? item : item.querySelector('button, [role="radio"]');
         expect(control, label).toBeTruthy();
         expect(control!.className, label).toContain(TOGGLE_GROUP_COARSE_FLOOR_CLASS);

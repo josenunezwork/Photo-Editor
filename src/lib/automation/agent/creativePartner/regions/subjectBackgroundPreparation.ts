@@ -7,6 +7,7 @@ import { regionMaskIsAdmittedV1, regionGridIsAdmittedV1, regionComplementMaskV1 
 import type { SubjectBackgroundTarget } from './subjectBackgroundRequest';
 import { extractGroundedContactShadowAlpha8, tightenSubjectEdgeSpill, upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { upsampleFaceConfidenceGridAlpha8V1, type FaceConfidenceGridV1 } from './faceRegionMask';
+import { floorShadowParams, type FloorShadowParams } from '@/lib/selection/floorShadowMap';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
 export type SubjectBackgroundStatus = 'idle' | 'preparing' | 'ready' | 'no-subject' | 'too-large' | 'unsupported' | 'translucent' | 'unavailable';
@@ -51,16 +52,41 @@ export interface WorkingSubjectCutout {
   readonly backgroundFeatureless: boolean;
 }
 
-function replacementMatteDetails(
+type ReplacementMatteDetails = Readonly<{ tightened: Uint8Array; shadow: Uint8Array | null; floorShadow: FloorShadowParams | null; most: Uint8Array | null }>;
+/** By the working matte, which belongs to one version of one photo: trying a second colour then costs no second search. */
+const replacementDetails = new WeakMap<Uint8Array, ReplacementMatteDetails>();
+
+async function replacementMatteDetails(
   work: WorkingSubjectCutout,
   pixels: Uint8Array | null,
   hasFace: boolean,
-) {
-  if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null };
-  return {
+): Promise<ReplacementMatteDetails> {
+  if (pixels?.length !== work.width * work.height * 4) return { tightened: work.alpha, shadow: null, floorShadow: null, most: null };
+  const known = replacementDetails.get(work.alpha);
+  if (known) return known;
+  // Arms and hair around a face enclose skin-toned and blurred background that colour cannot settle.
+  const backdrop = hasFace ? null
+    : (await import('./replacementSubjectMatte')).findBackdropInMatte(work.width, work.height, pixels, work.alpha);
+  const details = {
     tightened: tightenSubjectEdgeSpill(work.width, work.height, pixels, work.alpha),
-    shadow: extractGroundedContactShadowAlpha8(work.width, work.height, pixels, work.alpha, { hasFace }),
+    shadow: backdrop ? backdrop.shadow : extractGroundedContactShadowAlpha8(work.width, work.height, pixels, work.alpha, { hasFace }),
+    // Only a shadow read off the fitted floor: what the helper finds may be hair or a soft edge.
+    floorShadow: backdrop?.shadow ? floorShadowParams(work.width, work.height, backdrop.shadow) : null,
+    most: backdrop?.most ?? null,
   };
+  replacementDetails.set(work.alpha, details);
+  return details;
+}
+
+/** Lays the shadow under the product: an edge pixel that is half product shows half of the shaded background. */
+function groundSubject(subject: Uint8Array, shadow: Uint8Array): void {
+  for (let i = 0; i < subject.length; i += 1) if (shadow[i]!) subject[i] = Math.round(subject[i]! + (255 - subject[i]!) * shadow[i]! / 255);
+}
+
+/** Lowers the product's share to `most`, where the matte covered backdrop. */
+function releaseBackdrop(subject: Uint8Array, most: Uint8Array | null): Uint8Array {
+  if (most) for (let i = 0; i < subject.length; i += 1) if (most[i]! < subject[i]!) subject[i] = most[i]!;
+  return subject;
 }
 
 function limitReplacementSpill(subject: Uint8Array, tightened: Uint8Array): Uint8Array {
@@ -330,6 +356,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           return;
         }
         if (!isCurrent()) return;
+        // Loaded while the cut-out runs, so the first background request does not wait for it.
+        void import('./replacementSubjectMatte').catch(() => undefined);
         const [rawOutcome, { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 }] = await Promise.all([
           ports.cutout(workingSource, rgba, abort.signal),
           import('./subjectCutoutRefinement'),
@@ -609,7 +637,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       if (signal.aborted || disposed) return null;
       return preparation.forKeep(target, 'local', signal);
     },
-    async getReplacementBackgroundDraft(signal: AbortSignal): Promise<Readonly<{ width: number; height: number; alpha: Uint8Array }> | null> {
+    async getReplacementBackgroundDraft(signal: AbortSignal): Promise<Readonly<{ width: number; height: number; alpha: Uint8Array; floorShadow: FloorShadowParams | null }> | null> {
       const work = await preparation.getWorking(signal);
       const expected = source;
       const current = () => !signal.aborted && !disposed && matches(expected, source) && matches(expected, ports.read());
@@ -617,7 +645,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const { width, height } = work;
       if (width === expected.width && height === expected.height) {
         const alpha = await preparation.getReplacementBackground(signal);
-        return alpha && current() ? { width, height, alpha } : null;
+        return alpha && current() ? { width, height, alpha, floorShadow: replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
       }
       let subject = work.alpha;
       if (!work.sourceAlphaCutout) {
@@ -626,14 +654,13 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           : ports.capturePreview?.(expected);
         if (!current()) return null;
         const pixels = preview?.width === width && preview.height === height ? preview.data : null;
-        const { tightened, shadow } = replacementMatteDetails(work, pixels, faceGrid !== null);
-        subject = limitReplacementSpill(work.alpha, tightened);
-        if (shadow) {
-          for (let i = 0; i < subject.length; i += 1) subject[i] = Math.max(subject[i]!, shadow[i]!);
-        }
+        const { tightened, shadow, most } = await replacementMatteDetails(work, pixels, faceGrid !== null);
+        if (!current()) return null;
+        subject = releaseBackdrop(limitReplacementSpill(work.alpha, tightened), most);
+        if (shadow) groundSubject(subject, shadow);
       }
       const alpha = regionComplementMaskV1(subject);
-      return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha } : null;
+      return regionMaskIsAdmittedV1(alpha, width, height) ? { width, height, alpha, floorShadow: replacementDetails.get(work.alpha)?.floorShadow ?? null } : null;
     },
     async getReplacementBackground(signal: AbortSignal): Promise<Uint8Array | null> {
       const work = await preparation.getWorking(signal);
@@ -655,19 +682,15 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       const large = !regionGridIsAdmittedV1(expected.width, expected.height);
       const preview = (large || expected.sourceTier === 'S1') && ports.capturePreview ? ports.capturePreview(expected) : null;
       const workingPixels = preview ? preview.data : ports.capture(expected);
-      const { tightened, shadow } = replacementMatteDetails(work, workingPixels, faceGrid !== null);
+      const { tightened, shadow, most } = await replacementMatteDetails(work, workingPixels, faceGrid !== null);
 
       let subjectFull = await preparation.forKeep('subject', 'local', signal);
       if (signal.aborted || disposed || !matches(expected, source) || !matches(expected, ports.read())) return null;
 
       const tightenedFull = upsampleAlpha8Bilinear(tightened, work.width, work.height, expected.width, expected.height);
       subjectFull = subjectFull ? limitReplacementSpill(subjectFull, tightenedFull) : tightenedFull;
-      if (shadow) {
-        const shadowFull = upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height);
-        for (let i = 0; i < subjectFull.length; i += 1) {
-          if (shadowFull[i]! > subjectFull[i]!) subjectFull[i] = shadowFull[i]!;
-        }
-      }
+      releaseBackdrop(subjectFull, most && upsampleAlpha8Bilinear(most, work.width, work.height, expected.width, expected.height));
+      if (shadow) groundSubject(subjectFull, upsampleAlpha8Bilinear(shadow, work.width, work.height, expected.width, expected.height));
       const bgMask = regionComplementMaskV1(subjectFull);
       if (!regionMaskIsAdmittedV1(bgMask, expected.width, expected.height, Number.MAX_SAFE_INTEGER)) return null;
       replacementBackgroundMask = bgMask;

@@ -219,15 +219,25 @@ export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 384 * KB;
 export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
   {
-    // Median radius 1, multi-scale retinex (rewritten by w-retinexfast), export resize (w-wasmfilters),
-    // Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm), TV denoise and
-    // Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
-    // (w-sketchblurwasm), SLIC superpixel mosaic and Match Color (w-slicmatchwasm), one-pass-per-row
-    // anisotropic smooth (w-anisof32): 124,195 B raw / 47,582 B gzip, under the precache ceiling.
+    // Median radius 1 and 2 (r=2 SIMD by pf-median), multi-scale retinex (rewritten by w-retinexfast), export
+    // resize (w-wasmfilters), Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm),
+    // TV denoise and Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
+    // (w-sketchblurwasm), SLIC superpixel mosaic and Match Color (w-slicmatchwasm; single-pass f32x4 streaming by
+    // pf-matchcolor), one-pass-per-row anisotropic smooth (w-anisof32), banded export resize (pf-wasmresize):
+    // 133,523 B raw / 51,592 B gzip, under the precache ceiling.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
-    sha256: '527cd137849ff287b4b697e943f1899c5da02c31d604833a098616576c827b74',
+    sha256: 'f3dddc57b83e70318d6aff68588d89fc0b8f137f95ac5177f6bd72378cb5fcd1',
     rawBudgetBytes: 160 * KB,
+    gzipBudgetBytes: 64 * KB,
+  },
+  {
+    // Image pyramid, focus stack and exposure fusion SIMD kernels (pf-pyramid; pf-dehaze and pf-canny add to this
+    // crate next): 33,879 B raw / 14,073 B gzip, under the precache ceiling.
+    feature: 'filters2',
+    sourcePath: 'native/filters2-wasm/filters2.wasm',
+    sha256: '778b6451af0291d9c5b476ecf85d68683c746c57fc78a73d63099739ed4184f7',
+    rawBudgetBytes: 128 * KB,
     gzipBudgetBytes: 64 * KB,
   },
   {

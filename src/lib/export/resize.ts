@@ -1,7 +1,7 @@
 import type { PixelBuffer } from './encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { resizeExportPixelsWasm } from '@/lib/pixelOps/filtersWasm';
+import { loadFiltersWasm, resizeExportPixelsWasm } from '@/lib/pixelOps/filtersWasm';
 
 const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
 /** Linearised source rows kept for one resize; beyond this each row is converted per use. */
@@ -58,6 +58,19 @@ function weights(source: number, target: number): Weights[] {
 
 function bound(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value));
+}
+
+/** Preloads the WASM resize module before the first browser/worker resize so `resize` does not latch to JS. */
+const PRELOAD_TIMEOUT_MS = 2_000;
+/** Bounded: a stalled fetch resolves false after ~2 s so the export falls back to JS instead of hanging. */
+export function preloadExportResizeWasm(): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => resolve(false), PRELOAD_TIMEOUT_MS);
+    loadFiltersWasm().then(
+      (ok) => { clearTimeout(timer); resolve(ok); },
+      () => { clearTimeout(timer); resolve(false); },
+    );
+  });
 }
 
 /** Filter premultiplied linear light so edges do not pick up hidden RGB. */

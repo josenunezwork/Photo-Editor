@@ -164,3 +164,40 @@ it('does not run Select Colors from the unavailable action or a submitted form',
   fireEvent.submit(action.form!);
   expect(onSubmit).not.toHaveBeenCalled();
 });
+
+describe('Feel: value bubbles, combine segments, overlay well', () => {
+  it('shows a value bubble above Threshold and Feather only while the slider holds focus', () => {
+    const { dialog } = renderDialog();
+    const bubble = dialog.querySelector<HTMLElement>('[data-color-range-bubble="threshold"]');
+    expect(bubble?.textContent).toBe('32');
+    expect(bubble?.className).toContain('opacity-0');
+    const thumb = screen.getAllByRole('slider', { name: 'Threshold' })[0];
+    fireEvent.focus(thumb);
+    expect(bubble?.className).toContain('opacity-100');
+    fireEvent.blur(thumb);
+    expect(bubble?.className).toContain('opacity-0');
+    expect(dialog.querySelector('[data-color-range-bubble="feather"]')?.textContent).toBe('4 px');
+  });
+
+  it('gives each combine segment an icon and a hint without changing its name', () => {
+    const { dialog } = renderDialog();
+    const group = dialog.querySelector('[aria-label="Color range combine mode"]');
+    const segments = group?.querySelectorAll('button') ?? [];
+    expect(segments.length).toBe(4);
+    for (const segment of Array.from(segments)) expect(segment.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.getByRole('radio', { name: 'Add color range selection' })).toBeTruthy();
+    expect(dialog.querySelector('[data-color-range-combine-hint]')?.textContent).toContain('New: replace');
+    expect(group?.querySelector('[data-state="on"]')?.textContent).toBe('New');
+  });
+
+  it('toggles the selection overlay on the preview well without touching the settings', () => {
+    const { dialog, onSettingsChange } = renderDialog();
+    const toggle = screen.getByRole('button', { name: 'Selection overlay' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(dialog.querySelector('[data-color-range-overlay="on"]')).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(dialog.querySelector('[data-color-range-overlay="off"]')).not.toBeNull();
+    expect(onSettingsChange).not.toHaveBeenCalled();
+  });
+});

@@ -103,4 +103,79 @@ describe('display-aware local project thumbnails', () => {
     expect(await renderSharpGridThumbnail({ ...photo, source: { kind: 'snapshot', tileDocumentId: 'local' } }, 480)).toBeNull();
     expect(fitted).not.toHaveBeenCalled();
   });
+  it('posts linked TIFF, HEIC, PSD, ORA and GIMPshop files straight to the worker without main-thread PNG round-trips', async () => {
+    const bulkIngest = await import('./bulkIngest');
+    const previewSpy = vi.spyOn(bulkIngest, 'localProjectFilePreview');
+    const result = { displayUrl: 'data:image/webp;base64,AA==', durableUrl: 'data:image/webp;base64,AA==', renderedEdge: 480 };
+    const posted: unknown[] = [];
+    vi.stubGlobal('Worker', vi.fn(function() {
+      return {
+        terminate: vi.fn(),
+        postMessage(this: { onmessage: (event: unknown) => void }, msg: unknown) {
+          posted.push(msg);
+          this.onmessage({ data: result });
+        },
+      };
+    }));
+    vi.stubGlobal('OffscreenCanvas', vi.fn());
+    const cases = [
+      new File([new Uint8Array([0x49, 0x49, 0x2a, 0x00])], 'scan.tif', { type: 'image/tiff' }),
+      new File([new Uint8Array(16)], 'photo.heic', { type: 'image/heic' }),
+      new File([new Uint8Array(16)], 'layered.psd', { type: 'image/vnd.adobe.photoshop' }),
+      new File([new Uint8Array(16)], 'stack.ora', { type: 'application/octet-stream' }),
+      new File([new Uint8Array(16)], 'doc.gimpshop', { type: 'application/x-gimpshop' }),
+    ];
+    for (const file of cases) {
+      const handle = {
+        kind: 'file',
+        name: file.name,
+        queryPermission: vi.fn(async () => 'granted' as const),
+        requestPermission: vi.fn(),
+        getFile: vi.fn(async () => file),
+      } as unknown as FileSystemFileHandle;
+      // Old-shape v1 LibraryDocumentRef (only required fields, no IMP7+ optional fields).
+      const oldShapeRef: LibraryDocumentRef = {
+        id: file.name,
+        title: file.name,
+        width: 4000,
+        height: 6000,
+        layerCount: 1,
+        thumbnail: null,
+        addedAt: 1,
+        source: { kind: 'handle', handle },
+      };
+      expect(await renderSharpGridThumbnail(oldShapeRef, 480)).toEqual(result);
+    }
+    expect(previewSpy).not.toHaveBeenCalled();
+    expect(posted).toHaveLength(cases.length);
+    for (let index = 0; index < cases.length; index += 1) {
+      expect(posted[index]).toEqual({
+        source: { kind: 'file', file: cases[index], width: 4000, height: 6000 },
+        edge: 480,
+      });
+    }
+  });
+  it('enforces query-only permission and surfaces missing-file rejections on renderSharpGridThumbnail', async () => {
+    const worker = vi.fn();
+    vi.stubGlobal('Worker', worker);
+    vi.stubGlobal('OffscreenCanvas', vi.fn());
+    const ungranted = {
+      queryPermission: vi.fn(async () => 'prompt' as const),
+      requestPermission: vi.fn(),
+      getFile: vi.fn(),
+    } as unknown as FileSystemFileHandle;
+    expect(await renderSharpGridThumbnail({ ...photo, source: { kind: 'handle', handle: ungranted } }, 480)).toBeNull();
+    expect(ungranted.requestPermission).not.toHaveBeenCalled();
+    expect(ungranted.getFile).not.toHaveBeenCalled();
+    expect(worker).not.toHaveBeenCalled();
+
+    const missingError = new DOMException('gone', 'NotFoundError');
+    const missing = {
+      queryPermission: vi.fn(async () => 'granted' as const),
+      requestPermission: vi.fn(),
+      getFile: vi.fn(async () => { throw missingError; }),
+    } as unknown as FileSystemFileHandle;
+    await expect(renderSharpGridThumbnail({ ...photo, source: { kind: 'handle', handle: missing } }, 480)).rejects.toBe(missingError);
+    expect(worker).not.toHaveBeenCalled();
+  });
 });

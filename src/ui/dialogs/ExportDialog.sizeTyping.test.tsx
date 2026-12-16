@@ -228,3 +228,18 @@ describe('typing an export size', () => {
     expect(document.activeElement).toBe(button);
   });
 });
+
+describe('arithmetic in the square size', () => {
+  it('saves the sum of a typed expression and prints px outside the value', async () => {
+    const { onSubmit, user } = openSquare();
+    const unit = squareField().closest('label')?.querySelector('[data-number-unit]');
+    expect(unit?.textContent).toBe('px');
+    expect(squareField().value).toBe('2000');
+    await user.clear(squareField());
+    await user.type(squareField(), '1000+500');
+    await user.tab();
+    expect(squareField().value).toBe('1500');
+    await user.click(exportButton());
+    expect(savedSquare(onSubmit)).toBe(1500);
+  });
+});

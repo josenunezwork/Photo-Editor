@@ -1,4 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentBriefV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1 } from './assignmentTypes';
 
 export interface LightBackgroundSample {
@@ -530,7 +531,9 @@ export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGr
   const operations = input.graph.operations.map(operation => ({ ...operation, scope: scope(operation.scope, operation.kind) }));
   if (protect && operations.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId)) regions.push(region);
   const rank = (value: CreativeAssignmentScopeV1) => value.kind === 'whole-photo' ? -1 : regions.findIndex(item => item.regionId === value.regionId);
-  if (input.graph.operationOrder !== 'request') operations.sort((a, b) => rank(a.scope) - rank(b.scope));
+  // Lifting the mask puts the look beside a crop in one scope, where a graph lists its operations by kind.
+  const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
+  if (input.graph.operationOrder !== 'request') operations.sort((a, b) => rank(a.scope) - rank(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
   return { ...input, graph: { ...input.graph, regions, operations },
     brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: scope(clause.scope, clause.operation?.kind) })) } };
 }

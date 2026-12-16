@@ -7,6 +7,7 @@ import type { Layer, LayerQuad } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
 import { layerQuadFromCorners, quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
+import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
 
@@ -296,8 +297,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   for (const layer of before.layers) {
     if (layer.type !== 'raster') {
       const size = { w: output.w, h: output.h };
-      const next = layer.type === 'group' ? { ...layer, sourceSize: size, size }
-        : { ...layer, sourceSize: size, size, offset: { x: 0, y: 0 } };
+      const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size } }
+        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
       layers.push(placeMask(layer, next));
       // A non-raster mask lives beside ResourceManager's mandatory dummy colour
       // carrier. Dimension-changing document-grid work must replace both.

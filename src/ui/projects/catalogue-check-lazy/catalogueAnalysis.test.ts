@@ -92,11 +92,31 @@ it('measures up to the pool size at once with the same progress and findings as 
   const poolProgress = vi.fn();
   const actual = await checkCatalogue(other, new AbortController().signal, poolProgress, pool);
   expect(peak).toBeGreaterThanOrEqual(2);
-  expect(peak).toBeLessThanOrEqual(4);
+  expect(peak).toBeLessThanOrEqual(8);
   expect(actual).toEqual(expected);
   expect(poolProgress.mock.calls).toEqual(serialProgress.mock.calls);
   expect(pool.close).toHaveBeenCalledTimes(1);
   expect(serial.run).toHaveBeenCalledTimes(40);
+});
+
+it('keeps idle workers fed past a slow photo at the head of the line', async () => {
+  let active = 0;
+  let peak = 0;
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const pool = { size: 4, close: vi.fn(), run: vi.fn(async (r: unknown) => {
+    const tileId = (r as { tileId: string }).tileId;
+    active++; peak = Math.max(peak, active);
+    if (tileId === 'p0') await gate; else await new Promise(resolve => setTimeout(resolve, 1));
+    active--;
+    return measurement;
+  }) };
+  const done = checkCatalogue(manyPhotos('pool-stall', 30), new AbortController().signal, vi.fn(), pool);
+  await vi.waitFor(() => expect(pool.run.mock.calls.length).toBe(8));
+  release();
+  expect((await done).checked).toBe(30);
+  expect(peak).toBeGreaterThan(4);
+  expect(peak).toBeLessThanOrEqual(8);
 });
 
 it('never issues the same snapshot request twice in one run and a cached second run issues none', async () => {
@@ -118,7 +138,7 @@ it('aborts mid-run: closes every worker and reports no later progress', async ()
   await new Promise(resolve => setTimeout(resolve, 30));
   expect(progress).toHaveBeenCalledTimes(3);
   expect(pool.close).toHaveBeenCalledTimes(1);
-  expect(pool.run.mock.calls.length).toBeLessThanOrEqual(7);
+  expect(pool.run.mock.calls.length).toBeLessThanOrEqual(11);
 });
 
 it('a timed-out photo is null on its own while the others complete', async () => {

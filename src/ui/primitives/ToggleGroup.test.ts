@@ -47,9 +47,9 @@ describe('coarse-pointer tier', () => {
 
   it('keeps the item inside the 28 px track', () => {
     // 24px segments inside the track's 2px inset: the same 28px the bordered track had.
-    expect(source).toContain('control-segmented inline-flex gap-0.5 rounded bg-control-fill p-0.5');
+    expect(source).toContain('control-segmented relative inline-grid auto-cols-fr grid-flow-col gap-0.5 rounded bg-control-fill p-0.5');
     expect(source).toContain(
-      "'focus-ring control-segment inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] text-secondary transition-[color,background-color,box-shadow] duration-150 ease-pro hover:text-primary data-[state=on]:bg-elevated data-[state=on]:text-primary data-[state=on]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]',",
+      "'focus-ring control-segment relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] text-secondary transition-[color,background-color] duration-150 ease-pro motion-reduce:transition-none hover:text-primary data-[state=off]:hover:bg-control-fill-hover data-[state=on]:text-primary',",
     );
     // The floor may only ever reach an item through the opt-in prop.
     expect(source).toContain("coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,");

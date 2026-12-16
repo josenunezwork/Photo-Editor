@@ -88,7 +88,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
       <div className="grid grid-cols-[78px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">{spec.label}</span>
         <div className="min-w-0 space-y-1">
-          <div className="flex h-8 items-center gap-2 rounded border border-border bg-inset px-2">
+          <div className="flex h-8 items-center gap-2 rounded-floating bg-inset px-2">
             <EffectColorInput
               createGesture={createGesture(spec.name)}
               label={spec.label}
@@ -98,7 +98,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
             <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
           </div>
           {openColorReview ? <button aria-label={EFFECT_COLOR_REVIEW_COPY.launchLabel(spec.label)}
-            className="focus-ring min-h-9 w-full rounded-floating bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className="focus-ring min-h-8 w-full rounded-floating bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
             onPointerDown={(event) => { if (isComposing?.()) { event.preventDefault(); event.stopPropagation(); } }}
             onKeyDown={(event) => {
               if (isComposing?.() || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
@@ -150,7 +150,7 @@ function ArraySliderControl({ createGesture, spec, value, onSet }: ArraySliderCo
   const labels = value.length === 9 ? SELECTIVE_COLOR_RANGES : value.length === 7 ? HUE_RANGE_LABELS : BALANCE_RANGE_LABELS;
 
   return (
-    <div className="space-y-2 rounded border border-border bg-inset p-2">
+    <div className="space-y-2 rounded-floating bg-inset p-2">
       <div className="text-[11px] font-medium text-secondary">{spec.label}</div>
       {value.map((_entry, index) => {
         const label = labels[index] ?? 'Value ' + (index + 1).toString();
@@ -220,7 +220,8 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-[10px] text-muted">
-        <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label} value={entry} />
+        <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label}
+          scrub={{ min, max, step }} value={entry} />
         <ScrubValue
           createGesture={entryGesture}
           defaultValue={entryDefault}

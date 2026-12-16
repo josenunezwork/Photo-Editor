@@ -229,15 +229,18 @@ export function decodePackBits(input: Uint8Array, expected: number): Uint8Array 
     const header = (input[read++]! << 24) >> 24;
     if (header >= 0) {
       const count = Math.min(header + 1, expected - written, input.length - read);
-      out.set(input.subarray(read, read + count), written);
+      // Indexed copy: a view per packet (about 1.5 million on a 24 MP 16-bit file) costs more than the bytes.
+      for (let index = 0; index < count; index += 1) out[written + index] = input[read + index]!;
       read += header + 1;
       written += count;
     } else if (header !== -128) {
       if (read >= input.length) break;
       const value = input[read++]!;
       const count = Math.min(1 - header, expected - written);
-      out.fill(value, written, written + count);
-      written += count;
+      const end = written + count;
+      if (count > 16) out.fill(value, written, end);
+      else for (let index = written; index < end; index += 1) out[index] = value;
+      written = end;
     }
   }
   return written === expected ? out : out.subarray(0, written);
@@ -357,8 +360,17 @@ function readIccBytes(reader: Reader, entry: Entry | undefined): { bytes: Uint8A
 }
 
 export function decodeTiff(bytes: Uint8Array): DecodedTiff {
+  return decodeTiffGuarded(bytes, true);
+}
+
+/** The general decode path only (the fast path off): the parity reference for tests. */
+export function decodeTiffReference(bytes: Uint8Array): DecodedTiff {
+  return decodeTiffGuarded(bytes, false);
+}
+
+function decodeTiffGuarded(bytes: Uint8Array, allowFast: boolean): DecodedTiff {
   try {
-    return decodeTiffUnchecked(bytes);
+    return decodeTiffUnchecked(bytes, allowFast);
   } catch (error) {
     // Any allocation the engine refuses (intermediate, RGBA, orientation copy) is a size refusal.
     if (error instanceof RangeError) throw new TiffDecodeError('too-large', 'The TIFF is too large to open.');
@@ -366,7 +378,7 @@ export function decodeTiff(bytes: Uint8Array): DecodedTiff {
   }
 }
 
-function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
+function decodeTiffUnchecked(bytes: Uint8Array, allowFast: boolean): DecodedTiff {
   const { reader, entries } = readHeader(bytes);
   const get = (tag: number, fallback: number) => single(reader, entries, tag, fallback);
   const width = get(TAG.width, 0);
@@ -485,6 +497,15 @@ function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
   for (let index = 1; index < ranges.length; index += 1) {
     if (ranges[index]![0] < ranges[index - 1]![1]) throw new TiffDecodeError('corrupt', 'The TIFF image data chunks overlap.');
   }
+  // Chunky 8/16-bit grey or RGB without associated alpha: every strip/tile is converted straight into the
+  // final RGBA buffer (no 16-bit intermediate of the whole image). Everything above has already validated.
+  if (allowFast && !planar && !float && (bits === 8 || bits === 16) && (photometric === 1 || photometric === 2) && !associated) {
+    const rgba = decodeChunkyFast({
+      bytes, width, height, bits, samples, little: reader.little, colourSamples, hasAlpha, predictor: predictor === 2,
+      chunkWidth, chunkHeight, across, down, chunkCount, rowBytes, chunkRows, offsets, chunkBytes, compression, converter,
+    });
+    return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, colourProfile: icc.warning ? 'ignored' : resolved.status, warnings };
+  }
   let values: Uint16Array | Float32Array;
   try {
     values = float ? new Float32Array(width * height * samples) : new Uint16Array(width * height * samples);
@@ -519,6 +540,123 @@ function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
   const rgba = toRgba(values, layout, photometric, colourSamples, hasAlpha, associated,
     photometric === 3 ? readValues(reader, entries.get(TAG.colorMap), 3 * (1 << bits)) : [], converter);
   return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, colourProfile: icc.warning ? 'ignored' : resolved.status, warnings };
+}
+
+/** Strips/tiles decoded by the fast path since load (tests read it to prove the path ran). */
+export const tiffFastPathStats = { chunks: 0 };
+
+const HOST_LITTLE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+let u16ToU8Table = null as Uint8Array | null;
+/** round(v * 255 / 65535) for every 16-bit v, the exact expression the general path evaluates per sample. */
+function u16ToU8(): Uint8Array {
+  if (!u16ToU8Table) {
+    u16ToU8Table = new Uint8Array(65_536);
+    for (let index = 0; index < 65_536; index += 1) u16ToU8Table[index] = Math.round((index * 255) / 65_535);
+  }
+  return u16ToU8Table;
+}
+
+interface FastPlan {
+  readonly bytes: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly bits: number;
+  readonly samples: number;
+  readonly little: boolean;
+  readonly colourSamples: number;
+  readonly hasAlpha: boolean;
+  readonly predictor: boolean;
+  readonly chunkWidth: number;
+  readonly chunkHeight: number;
+  readonly across: number;
+  readonly down: number;
+  readonly chunkCount: number;
+  readonly rowBytes: number;
+  readonly chunkRows: (chunk: number) => number;
+  readonly offsets: readonly number[];
+  readonly chunkBytes: (chunk: number, expected: number) => number;
+  readonly compression: number;
+  readonly converter: SrgbConverter | null;
+}
+
+/** Chunky integer grey/RGB (8 or 16 bit, unassociated or no alpha) decoded strip by strip into straight RGBA8. */
+function decodeChunkyFast(plan: FastPlan): Uint8Array {
+  const { width, height, bits, samples, colourSamples, hasAlpha, predictor, chunkWidth, across, down, rowBytes, converter } = plan;
+  let out: Uint8Array;
+  try {
+    out = new Uint8Array(width * height * 4);
+  } catch {
+    throw new TiffDecodeError('too-large', `The TIFF is too large to open (${width} × ${height}).`);
+  }
+  const table = bits === 16 ? u16ToU8() : null;
+  const rowValues = chunkWidth * samples;
+  const row8 = bits === 8 && predictor ? new Uint8Array(rowValues) : null;
+  const row16 = bits === 16 ? new Uint16Array(rowValues) : null;
+  const grey = colourSamples === 1;
+  for (let chunk = 0; chunk < plan.chunkCount; chunk += 1) {
+    const within = chunk % (across * down);
+    const x0 = (within % across) * chunkWidth;
+    const y0 = Math.floor(within / across) * plan.chunkHeight;
+    const rows = plan.chunkRows(chunk);
+    const expected = rows * rowBytes;
+    const offset = plan.offsets[chunk]!;
+    const count = plan.chunkBytes(chunk, expected);
+    const decoded = decompress(plan.compression, plan.bytes.subarray(offset, offset + count), expected);
+    if (decoded.length < expected) throw new TiffDecodeError('truncated', 'The TIFF image data ends early.');
+    tiffFastPathStats.chunks += 1;
+    const columns = Math.min(chunkWidth, width - x0);
+    const used = columns * samples;
+    // A 16-bit row is read through a Uint16Array view of the strip when it is aligned and host-endian.
+    const view16 = bits === 16 && !predictor && (decoded.byteOffset & 1) === 0 && plan.little === HOST_LITTLE && decoded.byteLength % 2 === 0
+      ? new Uint16Array(decoded.buffer, decoded.byteOffset, decoded.byteLength >> 1) : null;
+    for (let y = 0; y < rows && y0 + y < height; y += 1) {
+      let src8: Uint8Array = decoded;
+      let src16: Uint16Array | null = row16;
+      let at = y * rowBytes;
+      if (bits === 8) {
+        if (row8) {
+          for (let index = 0; index < used; index += 1) row8[index] = decoded[at + index]!;
+          for (let index = samples; index < used; index += 1) row8[index] = (row8[index]! + row8[index - samples]!) & 0xff;
+          src8 = row8;
+          at = 0;
+        }
+      } else if (view16) {
+        src16 = view16;
+        at >>= 1;
+      } else {
+        const r16 = row16!;
+        if (plan.little) for (let index = 0; index < used; index += 1) r16[index] = decoded[at + index * 2]! | (decoded[at + index * 2 + 1]! << 8);
+        else for (let index = 0; index < used; index += 1) r16[index] = (decoded[at + index * 2]! << 8) | decoded[at + index * 2 + 1]!;
+        if (predictor) for (let index = samples; index < used; index += 1) r16[index] = (r16[index]! + r16[index - samples]!) & 0xffff;
+        at = 0;
+      }
+      const target = ((y0 + y) * width + x0) * 4;
+      if (bits === 8) {
+        if (converter) converter.convertRgba8(src8, at, samples, columns, out, target);
+        else if (grey) {
+          for (let x = 0, t = target; x < columns; x += 1, t += 4) { const v = src8[at + x * samples]!; out[t] = v; out[t + 1] = v; out[t + 2] = v; }
+        } else {
+          for (let x = 0, t = target, s = at; x < columns; x += 1, t += 4, s += samples) { out[t] = src8[s]!; out[t + 1] = src8[s + 1]!; out[t + 2] = src8[s + 2]!; }
+        }
+        if (hasAlpha) for (let x = 0, t = target + 3, s = at + colourSamples; x < columns; x += 1, t += 4, s += samples) out[t] = src8[s]!;
+        else for (let x = 0, t = target + 3; x < columns; x += 1, t += 4) out[t] = 255;
+      } else {
+        const s16 = src16!;
+        if (converter) converter.convertRgba16(s16, at, samples, columns, out, target);
+        else if (grey) {
+          for (let x = 0, t = target; x < columns; x += 1, t += 4) { const v = table![s16[at + x * samples]!]!; out[t] = v; out[t + 1] = v; out[t + 2] = v; }
+        } else {
+          for (let x = 0, t = target, s = at; x < columns; x += 1, t += 4, s += samples) {
+            out[t] = table![s16[s]!]!; out[t + 1] = table![s16[s + 1]!]!; out[t + 2] = table![s16[s + 2]!]!;
+          }
+        }
+        if (hasAlpha) for (let x = 0, t = target + 3, s = at + colourSamples; x < columns; x += 1, t += 4, s += samples) out[t] = table![s16[s]!]!;
+        else for (let x = 0, t = target + 3; x < columns; x += 1, t += 4) out[t] = 255;
+      }
+    }
+  }
+  return out;
 }
 
 function toRgba(

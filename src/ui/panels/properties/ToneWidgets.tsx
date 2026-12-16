@@ -71,7 +71,7 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
     </div>;
   };
 
-  return <div className="space-y-2 rounded border border-border bg-panel-raised p-2" data-tone-primary="levels">
+  return <div className="space-y-2 rounded-floating bg-panel-raised p-2" data-tone-primary="levels">
     <div className="grid grid-cols-[72px_1fr] items-center gap-2">
       <span className="text-[11px] text-muted">{LEVELS_INLINE_COPY.channel}</span>
       <Select label="Levels channel" onChange={next => setChannel(next as LevelsChannel)}
@@ -112,7 +112,7 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
   </div>;
 }
 
-const CURVE_GHOST_BUTTON_CLASS = 'focus-ring h-7 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11';
+const CURVE_GHOST_BUTTON_CLASS = 'focus-ring h-7 whitespace-nowrap rounded bg-control-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11';
 
 interface CurvesWidgetProps {
   nodeId?: string;
@@ -201,7 +201,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
       </div>
       <div className="relative">
       <svg
-        className="block h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none rounded border border-border bg-panel-raised"
+        className="block h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none rounded bg-control-fill"
         preserveAspectRatio="none"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
@@ -333,7 +333,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               {...editing.numericProps('x', selectedPoint)}
               aria-label={CURVE_EDIT_COPY.inputLabel}
               aria-describedby={feedbackId}
-              className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
+              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
               inputMode="decimal"
               maxLength={64}
               type="text"
@@ -345,14 +345,14 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               {...editing.numericProps('y', selectedPoint)}
               aria-label={CURVE_EDIT_COPY.outputLabel}
               aria-describedby={feedbackId}
-              className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
+              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
               inputMode="decimal"
               maxLength={64}
               type="text"
             />
           </label>
           <TooltipButton
-            className="focus-ring inline-flex h-7 items-center justify-center rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex h-7 items-center justify-center rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-control-fill [@media(pointer:coarse)]:h-11"
             disabled={selectedIndex === 0 || selectedIndex === points.length - 1}
             label={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_LABEL : CURVE_POINT_DELETE_LABEL}
             onClick={() => deleteWithFocus(selectedPoint.id ?? null)}
@@ -439,7 +439,7 @@ function HistogramGraph({
   solo?: boolean;
 }) {
   return (
-    <svg className="h-14 w-full rounded border border-border bg-input" preserveAspectRatio="none" viewBox="0 0 256 56">
+    <svg className="h-14 w-full rounded bg-control-fill" preserveAspectRatio="none" viewBox="0 0 256 56">
       <HistogramSvg channel={channel} height={56} histogram={histogram} logScale={logScale} solo={solo} />
     </svg>
   );

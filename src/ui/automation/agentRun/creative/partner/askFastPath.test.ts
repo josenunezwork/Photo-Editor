@@ -80,6 +80,20 @@ describe('inspectInitialLocalSubmissionV1', () => {
     })).toEqual({ kind: 'admit-first' });
   });
 
+  it.each(['straighten it', 'Straighten the photo', 'level the horizon', 'straighten it please'])('measures the tilt before answering "%s"', text => {
+    for (const statistics of [null, analysePhotoStatistics(new Uint8ClampedArray(64).fill(160))]) {
+      expect(inspectInitialLocalSubmissionV1({
+        text, document: createBlankDocument(1600, 1100, 'Photo'), photoStatistics: statistics,
+      })).toEqual({ kind: 'admit-first' });
+    }
+  });
+
+  it('still shows an angle the person gave at once', () => {
+    expect(inspectInitialLocalSubmissionV1({
+      text: 'rotate it 3 degrees', document: createBlankDocument(1600, 1100, 'Photo'), photoStatistics: null,
+    }).kind).toBe('instant-global-preview');
+  });
+
   it.each(['Remove this', 'erase the stamp here'])('reads the pixels before answering "%s" while an Ask area is marked', text => {
     const document = createBlankDocument(1000, 1000, 'Shop photo');
     expect(inspectInitialLocalSubmissionV1({ text, document, photoStatistics: null, markedArea: true })).toEqual({ kind: 'admit-first' });

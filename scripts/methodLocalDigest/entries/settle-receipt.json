@@ -1,14 +1,14 @@
 {
-  "base": "f0ddc3ea7184643cb1100dc3960f9b28dd24737f08915042498fa78ef51ce919",
-  "accepted": "39b97390aca964bb64d49a14e485e2d23bb78493af5123c7d36cbcc5de043242",
+  "base": "ac4b09eb3d3ad8bd10af219f57c16ac1abe83b3b3a955bbb8c3418d2b6464922",
+  "accepted": "452c88bd7cb4fc05214629b05d82d5164ef8e12fdc94c511719b05f60d53c562",
   "declarations": [
     {
-      "lane": "mb-askbackdrop-names",
+      "lane": "pf-intakegate",
       "files": [
-        "src/lib/selection/subjectBackgroundColours.ts"
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the words Ask says changed: nearestBackgroundColourLabel names shades, and is read by Ask's reply text alone. resolveBackgroundColourName, the one function saved Looks call, returns the same colour, label and kind for every word; its shade arithmetic moved into a helper with the same expression, and backgroundReplacement.test.ts checks it for every accepted word and shade."
+      "reason": "Only worker count, window byte estimates and pool reuse change in the witness and brand-summary intake passes; each photo still goes through the same worker task, and ordered output is identical (projectMethodBatchPool.intake.test.ts)."
     }
   ],
   "legacyIdentity": []

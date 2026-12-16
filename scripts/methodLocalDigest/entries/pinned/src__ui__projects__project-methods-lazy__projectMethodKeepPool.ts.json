@@ -1,5 +1,5 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts",
-  "sha256": "eed70a033793958a44a3d0a7aaba45b6f84fb81317ac930076423b6400ccad8c",
-  "reason": "desk-folder-prepkeep2: Keep publication only, not Method output: prepared (background) Keep now also prepares and publishes desktop folder-linked photos. Every new branch is reached only when source.kind is 'folder' (sourceFolder work items), which no web or saved-Look row holds; handle and tile items are posted, prepared and published by the same code with the same fields. No saved Look's pixels, holds or witnesses change."
+  "sha256": "f66a69227da99d4b7a070d5755eaf76dbecb90039aa3b73d03eff52df58bcaa6",
+  "reason": "pf-poolcaps: Only the number of workers a batch or Keep run may start changes (CPU cap now cores - 2, ceiling 16, memory budgets unchanged); each worker runs the same method code on one photo, so no saved Look's output or holds change."
 }

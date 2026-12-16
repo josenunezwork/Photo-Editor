@@ -25,6 +25,11 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
    * dialog entirely. A dialog that wants to open on this field uses this ref.
    */
   inputRef?: Ref<HTMLInputElement>;
+  /**
+   * Types as text (`inputMode="decimal"`, still `role="spinbutton"`) so the field can hold arithmetic such as
+   * "120+15" or "*2"; a native number input refuses those characters. Set by {@link DraftNumberInput} `math`.
+   */
+  expression?: boolean;
   label: string;
   /**
    * Dragging the visible label scrubs the value (`useLabelScrub`). Only for a
@@ -33,6 +38,8 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
   scrub?: boolean;
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
+  /** A quiet unit ("px", "%", "deg") printed inside the field's right edge. Not part of the value; never selected. */
+  unit?: string;
   /**
    * `field` (default) is the filled 28px field. `inline` is the value printed on an adjustment's label row: no fill
    * until hovered or focused, so the row reads as a label and a figure, and a click types into it.
@@ -54,12 +61,14 @@ function swallowEdit(event: { preventDefault: () => void }): void {
 
 export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(function NumberInput({
   disabledTooltip,
+  expression = false,
   inputRef,
   label,
   className,
   scrub = false,
   tooltip,
   tooltipSide = 'bottom',
+  unit,
   variant = 'field',
   ...props
 }, ref) {
@@ -74,6 +83,8 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   const inputClassName = clsx(
     'control-field focus-ring numeric text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
     variant === 'inline' ? INLINE_CLASS : FIELD_CLASS,
+    // A scrub in progress tints the field (`labelScrub` sets the attribute) and keeps the resize cursor over it.
+    'data-[scrubbing]:cursor-ew-resize data-[scrubbing]:bg-accent-surface data-[scrubbing]:text-primary',
     disabled && 'cursor-not-allowed opacity-40',
     className,
   );
@@ -109,6 +120,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       className={inputClassName}
       ref={setFieldRef}
       type="number"
+      {...(expression ? { inputMode: 'decimal' as const, role: 'spinbutton', type: 'text' } : null)}
       {...inputProps}
       aria-disabled={ariaDisabled ? 'true' : props['aria-disabled']}
       aria-label={ariaDisabled ? numberInputDisabledLabel(label, props['aria-label'], displayValue) : props['aria-label']}
@@ -122,6 +134,8 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       } : onKeyDown}
       onWheel={ariaDisabled ? undefined : onWheel}
       readOnly={ariaDisabled || readOnly}
+      // Room for the unit printed over the right edge: 8px inset + its own width + 6px gap.
+      style={unit ? { paddingRight: `calc(${unit.length}ch + 14px)`, ...props.style } : props.style}
     />
   );
   // The tooltip is anchored on the <input>, the element that takes focus, so the focused
@@ -130,12 +144,19 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   // tooltip text keeps it shut.
   const fieldTooltip = disabled ? disabledTooltipContent : tooltip;
 
+  const field = tooltip || disabledTooltip ? (
+    <Tooltip content={fieldTooltip} open={fieldTooltip ? undefined : false} side={tooltipSide}>{input}</Tooltip>
+  ) : input;
+
   return (
     <label className="flex min-w-0 items-center gap-2 text-[11px] text-secondary" ref={ref}>
       {labelSpan}
-      {tooltip || disabledTooltip ? (
-        <Tooltip content={fieldTooltip} open={fieldTooltip ? undefined : false} side={tooltipSide}>{input}</Tooltip>
-      ) : input}
+      {unit ? (
+        <span className={clsx('relative flex min-w-0 items-center', variant === 'inline' ? 'shrink-0' : 'flex-1')}>
+          {field}
+          <span aria-hidden="true" className="pointer-events-none absolute right-2 select-none text-[10px] text-muted" data-number-unit="">{unit}</span>
+        </span>
+      ) : field}
     </label>
   );
 });

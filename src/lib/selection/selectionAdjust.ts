@@ -1,4 +1,4 @@
-import type { SelectionBounds } from '@/model/Selection';
+import { featherFastReach, type SelectionBounds } from '@/model/Selection';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 export type SelectionAdjustKind = 'border' | 'feather' | 'grow' | 'shrink';
@@ -8,14 +8,18 @@ function roundedRadius(radius: number): number {
 }
 
 /**
- * Mirrors `featherSelection` (`sigma = max(0, radius) / 3.5`) and `gaussianKernel`
- * (`ceil(sigma * 6.5)` forced odd, `floor((length - 1) / 2)`) in `src/model/Selection.ts`.
- * `convolveVerticalWindow` keeps every pixel with `clamped > 0` (no near-zero cutoff), so
- * the feather reaches the full kernel radius on every side.
+ * Mirrors `featherSelectionFast` in `src/model/Selection.ts`: below `FEATHER_FAST_MIN_SIGMA`
+ * it delegates to exact `featherSelection` (`ceil(sigma * 6.5)` forced odd, `floor((length - 1) / 2)`),
+ * and at or above `FEATHER_FAST_MIN_SIGMA` it uses the 3-box `featherFastReach(radius)`.
  */
 function featherKernelRadius(radius: number): number {
   if (!Number.isFinite(radius) || radius <= 0) {
     return 0;
+  }
+
+  const fastReach = featherFastReach(radius);
+  if (fastReach > 0) {
+    return fastReach;
   }
 
   const sigma = radius / 3.5;

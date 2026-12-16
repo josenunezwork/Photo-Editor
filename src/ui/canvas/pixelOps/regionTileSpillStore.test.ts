@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 
 import { createCompatibleRegionTileDiffCommandParts } from './regionTileHistory';
 import {
+  readRegionTileSpillRecord,
   resetRegionTileSpillStoreForTests,
   writeRegionTileSpillRecord,
 } from './regionTileSpillStore';
@@ -201,5 +202,76 @@ describe('regionTileSpillStore and spilled history replay', () => {
     await vi.waitFor(() => {
       expect(opfs.files.size).toBe(0);
     });
+  });
+
+  it('skips value.buffer.slice in readIdbSpill when IDB returns an exact ArrayBuffer owner and slices subviews', async () => {
+    vi.stubGlobal('navigator', {});
+    const exactBytes = new Uint8Array([0x47, 0x55, 0x53, 0x31, 1, 2, 3, 4]);
+    const oversized = new Uint8Array(64);
+    oversized.set([9, 8, 7, 6], 12);
+    const subviewBytes = oversized.subarray(12, 16);
+    const rawArrayBuffer = new Uint8Array([10, 20, 30, 40]).buffer;
+    const exactInt16 = new Int16Array([0x0102, 0x0304]);
+
+    const storedByKey = new Map<string, unknown>([
+      ['exact-u8', exactBytes],
+      ['subview-u8', subviewBytes],
+      ['raw-ab', rawArrayBuffer],
+      ['exact-i16', exactInt16],
+    ]);
+
+    const fakeIdb = {
+      open: () => {
+        const req: Record<string, unknown> = {};
+        const db = {
+          objectStoreNames: { contains: () => true },
+          createObjectStore: () => undefined,
+          close: () => undefined,
+          transaction: () => {
+            const tx: Record<string, unknown> = {
+              objectStore: () => ({
+                get: (key: string) => {
+                  const getReq: Record<string, unknown> = {};
+                  queueMicrotask(() => {
+                    getReq.result = storedByKey.get(key);
+                    (getReq.onsuccess as (() => void) | undefined)?.();
+                    (tx.oncomplete as (() => void) | undefined)?.();
+                  });
+                  return getReq;
+                },
+              }),
+            };
+            return tx;
+          },
+        };
+        queueMicrotask(() => {
+          req.result = db;
+          (req.onsuccess as (() => void) | undefined)?.();
+        });
+        return req;
+      },
+    };
+    vi.stubGlobal('indexedDB', fakeIdb);
+
+    const exactResult = await readRegionTileSpillRecord('exact-u8');
+    expect(exactResult).toBe(exactBytes);
+    expect(exactResult!.buffer).toBe(exactBytes.buffer);
+
+    const subviewResult = await readRegionTileSpillRecord('subview-u8');
+    expect(subviewResult).not.toBeNull();
+    expect(subviewResult!.buffer).not.toBe(oversized.buffer);
+    expect(subviewResult!.byteOffset).toBe(0);
+    expect(subviewResult!.buffer.byteLength).toBe(4);
+    expect(Array.from(subviewResult!)).toEqual([9, 8, 7, 6]);
+
+    const abResult = await readRegionTileSpillRecord('raw-ab');
+    expect(abResult).not.toBeNull();
+    expect(abResult!.buffer).toBe(rawArrayBuffer);
+    expect(Array.from(abResult!)).toEqual([10, 20, 30, 40]);
+
+    const i16Result = await readRegionTileSpillRecord('exact-i16');
+    expect(i16Result).not.toBeNull();
+    expect(i16Result!.buffer).toBe(exactInt16.buffer);
+    expect(i16Result!.byteLength).toBe(4);
   });
 });

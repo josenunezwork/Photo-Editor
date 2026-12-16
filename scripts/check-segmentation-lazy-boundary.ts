@@ -96,6 +96,7 @@ const WORKER_ONLY_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts',
   'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts',
   'src/lib/selection/areaMaskFeather.ts',
+  'src/lib/selection/contactShadowRoi.ts',
 ] as const;
 
 const SAM_SELECTION_SOURCES = [

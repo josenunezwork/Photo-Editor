@@ -182,6 +182,10 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
 
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
+/** Shared by every renderer: a context restore builds a new one for the same layers. Absent means never moved. */
+const maskGeometryByLayer = new Map<string, { readonly moves: number; readonly h: boolean; readonly v: boolean }>();
+let maskMoves = 0;
+
 export class Compositor {
   private readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   private askDraftSourceDocument: Document | null = null;
@@ -227,6 +231,7 @@ export class Compositor {
   private readonly maskPropertiesProgram: Program;
   private readonly processedMasks = new Map<string, { key: string; raw: Texture; result: Framebuffer }>();
   private maskView: { documentId: string | null; layerId: string | null; mode: 'alone' | 'overlay' | null } | null = null;
+  private quickMaskView = false;
   private readonly readback: CompositorReadback;
   private readonly layerStyles: LayerStyleRenderer;
   private readonly presentProgram: Program;
@@ -778,6 +783,7 @@ export class Compositor {
     child.setBackdrop(this.backdrop);
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
+    child.setQuickMaskView(this.quickMaskView);
     child.ops.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -1716,6 +1722,16 @@ export class Compositor {
       sourceToDocumentPoint(viewGeometry, { x: maskSize.w, y: maskSize.h }), sourceToDocumentPoint(viewGeometry, { x: 0, y: maskSize.h })] as const : null;
     const forward = corners ? homographyFromRect(maskSize.w, maskSize.h, corners) : null;
     const inverse = forward ? invertHomography(forward) : null;
+    const maskInspectActive = Boolean(inspectMask && inverse);
+    const quickMaskActive = !maskInspectActive && this.quickMaskView === true;
+    const quickMaskSelection = quickMaskActive && document.selection
+      ? this.selectionTextureFor(document.selection)
+      : null;
+    const maskViewMode = maskInspectActive
+      ? (this.maskView?.mode === 'alone' ? 1 : 2)
+      : quickMaskActive
+        ? 3
+        : 0;
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -1735,12 +1751,23 @@ export class Compositor {
       this.presentProgram.setUniform('uZoom', viewport.zoom);
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
-      this.presentProgram.setUniform('uMaskView', { kind: 'int', value: inspectMask && inverse ? this.maskView?.mode === 'alone' ? 1 : 2 : 0 });
-      this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: inspectMask ? 1 : 0 });
-      if (inspectMask && inverse) {
+      this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
+      if (maskInspectActive && inspectMask && inverse) {
         inspectMask.bind(1);
+        this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
         this.presentProgram.setUniform('uMaskSize', [maskSize.w, maskSize.h]);
         this.presentProgram.setUniform('uDocumentToMask', homographyToColumnMajor(inverse, this.homographyScratch));
+      } else if (quickMaskActive) {
+        if (quickMaskSelection) {
+          quickMaskSelection.bind(1);
+          this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
+          this.presentProgram.setUniform('uMaskSize', [quickMaskSelection.width, quickMaskSelection.height]);
+        } else {
+          this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 0 });
+          this.presentProgram.setUniform('uMaskSize', [0, 0]);
+        }
+      } else {
+        this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 0 });
       }
       const channels = channelViewUniforms(this.channelView);
       this.presentProgram.setUniform('uChannelMode', { kind: 'int', value: channels.mode });
@@ -2036,7 +2063,7 @@ export class Compositor {
   }
 
   finishBoundedDocumentGeometry(plan: readonly AgentDocumentGeometryResourcePlanEntry[]): void {
-    for (const entry of plan) this.bumpLayerSourceRevision(entry.layerId);
+    for (const entry of plan) { this.bumpLayerSourceRevision(entry.layerId); this.maskMoved(entry.layerId); }
     this.invalidate();
   }
 
@@ -2067,6 +2094,7 @@ export class Compositor {
     const layerIds = this.resources.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes);
     for (const layerId of layerIds) {
       this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+      this.maskMoved(layerId);
       this.ops.invalidateLayer(layerId);
     }
     this.invalidate();
@@ -2248,6 +2276,7 @@ export class Compositor {
    * bookkeeping or recomposite is needed because the id never participates in rendering.
    */
   disposeBackupResource(backupId: string): void {
+    maskGeometryByLayer.delete(backupId);
     if (this.lazyLayerBackups?.has(backupId)) {
       const entry = this.lazyLayerBackups.get(backupId);
       const sourceId = entry?.sourceId ?? null;
@@ -3562,6 +3591,7 @@ export class Compositor {
       }
       this.lazyLayerBackups.set(targetId, createLazyBackupEntry(layerId, 'mask', source.width, source.height));
       this.maskBackupOrigins?.set(targetId, layerId);
+      this.copyMaskGeometry(layerId, targetId);
       this.bumpLayerSourceRevision(targetId);
       return true;
     } catch {
@@ -3621,6 +3651,8 @@ export class Compositor {
   }
 
   replaceLayerTexture(sourceId: string, targetId: string): void {
+    // Recreating the texture below drops the layer's mask, so a size that still fits is copied in place.
+    if (this.restoreLayerTexture(sourceId, targetId)) return;
     this.materializeLazyBackup(sourceId);
     this.materializeLazyBackupsForSource(targetId);
     const source = this.resources.getTexture(sourceId);
@@ -3685,6 +3717,7 @@ export class Compositor {
     }
     this.lazyLayerBackups?.delete(targetId);
     this.maskBackupOrigins?.set(targetId, layerId);
+    this.copyMaskGeometry(layerId, targetId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(targetId);
   }
@@ -3709,6 +3742,7 @@ export class Compositor {
       if (backup && destination && backup.width === destination.width && backup.height === destination.height) {
         this.blitLazyBackupTiles(backup, destination, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.dirtyTiles, 1);
         lazy.dirtyTiles.fill(0);
+        this.copyMaskGeometry(sourceId, layerId);
         this.bumpLayerSourceRevision(layerId);
         return;
       }
@@ -3723,6 +3757,7 @@ export class Compositor {
     }
 
     const destination = this.resources.getMask(layerId) ?? this.resources.createMaskTexture(layerId, source.width, source.height);
+    this.copyMaskGeometry(sourceId, layerId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -3738,6 +3773,7 @@ export class Compositor {
     }
 
     const destination = this.resources.createMaskTexture(layerId, source.width, source.height);
+    this.copyMaskGeometry(sourceId, layerId);
     this.copyTexture(source, destination);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -3911,6 +3947,7 @@ export class Compositor {
     coverage: Uint8Array | null,
     color: readonly [number, number, number, number],
     erase: boolean,
+    opacity = 1,
   ): boolean {
     if (kind === 'layer') this.materializeLayerPreviewTexture(layerId);
     const destination = this.drawableTexture(layerId, kind);
@@ -3957,7 +3994,7 @@ export class Compositor {
         program.setUniform('uCoverageOrigin', [rect.x, rect.y]);
         program.setUniform('uSolidCoverage', { kind: 'int', value: coverage ? 0 : 1 });
         program.setUniform('uColor', color);
-        program.setUniform('uOpacity', 1);
+        program.setUniform('uOpacity', opacity);
         this.setPaintCoverageUniforms(kind, erase);
         program.setUniform('uBlendMode', { kind: 'int', value: 0 });
         this.quad.drawFullscreen(program);
@@ -4483,6 +4520,15 @@ export class Compositor {
 
   setMaskView(view: typeof this.maskView): void { this.maskView = view; }
 
+  /** Toggle the present-only Quick Mask overlay (`uMaskView == 3`). Never alters document data or caches. */
+  setQuickMaskView(active: boolean): void {
+    if (this.quickMaskView === active) {
+      return;
+    }
+    this.quickMaskView = active;
+    this.invalidateComparisonCapture();
+  }
+
   private effectiveMask(layer: Layer): Texture | null {
     const raw = this.resources.getMask(layer.id);
     if (!raw) return null;
@@ -4567,6 +4613,45 @@ export class Compositor {
     }
 
     return this.readTextureSrgb(texture, texture.width, texture.height, true);
+  }
+
+  /** The layer names a mask that is not stored anywhere; it is drawn as if it had none. False while the mask could still return. */
+  maskIsGone(layer: Layer): boolean {
+    return layer.hasMask && !this.disposed && !this.isContextLost() && !this.resources.isLayerResourcePaged(layer.id)
+      && !this.resources.getMask(layer.id);
+  }
+
+  /**
+   * Which pixels of the layer its mask lines up with. Two equal answers mean a mask stored at one time still
+   * fits at the other. Painting leaves it alone; every operation that moves mask pixels must change it.
+   */
+  maskGeometryToken(layerId: string): string {
+    const geometry = maskGeometryByLayer.get(layerId);
+    return geometry ? `${geometry.moves}${geometry.h ? 'h' : ''}${geometry.v ? 'v' : ''}` : '0';
+  }
+
+  private maskMoved(layerId: string): void {
+    maskGeometryByLayer.set(layerId, { moves: maskMoves += 1, h: false, v: false });
+  }
+
+  private copyMaskGeometry(sourceId: string, targetId: string): void {
+    const geometry = maskGeometryByLayer.get(sourceId);
+    if (geometry) maskGeometryByLayer.set(targetId, geometry);
+    else maskGeometryByLayer.delete(targetId);
+  }
+
+  /** Puts a mask read back from storage on its layer again. Rows run top down. */
+  reinstallMask(layer: Layer, width: number, height: number, data: Float32Array): void {
+    if (layer.type !== 'raster') this.resources.ensureLayerSourceTexture(layer);
+    while (this.gl.getError() !== this.gl.NO_ERROR) { if (this.gl.isContextLost()) break; }
+    this.uploadMaskDataTopDown(layer.id, width, height, data);
+    // A failed upload leaves a blank texture, which the next save would take for the mask.
+    if (this.gl.getError() !== this.gl.NO_ERROR) {
+      this.deleteMaskResource(layer.id);
+      throw new Error('The mask could not be put back on the graphics card.');
+    }
+    this.bumpLayerSourceRevision(layer.id);
+    this.invalidate();
   }
 
   async readMaskPixelsSrgbAsync(layer: Layer, signal?: AbortSignal): Promise<ReadbackPixels | null> {
@@ -4997,6 +5082,7 @@ export class Compositor {
       : this.resources.createLayerTexture(layerId, nextWidth, nextHeight);
     this.copyTexture(rendered.texture, destination);
     rendered.destroy();
+    this.maskMoved(layerId);
     this.bumpLayerSourceRevision(layerId);
   }
 
@@ -5795,6 +5881,9 @@ export class Compositor {
 
     flip(this.resources.getTexture(layerId));
     flip(this.resources.getMask(layerId));
+    // A second flip puts the mask back, so undoing one restores the same answer.
+    const { moves, h, v } = maskGeometryByLayer.get(layerId) ?? { moves: 0, h: false, v: false };
+    maskGeometryByLayer.set(layerId, { moves, h: h !== horizontal, v: v !== vertical });
     this.bumpLayerSourceRevision(layerId);
     this.invalidate();
   }
@@ -5831,6 +5920,7 @@ export class Compositor {
         this.copyTexture(tempMask.texture, newMask);
       }
 
+      this.maskMoved(layerId);
       this.bumpLayerSourceRevision(layerId);
       this.invalidate();
     } finally {
