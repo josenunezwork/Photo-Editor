@@ -235,8 +235,9 @@ the limit a copy is made again for each composite, which is slower and looks the
 While a handle is dragged to resize or distort a layer, its copy would need a new size every frame, so the canvas draws
 that one layer straight from its pixels and averages it again on release. Exports and readings made during the drag are
 averaged. Turning and moving keep the copy they have.
- A painted region grows by the filter's reach before it is replayed. Masks of groups and
-adjustment layers are document-sized and need no copy.
+
+A painted region grows by the filter's reach before it is replayed. Masks of groups and adjustment layers are
+document-sized and need no copy.
 
 Documents saved earlier look smoother where a layer is placed small, on screen and when exported. Saved Looks and method
 results keep their pixels. Keep checks that a photo still draws as its saved picture, so
