@@ -633,7 +633,7 @@ describe('panelDockBadgeMeta', () => {
     });
     expect(panelDockBadgeMeta('color', baseInput)).toEqual({
       ariaLabel: '8 saved colors and 4 recent colors',
-      label: '8 saved',
+      label: '8/4',
       tone: 'active',
       tooltip: '8 saved colors and 4 recent colors',
     });
