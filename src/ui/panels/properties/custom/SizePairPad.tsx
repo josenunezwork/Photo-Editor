@@ -132,7 +132,7 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
     const current = drag.current;
     if (!current) return;
     drag.current = null;
-    setDragging(false); setDragStart(null);
+    setDragging(false);
     if (current.gesture) { if (cancel) current.gesture.cancel(); else current.gesture.commit(); }
   };
 
@@ -283,10 +283,10 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
     <div className="space-y-1.5" data-motion={reduced ? 'still' : 'eased'} role="group" aria-label={label}>
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
         <span>{label}</span>
-        <TooltipIconButton active={isLocked} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        <TooltipIconButton active={isLocked} activeMarkOutside className={(isLocked ? '!text-accent ' : '') + '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11'}
           label="Keep proportions" side="bottom" size="sm" tooltip="Keep proportions"
           onClick={() => { if (locked === undefined) setLocalLocked(!isLocked); onLockedChange?.(!isLocked); }}>
-          {isLocked ? <Link2 aria-hidden size={14} /> : <Unlink2 aria-hidden size={14} />}
+          {isLocked ? <Link2 aria-hidden size={16} /> : <Unlink2 aria-hidden size={16} />}
         </TooltipIconButton>
       </div>
       <div className="flex items-center gap-3">
@@ -303,8 +303,8 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
               <path d={`M${CENTER} 4V${PAD - 4}M4 ${CENTER}H${PAD - 4}`} vectorEffect="non-scaling-stroke" />
             </g>
             {dragStart ? <g style={{ transform: `translate(${CENTER}px, ${CENTER}px)` }}>
-              <ellipse className="stroke-muted" cx="0" cy="0" fill="none" opacity="0.5" rx="1" ry="1" strokeDasharray="3 3" strokeWidth="1"
-                style={{ transform: `scale(${half(dragStart.x)}, ${half(dragStart.y)})` }} vectorEffect="non-scaling-stroke" />
+              <ellipse className={'stroke-muted ' + (reduced ? '' : 'transition-opacity duration-150 ease-pro')} cx="0" cy="0" fill="none" rx="1" ry="1" strokeDasharray="3 3" strokeWidth="1"
+                style={{ opacity: dragging ? 0.3 : 0, transform: `scale(${half(dragStart.x)}, ${half(dragStart.y)})`, ...still }} vectorEffect="non-scaling-stroke" />
             </g> : null}
             <g style={{ transform: `translate(${CENTER}px, ${CENTER}px)` }}>
               <rect className={'fill-none stroke-accent ' + motion} height="2" opacity="0.3" strokeDasharray="2 3" strokeWidth="1" style={{ transform: `scale(${rx}, ${ry})`, ...still }} vectorEffect="non-scaling-stroke" width="2" x="-1" y="-1" />
@@ -324,11 +324,11 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
         <div className="grid min-w-0 flex-1 gap-1.5 text-[11px] text-muted">
           {(['x', 'y'] as const).map(axis => (
             <div className="flex items-center justify-between gap-2" key={axis}>
-              <span>{axis === 'x' ? xLabel : yLabel}</span>
-              <span className="flex min-w-0 items-center gap-0.5">
+              <span className="min-w-0 truncate">{axis === 'x' ? xLabel : yLabel}</span>
+              <span className="flex shrink-0 items-center gap-0.5">
                 <EffectNumberInput createGesture={axisFactory(axis)} inline label={label + ' ' + (axis === 'x' ? xLabel : yLabel) + ' value'}
                   max={max} min={min} onSet={setAxis(axis)} step={step} value={axis === 'x' ? value.x : value.y} />
-                {suffix ? <span aria-hidden className="text-muted">{suffix}</span> : null}
+                {suffix ? <span aria-hidden className="shrink-0 text-muted">{suffix}</span> : null}
               </span>
             </div>
           ))}
