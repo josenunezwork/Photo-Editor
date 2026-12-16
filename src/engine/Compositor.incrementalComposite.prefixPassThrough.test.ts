@@ -580,14 +580,16 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
     let currentLayers: Layer[] = baseLayers;
     const withOpacity = (idx: number, opacity: number, rev: number): Document => {
       currentLayers = currentLayers.map((l, i) => (i === idx ? { ...l, opacity } : l));
-      return createDocument({
-        id: 'eight-layer',
-        name: '8 layers',
-        width: W,
-        height: H,
+      return {
+        ...createDocument({
+          id: 'eight-layer',
+          name: '8 layers',
+          width: W,
+          height: H,
+          layers: currentLayers,
+        }),
         revision: rev,
-        layers: currentLayers,
-      });
+      };
     };
 
     // Frame 0: initial full composite (8 draws, no prefix FBO allocated).
@@ -652,15 +654,16 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
       createRasterLayer({ id: `B${i}`, name: `B${i}`, width: bigW, height: bigH }),
     );
     for (const l of bigLayers) seedLayerTexture(bigCompositor, l.id, bigW, bigH);
-    const bigDoc = (op: number, rev: number) =>
-      createDocument({
+    const bigDoc = (op: number, rev: number): Document => ({
+      ...createDocument({
         id: 'big',
         name: 'big',
         width: bigW,
         height: bigH,
-        revision: rev,
         layers: bigLayers.map((l, i) => (i === 2 ? { ...l, opacity: op } : l)),
-      });
+      }),
+      revision: rev,
+    });
 
     bigCompositor.composite(bigDoc(1, 1));
     bigCompositor.composite(bigDoc(0.8, 2));
@@ -679,15 +682,16 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
       createRasterLayer({ id: `P${i}`, name: `P${i}`, width: W, height: H }),
     );
     for (const l of layers) seedLayerTexture(compositor, l.id, W, H);
-    const makeDoc = (op: number, rev: number) =>
-      createDocument({
+    const makeDoc = (op: number, rev: number): Document => ({
+      ...createDocument({
         id: 'doc-life',
         name: 'doc-life',
         width: W,
         height: H,
-        revision: rev,
         layers: layers.map((l, i) => (i === 2 ? { ...l, opacity: op } : l)),
-      });
+      }),
+      revision: rev,
+    });
 
     // Populate prefixComposite.
     compositor.composite(makeDoc(1, 1));
@@ -844,13 +848,12 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
 
     // 1. Multi-layer stack with pass-through group (2 children) followed by an adjustment layer.
     //    Checks that even-draw pass-through group still updates backdropKey for the adjustment layer.
-    const makeAdjScene = (c2Opacity: number, r1Opacity: number, rev: number): Document =>
-      createDocument({
+    const makeAdjScene = (c2Opacity: number, r1Opacity: number, rev: number): Document => ({
+      ...createDocument({
         id: 'parity-1',
         name: 'parity-1',
         width: W,
         height: H,
-        revision: rev,
         layers: [
           createRasterLayer({ id: 'bg', name: 'bg', width: W, height: H, opacity: 1 }),
           createRasterLayer({ id: 'r1', name: 'r1', width: W, height: H, opacity: r1Opacity }),
@@ -867,7 +870,9 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
           }),
           createRasterLayer({ id: 'top', name: 'top', width: W, height: H, opacity: 0.45 }),
         ],
-      });
+      }),
+      revision: rev,
+    });
 
     assertMatchesFresh(makeAdjScene(0.5, 0.8, 1), 'adj-scene initial');
     assertMatchesFresh(makeAdjScene(0.25, 0.8, 2), 'adj-scene edit g1c2 frame 1 (checkpoints 0..1)');
@@ -892,19 +897,21 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
       if (childCount >= 3) {
         children.push(createRasterLayer({ id: 'g2c3', name: 'g2c3', width: W, height: H, parentId: 'g2', opacity: 0.4 }));
       }
-      return createDocument({
-        id: `last-pt-${childCount}`,
-        name: `last-pt-${childCount}`,
-        width: W,
-        height: H,
+      return {
+        ...createDocument({
+          id: `last-pt-${childCount}`,
+          name: `last-pt-${childCount}`,
+          width: W,
+          height: H,
+          layers: [
+            createRasterLayer({ id: 'bg', name: 'bg', width: W, height: H, opacity: 1 }),
+            createRasterLayer({ id: 'r1', name: 'r1', width: W, height: H, opacity: 0.7 }),
+            createGroupLayer({ id: 'g2', name: 'g2', width: W, height: H, blendMode: 'pass-through' }),
+            ...children,
+          ],
+        }),
         revision: rev,
-        layers: [
-          createRasterLayer({ id: 'bg', name: 'bg', width: W, height: H, opacity: 1 }),
-          createRasterLayer({ id: 'r1', name: 'r1', width: W, height: H, opacity: 0.7 }),
-          createGroupLayer({ id: 'g2', name: 'g2', width: W, height: H, blendMode: 'pass-through' }),
-          ...children,
-        ],
-      });
+      };
     };
 
     for (const count of [1, 2, 3] as const) {
@@ -917,13 +924,12 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
     }
 
     // 3. Nested pass-through groups + trailing no-op adjustment layer after prefix hit.
-    const makeNestedNoOpScene = (c1Opacity: number, rev: number): Document =>
-      createDocument({
+    const makeNestedNoOpScene = (c1Opacity: number, rev: number): Document => ({
+      ...createDocument({
         id: 'nested-noop',
         name: 'nested-noop',
         width: W,
         height: H,
-        revision: rev,
         layers: [
           createRasterLayer({ id: 'bg', name: 'bg', width: W, height: H, opacity: 1 }),
           createGroupLayer({ id: 'outer', name: 'outer', width: W, height: H, blendMode: 'pass-through' }),
@@ -933,7 +939,9 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
           createRasterLayer({ id: 'g2c1', name: 'g2c1', width: W, height: H, parentId: 'outer', opacity: 0.4 }),
           createAdjustmentLayer({ id: 'noop-adj', name: 'noop-adj', width: W, height: H, effects: [] }),
         ],
-      });
+      }),
+      revision: rev,
+    });
 
     assertMatchesFresh(makeNestedNoOpScene(0.9, 100), 'nested-noop initial');
     assertMatchesFresh(makeNestedNoOpScene(0.4, 101), 'nested-noop edit 1');
@@ -941,16 +949,18 @@ describe('pass-through group direct ping-pong & arbitrary-depth prefix composite
 
     // Also test trailing no-op ONLY after startIndex: edit the no-op adj layer itself so startIndex = 2
     // and every entry at startIndex..N-1 has drawCount = 0; cachedComposite must NOT alias prefixComposite.
-    const docNoOpEdit = createDocument({
-      id: 'nested-noop',
-      name: 'nested-noop',
-      width: W,
-      height: H,
+    const docNoOpEdit: Document = {
+      ...createDocument({
+        id: 'nested-noop',
+        name: 'nested-noop',
+        width: W,
+        height: H,
+        layers: makeNestedNoOpScene(0.7, 102).layers.map((l) =>
+          l.id === 'noop-adj' ? { ...l, opacity: 0.5 } : l,
+        ),
+      }),
       revision: 103,
-      layers: makeNestedNoOpScene(0.7, 102).layers.map((l) =>
-        l.id === 'noop-adj' ? { ...l, opacity: 0.5 } : l,
-      ),
-    });
+    };
     assertMatchesFresh(docNoOpEdit, 'trailing no-op edit');
     // Retiring prefixComposite must not break the cached composite!
     compositor.pool.retireIdle(100_000);
