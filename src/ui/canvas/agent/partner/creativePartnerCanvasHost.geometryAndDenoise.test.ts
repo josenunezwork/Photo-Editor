@@ -1012,6 +1012,43 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(h.layerStore.get('base')!.data[4]).toBe(220);
   });
 
+  it.each([
+    ['brighten it', 'reduce noise', true], ['reduce noise', 'brighten it', true], ['warmer', 'reduce noise', true],
+    ['cinematic', 'reduce noise', false], ['brighten it and reduce noise', null, null],
+  ] as const)('keeps "%s" then "%s" with the mask its look needs, and takes both back in one Undo', async (first, second, masked) => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [244, 244, 244, 255], (y * 400 + x) * 4);
+    }
+    const ask = await conversing(pixels);
+    await ask.say(first);
+    if (second) await ask.say(second);
+    expect(ask.operation('denoise')).toBeDefined();
+    const before = useEditorStore.getState().document!;
+    const original = ask.h.layerStore.get('base')!.data.slice();
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!;
+    const keptPixels = ask.h.layerStore.get('base')!.data.slice();
+    expect(keptPixels).not.toEqual(original);
+    const maskedLayers = kept.layers.filter(layer => layer.hasMask);
+    if (masked !== null) expect(maskedLayers.length > 0).toBe(masked);
+    const masksPresent = () => maskedLayers.every(layer => {
+      const mask = ask.h.maskStore.get(layer.id);
+      return mask?.width === 400 && mask.height === 300 && mask.data.some(value => value === 0) && mask.data.some(value => value === 1);
+    });
+    expect(masksPresent()).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(ask.h.layerStore.get('base')!.data).toEqual(original);
+    expect(maskedLayers.some(layer => ask.h.maskStore.has(layer.id))).toBe(false);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers).toEqual(kept.layers);
+    expect(ask.h.layerStore.get('base')!.data).toEqual(keptPixels);
+    expect(masksPresent()).toBe(true);
+  });
+
   it('drafts "extend to square" on a transparent cutout PNG with 0 History steps, resizes on Keep in 1 step, and restores exact dimensions + alpha on Undo', async () => {
     const width = 54, height = 100;
     const pixels = new Uint8Array(width * height * 4);
@@ -1121,6 +1158,46 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
     expect(h.layerStore.get('base')!.data[centerOff]!).toBe(255);
+  });
+
+  it('reduces noise over a look kept earlier, and Undo leaves that look in place', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [244, 244, 244, 255], (y * 400 + x) * 4);
+    }
+    const ask = await conversing(pixels);
+    for (const request of ['brighten it', 'reduce noise']) {
+      await ask.say(request);
+      expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    }
+    const look = useEditorStore.getState().document!.layers.find(layer => layer.hasMask)!;
+    expect(ask.h.maskStore.get(look.id)).toBeTruthy();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers.some(layer => layer.id === look.id)).toBe(true);
+    expect(ask.h.maskStore.get(look.id)).toBeTruthy();
+  });
+
+  it.each(['add a soft floor shadow', 'centre the product with an even margin'])('keeps a whole-photo look with "%s"', async framing => {
+    const pixels = new Uint8Array(100 * 100 * 4), alpha = new Uint8Array(100 * 100);
+    for (let y = 0; y < 100; y++) for (let x = 0; x < 100; x++) {
+      const inside = x >= 10 && x < 46 && y >= 15 && y < 75;
+      pixels.set(inside ? [60, 65, 75, 255] : [255, 255, 255, 255], (y * 100 + x) * 4);
+      if (inside) alpha[y * 100 + x] = 255;
+    }
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const h = createRealSessionHarness({ width: 100, height: 100, pixels });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    const view = () => h.session.client.getView();
+    for (const [type, text] of [['submit', 'cinematic'], ['steer', framing]] as const) {
+      expect(h.session.client.dispatch({ type, text, context: view().inputContext! }).code).toBe('accepted');
+      await vi.waitFor(() => expect(view().publicationReview).not.toBeNull());
+    }
+    expect(view().refusal).toBeNull();
+    const before = useEditorStore.getState().document!;
+    expect(await h.session.keep(view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().document!.layers.flatMap(layer => layer.effects).length).toBeGreaterThan(0);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
   });
 
   it('refuses "extend to square" honestly on a busy non-plain background without fabricating edges', async () => {

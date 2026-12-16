@@ -781,6 +781,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!witness) return null;
       refreshedWitnesses.push(witness);
     }
+    const refreshedMasks: typeof baselineMasks = [];
+    for (const layer of published.layers) {
+      if (!layer.hasMask) continue;
+      const mask = renderer.resources.getMask(layer.id);
+      if (!mask || mask.width !== layer.sourceSize.w || mask.height !== layer.sourceSize.h) return null;
+      refreshedMasks.push({ id: layer.id, mask, generation: mask.storageMutationGeneration });
+    }
+    baselineMasks.splice(0, baselineMasks.length, ...refreshedMasks);
     for (const value of committedResources.values()) registry.release(value.handle);
     committedResources.clear();
     for (const retained of candidates.values()) if (retained !== c) release(retained);
@@ -828,16 +836,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     onPublication(p, publication) {
       const c = claimCandidates.get(p)!;
       if (c.split.changesDocumentPixelsOrGeometry) {
-        const document = publication.published;
-        const newMasks: typeof baselineMasks = [];
-        for (const layer of document.layers) {
-          if (!layer.hasMask) continue;
-          const mask = renderer.resources.getMask(layer.id);
-          if (!mask || mask.width !== document.width || mask.height !== document.height) { block(); return; }
-          newMasks.push({ id: layer.id, mask, generation: mask.storageMutationGeneration });
-        }
-        if (!rebaseGeometryKeep(c, document, publication.historyAfter, p.review, c.proof?.nativeDigest ?? null, p.anchor)) block();
-        else baselineMasks.splice(0, baselineMasks.length, ...newMasks);
+        if (!rebaseGeometryKeep(c, publication.published, publication.historyAfter, p.review, c.proof?.nativeDigest ?? null, p.anchor)) block();
         return;
       }
       committedIds = p.commitIds;
