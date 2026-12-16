@@ -12,6 +12,25 @@ export interface PhysicalRecolorOptions {
 const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const linearLuma = (data: Uint8Array, p: number) =>
   luma(SRGB8_TO_LINEAR[data[p]!]!, SRGB8_TO_LINEAR[data[p + 1]!]!, SRGB8_TO_LINEAR[data[p + 2]!]!);
+const LUT_STEPS = 16384;
+let encodeLut = null as Uint8Array | null;
+let cbrtLut = null as Float32Array | null;
+/** Lazy 16,385-entry tables: linear light in [0, 1] to an sRGB byte, and to its cube root.
+ * Kept local so marketplace/color.ts is untouched; the per-pixel pow/cbrt they replace is the reference. */
+function lookupTables() {
+  if (!encodeLut || !cbrtLut) {
+    encodeLut = new Uint8Array(LUT_STEPS + 1);
+    cbrtLut = new Float32Array(LUT_STEPS + 1);
+    for (let k = 0; k <= LUT_STEPS; k++) {
+      encodeLut[k] = encodeLinear(k / LUT_STEPS);
+      cbrtLut[k] = Math.cbrt(k / LUT_STEPS);
+    }
+  }
+  return { encode: encodeLut, cbrt: cbrtLut };
+}
+/** Table lengths once built (0 before the first recolour); lets a test prove the tables are the path taken. */
+export const recolorLutSizes = () => ({ encode: encodeLut?.length ?? 0, cbrt: cbrtLut?.length ?? 0 });
+const toStep = (v: number) => (v > 0 ? (v >= 1 ? LUT_STEPS : Math.round(v * LUT_STEPS)) : 0);
 const NOISE_RADIUS = 2;
 const NOISE_ROWS = NOISE_RADIUS * 2 + 1;
 
@@ -111,6 +130,15 @@ export function recolorDiffuseSurface(
   const targetRayY = Math.cbrt(luma(rayR, rayG, rayB));
   const strength = Math.max(0, Math.min(1, options.strength));
   const output = data.slice();
+  const { encode: ENC, cbrt: CBRT } = lookupTables();
+  const headroom = 1 - targetTop;
+  const shoulder = targetTop + headroom * 0.32;
+  const rolloff = 1 - shoulder;
+  const invRolloff = rolloff > 0 ? 1 / rolloff : 0;
+  const invChromaEnergy = canSplit ? 1 / chromaEnergy : 0;
+  const scaleFactor = shadeTransfer / targetRayY;
+  const specFloor = Math.max(0.008, anchor.luma * 0.06);
+  const strengthPerByte = strength / 255;
   const noiseRows = liftsNoise ? new Float64Array(width * NOISE_ROWS) : null;
   const loadLightness = (row: number) => {
     const offset = (row % NOISE_ROWS) * width;
@@ -124,41 +152,39 @@ export function recolorDiffuseSurface(
     if (noiseRows && y + NOISE_RADIUS < height) loadLightness(y + NOISE_RADIUS);
     for (let x = 0; x < width; x++) {
       const i = y * width + x, p = i * 4;
-      const weight = strength * alpha[i]! / 255;
-      if (!weight || keep?.[i] || !data[p + 3]) continue;
+      const weight = alpha[i]! * strengthPerByte;
+      if (!weight || (keep !== null && keep[i]) || !data[p + 3]) continue;
       const r = SRGB8_TO_LINEAR[data[p]!]!, g = SRGB8_TO_LINEAR[data[p + 1]!]!, b = SRGB8_TO_LINEAR[data[p + 2]!]!;
       const sourceY = luma(r, g, b);
       // Fit a coloured diffuse ray plus neutral reflected light. Require agreement
       // in all three channels before interpreting a bright surplus as a reflection.
       let specular = 0;
       if (canSplit && sourceY > anchor.luma) {
-        const scale = Math.max(0, (cr * r + cg * g + cb * b) / chromaEnergy);
+        const scale = Math.max(0, (cr * r + cg * g + cb * b) * invChromaEnergy);
         const excess = (r + g + b) / 3 - scale * aMean;
         const error = Math.max(Math.abs(r - scale * ar - excess), Math.abs(g - scale * ag - excess), Math.abs(b - scale * ab - excess));
         if (error <= 0.012 + sourceY * 0.035 && scale >= 0.45) {
-          specular = Math.min(r, g, b, Math.max(0, excess - Math.max(0.008, anchor.luma * 0.06)));
+          specular = Math.min(r, g, b, Math.max(0, excess - specFloor));
         }
       } else if (!canSplit && sourceY > anchor.luma + 0.085 && Math.max(r, g, b) - Math.min(r, g, b) < 0.055) {
         specular = neutralReflection(crop, alpha, keep, x, y, sourceY);
       }
-      let shade = Math.cbrt(Math.max(0, sourceY - specular));
+      const lit = sourceY - specular;
+      let shade = lit > 0 ? CBRT[lit >= 1 ? LUT_STEPS : Math.round(lit * LUT_STEPS)]! : 0;
       if (noiseRows && specular === 0) shade = softenedLightness(crop, alpha, keep, noiseRows, i, x, y, shade);
       const delta = shade - anchorLight;
       // Coherent JPEG blocks can be wider than the spatial filter. Compress small
       // shadow excursions under a high lift while leaving larger lighting changes.
       const gain = liftsNoise ? 0.28 + 0.72 * -Math.expm1(-Math.abs(delta) / 0.07) : 1;
-      const desired = targetTop + gain * shadeTransfer * delta / targetRayY;
-      const headroom = 1 - targetTop;
-      const shoulder = targetTop + headroom * 0.32;
-      const rolloff = 1 - shoulder;
+      const desired = targetTop + gain * scaleFactor * delta;
       const top = Math.max(0, desired <= shoulder ? desired : rolloff > 0
-        ? shoulder + rolloff * -Math.expm1((shoulder - desired) / rolloff) : 1);
+        ? shoulder + rolloff * -Math.expm1((shoulder - desired) * invRolloff) : 1);
       const diffuse = top ** 3;
       const white = specular * finish;
       const paint = diffuse * (1 - white);
-      output[p] = encodeLinear(r + weight * (rayR * paint + white - r));
-      output[p + 1] = encodeLinear(g + weight * (rayG * paint + white - g));
-      output[p + 2] = encodeLinear(b + weight * (rayB * paint + white - b));
+      output[p] = ENC[toStep(r + weight * (rayR * paint + white - r))]!;
+      output[p + 1] = ENC[toStep(g + weight * (rayG * paint + white - g))]!;
+      output[p + 2] = ENC[toStep(b + weight * (rayB * paint + white - b))]!;
     }
   }
   return { ...crop, data: output };
