@@ -83,3 +83,66 @@ describe('pixelSort', () => {
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
   });
 });
+
+// Reference: the original tuple-array implementation, kept to prove bit parity.
+function referenceSort(img: RgbaImage, direction: 'horizontal' | 'vertical', low: number, high: number, ascending: boolean): Uint8ClampedArray {
+  const { width, height } = img;
+  const d = new Uint8ClampedArray(img.data);
+  const luma = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const lines = direction === 'horizontal' ? height : width;
+  const len = direction === 'horizontal' ? width : height;
+  for (let l = 0; l < lines; l += 1) {
+    const off = (i: number): number => (direction === 'horizontal' ? l * width + i : i * width + l);
+    const inBand = (i: number): boolean => {
+      const y = luma(d[off(i) * 4], d[off(i) * 4 + 1], d[off(i) * 4 + 2]);
+      return y >= low && y <= high;
+    };
+    let i = 0;
+    while (i < len) {
+      while (i < len && !inBand(i)) i += 1;
+      const start = i;
+      while (i < len && inBand(i)) i += 1;
+      const n = i - start;
+      if (n > 1) {
+        const px: Array<[number, number, number, number, number]> = [];
+        for (let k = 0; k < n; k += 1) {
+          const o = off(start + k) * 4;
+          px.push([luma(d[o], d[o + 1], d[o + 2]), d[o], d[o + 1], d[o + 2], d[o + 3]]);
+        }
+        px.sort((p, q) => (ascending ? p[0] - q[0] : q[0] - p[0]));
+        for (let k = 0; k < n; k += 1) {
+          const o = off(start + k) * 4;
+          d[o] = px[k][1]; d[o + 1] = px[k][2]; d[o + 2] = px[k][3]; d[o + 3] = px[k][4];
+        }
+      }
+    }
+  }
+  return d;
+}
+
+describe('pixelSort parity with the reference implementation', () => {
+  it('matches byte for byte including ties, long spans and strip edges', () => {
+    let seed = 12345;
+    const rnd = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    // 70 wide (not a multiple of the 32-column strip), 300 tall so spans exceed 32 (radix path).
+    // Few distinct levels per channel force many equal-luma and equal-key ties.
+    const img = makeImage(70, 300, () => [
+      Math.floor(rnd() * 6) * 40,
+      Math.floor(rnd() * 6) * 40,
+      Math.floor(rnd() * 256),
+      Math.floor(rnd() * 256),
+    ]);
+    for (const direction of ['horizontal', 'vertical'] as const) {
+      for (const ascending of [true, false]) {
+        for (const [low, high] of [[60, 200], [0, 255], [100, 100], [200, 60]]) {
+          const got = pixelSort(img, { direction, low, high, ascending }).data;
+          const want = referenceSort(img, direction, Math.min(low, high), Math.max(low, high), ascending);
+          expect(Buffer.from(got).equals(Buffer.from(want))).toBe(true);
+        }
+      }
+    }
+  });
+});
