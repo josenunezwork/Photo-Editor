@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "964723300bf4a07b8ab9f237e5922599a58ed3b3",
-  "editorRevision": "964723300bf4a07b8ab9f237e5922599a58ed3b3",
+  "qualifiedBase": "f362df9e7494788786ceb3cd6ff8537f75f3710c",
+  "editorRevision": "f362df9e7494788786ceb3cd6ff8537f75f3710c",
   "files": [
     {
       "path": "index.html",
@@ -13791,8 +13791,8 @@
     },
     {
       "path": "src/ui/automation/projectFanOut/ProjectFanOutPanel.tsx",
-      "sha256": "c505caa35d14b83ad7013fefc0aff66fd7c8388392f05c8624b09395613bc7b0",
-      "bytes": 17952
+      "sha256": "fa2e99ea74bc3427b5134138796e12e0c8d33c82dec3d8e1d16081c0421235da",
+      "bytes": 18251
     },
     {
       "path": "src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx",
