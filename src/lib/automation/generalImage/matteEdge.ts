@@ -199,7 +199,7 @@ function neutralBackdropContinues(
 /** Finds an endpoint beyond the uncertain strip using consecutive core samples on the same ray. */
 function backdropEndpoint(
   crop: PixelRect, data: Uint8Array, alpha: Uint8Array, x: number, y: number, dx: number, dy: number,
-  foreground: boolean, distance: number, depth: number, sourceOffset: (x: number, y: number) => number,
+  foreground: boolean, distance: number, depth: number, origin: number, stride: number,
 ): number {
   let run = 0;
   for (let step = 1; step <= distance; step++) {
@@ -207,7 +207,7 @@ function backdropEndpoint(
     if (xx < 0 || xx >= crop.width || yy < 0 || yy >= crop.height) break;
     const i = yy * crop.width + xx;
     const solid = foreground ? alpha[i]! <= 5 : alpha[i]! >= 250;
-    run = solid && data[sourceOffset(xx, yy) + 3] === 255 ? run + 1 : 0;
+    run = solid && data[origin + (yy * stride + xx) * 4 + 3] === 255 ? run + 1 : 0;
     if (run >= depth) return i;
   }
   return -1;
@@ -236,8 +236,19 @@ export function refineSilhouette(
   const origin = source.width === width && source.height === height ? 0 : (roi.y * source.width + roi.x) * 4;
   const sourceOffset = (x: number, y: number) => origin + (y * source.width + x) * 4;
   const sampleOffset = (i: number) => sourceOffset(i % width, Math.floor(i / width));
-  const coverageMap = approved ? null : Uint16Array.from(alpha, (value, i) =>
-    backdrop ? 255 - value : destination.data[((roi.y + Math.floor(i / width)) * destination.width + roi.x + i % width) * 4 + 3]!);
+  let coverageMap = null as Uint16Array | null;
+  if (!approved) {
+    coverageMap = new Uint16Array(alpha.length);
+    if (backdrop) {
+      for (let i = 0; i < alpha.length; i++) coverageMap[i] = 255 - alpha[i]!;
+    } else {
+      const dd = destination.data;
+      for (let y = 0, i = 0; y < height; y++) {
+        let d = ((roi.y + y) * destination.width + roi.x) * 4 + 3;
+        for (let x = 0; x < width; x++, i++, d += 4) coverageMap[i] = dd[d]!;
+      }
+    }
+  }
   const target = backdrop?.map(value => SRGB8_TO_LINEAR[value]!) ?? [0, 0, 0];
   const backdropPixel = backdrop ? [...backdrop, 255] : [0, 0, 0, 0];
   const sx = approved ? approved.size.width / destination.width : 1;
@@ -257,6 +268,7 @@ export function refineSilhouette(
     const destRow = (roi.y + y) * destination.width + roi.x;
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
+      if (!approved && !protection?.[i] && !contour![i]) continue;
       const p = sourceOffset(x, y), dest = (destRow + x) * 4;
       if (protection?.[i]) {
         for (let channel = 0; channel < 4; channel++) destination.data[dest + channel] = data[p + channel]!;
@@ -293,8 +305,8 @@ export function refineSilhouette(
           const [ux, uy] = EDGE_DIRECTIONS[direction >> 1]!;
           const sign = direction % 2 ? 1 : -1;
           const dx = ux * sign, dy = uy * sign;
-          const frontIndex = backdropEndpoint(roi, data, alpha, x, y, dx, dy, true, distance, depth, sourceOffset);
-          const backIndex = frontIndex < 0 ? -1 : backdropEndpoint(roi, data, alpha, x, y, -dx, -dy, false, distance, depth, sourceOffset);
+          const frontIndex = backdropEndpoint(roi, data, alpha, x, y, dx, dy, true, distance, depth, origin, source.width);
+          const backIndex = frontIndex < 0 ? -1 : backdropEndpoint(roi, data, alpha, x, y, -dx, -dy, false, distance, depth, origin, source.width);
           fronts[direction] = frontIndex;
           backs[direction] = backIndex;
           const f = frontIndex < 0 ? -1 : sampleOffset(frontIndex);
@@ -418,7 +430,7 @@ export function refineSilhouette(
           straight = useCoreColour ? f
             : Math.max(0, Math.min(1, f + coverage * residual / (coverage ** 2 + 0.01 * (1 - coverage) ** 2)));
         }
-        destination.data[dest + c] = encodeLinear(backdrop ? a * straight + (1 - a) * target[c]! : straight);
+        destination.data[dest + c] = encodeLinearFast(backdrop ? a * straight + (1 - a) * target[c]! : straight);
       }
     }
   }
