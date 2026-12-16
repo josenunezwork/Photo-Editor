@@ -77,7 +77,7 @@ async function createInProcessRealWorker(): Promise<Worker> {
   const scope = globalThis as unknown as Record<string, unknown>;
   const originalAdd = scope.addEventListener;
   const originalPost = scope.postMessage;
-  let deliver: ((data: unknown) => void) | null = null;
+  let deliver = null as ((data: unknown) => void) | null;
   const listeners = new Map<string, Set<(event: unknown) => void>>();
   let terminated = false;
 
@@ -396,7 +396,7 @@ describe('MultiLayerMergeWorkerHost', () => {
     })).toEqual({ kind: 'failed', reason: 'This browser could not start the background merge worker.' });
 
     // postMessage throw terminates worker and settles failed.
-    let throwingWorker: FakeMergeWorker | null = null;
+    let throwingWorker = null as FakeMergeWorker | null;
     const postThrowHost = new MultiLayerMergeWorkerHost(() => {
       throwingWorker = new FakeMergeWorker(new Error('clone failed'));
       return throwingWorker as unknown as Worker;
