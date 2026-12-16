@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { clsx } from 'clsx';
+
+import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
 
 /** HSV with hue in degrees [0, 360), saturation and value in [0, 1], alpha in [0, 1]. */
 export interface Hsva {
@@ -87,6 +89,7 @@ export const colorPickerCopy = {
   hexInvalid: 'Type a hex colour such as #3366cc.',
   recent: 'Recent',
   recentSwatch: (hex: string) => `Use ${hex}`,
+  eyedropper: 'Pick colour from screen',
 } as const;
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
@@ -141,7 +144,8 @@ function usePointerFraction(onFraction: (x: number, y: number) => void) {
   };
 }
 
-const THUMB_CLASS = 'pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white [box-shadow:var(--thumb-shadow)]';
+// A round handle: a white ring for dark colours, with a thin dark ring outside and inside it for light ones.
+const THUMB_CLASS = 'pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white [box-shadow:0_0_0_1px_rgba(0,0,0,0.45),inset_0_0_0_1px_rgba(0,0,0,0.3),0_1px_3px_rgba(0,0,0,0.35)]';
 const STRIP_CLASS = 'focus-ring relative h-3 w-full cursor-ew-resize touch-none rounded-full';
 
 interface ColorPickerPanelProps {
@@ -218,6 +222,35 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
     commit({ ...hsva, a: next / 100 });
   };
 
+  /** Applies a hex from outside the sliders (paste, eyedropper). A colour without alpha keeps the current opacity. */
+  const applyHex = (text: string): boolean => {
+    const norm = normalizeHex(text, alpha) ?? normalizeHex(text);
+    if (!norm) return false;
+    const next = hexToHsva(norm);
+    const hasAlpha = alpha && norm.length === 9 && normalizeHex(text, false) === null;
+    const withAlpha = alpha ? { ...next, a: hasAlpha ? next.a : hsva.a } : { ...next, a: 1 };
+    commit(withAlpha.s === 0 ? { ...withAlpha, h: hsva.h } : withAlpha);
+    revertHexDraft();
+    return true;
+  };
+  const onPaste = (event: ClipboardEvent) => {
+    if (applyHex(event.clipboardData.getData('text'))) event.preventDefault();
+  };
+  const [eyedropperAvailable] = useState(() => eyeDropperSupported());
+  const [eyedropping, setEyedropping] = useState(false);
+  const runEyedropper = async () => {
+    if (eyedropping) return;
+    setEyedropping(true);
+    try {
+      const picked = await pickScreenColor();
+      if (picked) applyHex(picked);
+    } catch {
+      // Esc or click-away is the user dismissing it; nothing to apply.
+    } finally {
+      setEyedropping(false);
+    }
+  };
+
   const opaqueHex = hsvaToHex({ ...hsva, a: 1 });
   const pureHue = hsvaToHex({ h: hsva.h, s: 1, v: 1, a: 1 });
   const shownHex = hsvaToHex(hsva, alpha);
@@ -242,7 +275,7 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
   };
 
   return (
-    <div className="flex w-[232px] flex-col gap-3" data-color-picker="">
+    <div className="flex w-[232px] flex-col gap-3" data-color-picker="" onPaste={onPaste}>
       <div
         aria-label={colorPickerCopy.square}
         aria-valuemax={100}
@@ -257,7 +290,7 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
         tabIndex={0}
         {...squarePointer}
       >
-        <span className={THUMB_CLASS} style={{ left: `${hsva.s * 100}%`, top: `${(1 - hsva.v) * 100}%`, backgroundColor: opaqueHex }} />
+        <span className={THUMB_CLASS} data-color-picker-thumb="" style={{ left: `${hsva.s * 100}%`, top: `${(1 - hsva.v) * 100}%`, backgroundColor: opaqueHex }} />
       </div>
       <div className="flex items-center gap-3">
         <span
@@ -266,6 +299,18 @@ export function ColorPickerPanel({ alpha = false, onChange, value }: ColorPicker
         >
           <span className="absolute inset-0" style={{ backgroundColor: shownHex.slice(0, 7), opacity: alpha ? hsva.a : 1 }} />
         </span>
+        {eyedropperAvailable ? (
+          <button
+            aria-label={colorPickerCopy.eyedropper}
+            className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-[var(--motion-fast)] hover:text-primary disabled:opacity-40"
+            data-color-picker-eyedropper=""
+            disabled={eyedropping}
+            onClick={() => void runEyedropper()}
+            type="button"
+          >
+            <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" viewBox="0 0 16 16" width="14"><path d="M10.5 2.5l3 3-2 2-3-3zM8.5 4.5l-6 6V13.5h3l6-6" /></svg>
+          </button>
+        ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
           <div
             aria-label={colorPickerCopy.hue}
