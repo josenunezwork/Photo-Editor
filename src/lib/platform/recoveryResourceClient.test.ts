@@ -94,6 +94,24 @@ function makeSyntheticRgba(width: number, height: number, seed: number): Uint8Ar
   return pixels;
 }
 
+function makePureWorker(onPost?: () => void, holdFirst = false): RecoveryResourceWorkerLike {
+  let held = holdFirst;
+  const worker: RecoveryResourceWorkerLike = {
+    onmessage: null,
+    onerror: null,
+    postMessage(request, transfer = []) {
+      onPost?.();
+      const cloned = structuredClone(request, { transfer });
+      if (held) { held = false; return; } // keep the first request in flight
+      const { response, transfer: resTransfer } = runPureWorkerRequest(cloned);
+      const clonedResponse = structuredClone(response, { transfer: resTransfer });
+      queueMicrotask(() => worker.onmessage?.({ data: clonedResponse } as MessageEvent<RecoveryResourceWorkerResponse>));
+    },
+    terminate: vi.fn(),
+  };
+  return worker;
+}
+
 describe('recoveryResourceClient worker pool', () => {
   afterEach(() => {
     resetRecoveryResourceWorkerClient();
@@ -267,6 +285,100 @@ describe('recoveryResourceClient worker pool', () => {
     expect(r2.contentHash).toBe(expected.contentHash);
     expect(r1.compressed).toEqual(expected.compressed);
     expect(r2.compressed).toEqual(expected.compressed);
+  });
+
+  it('falls back inline from the isolated payload when worker init fails and a sibling transfer detached the shared buffer', async () => {
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+    let calls = 0;
+    let rejectFirst!: () => void;
+    const install = () => {
+      calls = 0;
+      setRecoveryResourceWorkerFactoryForTests(() => {
+        const idx = calls;
+        calls += 1;
+        if (idx === 0) {
+          return new Promise<RecoveryResourceWorkerLike>((_, reject) => { rejectFirst = () => reject(new Error('init failed')); });
+        }
+        return makePureWorker();
+      });
+    };
+    install();
+    const pixels = makeSyntheticRgba(16, 16, 9);
+    const original = pixels.slice();
+    const expected = encodeRecoveryPixelResource({ kind: 'rgba8', width: 16, height: 16, pixels: original.slice() });
+    const p1 = encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 16, height: 16, pixels, transferInput: false });
+    const p2 = encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 16, height: 16, pixels, transferInput: true });
+    await p2;
+    rejectFirst();
+    const r1 = await p1;
+    expect(r1.contentHash).toBe(expected.contentHash);
+    expect(r1.compressed).toEqual(expected.compressed);
+
+    // Decode path shares the same hazard.
+    resetRecoveryResourceWorkerClient();
+    install();
+    const sharedCompressed = expected.compressed!.slice();
+    const decodeInput = {
+      contentHash: expected.contentHash,
+      format: expected.format,
+      width: expected.width,
+      height: expected.height,
+      rawByteLength: expected.rawByteLength,
+      compression: expected.compression,
+      compressedChecksum: expected.compressedChecksum,
+    };
+    const d1 = decodeRecoveryPixelResourceAsync({ ...decodeInput, compressed: sharedCompressed, transferInput: false });
+    const d2 = decodeRecoveryPixelResourceAsync({ ...decodeInput, compressed: sharedCompressed, transferInput: true });
+    await d2;
+    rejectFirst();
+    const decoded = await d1;
+    expect(decoded).not.toBeNull();
+    expect(decoded!.data).toEqual(original);
+  });
+
+  it('does not leak a disposed slot when the worker factory throws synchronously (pool size 1)', async () => {
+    vi.stubGlobal('navigator', { hardwareConcurrency: 2 });
+    let attempts = 0;
+    const posted = vi.fn();
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('sync factory failure');
+      return makePureWorker(posted);
+    });
+    const input = () => ({ kind: 'rgba8' as const, width: 8, height: 8, pixels: makeSyntheticRgba(8, 8, 3) });
+    await encodeRecoveryPixelResourceAsync(input());
+    await encodeRecoveryPixelResourceAsync(input());
+    expect(attempts).toBe(2);
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back inline for a queued job whose slot was torn down by an unrelated worker error before dispatch', async () => {
+    vi.stubGlobal('navigator', { hardwareConcurrency: 2 });
+    const workers: RecoveryResourceWorkerLike[] = [];
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const worker = makePureWorker(undefined, /* holdFirst */ workers.length === 0);
+      workers.push(worker);
+      return worker;
+    });
+    const pixels = makeSyntheticRgba(16, 16, 5);
+    const enc = encodeRecoveryPixelResource({ kind: 'rgba8', width: 16, height: 16, pixels: pixels.slice() });
+    const first = encodeRecoveryPixelResourceAsync({ kind: 'rgba8', width: 16, height: 16, pixels: pixels.slice() }).catch(() => undefined);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    const second = decodeRecoveryPixelResourceAsync({
+      contentHash: enc.contentHash,
+      format: enc.format,
+      width: enc.width,
+      height: enc.height,
+      rawByteLength: enc.rawByteLength,
+      compression: enc.compression,
+      compressedChecksum: enc.compressedChecksum,
+      compressed: enc.compressed!.slice(),
+    });
+    workers[0]!.onerror?.({ message: 'unrelated crash' } as ErrorEvent);
+    const decoded = await second;
+    expect(decoded).not.toBeNull();
+    expect(decoded!.data).toEqual(pixels);
+    await first;
   });
 
   it('isolates a crashed worker slot so healthy sibling workers finish and later calls spawn a replacement', async () => {

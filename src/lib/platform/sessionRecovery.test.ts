@@ -1642,6 +1642,57 @@ describe('pooled recovery capture, batched writes, and concurrent decode guards'
     snapshot?.release();
   });
 
+  it('guard: a later pipelined encode rejecting while an earlier one is pending raises no unhandled rejection', async () => {
+    let seq = 0;
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const worker: RecoveryResourceWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        postMessage(request, transfer = []) {
+          const mine = seq;
+          seq += 1;
+          const cloned = structuredClone(request, { transfer });
+          setTimeout(() => {
+            if (mine === 1) {
+              worker.onmessage?.({ data: { type: 'error', requestId: cloned.requestId, message: 'boom' } } as MessageEvent<RecoveryResourceWorkerResponse>);
+              return;
+            }
+            const { response, transfer: resTransfer } = executeRecoveryWorkerRequest(cloned);
+            worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
+          }, mine === 1 ? 1 : 40);
+        },
+        terminate: vi.fn(),
+      };
+      return worker;
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const W = 16;
+      const H = 16;
+      const layers = Array.from({ length: 3 }, (_, i) => createRasterLayer({ name: `L${i}`, width: W, height: H }));
+      const doc = createDocument({ name: 'Unhandled rejection', width: W, height: H, layers });
+      const outcome = await saveTiledRecoverySession({
+        document: doc,
+        tabId: 'tab-unhandled-rejection',
+        viewport: { zoom: 1, panX: 0, panY: 0 },
+        readLayerPixels: (layer) => {
+          const data = new Uint8Array(W * H * 4);
+          data.fill(layers.indexOf(layer) * 50 + 7);
+          return { width: W, height: H, data };
+        },
+        readMaskPixels: () => ({ width: W, height: H, data: new Uint8Array(W * H * 4) }),
+        transferReadbackBuffers: true,
+      }).then((result) => result.status, () => 'rejected');
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(outcome).not.toBe('saved'); // failed save keeps the previous checkpoint
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('guard: concurrent decode of layers sharing one contentHash never detaches the shared buffer under a sibling', async () => {
     // 2050x2050 RGBA8 = 16.81 MiB > 16 MiB EAGER_SNAPSHOT_DECODE_MAX_RAW_BYTES so lazy worker decode runs.
     const W = 2050;

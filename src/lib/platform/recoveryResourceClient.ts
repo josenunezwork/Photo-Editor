@@ -32,6 +32,9 @@ interface PendingJob {
   readonly reject: (error: Error) => void;
 }
 
+/** The request never reached a worker, so its payload is intact and inline fallback is safe. */
+class NotDispatchedError extends Error {}
+
 const MIN_POOL_SIZE = 1;
 const MAX_POOL_SIZE = 4;
 const DEFAULT_HARDWARE_CONCURRENCY = 4;
@@ -90,6 +93,10 @@ function detachOwnedTransferBuffer(bytes: Uint8Array, allowTransfer: boolean): {
     byteLength: copy.byteLength,
     transfer: [buffer],
   };
+}
+
+function payloadBytes(payload: { buffer: ArrayBuffer; byteOffset: number; byteLength: number }): Uint8Array {
+  return new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength);
 }
 
 function terminateWorkerQuietly(worker: RecoveryResourceWorkerLike | null): void {
@@ -173,6 +180,9 @@ function createWorkerSlot(): WorkerSlot {
   };
   const generation = poolGeneration;
   const factory = customWorkerFactory;
+  // Register before init starts: a synchronous factory throw runs the catch below
+  // inside the IIFE, which must find (and remove) the slot rather than leak it later.
+  workerPool.push(slot);
   slot.pendingInit = (async () => {
     try {
       const worker = factory
@@ -195,7 +205,6 @@ function createWorkerSlot(): WorkerSlot {
       return null;
     }
   })();
-  workerPool.push(slot);
   return slot;
 }
 
@@ -247,7 +256,7 @@ function dispatchWorkerRequest(
   return new Promise<RecoveryResourceWorkerResponse>((resolve, reject) => {
     if (slot.disposed || slot.worker !== worker) {
       slot.inFlight.delete(request.requestId);
-      reject(new Error('Recovery worker was reset before dispatch.'));
+      reject(new NotDispatchedError('Recovery worker was reset before dispatch.'));
       return;
     }
     pendingJobs.set(request.requestId, { slot, resolve, reject });
@@ -256,7 +265,7 @@ function dispatchWorkerRequest(
     } catch (error) {
       pendingJobs.delete(request.requestId);
       slot.inFlight.delete(request.requestId);
-      reject(error instanceof Error ? error : new Error('Unable to post message to recovery worker.'));
+      reject(new NotDispatchedError(error instanceof Error ? error.message : 'Unable to post message to recovery worker.'));
     }
   });
 }
@@ -280,30 +289,40 @@ export async function encodeRecoveryPixelResourceAsync(
   // concurrent sibling call cannot detach a shared ArrayBuffer during the yield.
   const payload = detachOwnedTransferBuffer(input.pixels, input.transferInput === true);
   const knownHashesSnapshot = input.knownHashes ? [...input.knownHashes] : [];
+  // Inline fallback reads the isolated payload, never the caller's (possibly detached) input.
+  const encodeInline = async (): Promise<EncodedRecoveryPixelResource> => {
+    const { encodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
+    return encodeRecoveryPixelResource({ ...input, pixels: payloadBytes(payload), knownHashes: new Set(knownHashesSnapshot) });
+  };
   const slot = reserveLeastLoadedSlot(requestId);
   const worker = await resolveSlotWorker(slot);
   if (!worker) {
     slot.inFlight.delete(requestId);
-    const { encodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
-    return encodeRecoveryPixelResource(input);
+    return encodeInline();
   }
 
-  const response = await dispatchWorkerRequest(
-    slot,
-    worker,
-    {
-      type: 'encode',
-      requestId,
-      kind: input.kind,
-      width: input.width,
-      height: input.height,
-      buffer: payload.buffer,
-      byteOffset: payload.byteOffset,
-      byteLength: payload.byteLength,
-      knownHashes: knownHashesSnapshot,
-    },
-    payload.transfer,
-  );
+  let response: RecoveryResourceWorkerResponse;
+  try {
+    response = await dispatchWorkerRequest(
+      slot,
+      worker,
+      {
+        type: 'encode',
+        requestId,
+        kind: input.kind,
+        width: input.width,
+        height: input.height,
+        buffer: payload.buffer,
+        byteOffset: payload.byteOffset,
+        byteLength: payload.byteLength,
+        knownHashes: knownHashesSnapshot,
+      },
+      payload.transfer,
+    );
+  } catch (error) {
+    if (error instanceof NotDispatchedError) return encodeInline();
+    throw error;
+  }
   if (response.type !== 'encoded') {
     throw new Error('Unexpected recovery worker encode response.');
   }
@@ -336,12 +355,15 @@ export async function decodeRecoveryPixelResourceAsync(
   nextRequestId += 1;
   const requestId = nextRequestId;
   const payload = detachOwnedTransferBuffer(input.compressed, input.transferInput === true);
+  const decodeInline = async (): Promise<DecodedRecoveryPixelResource | null> => {
+    const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
+    return decodeRecoveryPixelResource({ ...input, compressed: payloadBytes(payload) });
+  };
   const slot = reserveLeastLoadedSlot(requestId);
   const worker = await resolveSlotWorker(slot);
   if (!worker) {
     slot.inFlight.delete(requestId);
-    const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
-    return decodeRecoveryPixelResource(input);
+    return decodeInline();
   }
 
   try {
@@ -373,7 +395,8 @@ export async function decodeRecoveryPixelResourceAsync(
       height: response.height,
       data: new Uint8Array(response.buffer, response.byteOffset ?? 0, response.byteLength ?? response.buffer.byteLength),
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof NotDispatchedError) return decodeInline();
     return null;
   }
 }
