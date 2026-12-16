@@ -6,8 +6,8 @@ import { clampFinite } from '@/lib/mathUtils';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { isScrubGesture } from '@/lib/shell/scrub';
 
-import { formatNumber } from '../ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '../useEffectDraftGesture';
+import { formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
 export interface FillBarProps {
   label: string;
