@@ -1340,6 +1340,30 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     }
   });
 
+  it.each([
+    { requests: ['crop to 4:5'], edit: 'opacity' }, { requests: ['cinematic', 'crop to 4:5'], edit: 'opacity' },
+    { requests: ['cinematic', 'crop to 4:5'], edit: 'undo' },
+  ] as const)('stays usable when the photo changes just after $requests was kept ($edit)', async ({ requests, edit }) => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    for (const text of requests) await ask.say(text);
+    const publishCrop = ask.h.commitDocumentGeometry.getMockImplementation()!;
+    ask.h.commitDocumentGeometry.mockImplementationOnce(async (...args) => {
+      const witness = await publishCrop(...args);
+      if (edit === 'undo') useEditorStore.getState().undo();
+      else useEditorStore.getState().setLayerOpacity(useEditorStore.getState().document!.layers[0]!.id, 0.3);
+      return witness;
+    });
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: edit === 'undo' ? 'refused' : 'committed' });
+    const { document, history } = useEditorStore.getState();
+    expect(document).toMatchObject(edit === 'undo' ? { width: 400, height: 300 } : { width: 240, height: 300 });
+    expect(history.undoStack).toHaveLength(edit === 'undo' ? 0 : 2);
+    expect(ask.view().publication).not.toBe('uncertain');
+    expect(ask.view().sourceStatus).toBe('changed');
+    expect(await ask.h.session.admitSource(document!)).toEqual({ code: 'admitted' });
+    expect(ask.h.session.client.dispatch({ type: 'submit', text: 'brighten it', context: ask.view().inputContext! }).code).toBe('accepted');
+    await vi.waitFor(() => expect(ask.view().publicationReview).not.toBeNull());
+  });
+
   it.each(([
     ['reduce noise'], ['brighten it', 'reduce noise'], ['add a soft floor shadow'], ['cinematic', 'add a soft floor shadow'],
     ['centre the product with an even margin'], ['extend to square'], ['crop to square'], ['brighten it', 'crop to square'], ['warmer'],
