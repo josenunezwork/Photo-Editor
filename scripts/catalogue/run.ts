@@ -1135,19 +1135,11 @@ export async function runCatalogue(
     // Learn the set's corner marks before tone planning, so tone samples and analyses read the cleaned sources.
     const markGuardStart = performance.now();
     const supportsMarkGuard = (path: string) => /\.(png|jpe?g)$/iu.test(path);
-    const markSources: string[] = [];
-    for (const item of planned) {
-      if (!supportsMarkGuard(item.image.path)) continue;
-      const { sourceSha256 } = await sourceFor(assets, item);
-      if (sourceSha256) markSources.push(sourceSha256);
-    }
-    await markGuard.learn((async function* () {
-      for (const item of planned) {
-        if (!supportsMarkGuard(item.image.path)) continue;
-        const { source } = await sourceFor(assets, item);
-        if (source) yield source;
-      }
-    })(), markSources);
+    await markGuard.learn({
+      paths: planned.map(item => item.image.path).filter(supportsMarkGuard),
+      assetsRoot: assets,
+      maxSourceBytes: MAX_SOURCE_BYTES,
+    });
     let markGuardMs = performance.now() - markGuardStart;
     let markGuardChecks = 0;
     const NOT_CLEANED: CleanSourceResult = { bytes: null, cleanedSha256: null, finding: null, findings: [] };
