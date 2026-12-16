@@ -1,6 +1,6 @@
-import { useId, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 
-import { Pipette, TriangleAlert } from 'lucide-react';
+import { Eye, EyeOff, Pipette, SquareDashed, SquareMinus, SquarePlus, TriangleAlert, type LucideIcon } from 'lucide-react';
 
 import {
   COLOR_RANGE_CRITERION_OPTIONS,
@@ -10,7 +10,7 @@ import {
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
 import type { Selection, SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
-import { ColorSwatch, Dialog, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
+import { ColorSwatch, Dialog, DraftNumberInput, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, type DialogFact } from '@/ui/primitives/dialogParts';
@@ -30,8 +30,30 @@ const CHECKER_STYLE: CSSProperties = {
   backgroundSize: '10px 10px',
 };
 
+// What each combine mode does, shown under the segments (a Tooltip on a ToggleGroup item overwrites its data-state, which loses the selected look). The dialog has no pointer sampling, so no Shift/Alt hints.
+const COMBINE_MODE_HINT: Record<string, { Icon: LucideIcon | null; hint: string }> = {
+  replace: { Icon: SquareDashed, hint: 'New: replace the current selection with the match' },
+  add: { Icon: SquarePlus, hint: 'Add: join the match to the current selection' },
+  subtract: { Icon: SquareMinus, hint: 'Subtract: remove the match from the current selection' },
+  intersect: { Icon: null, hint: 'Intersect: keep only where the match overlaps the current selection' },
+};
+
+const WELL_CLASS = 'flex h-[54px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded bg-inset';
+const OVERLAY_TOGGLE_CLASS =
+  'focus-ring inline-flex h-6 w-6 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:text-primary motion-reduce:transition-none [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+
 const SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+
+/** Two overlapping squares, on the lucide grid (24 viewBox, 1.75 stroke, round caps). */
+function IntersectIcon() {
+  return (
+    <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} viewBox="0 0 24 24">
+      <rect height="12" rx="2" width="12" x="3" y="3" />
+      <rect height="12" rx="2" width="12" x="9" y="9" />
+    </svg>
+  );
+}
 
 function fitRect(sourceW: number, sourceH: number, boxW: number, boxH: number) {
   const safeW = Math.max(1, sourceW);
@@ -158,20 +180,23 @@ function MatchPreviewThumb({
   canvasHeight,
   canvasWidth,
   dataUrl,
+  overlay = true,
 }: {
   bounds: SelectionBounds | null;
   canvasHeight: number | null;
   canvasWidth: number | null;
   dataUrl: string | null;
+  /** False hides the selection tint and shows the bare checkerboard well. */
+  overlay?: boolean;
 }) {
   if (dataUrl) {
     return (
       <div
-        className="flex h-[54px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded ring-1 ring-inset ring-hairline"
+        className={WELL_CLASS}
         data-color-range-preview-thumb="canvas"
         style={CHECKER_STYLE}
       >
-        <img alt="Preview of matched pixels" className="block h-full w-full object-contain" draggable={false} src={dataUrl} />
+        <img alt="Preview of matched pixels" className={`block h-full w-full object-contain transition-opacity duration-150 ease-pro motion-reduce:transition-none ${overlay ? 'opacity-100' : 'opacity-0'}`} data-color-range-overlay={overlay ? 'on' : 'off'} draggable={false} src={dataUrl} />
       </div>
     );
   }
@@ -185,7 +210,7 @@ function MatchPreviewThumb({
 
     return (
       <div
-        className="flex h-[54px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded ring-1 ring-inset ring-hairline"
+        className={WELL_CLASS}
         data-color-range-preview-thumb="svg"
         style={CHECKER_STYLE}
       >
@@ -200,10 +225,12 @@ function MatchPreviewThumb({
             y={rect.y + 0.5}
           />
           <rect
+            data-color-range-overlay={overlay ? 'on' : 'off'}
             fill="var(--accent)"
-            fillOpacity={0.45}
+            fillOpacity={overlay ? 0.45 : 0}
             height={sh}
             stroke="var(--accent)"
+            strokeOpacity={overlay ? 1 : 0}
             strokeWidth={1}
             width={sw}
             x={sx}
@@ -216,7 +243,7 @@ function MatchPreviewThumb({
 
   return (
     <div
-      className="flex h-[54px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded text-muted ring-1 ring-inset ring-hairline"
+      className={`${WELL_CLASS} text-muted`}
       data-color-range-preview-thumb="empty"
       style={CHECKER_STYLE}
     >
@@ -247,6 +274,20 @@ function SliderFieldRow({
 }) {
   // Why a typed number was moved into range; cleared by the next commit.
   const [notice, setNotice] = useState<string | null>(null);
+  // The bubble shows while the slider is dragged or holds keyboard focus (and on hover, through CSS).
+  const [dragging, setDragging] = useState(false);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!dragging) return undefined;
+    const stop = () => setDragging(false);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    return () => {
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+  }, [dragging]);
+  const fraction = Math.min(1, Math.max(0, value / max));
   return (
     <div className="space-y-1" data-color-range-slider-row={label.toLowerCase()}>
       <div className="flex items-center justify-between gap-2">
@@ -267,14 +308,29 @@ function SliderFieldRow({
           {unit ? <span className="text-[11px] text-muted">{unit}</span> : null}
         </div>
       </div>
-      <Slider
-        label={label}
-        max={max}
-        min={0}
-        onChange={(next) => { setNotice(null); onChange(next); }}
-        step={1}
-        value={value}
-      />
+      <div
+        className="group/bubble relative"
+        onBlurCapture={() => setFocused(false)}
+        onFocusCapture={() => setFocused(true)}
+        onPointerDownCapture={() => setDragging(true)}
+      >
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute bottom-full z-10 -translate-x-1/2 rounded bg-elevated px-1.5 py-0.5 text-[11px] leading-4 tabular-nums text-primary shadow-[0_1px_4px_rgba(0,0,0,0.25)] transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/bubble:opacity-100 ${dragging || focused ? 'opacity-100' : 'opacity-0'}`}
+          data-color-range-bubble={label.toLowerCase()}
+          style={{ left: `calc(${(fraction * 100).toFixed(2)}% + ${((0.5 - fraction) * 14).toFixed(2)}px)` }}
+        >
+          {value}{unit ? ` ${unit}` : ''}
+        </span>
+        <Slider
+          label={label}
+          max={max}
+          min={0}
+          onChange={(next) => { setNotice(null); onChange(next); }}
+          step={1}
+          value={value}
+        />
+      </div>
       <ClampNotice text={notice} />
     </div>
   );
@@ -317,6 +373,7 @@ export function ColorRangeDialog({
   const formId = useId();
   const reasonId = useId();
   const thresholdInputRef = useRef<HTMLInputElement>(null);
+  const [showOverlay, setShowOverlay] = useState(true);
   const noDocument = documentWidth === null;
   const effectiveBounds = previewSelection?.bounds ?? previewBounds;
 
@@ -455,6 +512,7 @@ export function ColorRangeDialog({
             canvasHeight={canvasH}
             canvasWidth={canvasW}
             dataUrl={previewDataUrl}
+            overlay={showOverlay}
           />
           <div className="min-w-0 flex-1 space-y-0.5">
             <p className="truncate text-[13px] font-medium tabular-nums text-primary">{previewHeadline}</p>
@@ -463,6 +521,18 @@ export function ColorRangeDialog({
               <p className="truncate text-[11px] leading-4 tabular-nums text-muted">{previewOrigin}</p>
             ) : null}
           </div>
+          <Tooltip content={showOverlay ? 'Hide the selection overlay' : 'Show the selection overlay'} side="top">
+            <button
+              aria-label="Selection overlay"
+              aria-pressed={showOverlay}
+              className={OVERLAY_TOGGLE_CLASS}
+              data-color-range-overlay-toggle=""
+              onClick={() => setShowOverlay((on) => !on)}
+              type="button"
+            >
+              {showOverlay ? <Eye aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <EyeOff aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />}
+            </button>
+          </Tooltip>
         </section>
 
         <div className="space-y-2.5">
@@ -518,15 +588,22 @@ export function ColorRangeDialog({
               <div className="justify-self-start">
                 <ToggleGroup
                   coarse="floor"
-                  items={COLOR_RANGE_MODE_OPTIONS.map((option) => ({
-                    ariaLabel: COPY.combineItemAria(option.label),
-                    label: option.label,
-                    value: option.value,
-                  }))}
+                  items={COLOR_RANGE_MODE_OPTIONS.map((option) => {
+                    const meta = COMBINE_MODE_HINT[option.value];
+                    return {
+                      ariaLabel: COPY.combineItemAria(option.label),
+                      icon: meta?.Icon ? <meta.Icon aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <IntersectIcon />,
+                      label: option.label,
+                      value: option.value,
+                    };
+                  })}
                   label={COPY.combineAria}
                   onValueChange={(value) => onSettingsChange({ mode: value as SelectionCombineMode })}
                   value={settings.mode}
                 />
+                <p className="mt-1 text-[11px] leading-4 text-muted" data-color-range-combine-hint="">
+                  {COMBINE_MODE_HINT[settings.mode]?.hint}
+                </p>
               </div>
             </div>
             <div className={ROW_CLASS}>
