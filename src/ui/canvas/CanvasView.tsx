@@ -125,7 +125,8 @@ import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/plat
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
-import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { reportLostMasks, settleMissingMasks } from './missingLayerMasks';
 import { prepareRecoveryProjectLink } from './recoveryProjectLink';
 import { installRecoveredDocument } from './recoverySessionView';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
@@ -5632,12 +5633,8 @@ export function CanvasView() {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
       {
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgbAsync(layer),
-        readMaskPixels: (layer) => compositor.maskIsGone(layer) ? compositor.readMaskPixelsForSave(layer) : compositor.readMaskPixelsSrgbAsync(layer),
-        maskIsGone: (layer) => compositor.maskIsGone(layer),
-        readLayerPixelRevision: (layer) => compositor.getLayerPixelRevisionToken(layer.id),
-        readMaskPixelRevision: (layer) => compositor.getMaskPixelRevisionToken(layer.id),
-        transferReadbackBuffers: true,
+        ...checkpointPixels(compositor),
+        onLostMasks: (lost) => { reportLostMasks(lost, 'noticed', showToast); },
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');
@@ -5658,7 +5655,7 @@ export function CanvasView() {
       },
     );
     return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -8452,19 +8449,23 @@ export function CanvasView() {
           import('@/engine/documentGeometryResources'),
           import('@/engine/agentDocumentGeometryResources'),
         ]);
+        // Before the resize: a recovered mask fits the layer's present size only.
+        const settled = await settleMissingMasks({ document: beforeDocument, tabId: activeDocumentTabIdRef.current, masks: runtime,
+          isCurrent: () => useEditorStore.getState().document === beforeDocument && compositorRef.current === runtime });
         const loaded = useEditorStore.getState();
         if (loaded.document !== beforeDocument || loaded.history !== initial.history || loaded.resourceBridge !== bridge
           || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
           showToast(geometryEditDocumentChangedMessage, 'error');
           return;
         }
-        const planResult = documentGeometryModule.planDocumentGeometry(beforeDocument, operation);
+        reportLostMasks(settled.lost, 'noticed', showToast);
+        const planResult = documentGeometryModule.planDocumentGeometry(settled.document, operation);
         if (planResult.kind === 'no-op') return;
         if (planResult.kind === 'refused') {
           showToast(geometryEditUnrepresentableMessage, 'error');
           return;
         }
-        planned = planResult;
+        planned = { ...planResult, expectedDocument: beforeDocument };
         work = resourceModule.planDocumentGeometryResources(planned);
         // Large photos stream exact native Undo tiles to local storage instead of retaining full float32 bundles.
         if (Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000
@@ -8707,7 +8708,7 @@ export function CanvasView() {
         return;
       }
     })();
-  }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
+  }, [activeDocumentTabIdRef, renderPrecision, showToast, sourceDocumentEditIsActive]);
   manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
     operation, undefined, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'),
   );
