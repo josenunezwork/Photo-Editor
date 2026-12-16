@@ -215,6 +215,8 @@ describe('how much old backdrop would show at the edge', () => {
     expect([small.alpha[at(150, 52)], small.backdropAtEdge]).toEqual([0, undefined]);
     expect([large.alpha[at(155, 52)], large.backdropAtEdge! > 100]).toEqual([1, true]);
     expect(small.alpha[at(150, 60)]).toBeGreaterThan(0.5);
+    const pale = render(DARK, (x, y) => cabinet(x, y) ? null : [215, 215, 215], BLUE, (x, y) => cabinet(x, y) || bit(1)(x, y));
+    expect(pale.alpha[at(150, 52)]).toBe(1);
   });
 
   it('counts only the part of a blob that shows', () => {

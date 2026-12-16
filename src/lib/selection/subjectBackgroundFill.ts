@@ -691,6 +691,8 @@ const EDGE_BACKDROP_SHARE = 0.35, EDGE_BACKDROP_MIN_VISIBLE = 20;
 const EDGE_BACKDROP_ALONE = 20;
 /** A long line further than this from the old backdrop (mean CIELAB distance) is a lit edge of the product. */
 const EDGE_BACKDROP_OWN_TONE = 24;
+/** A floating bit this near the old backdrop (mean CIELAB distance) is backdrop and may be cleared; any other may be a pale part. */
+const EDGE_BACKDROP_CLEAR = 10;
 /** Visible leftover, as a share of the outline's length: the smallest blob that shows, and the total a person notices. */
 const EDGE_BACKDROP_MIN_BLOB = 0.0005, EDGE_BACKDROP_MAX_SHARE = 0.0025;
 
@@ -771,7 +773,7 @@ function clearFloating(blob: readonly number[], width: number, height: number, a
  * its CIELAB distances to that and to the product behind it: the same leftovers get the same answer on every background
  * they show on, mid-grey as well as black. Light tones that also occur just behind the edge (ridged trim) are the product's own, and so is a
  * long light line plainly off the old backdrop's colour (a lit metal edge). A blank plate that may be a gap counts whole.
- * A small bit that touches no product is taken out of `alpha` instead of counted: it belongs to nothing.
+ * A small bit in the old backdrop's own colour that touches no product is taken out of `alpha` instead of counted: it belongs to nothing.
  */
 function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, foreground: Uint8Array,
   alpha: Float32Array, sweep: StudioSweepField, targetLin: ArrayLike<number>, box: CoverageBox,
@@ -840,7 +842,7 @@ function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8A
     }
     for (const i of blob) tone += distance.get(i)! / blob.length;
     if (sum < outline * EDGE_BACKDROP_MIN_BLOB || (tone > EDGE_BACKDROP_OWN_TONE && Math.max(x1 - x0, y1 - y0) >= 4 * band)) continue;
-    if (sum <= outline * EDGE_BACKDROP_MAX_SHARE && clearFloating(blob, width, height, alpha)) continue;
+    if (tone <= EDGE_BACKDROP_CLEAR && sum <= outline * EDGE_BACKDROP_MAX_SHARE && clearFloating(blob, width, height, alpha)) continue;
     // Shape is read from the whole blob: where part of a lit edge does not show, the rest is still a lit edge.
     seen += shown;
     for (const i of blob) if (!unseen.has(i)) for (let c = 0; c < 3; c += 1) {
