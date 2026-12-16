@@ -254,6 +254,13 @@ interface FrozenProtection { readonly binding: NonNullable<CreativeAssignmentGra
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 /** Looks laid out from the frame's own edges: a crop would move their pattern, so the kept photo would not match the draft. */
 const FRAME_ANCHORED_KINDS: ReadonlySet<string> = new Set(['pixelate', 'film-grain', 'vignette']);
+/**
+ * Effects that look the same wherever the frame's edges are. On a layered photo a look is a layer the size of the frame,
+ * so a crop lays every other effect (a vignette, grain, a pattern) out again, and the draft cannot show that.
+ */
+const FRAME_FREE_EFFECTS: ReadonlySet<string> = new Set(['brightness-contrast', 'levels', 'curves', 'exposure', 'desaturate', 'hue-saturation',
+  'color-balance', 'selective-color', 'vibrance', 'color-temperature', 'black-white', 'channel-mixer', 'gradient-map', '3d-lut', 'tritone', 'sepia',
+  'photo-filter', 'color-fill', 'split-toning', 'gaussian-blur', 'unsharp-mask', 'sharpen', 'glow', 'high-pass', 'shadows-highlights', 'clarity']);
 
 const same = (left: unknown, right: unknown) => {
   try { const budget = { maxDepth: 24, maxNodes: 8192, maxStringCodeUnits: 131072, maxUtf8Bytes: 262144 };
@@ -497,7 +504,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const plan = planDocumentGeometry(masked ? compiled : live.document, masked ?? buildGeometryKeepOperationV1(live.document, split.crop, split.straighten));
     if (plan.kind === 'no-op') return null;
     const refusal = { code: 'refused' as const, reason: 'unsupported' as const };
-    if (plan.kind !== 'planned') return refusal;
+    if (plan.kind !== 'planned' || admittedTier === 'S4' && compiled.layers.some(layer => layer.type !== 'raster'
+      && layer.effects.some(effect => effect.enabled && !FRAME_FREE_EFFECTS.has(effect.type)))) return refusal;
     const { w, h } = plan.outputSize;
     return Math.max(w, h) <= (renderer.caps?.maxTextureSize ?? Infinity) && admitPredictedDocumentByteGrowth({
       beforeDocument: live.document, predictedAfterRetainedBytes: plan.predictedRetainedBytes, historyBytes: live.history.estimatedMemoryBytes,

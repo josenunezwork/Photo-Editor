@@ -6,6 +6,7 @@ import {
   type DocumentGeometryOperation,
 } from '@/lib/document/documentGeometry';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -1537,10 +1538,10 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   });
 
   /** A photo reopened with a look already on it: the look is a layer of its own, with or without a mask. */
-  const reopenedWithLook = (mask: Float32Array | null, maskEnabled = true) => conversing(undefined, h => {
+  const reopenedWithLook = (mask: Float32Array | null, maskEnabled = true, effect: AdjustmentNode = { id: 'look-effect', type: 'exposure', enabled: true, params: { exposure: 0.2 } }) => conversing(undefined, h => {
     const document = useEditorStore.getState().document!;
     const look = { ...createAdjustmentLayer({ id: 'look', name: 'Look', width: 400, height: 300,
-      effects: [{ id: 'look-exposure', type: 'exposure', enabled: true, params: { exposure: 0.2 } }] }), hasMask: mask !== null, maskEnabled };
+      effects: [effect] }), hasMask: mask !== null, maskEnabled };
     if (mask) h.maskStore.set('look', { width: 400, height: 300, data: mask, storageMutationGeneration: 1 });
     useEditorStore.getState().setDocument({ ...document, layers: [...document.layers, look] });
   });
@@ -1560,6 +1561,13 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       expect(useEditorStore.getState().document!.layers[1]).toMatchObject({ id: 'look', hasMask: true, maskEnabled });
       expect(ask.h.maskStore.get('look')!.data).toEqual(expected);
     }
+  });
+
+  it('does not crop a reopened photo whose look is laid out from the edges of the frame: the draft could not show the kept photo', async () => {
+    const ask = await reopenedWithLook(null, true, { id: 'look-effect', type: 'vignette', enabled: true, params: { amount: -0.5 } });
+    ask.h.session.client.dispatch({ type: 'submit', text: 'crop to square', context: ask.view().inputContext });
+    await vi.waitFor(() => expect(ask.view().refusal).not.toBeNull());
+    expect(ask.view().currentDraft).toBeNull();
   });
 
   it('turns a reopened photo whose look has no mask, and leaves one with a mask as it was', async () => {
