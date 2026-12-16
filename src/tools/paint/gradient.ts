@@ -135,7 +135,6 @@ export function createGradientPixels(
     const py = y + 0.5;
     const ry = py - startY;
     const rowDot = ry * vy;
-    const rowSq = ry * ry;
     const rowSin = y * 78.233;
     let offset = y * width * 4;
 
@@ -394,12 +393,6 @@ function interpolate(
     b: srgbToLinearChannel(mix(a.b, b.b)),
     a: alpha,
   };
-}
-
-function ditherNoise(x: number, y: number): number {
-  const hash = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
-  const random = hash - Math.floor(hash);
-  return (random - 0.5) / 256;
 }
 
 function toByte(linearValue: number): number {
