@@ -97,6 +97,7 @@ import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/act
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
@@ -1297,6 +1298,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const document = expectedDocument ?? useEditorStore.getState().document;
     if (!live || !document || useEditorStore.getState().document !== document || checkingRef.current) return false;
     checkingRef.current = true;
+    // Stop takes the quick preview off the photo, which can end this read of it. What ends that way is not a failure
+    // of the photo or of the words, so nothing is said about either.
+    const stopsBefore = stopCount.current;
     draftReplacement.retireReview();
     setChecking(true);
     setFailure(null); setSubjectSourceFailure(null);
@@ -1310,6 +1314,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const result = await live.admitSource(document);
       if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
       if (result.code !== 'admitted') {
+        if (stopCount.current !== stopsBefore) return false;
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
           setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
             ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered'
@@ -1322,7 +1327,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       admittedDocument.current = document;
       publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
       return true;
-    } catch { if (mounted.current) setFailure(COPY.admitFailed); return false; }
+    } catch { if (mounted.current && stopCount.current === stopsBefore) setFailure(COPY.admitFailed); return false; }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
   // An editor selection marks the area to change and leaves the photo as it was. Without this, a selection made
@@ -1555,7 +1560,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const stopFirstRequest = () => {
     const held = acknowledgedRef.current;
-    if (!held || !initialRequest.cancel()) return;
+    if (!held) {
+      // The request was handed over since the screen last drew, so this Stop is for the run it became.
+      const live = sessionRef.current;
+      if (live && isAssignmentStageActiveV1(live.client.getView().execution)) onInput({ type: 'stop' });
+      return;
+    }
+    if (!initialRequest.cancel()) return;
+    stopCount.current++;
     clearPendingInitialPreview();
     settleFirstRequest(held.request, 'returned');
     if (composerRef.current?.isConnected) composerRef.current.focus({ preventScroll: true });

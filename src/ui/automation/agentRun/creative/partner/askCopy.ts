@@ -224,6 +224,7 @@ export const ASK_COPY = Object.freeze({
   replyUndone: 'Undone. The photo is back to how it was.',
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
   strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',
+  strengthOf: (look: string) => `Strength: ${look}`,
   strengthValue: (percent: number) => `${percent.toString()}%`,
   straightenAngle: 'Straighten Angle',
   straightenLess: 'Less Angle',

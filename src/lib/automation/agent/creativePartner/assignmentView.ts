@@ -71,8 +71,10 @@ export interface CreativeAssignmentViewV1 {
   /**
    * MAGIC1 L2: the current draft's strength, as a percentage (0–200) of what its request asked. Null
    * when there is no unkept change to scale; then `set-strength` is refused.
+   * `earlierLook` describes the change it scales, and is there only when the newest request is not that change (a
+   * straighten after "brighten"): words then act on the newest request, and the strength on this look.
    */
-  readonly strength: Readonly<{ percent: number }> | null;
+  readonly strength: Readonly<{ percent: number; earlierLook?: string }> | null;
   /** UI copy maps the closed state code; domain modules contain no product sentences. */
   readonly announcement: Readonly<{ id: string; code: 'idle' | 'working' | 'draft-ready' | 'choice-required' | 'paused' | 'stopped' | 'committed' | 'partial' | 'clause-withdrawn' | 'source-changed' | 'recovery-required' }> | null;
 }
