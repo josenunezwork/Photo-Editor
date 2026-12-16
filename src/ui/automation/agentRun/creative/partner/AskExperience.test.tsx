@@ -1786,8 +1786,8 @@ it('keeps background starters reachable as plain buttons before thumbnails arriv
       })}
     />,
   );
-  // A run started while watching shows its line after 400 ms.
-  act(() => { vi.advanceTimersByTime(410); });
+  // A run started while watching shows its line after 150 ms.
+  act(() => { vi.advanceTimersByTime(160); });
   vi.useRealTimers();
   const progress = document.querySelector('[data-ask-working="true"]')!;
   expect(progress.textContent).toContain('Reading your request…');

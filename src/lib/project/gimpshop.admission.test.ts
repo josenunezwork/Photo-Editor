@@ -3,8 +3,6 @@ import { strToU8, zipSync } from 'fflate';
 import {
   OP_DEFINITIONS, createAdjustmentNode, defaultCurveMap, defaultGradientRamp, defaultLevelsMap,
 } from '@/engine/ops/registry';
-import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { floorShadowParams, readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { parseEffects, parseGimpshopProject, projectEffectAdmissionCopy } from './gimpshop';
 
 /** Real manifest bytes enter the production ZIP reader; no parser or decoder seam. */
@@ -71,14 +69,6 @@ describe('native project adjustment admission', () => {
     const project = await parseGimpshopProject(projectWithEffects(nodes));
     expect(project.document.layers[0]!.effects).toEqual(nodes.map((node) => node.type === '3d-lut'
       ? { ...node, enabled: false, disabledReason: 'missing-lut-asset' } : node));
-  });
-
-  it('reopens a background fill with the map of its floor shadow exactly as saved', async () => {
-    const shadow = Uint8Array.from({ length: 64 * 48 }, (_, i) => i % 64 > 20 && i % 64 < 50 && i > 64 * 30 ? i % 200 : 0);
-    const node: AdjustmentNode = { id: 'fill', type: 'color-fill', enabled: true, opacity: 1, params: { color: '#ffffff', opacity: 1, subjectSafeMask: true, ...floorShadowParams(64, 48, shadow) } };
-    const project = await parseGimpshopProject(projectWithEffects([node]));
-    expect(project.document.layers[0]!.effects).toEqual([node]);
-    expect(readFloorShadow(project.document.layers[0]!.effects[0]!.params)).not.toBeNull();
   });
 
   it('preserves legacy defaults, scalar fields, gradient migration and dynamic LUT strings', () => {

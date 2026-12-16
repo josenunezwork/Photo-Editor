@@ -30,8 +30,7 @@ import { selectDemonstrationSuffixV1, classifyDemonstrationSpanV1, type Demonstr
 import { interpretDemonstrationV1, reconcileDemonstrationGraphV1 } from '@/lib/automation/agent/creativePartner/demonstration/demonstrationInterpretation';
 import { readHistoryRecipeMintTransitionV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { classifyCreativePartnerExistingGraphV1 } from '@/lib/automation/agent/creativePartner/existingGraphAdmission';
-import type { FloorShadowParams } from '@/lib/selection/floorShadowMap';
-import { combineSubjectBackgroundCapabilitiesV1, floorShadowOfRegionV1, issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
+import { combineSubjectBackgroundCapabilitiesV1, issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { regionMaskIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionAdmission';
 import type { DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative/regions/regionalCandidateAdmission';
@@ -171,7 +170,6 @@ export interface CreativePartnerCandidateAdapterV1 {
     within?: CreativeAssignmentRegionV1;
     forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null>;
     precomputed?: Readonly<{ digest: string; flippedFloatMask?: Float32Array | null; ownedAlpha8?: boolean }>;
-    floorShadow?: FloorShadowParams | null;
   }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
   adoptLocalMarkedRegion?(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; alpha8: Uint8Array }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1>;
   getSubjectBackgroundCapability(): SubjectBackgroundCapabilityV1 | undefined;
@@ -917,7 +915,6 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     forKeep: ((signal: AbortSignal) => Promise<Uint8Array | null>) | undefined,
     signal: AbortSignal,
     precomputed?: Readonly<{ digest: string; flippedFloatMask?: Float32Array | null; ownedAlpha8?: boolean }>,
-    floorShadow: FloorShadowParams | null = null,
   ): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1; capability: SubjectBackgroundCapabilityV1 }> | CreativeAssignmentRefusedV1> {
     const attempt = parseCreativeAssignmentAttemptV1(rawAttempt);
     if (!attempt || attempt.origin !== 'local' || !same(attempt.source, source) || signal.aborted || !anchorCurrent()) return refused('stale-attempt');
@@ -967,12 +964,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const prior = subjectBackgroundRegions.filter(value => masks.has(value.acceptanceId)
       && (same(value.source, attempt.source) || committedDraft?.graph.regions.some(kept => same(kept, value))));
     if (!prior.length) subjectBackgroundCapability = undefined;
-    const freshCapability = issueSubjectBackgroundCapabilityV1(attempt, [region], () => floorShadow);
+    const freshCapability = issueSubjectBackgroundCapabilityV1(attempt, [region]);
     let capability = freshCapability && subjectBackgroundCapability
       ? combineSubjectBackgroundCapabilitiesV1([subjectBackgroundCapability, freshCapability]) : freshCapability;
     if (!capability && freshCapability && prior.every(value => same(value.source, attempt.source))) {
-      capability = issueSubjectBackgroundCapabilityV1(attempt, [...prior.slice(-7), region],
-        value => value === region ? floorShadow : floorShadowOfRegionV1(subjectBackgroundCapability, value));
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [...prior.slice(-7), region]);
     }
     if (!capability || prior.length >= 8) return refused('unsupported');
     const regions = [...prior, region];
@@ -1390,7 +1386,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async adoptLocalSubjectBackground(input, signal) {
       const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'face', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
       if (!admittedTargets.includes(input.target)) return refused('invalid-input');
-      if (!input.within) return adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'local-match', input.forKeep, signal, input.precomputed, input.floorShadow);
+      if (!input.within) return adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'local-match', input.forKeep, signal, input.precomputed);
       const prior = masks.get(input.within.acceptanceId);
       if (!prior || !same(prior.region, input.within) || prior.alpha8.length !== input.alpha8.length) return refused('stale-region');
       const intersect = (first: Uint8Array, second: Uint8Array): Uint8Array => {

@@ -1307,7 +1307,6 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
                   ? async () => (customAlpha ?? selectionAlpha)!
                   : keepSignal => preparation.forKeep(target.target, keepSignal)),
               ...(resolved.precomputed ? { precomputed: resolved.precomputed } : {}),
-              ...(replacementBg && customAlpha === replacementBg.alpha8 ? { floorShadow: replacementBg.floorShadow } : {}),
             }, signal);
             if (admitted.code !== 'accepted') return admitted;
             region = admitted.region; subjectBackgroundRegions.set(target.target, region);
