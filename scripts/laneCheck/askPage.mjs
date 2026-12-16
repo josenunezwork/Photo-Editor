@@ -181,7 +181,8 @@ export class AskPage {
     return this.page.evaluate(([selector, wait]) => new Promise((done) => {
       const change = () => {
         const store = __laneCheck.store.getState(), layer = store.document.layers[0], next = layer.opacity === 0.5 ? 0.7 : 0.5;
-        store.setLayerOpacity(layer.id, next);
+        // The editor locks the photo while it rewrites masks, and says so by throwing.
+        try { store.setLayerOpacity(layer.id, next); } catch { done(null); return; }
         done(__laneCheck.store.getState().document.layers.some((entry) => entry.id === layer.id && entry.opacity === next) ? next : null);
       };
       [...document.querySelectorAll(`${selector} button`)].find((node) => /^Keep/.test(node.textContent.trim())).click();
@@ -193,6 +194,7 @@ export class AskPage {
   edit(kind, value) {
     return this.page.evaluate(([what, amount]) => {
       const store = __laneCheck.store.getState(), { width, height, layers } = store.document;
+      if (what === 'Mask') store.toggleLayerMaskEnabled(layers.find((layer) => layer.hasMask).id);
       if (what === 'Opacity') store.setLayerOpacity(layers[0].id, amount / 100);
       if (what === 'Rotate') store.rotateDocument(true);
       if (what === 'Flip') store.flipDocument('horizontal');

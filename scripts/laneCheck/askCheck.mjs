@@ -81,6 +81,8 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
     const look = await settle(step), kept = !look.bar && look.depth > before.depth, was = states[before.depth];
     if (racing) {
       if (opacity !== null && !look.layers.some((layer) => layer.includes(`@${opacity}`))) await fail('change during Keep is lost', asked, `opacity ${opacity} was taken, then gone: ${look.layers.join(' ')}`);
+      // Keep and the change were two steps: what was here before them is gone, and the photo between them was not seen.
+      if (look.depth > before.depth + 1) states.length = before.depth + 1;
       await remember(look, step);
     } else if (kept) {
       const now = await remember(look, `Keep: ${asked}`);
@@ -144,7 +146,7 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
       else await untouched(look, before.depth, `${verb} over a draft`);
       return undefined;
     }
-    if (['Opacity', 'Rotate', 'Flip', 'Crop'].includes(verb)) {
+    if (['Opacity', 'Rotate', 'Flip', 'Crop', 'Mask'].includes(verb)) {
       await page.edit(verb, Number(value));
       const look = await settle(step);
       await remember(look, verb);

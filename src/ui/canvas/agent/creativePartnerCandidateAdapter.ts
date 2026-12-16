@@ -254,6 +254,13 @@ interface FrozenProtection { readonly binding: NonNullable<CreativeAssignmentGra
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 /** Looks laid out from the frame's own edges: a crop would move their pattern, so the kept photo would not match the draft. */
 const FRAME_ANCHORED_KINDS: ReadonlySet<string> = new Set(['pixelate', 'film-grain', 'vignette']);
+/**
+ * Effects that look the same wherever the frame's edges are. On a layered photo a look is a layer the size of the frame,
+ * so a crop lays every other effect (a vignette, grain, a pattern) out again, and the draft cannot show that.
+ */
+const FRAME_FREE_EFFECTS: ReadonlySet<string> = new Set(['brightness-contrast', 'levels', 'curves', 'exposure', 'desaturate', 'hue-saturation',
+  'color-balance', 'selective-color', 'vibrance', 'color-temperature', 'black-white', 'channel-mixer', 'gradient-map', '3d-lut', 'tritone', 'sepia',
+  'photo-filter', 'color-fill', 'split-toning', 'gaussian-blur', 'unsharp-mask', 'sharpen', 'glow', 'high-pass', 'shadows-highlights', 'clarity']);
 
 const same = (left: unknown, right: unknown) => {
   try { const budget = { maxDepth: 24, maxNodes: 8192, maxStringCodeUnits: 131072, maxUtf8Bytes: 262144 };
@@ -497,7 +504,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const plan = planDocumentGeometry(masked ? compiled : live.document, masked ?? buildGeometryKeepOperationV1(live.document, split.crop, split.straighten));
     if (plan.kind === 'no-op') return null;
     const refusal = { code: 'refused' as const, reason: 'unsupported' as const };
-    if (plan.kind !== 'planned') return refusal;
+    if (plan.kind !== 'planned' || admittedTier === 'S4' && compiled.layers.some(layer => layer.type !== 'raster'
+      && layer.effects.some(effect => effect.enabled && !FRAME_FREE_EFFECTS.has(effect.type)))) return refusal;
     const { w, h } = plan.outputSize;
     return Math.max(w, h) <= (renderer.caps?.maxTextureSize ?? Infinity) && admitPredictedDocumentByteGrowth({
       beforeDocument: live.document, predictedAfterRetainedBytes: plan.predictedRetainedBytes, historyBytes: live.history.estimatedMemoryBytes,
@@ -1039,8 +1047,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
         const subjectFrameContext = hasSubjectFrame ? ports.resolveSubjectFrameContext?.(draft.graph) ?? null : null;
         // A new layer from the area reads only the bottom photo layer, so a layered source (a kept transparent
-        // background) may lift from it; every other destructive edit still refuses S4.
-        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
+        // background) may lift from it. A crop or a straighten is the editor's own document geometry, which carries every
+        // layer and mask along or refuses (`geometryKeepPlan`). Every other destructive edit still refuses S4.
+        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
           || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
           || (hasSubjectFrame && (!subjectFrameContext || !photoFillsCanvas()))
           || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
@@ -1349,7 +1358,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (split.markRemoval && (!resolveMarkPatch(split.markRemoval) || draft.graph.operations.length !== 1)) return refused('unsupported');
       if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
-      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea || draft.graph.protection !== null
+      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
         || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
         || (hasSubjectFrame && (!photoFillsCanvas() || !ports.resolveSubjectFrameContext?.(draft.graph)))
         || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
