@@ -231,6 +231,7 @@ export class Compositor {
   private readonly maskPropertiesProgram: Program;
   private readonly processedMasks = new Map<string, { key: string; raw: Texture; result: Framebuffer }>();
   private maskView: { documentId: string | null; layerId: string | null; mode: 'alone' | 'overlay' | null } | null = null;
+  private quickMaskView = false;
   private readonly readback: CompositorReadback;
   private readonly layerStyles: LayerStyleRenderer;
   private readonly presentProgram: Program;
@@ -782,6 +783,7 @@ export class Compositor {
     child.setBackdrop(this.backdrop);
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
+    child.setQuickMaskView(this.quickMaskView);
     child.ops.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -1720,6 +1722,16 @@ export class Compositor {
       sourceToDocumentPoint(viewGeometry, { x: maskSize.w, y: maskSize.h }), sourceToDocumentPoint(viewGeometry, { x: 0, y: maskSize.h })] as const : null;
     const forward = corners ? homographyFromRect(maskSize.w, maskSize.h, corners) : null;
     const inverse = forward ? invertHomography(forward) : null;
+    const maskInspectActive = Boolean(inspectMask && inverse);
+    const quickMaskActive = !maskInspectActive && this.quickMaskView === true;
+    const quickMaskSelection = quickMaskActive && document.selection
+      ? this.selectionTextureFor(document.selection)
+      : null;
+    const maskViewMode = maskInspectActive
+      ? (this.maskView?.mode === 'alone' ? 1 : 2)
+      : quickMaskActive
+        ? 3
+        : 0;
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -1739,12 +1751,23 @@ export class Compositor {
       this.presentProgram.setUniform('uZoom', viewport.zoom);
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
-      this.presentProgram.setUniform('uMaskView', { kind: 'int', value: inspectMask && inverse ? this.maskView?.mode === 'alone' ? 1 : 2 : 0 });
-      this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: inspectMask ? 1 : 0 });
-      if (inspectMask && inverse) {
+      this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
+      if (maskInspectActive && inspectMask && inverse) {
         inspectMask.bind(1);
+        this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
         this.presentProgram.setUniform('uMaskSize', [maskSize.w, maskSize.h]);
         this.presentProgram.setUniform('uDocumentToMask', homographyToColumnMajor(inverse, this.homographyScratch));
+      } else if (quickMaskActive) {
+        if (quickMaskSelection) {
+          quickMaskSelection.bind(1);
+          this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
+          this.presentProgram.setUniform('uMaskSize', [quickMaskSelection.width, quickMaskSelection.height]);
+        } else {
+          this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 0 });
+          this.presentProgram.setUniform('uMaskSize', [0, 0]);
+        }
+      } else {
+        this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 0 });
       }
       const channels = channelViewUniforms(this.channelView);
       this.presentProgram.setUniform('uChannelMode', { kind: 'int', value: channels.mode });
@@ -4495,6 +4518,15 @@ export class Compositor {
   }
 
   setMaskView(view: typeof this.maskView): void { this.maskView = view; }
+
+  /** Toggle the present-only Quick Mask overlay (`uMaskView == 3`). Never alters document data or caches. */
+  setQuickMaskView(active: boolean): void {
+    if (this.quickMaskView === active) {
+      return;
+    }
+    this.quickMaskView = active;
+    this.invalidateComparisonCapture();
+  }
 
   private effectiveMask(layer: Layer): Texture | null {
     const raw = this.resources.getMask(layer.id);

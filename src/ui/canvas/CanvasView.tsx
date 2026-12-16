@@ -1618,11 +1618,12 @@ export function CanvasView() {
   const schedulePaintFrameFlush = useCallback((flush: () => void) => {
     pendingPaintFlushRef.current = flush;
   }, []);
-  // Committed-selection quick-mask tint, cached per (selection identity,
-  // viewport, canvas size) and refreshed in place while a stroke is live.
-  // `strokeRevision` remembers the last stroke revision painted into the tint;
-  // non-null with no live session means a cancelled stroke left preview pixels
-  // behind and the committed tint must be rebuilt.
+  // Mid-stroke quick-mask tint, cached per (selection identity, viewport,
+  // canvas size, stroke session) and refreshed in place while a stroke is live.
+  // Steady-state Quick Mask (no active stroke) renders on the GPU in
+  // `presentFragmentShader` (`uMaskView == 3`); this cache retains its offscreen
+  // canvas and ImageData across strokes until Quick Mask exits so starting a new
+  // stroke reuses them without reallocating.
   const quickMaskTintRef = useRef<{
     key: {
       selection: Selection | null;
@@ -1633,6 +1634,7 @@ export function CanvasView() {
       height: number;
     };
     tint: QuickMaskTint | null;
+    strokeSession: unknown;
     strokeRevision: number | null;
   } | null>(null);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
@@ -1708,6 +1710,7 @@ export function CanvasView() {
     compareEffectsSplit: useEditorStore.getState().compareEffectsSplit,
     channelView: useEditorStore.getState().channelView,
     channelTarget: useEditorStore.getState().channelTarget,
+    quickMaskActive: useEditorStore.getState().quickMaskActive,
   });
   const { setActions: setCanvasActions, publishActionsView: publishCanvasActionsView } = useCanvasActionsRegistry();
   const commandRegistry = useEditorCommandRegistry();
@@ -2067,11 +2070,13 @@ export function CanvasView() {
       compareEffectsSplit,
       channelView,
       channelTarget,
+      quickMaskActive,
     };
     dirtyRef.current = true;
-    // The rAF loop only redraws when `dirtyRef` is set, so a channel toggle that reached the store
-    // but not this effect would appear to do nothing until some unrelated edit dirtied the canvas.
-  }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, viewport]);
+    // The rAF loop only redraws when `dirtyRef` is set, so a channel or Quick Mask toggle that
+    // reached the store but not this effect would appear to do nothing until some unrelated edit
+    // dirtied the canvas.
+  }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, quickMaskActive, viewport]);
 
   useEffect(() => {
     if (hubOpen || !document) {
@@ -3413,6 +3418,8 @@ export function CanvasView() {
     };
     /** Latched by a throwing idle retirement; see the branch that sets it. */
     let retirementFailed = false;
+    let presentedQuickMaskGpu = false;
+    let presentedQuickMaskCompositor: Compositor | null = null;
 
     const renderFrame = (nowMs: number) => {
       const pendingPaintFlush = pendingPaintFlushRef.current;
@@ -3421,6 +3428,17 @@ export function CanvasView() {
         pendingPaintFlush();
       }
       const compositor = compositorRef.current;
+      const wantQuickMaskGpu = Boolean(
+        latestRef.current.document
+        && latestRef.current.quickMaskActive
+        && quickMaskStrokeRef.current === null,
+      );
+      if (
+        compositor
+        && (wantQuickMaskGpu !== presentedQuickMaskGpu || compositor !== presentedQuickMaskCompositor)
+      ) {
+        dirtyRef.current = true;
+      }
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
@@ -3444,9 +3462,11 @@ export function CanvasView() {
               cropInteraction?.type === 'crop' ? documentForCropRotation(renderDocumentWithPreviews, cropInteraction.angle ?? 0) : renderDocumentWithPreviews,
               inlineTextVisibilityTargetRef.current,
             );
+            const quickMaskGpuActive = latest.quickMaskActive && quickMaskStrokeRef.current === null;
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
             compositor.setMaskView(useMaskViewStore.getState());
+            compositor.setQuickMaskView(quickMaskGpuActive);
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
             if (latest.compareEffectsPeek && latest.adjustmentBefore?.source === renderDocument) {
@@ -3532,6 +3552,8 @@ export function CanvasView() {
                 // its queued event arrives. That is terminal for every proof
                 // held by this renderer, even if this tick did not mint one.
                 renderHaltedRef.current = true;
+                presentedQuickMaskGpu = false;
+                presentedQuickMaskCompositor = null;
                 revokeAllDisplayedTransientFrames();
                 if (transientDocumentPreviewRef.current === presenting) {
                   clearActiveTransientDocumentPreview('renderer-unavailable');
@@ -3544,9 +3566,16 @@ export function CanvasView() {
                 notePresentedTransientFrame(presenting, renderDocument, compositor);
               }
             }
+            if (!renderHaltedRef.current) {
+              presentedQuickMaskGpu = quickMaskGpuActive;
+              presentedQuickMaskCompositor = compositor;
+            }
           } else {
             resetInteractiveEffectPreview();
+            compositor.setQuickMaskView(false);
             compositor.clear(latest.canvasSize);
+            presentedQuickMaskGpu = false;
+            presentedQuickMaskCompositor = compositor;
           }
 
           dirtyRef.current = false;
@@ -3606,6 +3635,8 @@ export function CanvasView() {
           }
         } catch {
           renderHaltedRef.current = true;
+          presentedQuickMaskGpu = false;
+          presentedQuickMaskCompositor = null;
           revokeAllDisplayedTransientFrames();
           clearActiveTransientDocumentPreview('renderer-unavailable');
           setEngineError(engineFailureState());
@@ -3653,7 +3684,7 @@ export function CanvasView() {
       }
       window.cancelAnimationFrame(frame);
     };
-  }, [clearActiveTransientDocumentPreview, dragPreviewDocumentRef, interactionRef, notePresentedTransientFrame, revokeAllDisplayedTransientFrames, tabTransitionRef]);
+  }, [clearActiveTransientDocumentPreview, dragPreviewDocumentRef, interactionRef, notePresentedTransientFrame, quickMaskStrokeRef, revokeAllDisplayedTransientFrames, tabTransitionRef]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
   // delimits the selection identically whether or not the dashes crawl. Held in
@@ -3728,20 +3759,19 @@ export function CanvasView() {
     }
 
     /**
-     * Blit the quick-mask tint: red at 50% over the UNSELECTED area, graded by
-     * coverage. The committed tint is cached per (selection identity, viewport,
-     * canvas size); while a stroke session is live the overlay loop picks it up
-     * from the shared ref each frame and recomposes only the raster region
-     * under the stroke's cumulative dirty rect with the exact commit rule, so
-     * the preview can never disagree with the commit.
+     * Blit the quick-mask tint while a Quick Mask brush stroke is actively
+     * mutating coverage. Steady-state Quick Mask (pan/zoom with no live stroke)
+     * is rendered directly on the GPU in `presentFragmentShader` (`uMaskView == 3`).
+     * Reuses the offscreen canvas and ImageData across strokes until Quick Mask
+     * exits, and refreshes only the stroke's dirty rect in place using the exact
+     * commit rule.
      */
-    const drawQuickMaskTint = () => {
+    const drawQuickMaskTint = (session: NonNullable<typeof quickMaskStrokeRef.current>) => {
       if (!document) {
         return;
       }
 
       const committedSelection = document.selection;
-      const session = quickMaskStrokeRef.current;
       const cache = quickMaskTintRef.current;
       const fresh = cache !== null
         && cache.key.selection === committedSelection
@@ -3750,9 +3780,7 @@ export function CanvasView() {
         && cache.key.panY === viewport.panY
         && cache.key.width === canvasSize.width
         && cache.key.height === canvasSize.height
-        // A stroke revision with no live session is a cancelled stroke whose
-        // preview pixels must be dropped in favor of the committed tint.
-        && !(cache.strokeRevision !== null && !session);
+        && cache.strokeSession === session;
 
       let entry = fresh ? cache : null;
 
@@ -3771,7 +3799,10 @@ export function CanvasView() {
             { width: document.width, height: document.height },
             viewport,
             canvasSize,
+            undefined,
+            cache?.tint ?? null,
           ),
+          strokeSession: session,
           strokeRevision: null,
         };
         quickMaskTintRef.current = entry;
@@ -3783,7 +3814,7 @@ export function CanvasView() {
         return;
       }
 
-      if (session && session.revision !== entry.strokeRevision) {
+      if (session.revision !== entry.strokeRevision) {
         // Only the dabs since the last refresh need re-tinting while the cache is fresh and already
         // holds this stroke; the first frame after a rebuild repaints the cumulative rect.
         const incremental = fresh && entry.strokeRevision !== null;
@@ -4432,8 +4463,8 @@ export function CanvasView() {
       drawSymmetryAxes();
       drawPickerSampleFootprint();
 
-      if (quickMaskActive) {
-        drawQuickMaskTint();
+      if (quickMaskActive && quickMaskSession !== null) {
+        drawQuickMaskTint(quickMaskSession);
       }
 
       if (committedSelectionBoundary) {
