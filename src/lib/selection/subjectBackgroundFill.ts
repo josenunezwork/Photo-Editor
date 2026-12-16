@@ -796,16 +796,19 @@ function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8A
       || subjectAlpha[i + 1]! < 128 || subjectAlpha[i - width]! < 128 || subjectAlpha[i + width]! < 128)) outline += 1;
     const a = alpha[i]!;
     if (a < 0.25) continue;
-    for (let c = 0; c < 3; c += 1) out[c] = SRGB8_TO_LINEAR[foreground[i * 4 + c]!]! * a + (1 - a) * targetLin[c]!;
-    const visible = apart(linearRgbToLab(out[0]!, out[1]!, out[2]!), target);
+    const drawnOn = (c: number, under: number) => SRGB8_TO_LINEAR[foreground[i * 4 + c]!]! * a + (1 - a) * under;
+    const visibleHere = () => {
+      for (let c = 0; c < 3; c += 1) out[c] = drawnOn(c, targetLin[c]!);
+      return apart(linearRgbToLab(out[0]!, out[1]!, out[2]!), target);
+    };
     if (plate) {
+      const visible = visibleHere();
       if (visible < EDGE_BACKDROP_MIN_VISIBLE) continue;
       unsure += visible / 100; unsureCount += 1;
       for (let c = 0; c < 3; c += 1) square += (encodeLinear(out[c]!) - encodeLinear(targetLin[c]!)) ** 2;
       continue;
     }
-    for (let c = 0; c < 3; c += 1) out[c] = SRGB8_TO_LINEAR[foreground[i * 4 + c]!]! * a + (1 - a) * stark;
-    const drawn = linearRgbToLab(out[0]!, out[1]!, out[2]!);
+    const drawn = linearRgbToLab(drawnOn(0, stark), drawnOn(1, stark), drawnOn(2, stark));
     sampleSweepAt(sweep, Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width)),
       Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height)), bPix);
     const old = srgb8ToLab(bPix[0]!, bPix[1]!, bPix[2]!), toOld = apart(drawn, old);
@@ -818,7 +821,7 @@ function clearAndMeasureEdgeBackdrop(width: number, height: number, rgba: Uint8A
     } else if (toOld > EDGE_BACKDROP_ALONE) continue;
     weight.set(i, Math.min(apart(drawn, starkLab), toProduct) / 100);
     distance.set(i, toOld);
-    if (visible < EDGE_BACKDROP_MIN_VISIBLE) unseen.add(i);
+    if (visibleHere() < EDGE_BACKDROP_MIN_VISIBLE) unseen.add(i);
   }
   let seen = unsure, count = unsureCount * 3;
   for (const seed of weight.keys()) {
