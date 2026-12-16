@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dd56ba74b654d63a2ec181357548d4d157f3931a",
-  "editorRevision": "dd56ba74b654d63a2ec181357548d4d157f3931a",
+  "qualifiedBase": "e39863957bbb5a2d38177f8fbc960d59d46cdc16",
+  "editorRevision": "e39863957bbb5a2d38177f8fbc960d59d46cdc16",
   "files": [
     {
       "path": "index.html",
@@ -4391,8 +4391,8 @@
     },
     {
       "path": "src/lib/automation/agent/execution/agentExactDocumentGeometryCommand.ts",
-      "sha256": "c54a9305eb286924692c7a0e2fdad747c2870b25a48d1ea6ee827655fc1b1cad",
-      "bytes": 19567
+      "sha256": "d9fe646f088ae55ae7cd7bcc14773fc66ed68d19ea44de940a5992081159cfed",
+      "bytes": 19409
     },
     {
       "path": "src/lib/automation/agent/execution/agentExactResourceCommand.ts",
@@ -13936,8 +13936,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "08f8044ecd89b881954e64cd87c9ac407e2798db47325f5b1b355a4fdbdbbc91",
-      "bytes": 572649
+      "sha256": "6a5e8a6bb241c828c98a59a759bfbd2cfb10c338e75a4f8d9ef16f0268d008a6",
+      "bytes": 572143
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14011,8 +14011,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerKeepCommits.ts",
-      "sha256": "35ccf1c237077ead84d6dbe9d71008f1524324c744617bcfc89b4b51acb34610",
-      "bytes": 56237
+      "sha256": "8f0012d1ae458cd36f184491beffbfc093bf0ca36fd7b88bfb8d9e145c3c83fb",
+      "bytes": 57378
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerKeepGuard.ts",
