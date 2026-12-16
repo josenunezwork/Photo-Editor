@@ -64,10 +64,10 @@ never copied; its own rule decides it.
 
 ## Cost
 
-Install grows by about 157 kB of gzip JavaScript (1,882 kB to about 2,039 kB of 2,500 kB) plus the 20 kB JPEG
-encoder WebAssembly. The background set is about 4.6 MB gzip, fetched once per device and, after that, only for files
-a deploy changed. Neither is paid under data saver for the background part. The online-once set is about 36 MB gzip,
-as before, paid only by a person who uses those features.
+Install grows by 164 kB of gzip JavaScript (1,882 kB to 2,046 kB of 2,500 kB, as the bundle check counts it) plus the
+20 kB JPEG encoder WebAssembly. The background set is about 4.7 MB gzip, fetched once per device and, after that, only
+for files a deploy changed; under data saver or a 2G connection it is not fetched at all. The online-once set is about
+36 MB gzip, as before, paid only by a person who uses those features.
 
 ## What a person sees offline
 
