@@ -169,6 +169,8 @@ interface Resident extends Embedding {
   sampleKey: string;
   /** The photo for zoom windows, at most PROMPT_ZOOM_SOURCE_EDGE on its long edge; null once released. */
   source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
+  /** The encoded frame, kept until a zoom window first needs `source` (most marks never do, so the downscale waits). */
+  pendingSource: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
   /** The page was asked for the photo above the encoded size (once per resident photo, whatever it answered). */
   sourceAsked: boolean;
   /** Window embeddings, most recent last, at most PROMPT_ZOOM_RESIDENT_MAX (each ~17 MB of GPU memory). */
@@ -195,7 +197,7 @@ export class PromptSegmentationRuntime {
   private broken: PromptUnavailableReason | null = null;
   private disposed = false;
   /** Counters for tests and receipts. */
-  readonly stats = { compiles: 0, encodes: 0, zoomEncodes: 0, sourceUpgrades: 0, decodes: 0, idleReleases: 0 };
+  readonly stats = { zoomSourceBuilds: 0, compiles: 0, encodes: 0, zoomEncodes: 0, sourceUpgrades: 0, decodes: 0, idleReleases: 0 };
 
   constructor(private readonly options: PromptSegmentationRuntimeOptions = {}) {}
 
@@ -258,6 +260,15 @@ export class PromptSegmentationRuntime {
     if (pending) { this.stats.idleReleases++; await pending.then(({ encoder, decoder }) => { encoder.delete(); decoder.delete(); }, () => undefined); }
     this.cancelIdle();
   }
+  /** The zoom source, downscaled from the encoded frame on first use. */
+  private zoomSource(resident: Resident): NonNullable<Resident['source']> | null {
+    if (!resident.source && resident.pendingSource) {
+      resident.source = zoomSourceFrame(resident.pendingSource);
+      resident.pendingSource = null;
+      this.stats.zoomSourceBuilds++;
+    }
+    return resident.source;
+  }
   private dropResident(): void {
     this.resident?.outputs.forEach(output => output.delete());
     this.resident?.zooms.forEach(zoom => zoom.outputs.forEach(output => output.delete()));
@@ -281,7 +292,7 @@ export class PromptSegmentationRuntime {
 
   /** The resident photo's embedding of `window`, encoded from its source crop unless one of the last few holds it. */
   private async zoomEmbedding(state: Compiled, resident: Resident, window: PromptZoomWindow, signal?: AbortSignal): Promise<ZoomEmbedding> {
-    const source = resident.source!;
+    const source = this.zoomSource(resident)!;
     const rect = zoomFrameRect(window, source.width, source.height);
     const key = `${rect.x},${rect.y},${rect.width},${rect.height}`;
     const hit = resident.zooms.get(key);
@@ -321,7 +332,7 @@ export class PromptSegmentationRuntime {
       const embedding = await this.embed(state, input);
       this.stats.encodes++;
       // A caller that gave up while the encoder ran still leaves a usable resident photo for its next click.
-      this.resident = { sampleKey, ...embedding, source: zoomSourceFrame(frame), sourceAsked: false, zooms: new Map() };
+      this.resident = { sampleKey, ...embedding, source: null, pendingSource: frame, sourceAsked: false, zooms: new Map() };
       return { encodeMs: this.now() - started, reused: false };
     });
   }
@@ -336,9 +347,10 @@ export class PromptSegmentationRuntime {
     let frame: PromptFrame | null = null;
     try { frame = await readSource(PROMPT_ZOOM_SOURCE_EDGE); } catch { frame = null; }
     signal?.throwIfAborted();
-    if (this.resident !== resident || !resident.source) return;
+    const current = this.resident === resident ? this.zoomSource(resident) : null;
+    if (!current) return;
     resident.sourceAsked = true;
-    const upgraded = frame ? zoomSourceUpgrade(resident.source, frame) : null;
+    const upgraded = frame ? zoomSourceUpgrade(current, frame) : null;
     if (!upgraded) return;
     resident.source = upgraded;
     this.stats.sourceUpgrades++;
@@ -407,7 +419,7 @@ export class PromptSegmentationRuntime {
       let alpha = this.math.resolve(mode, decodes, output.width, output.height);
       // When the full-frame answer is backdrop-like, windows around the mark are encoded and decoded again
       // (sam2ZoomSelection.ts); their answer replaces the full-frame one only when the zoom rules accept it.
-      const steps = resident.source ? this.math.zoomPlan?.(mode, decodes, output.width, output.height) ?? [] : [];
+      const steps = resident.source || resident.pendingSource ? this.math.zoomPlan?.(mode, decodes, output.width, output.height) ?? [] : [];
       const zooms: PromptZoomDecode[] = [];
       if (steps.length && readSource && !resident.sourceAsked) await this.upgradeSource(resident, readSource, signal);
       for (const step of steps) {

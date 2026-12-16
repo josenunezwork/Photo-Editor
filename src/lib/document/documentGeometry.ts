@@ -297,8 +297,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   for (const layer of before.layers) {
     if (layer.type !== 'raster') {
       const size = { w: output.w, h: output.h };
-      const next = layer.type === 'group' ? { ...layer, sourceSize: size, size }
-        : { ...layer, sourceSize: size, size, offset: { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
+      const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size } }
+        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
       layers.push(placeMask(layer, next));
       // A non-raster mask lives beside ResourceManager's mandatory dummy colour
       // carrier. Dimension-changing document-grid work must replace both.

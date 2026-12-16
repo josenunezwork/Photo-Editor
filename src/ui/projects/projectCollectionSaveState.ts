@@ -18,8 +18,9 @@ import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, proj
  * edit branches that reuse a revision number. Every read re-verifies that the
  * target project and snapshot `tileDocumentId` still hold the head in
  * `useLibraryStore`, failing closed if the photo was restored, replaced, or
- * removed after the save. Only an editable save counts: a flattened save drops
- * layers, so closing a tab on it must still ask.
+ * removed after the save. Only a whole editable save counts: a flattened save
+ * drops layers, and one that could not read a mask drops the mask, so closing a
+ * tab on either must still ask.
  *
  * Boot-resident: close confirmation and the tab strips import this, so it must
  * not reach `projectDocumentLinkage` (Rollup co-locates that with the lazy
@@ -37,6 +38,8 @@ export interface ProjectCollectionSaveReceipt {
 
 const receipts = new DocumentIdentityWeakMap<Readonly<ProjectCollectionSaveReceipt>>();
 export type LinkedProjectSaveAttempt = { state: 'saving' } | { state: 'failed'; reason: string };
+/** Documents whose latest library copy left out a mask that could not be read. */
+const savedWithoutMask = new DocumentIdentityWeakMap<true>();
 const attempts = new DocumentIdentityWeakMap<LinkedProjectSaveAttempt>();
 const EMPTY_TAB_IDS: ReadonlySet<string> = new Set();
 
@@ -62,6 +65,12 @@ export function recordProjectCollectionSave(
   useProjectCollectionSaveStore.setState((state) => ({ epoch: state.epoch + 1 }));
 }
 
+/** Called by each library capture, before its receipt is recorded. */
+export function noteSaveLeftMaskOut(document: Document, leftOut: boolean): void {
+  if (leftOut) savedWithoutMask.set(document, true);
+  else savedWithoutMask.delete(document);
+}
+
 /** The raw receipt for one photo, at any fidelity; callers compare it with the head they hold. */
 export function readProjectCollectionSaveReceipt(
   document: Document,
@@ -78,7 +87,7 @@ export function readProjectCollectionSave(
 ): Readonly<ProjectCollectionSaveReceipt> | null {
   if (!document) return null;
   const receipt = receipts.get(document);
-  if (!receipt || receipt.fidelity !== 'editable') return null;
+  if (!receipt || receipt.fidelity !== 'editable' || savedWithoutMask.has(document)) return null;
   const project = projects.find((entry) => entry.id === receipt.projectId);
   const ref = project?.documents.find((entry) => entry.id === receipt.refId);
   if (

@@ -1,23 +1,30 @@
 {
-  "base": "12b6f081a9359bc70af13f3eefa4e783439f574648ca24d2e964f2ae68e5a970",
-  "accepted": "49f6a21875936268ee81da16ea4cbcfb1cf931fcc8b777040af562e8f4bcc550",
+  "base": "b6c010265add90a114e86b443121258f4568a8f7442668b20c17fd0510e3f64f",
+  "accepted": "edd6ec612ab6fbb6b1d0e4db8bfec9b1bb34e59d7220192d2cd886587761489c",
   "declarations": [
     {
-      "lane": "pf-rolebatch",
+      "lane": "pf-matterim",
       "files": [
-        "scripts/catalogue/roleProgramCatalogue.ts"
+        "src/lib/automation/generalImage/matteEdge.ts"
       ],
       "kind": "equivalent",
-      "reason": "Parallelises role-program catalogue file execution across memory-bounded workers, streams photos in bounded chunks, and encodes PNG outputs with the pinned png-wasm encoder (with JS fallback and GIMPSHOP_PNG_ENCODER=js); decoded RGBA8 pixels (maxAbsDiff 0), outputSha256, holds, brand-mark learner order, and set summaries are bit-identical."
+      "reason": "Row-major two-sweep EDT with reusable scratch and Float64 Int32-range guard, exact radius-2 dOut disk check, sparse Float32-rounded linear rim map, single-pass rim list collection, and exact 65,536-entry encodeLinear LUT; matteEdge.decontaminate.test.ts and 2000x2000/6000x4000 SHA-256 parity checks prove bit-identical raster, foreground, alpha, and counters."
     },
     {
-      "lane": "pf-shadowroi",
+      "lane": "pf-pngdec",
       "files": [
-        "src/lib/selection/subjectMattePreparation.ts",
-        "src/lib/selection/contactShadowRoi.ts"
+        "src/lib/image/pngDecoder.ts"
       ],
       "kind": "equivalent",
-      "reason": "Move extractGroundedContactShadowAlpha8 into ROI-scoped contactShadowRoi.ts with edge-inward bounds scan, direct flank intervals, padded ROI buffers, and O(1) running-sum separable triangle blur (fused horizontal + ring-buffered vertical). contactShadowRoi.test.ts verifies parity against the full-frame reference across interior, border-clamped, small, sparse, detached, and large synthetic rasters."
+      "reason": "Decoder speed-up only: fflate inflate, Adler-32 check, slicing-by-8 CRC32 and integer Paeth; decoded RGBA output is bit-identical (pngDecoder, pngCodecExactness, pngSizePack parity tests) and tampering/truncation/trailing bytes are still rejected."
+    },
+    {
+      "lane": "pf-tiffdec",
+      "files": [
+        "src/lib/image/tiffIcc.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only adds bulk convertRgba8/convertRgba16 methods to the SrgbConverter; convert() and every table are unchanged, and tiffDecoder.fastPath.test.ts asserts byte-identical (maxAbsDiff 0) decode output against the general path with ICC profiles."
     }
   ],
   "legacyIdentity": []

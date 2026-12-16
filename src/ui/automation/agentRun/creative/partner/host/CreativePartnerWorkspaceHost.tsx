@@ -1311,7 +1311,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         await new Promise<void>(resolve => setTimeout(resolve, 25));
       }
       if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
-      const result = await live.admitSource(document);
+      const result = await live.admitSource(document, () => stopCount.current === stopsBefore);
       if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
       if (result.code !== 'admitted') {
         if (stopCount.current !== stopsBefore) return false;

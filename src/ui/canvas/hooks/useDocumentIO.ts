@@ -74,6 +74,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
+import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
 import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
@@ -115,7 +116,7 @@ import {
   retireFailedRecentAdmission,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, readProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -2671,6 +2672,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             || !(await saveProject(undefined, closeChoice, observer ? (reason) => {
               outcome = { disposition: 'refused', code: 'save', reason };
             } : undefined))) return;
+          // The save left out a mask that is only in this tab's recovery copy, which closing would delete.
+          if (documentTabsRef.current.find((tab) => tab.id === tabId)?.dirty) return;
         }
         // Confirmation and Save both yield. Reacquire the native fence before
         // publishing busy/tab state, whose subscribers may attempt a new draft.
@@ -3056,7 +3059,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       liveBridge?.applyImage(layer.id, 'layer', flattened.width, flattened.height, flattened.data, 1, true);
     };
     const restore = () => {
-      useEditorStore.getState().resourceBridge?.replaceLayer(backupId, layer.id);
+      useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id);
     };
 
     apply();
@@ -3211,11 +3214,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       saveStage = 'archive';
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+      const stored = await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
       const archive = await createGimpshopArchive({
-        document: currentDocument,
+        document: stored.document,
         viewport: savingSession.viewport,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
@@ -3271,9 +3275,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session ?? null;
       const savedExactDocument = latestSession?.document === currentDocument && exactSaveSource();
+      // A mask that could not be read is missing from the file, so the tab stays unsaved and its recovery copy stays.
+      const savedWhole = stored.unreadable.length === 0;
 
       if (savedExactDocument) {
-        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination);
+        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination, savedWhole);
         if (savedTab && requestedSaveAs) {
           documentFileHandlesRef.current.delete(savingTabId);
           documentFileHandleDocumentsRef.current.delete(savingTabId);
@@ -3282,16 +3288,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // These final identity checks and publications deliberately remain
           // synchronous: a same-id/revision branch must not inherit A's save.
           if (exactSaveSource()) {
-            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections });
+            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections, complete: savedWhole });
             if (!exactSaveSource()) return refuse(projectSaveTabChangedReason(fileName, destination));
             syncLiveDocumentTab(savingTabId);
           }
         }
 
         if (savedTab && exactSaveSource()) {
-          noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections });
+          noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections, stillSaved: () => savedWhole });
           // Only while the tab still shows the saved document: a checkpoint of later edits stays.
-          if (destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
+          if (savedWhole && destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
             (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
@@ -3303,6 +3309,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           else showToast(destination === 'on-disk'
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
+          reportLostMasks(stored, 'saved', showToast);
           editorComplete = true;
           return true;
         } else {
@@ -4163,6 +4170,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
     }
 
+    const stored = await settleMissingMasks({ document: capturedDocument, tabId: activeDocumentTabIdRef.current, masks: compositor,
+      isCurrent: () => librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request) });
+
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
       throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
     }
@@ -4186,7 +4196,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       ? (input: Parameters<typeof saveProjectDocumentSnapshotDetailed>[0]) => saveProjectDocumentSnapshotAtIdV1(input, createId('library-doc'))
       : saveProjectDocumentSnapshotDetailed;
     const saved = await saveSnapshot({
-      document: capturedDocument,
+      document: stored.document,
       fidelity,
       composite,
       readLayerPixels: (layer) => {
@@ -4212,8 +4222,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('Library snapshot storage did not preserve the requested fidelity.');
     }
 
+    noteSaveLeftMaskOut(capturedDocument, stored.unreadable.length > 0);
+    reportLostMasks(stored, 'saved', showToast);
+
     return saved as AuthoritativeSavedProjectDocumentSnapshot;
-  }, [compositorRef, librarySnapshotIdentityMatches]);
+  }, [activeDocumentTabIdRef, compositorRef, librarySnapshotIdentityMatches, showToast]);
 
   /**
    * CR9 § 3A — the exact editable hydration, callable with tab options.

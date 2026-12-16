@@ -29,6 +29,7 @@ import {
   resolveBackdropRgbForSubjectFrame,
   SUBJECT_FRAME_PREVIEW_MAX_EDGE,
   buildGeometryKeepOperationV1,
+  framedLayersWithLookV1,
   installOrderedFrameEffectsV1,
   type DenoiseKernelRunnerV1,
   type FloorShadowOperationValueV1,
@@ -42,8 +43,8 @@ import { createCreativePartnerNativeKeepV1, type CreativePartnerNativeKeepPortsV
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CreativePartnerKeepOutcomeV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createCreativePartnerAdjustmentMaskResourceOwnerV1, createCreativePartnerFrozenReferenceResourceOwnerV1, type CreativePartnerNativeResourceHandleV1,
-  type createCreativePartnerNativeResourceRegistryV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
-import type { CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+  createCreativePartnerNativeResourceRegistryV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
+import type { CreativeAssignmentCompiledV1, CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { regionMaskIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionAdmission';
 import { reviewedSelectionAlpha8DigestAsyncV1, reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
@@ -52,6 +53,28 @@ import { creativePartnerDocumentModelV1 } from './creativePartnerSelectionContex
 import { commitLayerFromAreaKeepV1 } from './creativePartnerLayerFromArea';
 import { digestCreativePartnerNativeFrameV1 } from './creativePartnerNativeProof';
 import { commitCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './partner/creativePartnerProductDraft';
+import type { CreativePartnerEditorStateV1, CreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
+
+/**
+ * The one check every destructive Ask Keep writes through. `publish` leaves the stored pixels out: by then the Keep
+ * itself has replaced them, and nothing yields between `current` and it.
+ */
+export function createCreativePartnerKeepGuardV1(input: Readonly<{
+  document: Document; history: HistoryState; bridge: LayerResourceBridge; renderer: Compositor;
+  /** The adapter's own check, which also compares the stored pixels and masks. */
+  sourceCurrent: () => boolean;
+}>): CreativePartnerKeepGuardV1 {
+  const same = (state: CreativePartnerEditorStateV1) => state.document === input.document && state.history === input.history
+    && state.resourceBridge === input.bridge && !input.renderer.isContextLost();
+  return Object.freeze({
+    current: () => same(useEditorStore.getState()) && input.sourceCurrent(),
+    publish: <T>(commit: (state: CreativePartnerEditorStateV1) => T): T => {
+      const state = useEditorStore.getState();
+      if (!same(state)) throw new Error('The photo changed while it was being kept.');
+      return commit(state);
+    },
+  });
+}
 
 type DestructiveKeepRefusalV1 = Extract<Awaited<ReturnType<CreativePartnerCandidateAdapterV1['keep']>>, { code: 'refused' }>['reason'];
 
@@ -112,14 +135,56 @@ export async function computeFullSizeDenoiseV1(
   return out;
 }
 
+function maskCoverage(alpha8: Uint8Array): 'none' | 'some' | 'all' {
+  const first = alpha8[0]! > 0;
+  return alpha8.every(value => value > 0 === first) ? first ? 'all' : 'none' : 'some';
+}
+
+/**
+ * The masks of the look a pixel Keep carries along. The compiled document only says those layers have a mask: kept
+ * without one, the look covers the whole photo and neither a save nor a recovery copy can be written.
+ */
+function keptLookMasksV1(input: Readonly<{
+  document: Document; before: Document; resourcePlan: CreativeAssignmentCompiledV1['resourcePlan'];
+  masks: readonly CreativePartnerAcceptedMaskV1[]; renderer: Compositor; bridge: LayerResourceBridge; onRecovery: () => void;
+}>): CreativePartnerResourceOwnerV1 | null {
+  const { document, before, renderer, bridge } = input;
+  const owners: CreativePartnerResourceOwnerV1[] = [];
+  for (const resource of input.resourcePlan) {
+    const mask = input.masks.find(value => value.region.regionId === resource.regionId);
+    const layer = document.layers.find(value => value.id === resource.targetLayerId);
+    const owner = resource.kind === 'mask-only' && mask && layer ? createCreativePartnerAdjustmentMaskResourceOwnerV1({
+      layer, mask, renderer, bridge, retainAcrossPaging: true, onRecovery: input.onRecovery,
+      // The command beside this one replaces the photo's own pixels, so only the document and its bridge bind the mask.
+      sourceIsCurrent: () => true,
+      bridgeIsCurrent: () => {
+        const live = useEditorStore.getState();
+        return live.document?.id === before.id && live.resourceBridge === bridge;
+      },
+    }) : null;
+    if (!owner) return null;
+    owners.push(owner);
+  }
+  const registry = createCreativePartnerNativeResourceRegistryV1(input.onRecovery);
+  const handles = owners.map((owner, index) => registry.register(owner, () => renderer.layerResourceAbsent(input.resourcePlan[index]!.targetLayerId)));
+  if (!handles.every(handle => handle !== null)) return null;
+  const transition = registry.transition([], handles);
+  for (const handle of handles) registry.release(handle);
+  return transition;
+}
+
 export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
   beforeDocument: Document;
   afterModelDocument: Document;
-  initialHistory: HistoryState;
+  guard: CreativePartnerKeepGuardV1;
   renderer: Compositor;
   bridge: LayerResourceBridge;
   denoisePermille: number;
   hasModelAdjustments: boolean;
+  /** What History calls a Keep that carries a look as well; noise reduction alone keeps the filter's own name. */
+  label: string;
+  /** Installs, and for Undo and Redo removes and returns, the masks of the look kept with it. */
+  lookMasks: CreativePartnerResourceOwnerV1 | null;
   signal: AbortSignal;
   runDenoise: DenoiseKernelRunnerV1;
 }>): Promise<
@@ -128,19 +193,15 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
   | Readonly<{ code: 'uncertain' }>
 > {
   const {
-    beforeDocument, afterModelDocument, initialHistory, renderer, bridge,
-    denoisePermille, hasModelAdjustments, signal, runDenoise,
+    beforeDocument, afterModelDocument, guard, renderer, bridge,
+    denoisePermille, hasModelAdjustments, lookMasks, signal, runDenoise,
   } = input;
   if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-  const initial = useEditorStore.getState();
   const baseLayer = beforeDocument.layers[0];
   const copyLayerChecked = bridge.copyLayerChecked;
   const restoreLayerChecked = bridge.restoreLayerChecked;
   if (
-    initial.document !== beforeDocument
-    || initial.history !== initialHistory
-    || initial.resourceBridge !== bridge
-    || renderer.isContextLost()
+    !guard.current()
     || !baseLayer
     || baseLayer.type !== 'raster'
     || !copyLayerChecked
@@ -158,17 +219,17 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
     return { code: 'refused', reason: 'publication-refused' };
   }
 
-  const state = useEditorStore.getState();
-  if (
-    state.document !== beforeDocument
-    || state.history !== initialHistory
-    || state.resourceBridge !== bridge
-    || renderer.isContextLost()
-  ) {
-    return { code: 'refused', reason: 'stale-source' };
+  if (lookMasks && !(lookMasks.prepareAsync ? await lookMasks.prepareAsync(signal) : lookMasks.prepare())) {
+    return lookMasks.isBlocked() ? { code: 'uncertain' } : { code: 'refused', reason: signal.aborted ? 'cancelled' : 'publication-refused' };
+  }
+  const refuse = (reason: 'cancelled' | 'stale-source' | 'publication-refused') =>
+    !lookMasks || lookMasks.rollbackUnpublished() ? { code: 'refused' as const, reason } : { code: 'uncertain' as const };
+
+  if (!guard.current()) {
+    return refuse('stale-source');
   }
 
-  const label = WHOLE_LAYER_FILTER_CATALOG.denoiseImage.label;
+  const label = hasModelAdjustments ? input.label : WHOLE_LAYER_FILTER_CATALOG.denoiseImage.label;
   const backupId = createId('op-backup');
   const finalId = createId('op-final');
   const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
@@ -188,16 +249,18 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
       restoreLayer: restoreLayerChecked,
       disposeBackup: bridge.disposeBackup,
-      commit: () => (
+      commit: () => guard.publish(state => (
         hasModelAdjustments
           ? state.commitCompletedDocumentResourceCommand(
               label,
               beforeDocument,
-              { ...afterModelDocument, revision: beforeDocument.revision + 1 },
-              () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
-              () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
+              { ...afterModelDocument, revision: beforeDocument.revision },
+              // The masks go first: they refuse before the photo's own pixels move.
+              () => { lookMasks?.redo(); useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
+              () => { lookMasks?.undo(); useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
               [finalId, backupId],
-              historyBytes,
+              historyBytes + (lookMasks?.retainedMemoryBytes ?? 0),
+              lookMasks ? { disposeRetainedSnapshots: () => { lookMasks.disposeRetainedData(); } } : undefined,
             )
           : state.commitCompletedResourceCommand(
               label,
@@ -206,11 +269,11 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
               [finalId, backupId],
               historyBytes,
             )
-      ),
+      )),
     });
   } catch (error) {
     if (error instanceof WholeLayerPixelOpIntegrityError) return { code: 'uncertain' };
-    return { code: 'refused', reason: 'publication-refused' };
+    return refuse('publication-refused');
   }
 
   const publishedState = useEditorStore.getState();
@@ -232,7 +295,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   beforeDocument: Document;
   afterModelDocument: Document;
   graph: CreativeAssignmentGraphV1;
-  initialHistory: HistoryState;
+  guard: CreativePartnerKeepGuardV1;
   renderer: Compositor;
   bridge: LayerResourceBridge;
   frameSubject: FrameSubjectOperationValueV1 | null;
@@ -247,17 +310,13 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   | Readonly<{ code: 'uncertain' }>
 > {
   const {
-    beforeDocument, afterModelDocument, graph, initialHistory, renderer, bridge,
+    beforeDocument, afterModelDocument, graph, guard, renderer, bridge,
     frameSubject, floorShadow, backdropRgb, context, hasModelAdjustments, signal,
   } = input;
   if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-  const initial = useEditorStore.getState();
   const baseLayer = beforeDocument.layers[0];
   if (
-    initial.document !== beforeDocument
-    || initial.history !== initialHistory
-    || initial.resourceBridge !== bridge
-    || renderer.isContextLost()
+    !guard.current()
     || !baseLayer
     || baseLayer.type !== 'raster'
   ) {
@@ -330,13 +389,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   });
   if (!rendered || signal.aborted) return { code: 'refused', reason: signal.aborted ? 'cancelled' : 'publication-refused' };
 
-  const state = useEditorStore.getState();
-  if (
-    state.document !== beforeDocument
-    || state.history !== initialHistory
-    || state.resourceBridge !== bridge
-    || renderer.isContextLost()
-  ) {
+  if (!guard.current()) {
     return { code: 'refused', reason: 'stale-source' };
   }
 
@@ -384,7 +437,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       remove();
       return { code: 'refused', reason: 'publication-refused' };
     }
-    const witness = state.commitCompletedDocumentResourceCommand(
+    const witness = guard.publish(state => state.commitCompletedDocumentResourceCommand(
       label,
       beforeDocument,
       afterDoc,
@@ -392,7 +445,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       remove,
       [],
       rendered.rgba.byteLength,
-    );
+    ));
     if (!witness) {
       remove();
       return { code: 'refused', reason: 'publication-refused' };
@@ -431,12 +484,12 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
       restoreLayer: restoreLayerChecked,
       disposeBackup: bridge.disposeBackup,
-      commit: () => (
+      commit: () => guard.publish(state => (
         hasModelAdjustments
           ? state.commitCompletedDocumentResourceCommand(
               label,
               beforeDocument,
-              { ...afterModelDocument, revision: beforeDocument.revision + 1 },
+              { ...afterModelDocument, revision: beforeDocument.revision },
               () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
               () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
               [finalId, backupId],
@@ -449,7 +502,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
               [finalId, backupId],
               historyBytes,
             )
-      ),
+      )),
     });
   } catch (error) {
     if (error instanceof WholeLayerPixelOpIntegrityError) return { code: 'uncertain' };
@@ -478,9 +531,9 @@ export function commitMarkRemovalKeep(input: Readonly<{
   graph: CreativeAssignmentGraphV1;
   patch: MarkRemovalPatch;
   pixels: Uint8Array;
-  isCurrent: () => boolean;
+  guard: CreativePartnerKeepGuardV1;
 }>): { code: 'committed'; historyCommand: Command } | { code: 'refused' } | { code: 'uncertain' } {
-  const { document, history, renderer, bridge, graph, patch, pixels, isCurrent } = input;
+  const { document, history, renderer, bridge, graph, patch, pixels, guard } = input;
   const layer = markRemovalLayer(patch);
   const draft = addMarkRemovalLayer(document, layer);
   const admission = admitPredictedDocumentByteGrowth({
@@ -494,21 +547,17 @@ export function commitMarkRemovalKeep(input: Readonly<{
       throw new Error('Mark removal layer could not be installed.');
     }
   };
-  const current = () => {
-    const live = useEditorStore.getState();
-    return live.document === document && live.history === history && live.resourceBridge === bridge && isCurrent();
-  };
-  if (!admission.admitted || !current() || !renderer.layerResourceAbsent(layer.id)) return { code: 'refused' };
+  if (!admission.admitted || !guard.current() || !renderer.layerResourceAbsent(layer.id)) return { code: 'refused' };
   try {
     install(bridge);
     const installed = renderer.captureLayerResourceWitness(layer.id, patch.width, patch.height);
-    if (installed && current() && renderer.layerResourceWitnessMatches(installed)) {
-      const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
+    if (installed && guard.current() && renderer.layerResourceWitnessMatches(installed)) {
+      const witness = guard.publish(state => state.commitCompletedDocumentResourceCommand(
         creativeAssignmentHistoryLabelV1(graph), document, draft,
         () => install(useEditorStore.getState().resourceBridge),
         () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id),
         undefined, pixels.byteLength,
-      );
+      ));
       const command = commandPublishedForWitness(witness);
       if (command) return { code: 'committed', historyCommand: command };
     }
@@ -534,6 +583,8 @@ export async function commitDestructiveKeepV1(input: Readonly<{
   renderer: Compositor; bridge: LayerResourceBridge; storage: 'rgba16f-float32' | 'rgba8'; allowTranslucent: boolean;
   commitDocumentGeometry: CreativePartnerCandidateAdapterDependenciesV1['commitDocumentGeometry'];
   runDenoise: DenoiseKernelRunnerV1; keepCurrent: () => boolean;
+  /** The masks `builtDocument` names. Only noise reduction can carry them; anything else refuses before it writes. */
+  resourcePlan: CreativeAssignmentCompiledV1['resourcePlan']; onRecovery: () => void;
 }>): Promise<
   | Readonly<{ code: 'refused'; reason: DestructiveKeepRefusalV1 }>
   | Readonly<{ code: 'uncertain' }>
@@ -541,33 +592,27 @@ export async function commitDestructiveKeepV1(input: Readonly<{
 > {
   const { split, renderer, storage } = input;
   const hasModelAdjustments = split.mappedGraph.operations.length > 0;
+  const guard = createCreativePartnerKeepGuardV1({ document: input.anchorDocument, history: input.anchorHistory, bridge: input.bridge, renderer, sourceCurrent: input.keepCurrent });
   let historyCommand: Command | null = null;
   let layerFromAreaCompositeBefore: string | null = null;
+  // A look kept earlier already has its mask, and keeps it under the same layer; only a new look's mask must be installed.
+  const newMasks = input.resourcePlan.filter(resource => !input.anchorDocument.layers.some(layer => layer.id === resource.targetLayerId && layer.hasMask));
+  if (newMasks.length > 0 && split.denoise === null) return { code: 'refused' as const, reason: 'unsupported' as const };
   if (split.crop !== null || split.straighten !== null) {
     if (!input.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
     const geomOp = buildGeometryKeepOperationV1(input.anchorDocument, split.crop, split.straighten);
     const frameEffectLayerId = input.frameEffectLayerId;
     const afterTransform = frameEffectLayerId ? (after: Document) => installOrderedFrameEffectsV1(
       after, input.builtDocument, input.graph, input.globalEffectIds, frameEffectLayerId,
-    ) : hasModelAdjustments ? (after: Document): Document => {
-      const extraLayers = input.builtDocument.layers.slice(input.anchorDocument.layers.length).map(layer => ({
-        ...layer,
-        size: { w: after.width, h: after.height },
-      }));
-      const baseEffects = input.builtDocument.layers[0]?.effects ?? after.layers[0]?.effects ?? [];
-      return {
-        ...after,
-        layers: [
-          ...after.layers.map((layer, index) => (index === 0 ? { ...layer, effects: structuredClone(baseEffects) } : layer)),
-          ...structuredClone(extraLayers),
-        ],
-      };
-    } : undefined;
+    ) : hasModelAdjustments ? (after: Document): Document => ({ ...after, layers: framedLayersWithLookV1(after, input.builtDocument) })
+      : undefined;
     const witness = await input.commitDocumentGeometry(geomOp, afterTransform, false, creativeAssignmentHistoryLabelV1(input.graph));
     const post = useEditorStore.getState();
     if (!witness || !post.document || post.document === input.anchorDocument) {
-      if (post.history !== input.anchorHistory || post.automationIsolationQuarantine) return { code: 'uncertain' as const };
-      return { code: 'refused' as const, reason: 'publication-refused' as const };
+      const label = creativeAssignmentHistoryLabelV1(input.graph);
+      // Nothing was published, so a changed History is the person's own edit, unless its last step is this Keep's.
+      if (post.automationIsolationQuarantine || post.history !== input.anchorHistory && post.history.undoStack.at(-1)?.label === label) return { code: 'uncertain' as const };
+      return { code: 'refused' as const, reason: guard.current() ? 'publication-refused' as const : 'stale-source' as const };
     }
     historyCommand = commandPublishedForWitness(witness);
   } else if (split.frameSubject !== null || split.floorShadow !== null) {
@@ -576,13 +621,13 @@ export async function commitDestructiveKeepV1(input: Readonly<{
     const frameOutcome = edits
       ? await commitCreativePartnerProductDraftV1({
         sourceDocument: input.anchorDocument, compiledDocument: input.builtDocument, graph: input.graph,
-        history: input.anchorHistory, renderer, bridge: input.bridge, context: input.subjectFrameContext, edits, signal: input.signal,
+        guard, renderer, context: input.subjectFrameContext, edits, signal: input.signal,
       })
       : await commitFullSizeSubjectFrameOrShadowKeepV1({
         beforeDocument: input.anchorDocument,
         afterModelDocument: input.builtDocument,
         graph: input.graph,
-        initialHistory: input.anchorHistory,
+        guard,
         renderer,
         bridge: input.bridge,
         frameSubject: split.frameSubject,
@@ -605,7 +650,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
       allowTranslucent: input.allowTranslucent, isCurrent: keepCurrent }))?.nativeDigest ?? null;
     if (!compositeBefore || !keepCurrent()) return { code: 'refused' as const, reason: 'stale-frame' as const };
     const made = commitLayerFromAreaKeepV1({ document: input.anchorDocument, history: input.anchorHistory, graph: input.graph,
-      renderer, bridge: input.bridge, mask, cut, isCurrent: keepCurrent });
+      renderer, bridge: input.bridge, mask, cut, guard });
     if (made.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
     if (made.code === 'uncertain') return { code: 'uncertain' as const };
     historyCommand = made.historyCommand;
@@ -613,20 +658,25 @@ export async function commitDestructiveKeepV1(input: Readonly<{
   } else if (input.markRepair) {
     const repair = commitMarkRemovalKeep({
       document: input.anchorDocument, history: input.anchorHistory, graph: input.graph, renderer, bridge: input.bridge,
-      ...input.markRepair, isCurrent: input.keepCurrent,
+      ...input.markRepair, guard,
     });
     if (repair.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
     if (repair.code === 'uncertain') return { code: 'uncertain' as const };
     historyCommand = repair.historyCommand;
   } else if (split.denoise !== null) {
+    const lookMasks = newMasks.length === 0 ? null : keptLookMasksV1({ document: input.builtDocument, before: input.anchorDocument,
+      resourcePlan: newMasks, masks: input.masks, renderer, bridge: input.bridge, onRecovery: input.onRecovery });
+    if (newMasks.length > 0 && !lookMasks) return { code: 'refused' as const, reason: 'unsupported' as const };
     const denoiseOutcome = await commitFullSizeDenoiseKeepV1({
       beforeDocument: input.anchorDocument,
       afterModelDocument: input.builtDocument,
-      initialHistory: input.anchorHistory,
+      guard,
       renderer,
       bridge: input.bridge,
       denoisePermille: split.denoise.denoisePermille,
       hasModelAdjustments,
+      label: creativeAssignmentHistoryLabelV1(input.graph),
+      lookMasks,
       signal: input.signal,
       runDenoise: input.runDenoise,
     });
@@ -660,7 +710,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
 }
 
 /** A mask resource the adapter keeps installed for a kept draft, by target layer. */
-export type CreativePartnerRetainedResourceV1 = { handle: CreativePartnerNativeResourceHandleV1; acceptanceId: string; referenceKey: string | null };
+export type CreativePartnerRetainedResourceV1 = { handle: CreativePartnerNativeResourceHandleV1; acceptanceId: string; referenceKey: string | null; readonly onPublished: () => void };
 
 /**
  * What the adapter's native Keep ports read from the adapter. The values a Keep rebases (`original`, `sourceModel`,
@@ -675,6 +725,9 @@ export interface CreativePartnerAdapterKeepV1 {
   readonly displayedCurrent: (c: CreativePartnerAdapterCandidateV1) => boolean;
   readonly clear: (c: CreativePartnerAdapterCandidateV1) => boolean;
   readonly localMaskedCrop: (split: SplitCreativeAssignmentGraphV1) => ReturnType<typeof buildGeometryKeepOperationV1> | null;
+  readonly geometryKeepPlan: (split: SplitCreativeAssignmentGraphV1, compiled: Document, live: Pick<CreativePartnerNativeEnvironmentV1, 'document' | 'history'>) =>
+    | Readonly<{ code: 'planned'; plan: Extract<ReturnType<typeof planDocumentGeometry>, { kind: 'planned' }>; masked: ReturnType<typeof buildGeometryKeepOperationV1> | null }>
+    | Readonly<{ code: 'refused'; reason: 'unsupported' }> | null;
   readonly renderer: Compositor;
   readonly registry: ReturnType<typeof createCreativePartnerNativeResourceRegistryV1>;
   readonly block: () => void;
@@ -704,7 +757,7 @@ export interface CreativePartnerAdapterKeepV1 {
 
 /** The adapter's native Keep ports. Keep-only, so they load with this module (see the note at the top). */
 export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartnerAdapterKeepV1): CreativePartnerNativeKeepPortsV1 {
-  const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, localMaskedCrop, renderer, registry, block, readHistoryEnvironment, storage, singleLayerCutoutCandidate } = a;
+  const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, storage, singleLayerCutoutCandidate } = a;
   return { compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
@@ -718,21 +771,14 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
     materializeForKeep(p, built) {
       const c = claimCandidates.get(p);
       if (!c || !c.split.changesDocumentPixelsOrGeometry) return built.document;
-      const crop = localMaskedCrop(c.split);
-      if (!crop) return null;
-      const plan = planDocumentGeometry(built.document, crop);
-      if (plan.kind !== 'planned') return null;
+      const keep = geometryKeepPlan(c.split, built.document, p.anchor);
+      if (keep?.code !== 'planned' || !keep.masked || keep.masked.kind !== 'crop') return null;
+      const { plan, masked: crop } = keep;
       const { w: width, h: height } = plan.outputSize;
-      if (Math.max(width, height) > renderer.caps.maxTextureSize
-        || !admitPredictedDocumentByteGrowth({
-          beforeDocument: p.anchor.document,
-          predictedAfterRetainedBytes: plan.predictedRetainedBytes,
-          historyBytes: p.anchor.history.estimatedMemoryBytes,
-          additionalCommandHistoryBytes: width * height * built.resourcePlan.length,
-        }).admitted) return null;
       const after = materializeDocumentGeometryPlan(plan, built.document);
       if (!after) return null;
       const outputMasks: CreativePartnerAdapterMaskV1[] = [];
+      const emptied = new Set<string>();
       for (const mask of c.keepMasks ?? c.masks) {
         const frame = new Uint8Array(crop.width * crop.height);
         for (let y = 0; y < crop.height; y += 1) {
@@ -742,11 +788,16 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
         const alpha8 = width === crop.width && height === crop.height
           ? frame : upsampleAlpha8Bilinear(frame, crop.width, crop.height, width, height);
         const maskDigest = reviewedSelectionAlpha8DigestV1(width, height, alpha8);
-        if (!maskDigest || !regionMaskIsAdmittedV1(alpha8, width, height, Number.MAX_SAFE_INTEGER)) return null;
-        outputMasks.push({ region: { ...mask.region, width, height, maskDigest }, alpha8, localPreview: true });
+        if (!maskDigest) return null;
+        const coverage = maskCoverage(alpha8);
+        // The crop left none of this area in the frame: its look changes nothing, so it is not kept as an empty layer.
+        if (coverage === 'none') { emptied.add(mask.region.regionId); continue; }
+        outputMasks.push({ region: { ...mask.region, width, height, maskDigest }, alpha8, localPreview: true, ...(coverage === 'all' ? { coversFrame: true as const } : {}) });
       }
       c.keepMasks = outputMasks;
-      return after;
+      const dropped = new Set(built.resourcePlan.filter(resource => resource.kind === 'mask-only' && emptied.has(resource.regionId)).map(resource => resource.targetLayerId));
+      return dropped.size === 0 ? after : { ...after, layers: after.layers.filter(layer => !dropped.has(layer.id)),
+        activeLayerId: after.activeLayerId !== null && dropped.has(after.activeLayerId) ? after.layers[0]!.id : after.activeLayerId };
     },
     resources(p, built) {
       {
@@ -770,8 +821,10 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
           const historySourceModel = a.sourceModel;
           const sourceProofs = a.original.layers.filter(item => item.type === 'raster' || item.hasMask)
             .map(item => renderer.captureLayerHistoryResourceProof(item.id, item.sourceSize.w, item.sourceSize.h));
+          // Once kept, History's order stands for the photo: a later crop or rotation and its Undo rebuild the photo's textures.
+          let published = false;
           const sourceIsCurrent = () => creativePartnerDocumentModelV1(historySource) === historySourceModel
-            && sourceProofs.every(proof => proof?.() === true);
+            && (published || sourceProofs.every(proof => proof?.() === true));
           const bridgeIsCurrent = () => {
             const live = readHistoryEnvironment();
             return live?.document?.id === historySource.id && live.bridge === a.initialBridge;
@@ -786,7 +839,7 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
           const handle = registry.register(owner, () => bridgeIsCurrent() && renderer.layerResourceAbsent(resource.targetLayerId)
             && !renderer.resources.isLayerResourcePaged(resource.targetLayerId));
           if (!handle) { owner.disposeRetainedData(); throw new Error('cp-mask-registration-unavailable'); }
-          after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId, referenceKey });
+          after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId, referenceKey, onPublished: () => { published = true; } });
         }
         const pendingOwner = registry.transition([...a.committedResources.values()].map(value => value.handle), [...after.values()].map(value => value.handle));
         a.pendingOwner = pendingOwner;
@@ -801,7 +854,9 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
       // A module that fails to load is an unproven Keep, so it refuses before anything is written.
       const keptProof = await import('./creativePartnerKeptProof').catch(() => null);
       if (!keptProof) return false;
-      if (!await keptProof.proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
+      // With every look dropped the Keep is a crop alone: no look means no edge outside which the photo must be unchanged.
+      const cropAlone = c.split.changesDocumentPixelsOrGeometry && built.proofStages.length === 0;
+      if (!cropAlone && !await keptProof.proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
         sourceAllowsTranslucent: singleLayerCutoutCandidate,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
         onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
@@ -882,7 +937,8 @@ export async function keepCreativePartnerCandidateV1(a: CreativePartnerAdapterKe
           const made = await commitDestructiveKeepV1({ split: c.split, graph: c.draft.graph,
             frameEffectLayerId: c.frameEffectLayerId, subjectFrameContext: c.subjectFrameContext, markRepair: c.markRepair,
             masks: c.keepMasks ?? c.masks, anchorDocument: claimed.anchor.document, anchorHistory: claimed.anchor.history,
-            globalEffectIds: claimed.commitIds.globalEffects, signal: claimed.signal, builtDocument: built.document, renderer,
+            globalEffectIds: claimed.commitIds.globalEffects, signal: claimed.signal, builtDocument: built.document,
+            resourcePlan: built.resourcePlan, onRecovery: block, renderer,
             bridge: initialBridge, storage, allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
             commitDocumentGeometry: ports.commitDocumentGeometry, runDenoise: denoiseRunner.run,
             keepCurrent: () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c) });

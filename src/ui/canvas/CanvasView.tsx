@@ -125,7 +125,8 @@ import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/plat
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
-import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
 import { prepareRecoveryProjectLink } from './recoveryProjectLink';
 import { installRecoveredDocument } from './recoverySessionView';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
@@ -5636,11 +5637,8 @@ export function CanvasView() {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
       {
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgbAsync(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsSrgbAsync(layer),
-        readLayerPixelRevision: (layer) => compositor.getLayerPixelRevisionToken(layer.id),
-        readMaskPixelRevision: (layer) => compositor.getMaskPixelRevisionToken(layer.id),
-        transferReadbackBuffers: true,
+        ...checkpointPixels(compositor),
+        onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');
@@ -5661,7 +5659,7 @@ export function CanvasView() {
       },
     );
     return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -5702,10 +5700,11 @@ export function CanvasView() {
 
       // Read before the document goes live; a missing project or photo restores unlinked.
       const linkRestoredDocument = await prepareRecoveryProjectLink(session.projectLink);
-      const sourceDocument: EditorDocument = {
+      const settled = await settleRestoredMasks(session, {
         ...migrateRecoveryDocumentMetadata(session.document),
         selection,
-      };
+      });
+      const sourceDocument: EditorDocument = settled.document;
       assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(sourceDocument);
       const referencesByLayerId = new Map(session.layerResources.map((references) => [references.layerId, references]));
@@ -5733,7 +5732,9 @@ export function CanvasView() {
             source = pixels.data;
           }
 
-          if (layer.hasMask) {
+          const keptMask = storedLayerId ? settled.pixels.get(storedLayerId) : undefined;
+          if (keptMask) mask = keptMask;
+          else if (layer.hasMask) {
             if (!references?.mask) {
               throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
             }
@@ -5777,6 +5778,11 @@ export function CanvasView() {
         installRecoveredDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections },
           { install: setLoadedDocument, link: linkRestoredDocument });
         compositor.invalidate();
+        // Not tied to a document: a notice for the one open before the restore is dropped as soon as this one opens.
+        reportLostMasks(settled, 'restored', (message, tone) => {
+          showToast(message, tone, undefined, undefined, { ...operationNotificationPolicy(null, 'error'), subject: { kind: 'application', key: 'restored-mask' } });
+        });
+        return { keepCheckpoint: settled.unreadable.length > 0 };
       } catch (error) {
         for (const resourceId of createdResourceIds) {
           compositor.disposeLayerResource(resourceId);
@@ -5787,15 +5793,16 @@ export function CanvasView() {
     } finally {
       snapshot.release();
     }
-  }, [setLoadedDocument]);
+  }, [setLoadedDocument, showToast]);
 
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
       if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
+      let keepCheckpoint = false;
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
         if (isTiledRecoverySession(session)) {
-          await restoreTiledSession(session, transitionToken);
+          ({ keepCheckpoint } = await restoreTiledSession(session, transitionToken));
         } else {
           const fileName = (session.name.trim() || 'Recovered session') + '.gimpshop';
           const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
@@ -5811,7 +5818,8 @@ export function CanvasView() {
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);
-        if (cleanupWitness) {
+        // The new tab cannot hold a mask that was not read, so the checkpoint is still its only copy.
+        if (cleanupWitness && !keepCheckpoint) {
           void clearRecoveryCheckpointAfterCompletedAction(
             session.tabId ?? 'current',
             cleanupRecoveryCheckpoint,
@@ -8455,13 +8463,21 @@ export function CanvasView() {
           import('@/engine/documentGeometryResources'),
           import('@/engine/agentDocumentGeometryResources'),
         ]);
+        // Before the resize: a recovered mask fits the layer's present size only.
+        const settled = await settleMissingMasks({ document: beforeDocument, tabId: activeDocumentTabIdRef.current, masks: runtime,
+          isCurrent: () => useEditorStore.getState().document === beforeDocument && compositorRef.current === runtime });
         const loaded = useEditorStore.getState();
         if (loaded.document !== beforeDocument || loaded.history !== initial.history || loaded.resourceBridge !== bridge
           || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
           showToast(geometryEditDocumentChangedMessage, 'error');
           return;
         }
-        const planResult = documentGeometryModule.planDocumentGeometry(beforeDocument, operation);
+        reportLostMasks(settled, 'noticed', showToast);
+        const planResult = planGeometryOfSettled(documentGeometryModule.planDocumentGeometry, settled, beforeDocument, operation);
+        if (planResult.kind === 'unreadable-mask') {
+          showToast(planResult.message, 'error');
+          return;
+        }
         if (planResult.kind === 'no-op') return;
         if (planResult.kind === 'refused') {
           showToast(geometryEditUnrepresentableMessage, 'error');
@@ -8710,7 +8726,7 @@ export function CanvasView() {
         return;
       }
     })();
-  }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
+  }, [activeDocumentTabIdRef, renderPrecision, showToast, sourceDocumentEditIsActive]);
   manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
     operation, undefined, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'),
   );

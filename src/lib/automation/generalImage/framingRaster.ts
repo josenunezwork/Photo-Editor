@@ -119,59 +119,86 @@ export function renderGeneralImageFrame(
     if (matte || padding || exterior) throw new Error('Perspective frames sample only the original photo.');
     return renderPerspectiveFrame(source, output, transform.perspective, strip);
   }
+  const lin = SRGB8_TO_LINEAR, encode = encodeLinear;
   const result = new Uint8Array(output.width * strip.height * 4);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
   const taps = Math.max(1, Math.min(4, Math.ceil(Math.max(Math.hypot(a, c), Math.hypot(b, d)) - 1e-9)));
   const matteScaleX = matte ? matte.size.width / source.width : 0;
   const matteScaleY = matte ? matte.size.height / source.height : 0;
   const outside = exterior ? new Float64Array(3) : null;
-  const totals = new Float64Array(4);
+  const srcW = source.width, srcH = source.height, srcData = source.data;
+  const maxX = srcW - 1, maxY = srcH - 1;
+  const taps2 = taps * taps;
+  const halfW = output.width / 2, halfH = output.height / 2;
+  const matteAlpha = matte ? matte.alpha : null;
+  const matteW = matte ? matte.size.width : 0;
+  const padR = padding ? lin[padding[0]!]! : 0;
+  const padG = padding ? lin[padding[1]!]! : 0;
+  const padB = padding ? lin[padding[2]!]! : 0;
   for (let row = strip.y; row < strip.y + strip.height; row++) {
     for (let col = 0; col < output.width; col++) {
-      totals.fill(0);
+      let t0 = 0, t1 = 0, t2 = 0, t3 = 0;
       for (let ty = 0; ty < taps; ty++) {
+        const dy = row + (ty + 0.5) / taps - halfH;
+        const by = b * dy, dyy = d * dy;
         for (let tx = 0; tx < taps; tx++) {
-          const dx = col + (tx + 0.5) / taps - output.width / 2;
-          const dy = row + (ty + 0.5) / taps - output.height / 2;
-          const u = x + a * dx + b * dy, v = y + c * dx + d * dy;
-          if (u < 0 || v < 0 || u >= source.width || v >= source.height) {
+          const dx = col + (tx + 0.5) / taps - halfW;
+          const u = x + a * dx + by, v = y + c * dx + dyy;
+          if (u < 0 || v < 0 || u >= srcW || v >= srcH) {
             if (outside && exterior) {
               exterior(u, v, outside);
-              totals[0]! += SRGB8_TO_LINEAR[outside[0]!]!;
-              totals[1]! += SRGB8_TO_LINEAR[outside[1]!]!;
-              totals[2]! += SRGB8_TO_LINEAR[outside[2]!]!;
-              totals[3]! += 1;
+              t0 += lin[outside[0]!]!;
+              t1 += lin[outside[1]!]!;
+              t2 += lin[outside[2]!]!;
+              t3 += 1;
             }
             continue;
           }
-          const px = Math.max(0, Math.min(source.width - 1, u - 0.5));
-          const py = Math.max(0, Math.min(source.height - 1, v - 0.5));
+          const px = Math.max(0, Math.min(maxX, u - 0.5));
+          const py = Math.max(0, Math.min(maxY, v - 0.5));
           const left = Math.floor(px), top = Math.floor(py);
+          const fx = px - left, fy = py - top;
+          const x1 = left < maxX ? left + 1 : maxX, y1 = top < maxY ? top + 1 : maxY;
           for (let j = 0; j < 2; j++) {
-            const sy = Math.min(source.height - 1, top + j);
-            const wy = j === 0 ? 1 - (py - top) : py - top;
+            const sy = j === 0 ? top : y1;
+            const wy = j === 0 ? 1 - fy : fy;
             for (let i = 0; i < 2; i++) {
-              const sx = Math.min(source.width - 1, left + i);
-              const weight = wy * (i === 0 ? 1 - (px - left) : px - left);
+              const sx = i === 0 ? left : x1;
+              const weight = wy * (i === 0 ? 1 - fx : fx);
               if (weight === 0) continue;
-              const p = (sy * source.width + sx) * 4;
-              const cover = matte ? matte.alpha[Math.floor((sy + 0.5) * matteScaleY) * matte.size.width + Math.floor((sx + 0.5) * matteScaleX)]! / 255 : 1;
-              const alpha = weight * cover * source.data[p + 3]! / 255;
-              totals[0]! += alpha * SRGB8_TO_LINEAR[source.data[p]!]!;
-              totals[1]! += alpha * SRGB8_TO_LINEAR[source.data[p + 1]!]!;
-              totals[2]! += alpha * SRGB8_TO_LINEAR[source.data[p + 2]!]!;
-              totals[3]! += alpha;
+              const p = (sy * srcW + sx) * 4;
+              const cover = matteAlpha ? matteAlpha[Math.floor((sy + 0.5) * matteScaleY) * matteW + Math.floor((sx + 0.5) * matteScaleX)]! / 255 : 1;
+              const alpha = weight * cover * srcData[p + 3]! / 255;
+              t0 += alpha * lin[srcData[p]!]!;
+              t1 += alpha * lin[srcData[p + 1]!]!;
+              t2 += alpha * lin[srcData[p + 2]!]!;
+              t3 += alpha;
             }
           }
         }
       }
       const dst = ((row - strip.y) * output.width + col) * 4;
-      const alpha = totals[3]! / (taps * taps);
-      for (let channel = 0; channel < 3; channel++) {
-        const linear = totals[channel]! / (taps * taps);
-        result[dst + channel] = encodeLinear(padding ? linear + SRGB8_TO_LINEAR[padding[channel]!]! * (1 - alpha) : matte ? linear + 1 - alpha : alpha > 0 ? linear / alpha : 0);
+      const alpha = t3 / taps2;
+      const l0 = t0 / taps2, l1 = t1 / taps2, l2 = t2 / taps2;
+      if (padding) {
+        const rest = 1 - alpha;
+        result[dst] = encode(l0 + padR * rest);
+        result[dst + 1] = encode(l1 + padG * rest);
+        result[dst + 2] = encode(l2 + padB * rest);
+        result[dst + 3] = 255;
+      } else if (matte) {
+        result[dst] = encode(l0 + 1 - alpha);
+        result[dst + 1] = encode(l1 + 1 - alpha);
+        result[dst + 2] = encode(l2 + 1 - alpha);
+        result[dst + 3] = 255;
+      } else if (alpha > 0) {
+        result[dst] = encode(l0 / alpha);
+        result[dst + 1] = encode(l1 / alpha);
+        result[dst + 2] = encode(l2 / alpha);
+        result[dst + 3] = Math.round(alpha * 255);
+      } else {
+        result[dst + 3] = Math.round(alpha * 255);
       }
-      result[dst + 3] = matte || padding ? 255 : Math.round(alpha * 255);
     }
   }
   return result;
@@ -227,42 +254,45 @@ function renderPerspectiveFrame(
   const footprint = Math.max(width / output.width, height / output.height);
   const taps = Math.max(1, Math.min(4, Math.ceil(footprint - 1e-9)));
   const result = new Uint8Array(output.width * strip.height * 4);
-  const totals = new Float64Array(4);
+  const lin = SRGB8_TO_LINEAR, encode = encodeLinear;
+  const srcData = source.data;
+  const maxX = width - 1, maxY = height - 1;
+  const taps2 = taps * taps;
   for (let row = strip.y; row < strip.y + strip.height; row++) {
     for (let col = 0; col < output.width; col++) {
-      totals.fill(0);
+      let t0 = 0, t1 = 0, t2 = 0, t3 = 0;
       for (let ty = 0; ty < taps; ty++) {
         const t = (row + (ty + 0.5) / taps) / output.height;
+        const bt = b * t, et = e * t, ht = h * t;
         for (let tx = 0; tx < taps; tx++) {
           const s = (col + (tx + 0.5) / taps) / output.width;
-          const w = g * s + h * t + i;
+          const w = g * s + ht + i;
           if (w <= HOMOGRAPHY_MIN_W) continue;
-          const u = width * (a * s + b * t + c) / w, v = height * (d * s + e * t + f) / w;
+          const u = width * (a * s + bt + c) / w, v = height * (d * s + et + f) / w;
           // Samples beyond a full-view source edge contribute transparent coverage.
           if (u < 0 || v < 0 || u >= width || v >= height) continue;
-          const x = Math.max(0, Math.min(width - 1, u - 0.5)), y = Math.max(0, Math.min(height - 1, v - 0.5));
+          const x = Math.max(0, Math.min(maxX, u - 0.5)), y = Math.max(0, Math.min(maxY, v - 0.5));
           const left = Math.floor(x), top = Math.floor(y);
           const fx = x - left, fy = y - top;
-          for (let sy = 0; sy < 2; sy++) {
-            const rowStart = Math.min(height - 1, top + sy) * width;
-            const wy = sy ? fy : 1 - fy;
-            for (let sx = 0; sx < 2; sx++) {
-              const p = (rowStart + Math.min(width - 1, left + sx)) * 4;
-              const alpha = wy * (sx ? fx : 1 - fx) * source.data[p + 3]! / 255;
-              totals[0]! += alpha * SRGB8_TO_LINEAR[source.data[p]!]!;
-              totals[1]! += alpha * SRGB8_TO_LINEAR[source.data[p + 1]!]!;
-              totals[2]! += alpha * SRGB8_TO_LINEAR[source.data[p + 2]!]!;
-              totals[3]! += alpha;
-            }
-          }
+          const x1 = left < maxX ? left + 1 : maxX, y1 = top < maxY ? top + 1 : maxY;
+          const r0 = top * width, r1 = y1 * width;
+          const p00 = (r0 + left) * 4, p01 = (r0 + x1) * 4, p10 = (r1 + left) * 4, p11 = (r1 + x1) * 4;
+          const gx = 1 - fx, gy = 1 - fy;
+          const a00 = gy * gx * srcData[p00 + 3]! / 255, a01 = gy * fx * srcData[p01 + 3]! / 255;
+          const a10 = fy * gx * srcData[p10 + 3]! / 255, a11 = fy * fx * srcData[p11 + 3]! / 255;
+          t0 += a00 * lin[srcData[p00]!]!; t1 += a00 * lin[srcData[p00 + 1]!]!; t2 += a00 * lin[srcData[p00 + 2]!]!; t3 += a00;
+          t0 += a01 * lin[srcData[p01]!]!; t1 += a01 * lin[srcData[p01 + 1]!]!; t2 += a01 * lin[srcData[p01 + 2]!]!; t3 += a01;
+          t0 += a10 * lin[srcData[p10]!]!; t1 += a10 * lin[srcData[p10 + 1]!]!; t2 += a10 * lin[srcData[p10 + 2]!]!; t3 += a10;
+          t0 += a11 * lin[srcData[p11]!]!; t1 += a11 * lin[srcData[p11 + 1]!]!; t2 += a11 * lin[srcData[p11 + 2]!]!; t3 += a11;
         }
       }
       const dst = ((row - strip.y) * output.width + col) * 4;
-      const alpha = totals[3]!;
-      for (let channel = 0; channel < 3; channel++) {
-        result[dst + channel] = alpha > 0 ? encodeLinear(totals[channel]! / alpha) : 0;
+      if (t3 > 0) {
+        result[dst] = encode(t0 / t3);
+        result[dst + 1] = encode(t1 / t3);
+        result[dst + 2] = encode(t2 / t3);
       }
-      result[dst + 3] = Math.round(alpha * 255 / (taps * taps));
+      result[dst + 3] = Math.round(t3 * 255 / taps2);
     }
   }
   return result;
