@@ -336,6 +336,28 @@ describe('recoveryResourceClient worker pool', () => {
     expect(decoded!.data).toEqual(original);
   });
 
+  it('decode returns null (never throws) when the compressed buffer is already detached', async () => {
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+    setRecoveryResourceWorkerFactoryForTests(() => makePureWorker());
+    const pixels = makeSyntheticRgba(16, 16, 5);
+    const expected = encodeRecoveryPixelResource({ kind: 'rgba8', width: 16, height: 16, pixels });
+    const compressed = expected.compressed!.slice();
+    structuredClone(compressed, { transfer: [compressed.buffer] }); // detaches the caller's buffer
+    expect(compressed.buffer.byteLength).toBe(0);
+    const decoded = await decodeRecoveryPixelResourceAsync({
+      contentHash: expected.contentHash,
+      format: expected.format,
+      width: expected.width,
+      height: expected.height,
+      rawByteLength: expected.rawByteLength,
+      compression: expected.compression,
+      compressedChecksum: expected.compressedChecksum,
+      compressed,
+      transferInput: true,
+    });
+    expect(decoded).toBeNull();
+  });
+
   it('does not leak a disposed slot when the worker factory throws synchronously (pool size 1)', async () => {
     vi.stubGlobal('navigator', { hardwareConcurrency: 2 });
     let attempts = 0;

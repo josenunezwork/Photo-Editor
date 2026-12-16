@@ -348,16 +348,25 @@ export async function decodeRecoveryPixelResourceAsync(
   input: DecodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
 ): Promise<DecodedRecoveryPixelResource | null> {
   if (!canUseWorkers()) {
-    const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
-    return decodeRecoveryPixelResource(input);
+    try {
+      const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
+      return decodeRecoveryPixelResource(input);
+    } catch {
+      return null;
+    }
   }
 
   nextRequestId += 1;
   const requestId = nextRequestId;
   const payload = detachOwnedTransferBuffer(input.compressed, input.transferInput === true);
   const decodeInline = async (): Promise<DecodedRecoveryPixelResource | null> => {
-    const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
-    return decodeRecoveryPixelResource({ ...input, compressed: payloadBytes(payload) });
+    // A detached or unreadable payload buffer reads as a corrupt row (null), never a throw.
+    try {
+      const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
+      return decodeRecoveryPixelResource({ ...input, compressed: payloadBytes(payload) });
+    } catch {
+      return null;
+    }
   };
   const slot = reserveLeastLoadedSlot(requestId);
   const worker = await resolveSlotWorker(slot);

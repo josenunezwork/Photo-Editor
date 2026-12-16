@@ -944,6 +944,8 @@ async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSna
         pixels: task.pixels.data,
         knownHashes: new Set(acc.knownHashes),
       });
+      // Rejections surface in order at commit; mark handled now so an early failure is not unhandled.
+      promise.catch(() => undefined);
       inFlightEncodes += 1;
       pending.push({ kind: 'encode', resourceId: task.resourceId, promise });
     }

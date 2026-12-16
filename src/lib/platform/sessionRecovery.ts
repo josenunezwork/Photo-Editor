@@ -2392,6 +2392,9 @@ async function captureContentAddressedResources({
           knownHashes,
           transferInput: true,
         });
+        // Rejections surface in order when the slot is drained; mark handled now so a
+        // later encode failing first is not an unhandled rejection.
+        promise.catch(() => undefined);
         uncommittedEncodes += 1;
         pendingSlots.push({
           kind: 'encode',
