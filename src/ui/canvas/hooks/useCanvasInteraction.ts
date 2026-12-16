@@ -153,14 +153,15 @@ import { loadWandSelectionMath, wandSelectionMathIfLoaded } from '@/tools/select
 import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
+  LivewireWorkerHost,
   buildCostMap,
-  computeLivewireField,
+  computeLivewireLinkField,
   decimatePath,
   livewireRegion,
   regionContainsPoint,
   regionExceedsBudget,
   traceLivewirePath,
-  type LivewireField,
+  type LivewireLinkField,
   type LivewireRegion,
 } from '@/tools/select/livewire';
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
@@ -1928,16 +1929,20 @@ export { useCanvasInteractionState, type CanvasInteractionState };
  * — see GIMP_ALGORITHMS.md §5.9.4.
  */
 interface MagneticLivewireSession {
-  /** Document revision + sampling options the cached pixels belong to. */
+  /** Document revision + sampling + contrast options the cached wavefront belongs to. */
   readonly key: string;
+  /** Document revision + sampling options for the worker's uploaded pixel buffer (excludes contrast). */
+  readonly pixelSourceKey: string;
   readonly pixels: ExportPixelBuffer;
   readonly space: 'document' | 'layer';
   readonly layer: Layer | null;
   anchor: LocalPoint | null;
   region: LivewireRegion | null;
-  field: LivewireField | null;
+  field: LivewireLinkField | null;
   /** Set when the last region exceeded the solver budget. */
   overBudget: boolean;
+  /** Bumped on every field write or anchor change so late async replies cannot overwrite newer state. */
+  solveToken: number;
 }
 
 interface MagneticPathRequest extends WandPreviewRequest {
@@ -4650,23 +4655,42 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const magneticSessionRef = useRef<MagneticLivewireSession | null>(null);
   const magneticSchedulerRef = useRef<WandPreviewScheduler<MagneticPathRequest> | null>(null);
-  const magneticSourceKey = useMemo(() => [
+  const magneticWorkerHostRef = useRef<LivewireWorkerHost | null>(null);
+  const magneticPixelSourceKey = useMemo(() => [
     document?.id ?? 'no-document',
     document?.revision ?? -1,
     document?.activeLayerId ?? 'no-layer',
     toolOptions.magneticSampleMerged,
-    toolOptions.magneticContrast,
   ].join(':'), [
     document?.activeLayerId,
     document?.id,
     document?.revision,
-    toolOptions.magneticContrast,
     toolOptions.magneticSampleMerged,
   ]);
+  const magneticSourceKey = useMemo(
+    () => `${magneticPixelSourceKey}:${String(toolOptions.magneticContrast)}`,
+    [magneticPixelSourceKey, toolOptions.magneticContrast],
+  );
+
+  const getMagneticWorkerHost = useCallback((): LivewireWorkerHost | null => {
+    if (typeof Worker !== 'function') {
+      return null;
+    }
+    let host = magneticWorkerHostRef.current;
+    if (!host) {
+      host = new LivewireWorkerHost(
+        () => new Worker(new URL('../../../tools/select/livewire.worker.ts', import.meta.url), { type: 'module' }),
+      );
+      magneticWorkerHostRef.current = host;
+    }
+    return host;
+  }, []);
 
   const releaseMagneticSession = useCallback(() => {
     magneticSessionRef.current = null;
     magneticSchedulerRef.current?.clear();
+    magneticWorkerHostRef.current?.dispose();
+    magneticWorkerHostRef.current = null;
   }, []);
 
   /**
@@ -4702,8 +4726,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         key: magneticSourceKey,
         layer: null,
         overBudget: false,
+        pixelSourceKey: magneticPixelSourceKey,
         pixels,
         region: null,
+        solveToken: 0,
         space: 'document',
       };
       magneticSessionRef.current = session;
@@ -4723,19 +4749,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       key: magneticSourceKey,
       layer,
       overBudget: false,
+      pixelSourceKey: magneticPixelSourceKey,
       pixels,
       region: null,
+      solveToken: 0,
       space: 'layer',
     };
     magneticSessionRef.current = session;
     return session;
-  }, [activeRasterLayer, compositorRef, getSelectionSourceCache, magneticSourceKey, toolOptions.magneticSampleMerged]);
+  }, [activeRasterLayer, compositorRef, getSelectionSourceCache, magneticPixelSourceKey, magneticSourceKey, toolOptions.magneticSampleMerged]);
 
   /**
-   * Least-cost boundary from `anchor` to `target`, both in document space.
-   * Returns `null` when no magnetic path is available (no pixel source, the
-   * region exceeds the solver budget, or the wavefront never reached the
-   * cursor); the caller then draws a straight segment.
+   * Synchronous least-cost boundary from `anchor` to `target`, both in document
+   * space. Used when committing/clicking a segment whose preview is not yet
+   * ready and as the fallback when `Worker` is unavailable.
    */
   const solveMagneticPath = useCallback((anchor: LocalPoint, target: LocalPoint): PointShape[] | null => {
     const session = magneticSession();
@@ -4766,6 +4793,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (anchorMoved || outsideRegion || (!session.field && !session.overBudget)) {
       const region = livewireRegion(seedSource, targetSource, bounds);
+      session.solveToken += 1;
       session.anchor = anchor;
       session.region = region;
 
@@ -4776,7 +4804,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       session.overBudget = false;
-      session.field = computeLivewireField(
+      session.field = computeLivewireLinkField(
         buildCostMap(session.pixels, region, { contrast: toolOptions.magneticContrast }),
         seedSource,
       );
@@ -4792,21 +4820,142 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const solveMagneticPathRef = useRef(solveMagneticPath);
   solveMagneticPathRef.current = solveMagneticPath;
 
+  /**
+   * Off-main-thread livewire solve for pointer-move previews: traces
+   * synchronously (< 0.1 ms) whenever the cached link field already covers the
+   * cursor, and offloads `buildCostMap` + `computeLivewireLinkField` to
+   * `livewire.worker.ts` (falling back synchronously when `Worker` is absent or
+   * fails) whenever a new region or anchor is needed.
+   */
+  const solveMagneticPathAsync = useCallback(async (
+    anchor: LocalPoint,
+    target: LocalPoint,
+  ): Promise<{ readonly cancelled: boolean; readonly path: PointShape[] | null }> => {
+    const session = magneticSession();
+
+    if (!session) {
+      return { cancelled: false, path: null };
+    }
+
+    const bounds = { height: session.pixels.height, width: session.pixels.width };
+    const toSource = (point: LocalPoint): LocalPoint => (
+      session.space === 'layer' && session.layer ? documentToSourcePoint(session.layer, point) : point
+    );
+    const toDocument = (point: PointShape): PointShape => (
+      session.space === 'layer' && session.layer ? sourceToDocumentPoint(session.layer, point) : point
+    );
+    const seedSource = toSource(anchor);
+    const targetSource = toSource(target);
+    const insideSource = (point: LocalPoint) => (
+      point.x >= 0 && point.y >= 0 && point.x < bounds.width && point.y < bounds.height
+    );
+
+    if (!insideSource(seedSource) || !insideSource(targetSource)) {
+      return { cancelled: false, path: null };
+    }
+
+    const traceField = (field: LivewireLinkField): PointShape[] | null => {
+      const traced = traceLivewirePath(field, targetSource);
+      return traced.length > 0 ? traced.map(toDocument) : null;
+    };
+
+    const anchorMoved = !session.anchor || session.anchor.x !== anchor.x || session.anchor.y !== anchor.y;
+    const outsideRegion = !session.region || !regionContainsPoint(session.region, targetSource);
+
+    if (!anchorMoved && !outsideRegion && (session.field || session.overBudget)) {
+      return { cancelled: false, path: session.field ? traceField(session.field) : null };
+    }
+
+    const region = livewireRegion(seedSource, targetSource, bounds);
+    if (regionExceedsBudget(region)) {
+      session.solveToken += 1;
+      session.anchor = anchor;
+      session.region = region;
+      session.field = null;
+      session.overBudget = true;
+      return { cancelled: false, path: null };
+    }
+
+    const host = getMagneticWorkerHost();
+    if (!host) {
+      session.solveToken += 1;
+      session.anchor = anchor;
+      session.region = region;
+      session.overBudget = false;
+      session.field = computeLivewireLinkField(
+        buildCostMap(session.pixels, region, { contrast: toolOptions.magneticContrast }),
+        seedSource,
+      );
+      return { cancelled: false, path: traceField(session.field) };
+    }
+
+    const token = session.solveToken + 1;
+    session.solveToken = token;
+    const contrast = toolOptions.magneticContrast;
+    const outcome = await host.run({
+      sourceKey: session.pixelSourceKey,
+      sourcePixels: session.pixels,
+      anchor: seedSource,
+      region,
+      contrast,
+    });
+
+    if (
+      outcome.kind === 'cancelled'
+      || magneticSessionRef.current !== session
+      || session.solveToken !== token
+    ) {
+      return { cancelled: true, path: null };
+    }
+
+    if (outcome.kind === 'failed') {
+      session.anchor = anchor;
+      session.region = region;
+      session.overBudget = false;
+      session.field = computeLivewireLinkField(
+        buildCostMap(session.pixels, region, { contrast }),
+        seedSource,
+      );
+      return { cancelled: false, path: traceField(session.field) };
+    }
+
+    session.anchor = anchor;
+    session.region = region;
+    session.overBudget = false;
+    session.field = outcome.field;
+    return { cancelled: false, path: traceField(outcome.field) };
+  }, [getMagneticWorkerHost, magneticSession, toolOptions.magneticContrast]);
+  const solveMagneticPathAsyncRef = useRef(solveMagneticPathAsync);
+  solveMagneticPathAsyncRef.current = solveMagneticPathAsync;
+
   useEffect(() => {
-    const scheduler = createWandPreviewScheduler<MagneticPathRequest, MagneticPathResult>({
+    const scheduler = createWandPreviewScheduler<MagneticPathRequest, MagneticPathResult | null>({
       cancelFrame: (frame) => window.cancelAnimationFrame(frame),
-      compute: (request) => {
-        const path = solveMagneticPathRef.current(request.anchor, request.point);
+      compute: async (request) => {
+        const result = await solveMagneticPathAsyncRef.current(request.anchor, request.point);
+        if (result.cancelled) {
+          return null;
+        }
         return {
           cursor: request.point,
-          fallback: path === null,
-          path: path ?? [request.anchor, request.point],
+          fallback: result.path === null,
+          path: result.path ?? [request.anchor, request.point],
         };
       },
-      publish: (result) => {
-        setInteraction((current) => current?.type === 'magneticLasso'
-          ? { ...current, cursor: result.cursor, livePath: result.path, livePathFallback: result.fallback }
-          : current);
+      publish: (result, request) => {
+        if (!result) {
+          return;
+        }
+        setInteraction((current) => {
+          if (current?.type !== 'magneticLasso') {
+            return current;
+          }
+          const currentAnchor = current.anchors[current.anchors.length - 1];
+          if (!currentAnchor || currentAnchor.x !== request.anchor.x || currentAnchor.y !== request.anchor.y) {
+            return current;
+          }
+          return { ...current, cursor: result.cursor, livePath: result.path, livePathFallback: result.fallback };
+        });
       },
       requestFrame: (callback) => window.requestAnimationFrame(callback),
     });
@@ -4814,6 +4963,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     return () => {
       scheduler.dispose();
+      magneticWorkerHostRef.current?.dispose();
+      magneticWorkerHostRef.current = null;
       if (magneticSchedulerRef.current === scheduler) {
         magneticSchedulerRef.current = null;
       }
@@ -4972,6 +5123,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       releaseMagneticSession();
     }
 
+    magneticSchedulerRef.current?.clear();
+    if (magneticSessionRef.current) {
+      magneticSessionRef.current.solveToken += 1;
+    }
     const anchors = [...(magneticDraft?.anchors ?? []), anchor];
     setInteraction({ type: 'magneticLasso', anchors, cursor: anchor, segments, livePath: [], livePathFallback: false });
     lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: anchors };
@@ -7821,6 +7976,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             setInteraction(null);
             releaseMagneticSession();
           } else {
+            magneticSchedulerRef.current?.clear();
+            if (magneticSessionRef.current) {
+              magneticSessionRef.current.solveToken += 1;
+            }
             setInteraction({
               ...liveInteraction,
               anchors: liveInteraction.anchors.slice(0, -1),

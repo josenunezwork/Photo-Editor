@@ -10,6 +10,7 @@ import {
   SEED_LINK,
   buildCostMap,
   computeLivewireField,
+  computeLivewireLinkField,
   decimatePath,
   directionPenalty,
   linkCost,
@@ -296,6 +297,179 @@ describe('computeLivewireField / traceLivewirePath', () => {
 
     expect(windowPath.length).toBeGreaterThan(2);
     expect(windowPath).toEqual(fullPath);
+  });
+
+  it('matches an exact binary-heap Dijkstra reference on textured scenes and max-cost edges (no 2048 bucket wrap)', () => {
+    // Reference binary-heap Dijkstra using exact float64 linkCost to verify
+    // Dial's 4096-bucket circular queue produces identical shortest-path costs
+    // and traced paths without bucket wrap-around at max edge cost 2204.
+    const LINK_DX = [0, 1, 1, 1, 0, -1, -1, -1];
+    const LINK_DY = [-1, -1, 0, 1, 1, 1, 0, -1];
+    const referenceDijkstra = (map: LivewireCostMap, seed: { x: number; y: number }) => {
+      const { width, height } = map;
+      const count = width * height;
+      const cost = new Float64Array(count).fill(Number.POSITIVE_INFINITY);
+      const link = new Int8Array(count).fill(NO_LINK);
+      const settled = new Uint8Array(count);
+      const sx = Math.max(0, Math.min(width - 1, Math.floor(seed.x) - map.x));
+      const sy = Math.max(0, Math.min(height - 1, Math.floor(seed.y) - map.y));
+      const seedIdx = sy * width + sx;
+      const heap = new Int32Array(count);
+      const pos = new Int32Array(count).fill(-1);
+      let size = 0;
+      const up = (i: number) => {
+        while (i > 0) {
+          const p = (i - 1) >> 1;
+          if (cost[heap[i]!]! >= cost[heap[p]!]!) break;
+          const a = heap[i]!;
+          const b = heap[p]!;
+          heap[i] = b;
+          pos[b] = i;
+          heap[p] = a;
+          pos[a] = p;
+          i = p;
+        }
+      };
+      const down = (i: number) => {
+        for (;;) {
+          const l = i * 2 + 1;
+          if (l >= size) break;
+          const r = l + 1;
+          const s = r < size && cost[heap[r]!]! < cost[heap[l]!]! ? r : l;
+          if (cost[heap[s]!]! >= cost[heap[i]!]!) break;
+          const a = heap[i]!;
+          const b = heap[s]!;
+          heap[i] = b;
+          pos[b] = i;
+          heap[s] = a;
+          pos[a] = s;
+          i = s;
+        }
+      };
+      const push = (n: number) => {
+        if (pos[n]! >= 0) {
+          up(pos[n]!);
+          return;
+        }
+        heap[size] = n;
+        pos[n] = size;
+        size += 1;
+        up(size - 1);
+      };
+      cost[seedIdx] = 0;
+      link[seedIdx] = SEED_LINK;
+      push(seedIdx);
+      while (size > 0) {
+        const u = heap[0]!;
+        size -= 1;
+        pos[u] = -1;
+        if (size > 0) {
+          const last = heap[size]!;
+          heap[0] = last;
+          pos[last] = 0;
+          down(0);
+        }
+        if (settled[u]) continue;
+        settled[u] = 1;
+        const y = (u / width) | 0;
+        const x = u - y * width;
+        for (let k = 0; k < 8; k += 1) {
+          const nx = x + LINK_DX[k]!;
+          const ny = y + LINK_DY[k]!;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const v = ny * width + nx;
+          if (settled[v]) continue;
+          const cand = cost[u]! + linkCost(map, u, v, k);
+          if (cand < cost[v]!) {
+            cost[v] = cand;
+            link[v] = k;
+            push(v);
+          }
+        }
+      }
+      return { cost, link };
+    };
+
+    // Case 1: Explicit worst-case diagonal edge cost 2204 (440.8 in float units)
+    // where 2048-bucket Dial wraps (2204 % 2048 = 156) and chooses the wrong path.
+    const worstCaseMap = costMapOf(
+      [
+        0, 200, 0,
+        200, 0, 0,
+        0, 0, 0,
+      ],
+      [
+        0, 0, 0,
+        0, 0, 0,
+        0, 0, 0,
+      ],
+      3,
+      3,
+    );
+    // Single diagonal step 0 -> 4 has integer cost floor(255*sqrt2)*4 + 382 + 382 = 2204 (440.8).
+    expect(linkCost(worstCaseMap, 0, 4, 3)).toBeCloseTo(2204 * OMEGA_D, 10);
+    const worstDial = computeLivewireField(worstCaseMap, { x: 0, y: 0 });
+    const worstRef = referenceDijkstra(worstCaseMap, { x: 0, y: 0 });
+    for (let i = 0; i < 9; i += 1) {
+      expect(worstDial.cost[i]).toBeCloseTo(worstRef.cost[i]!, 4);
+    }
+
+    // Case 2: Textured curved synthetic boundary (256x256).
+    const width = 256;
+    const height = 256;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const dx = (x - 128) / 80;
+        const dy = (y - 128) / 68;
+        const inside = dx * dx + dy * dy < 1 + 0.08 * Math.sin((x + y) * 0.06);
+        const tex = ((x * 17 + y * 31) & 15) - 7;
+        const v = Math.max(0, Math.min(255, (inside ? 215 : 38) + tex));
+        const off = (y * width + x) * 4;
+        data[off] = v;
+        data[off + 1] = v;
+        data[off + 2] = v;
+        data[off + 3] = 255;
+      }
+    }
+    const map = buildCostMap({ width, height, data }, { x: 0, y: 0, width, height }, { contrast: 50 });
+    const seed = { x: 48, y: 128 };
+    const dialField = computeLivewireField(map, seed);
+    const linkOnly = computeLivewireLinkField(map, seed);
+    const refField = referenceDijkstra(map, seed);
+
+    expect(Array.from(linkOnly.link)).toEqual(Array.from(dialField.link));
+    expect(linkOnly.seed).toEqual(dialField.seed);
+
+    let maxRelErr = 0;
+    for (let i = 0; i < width * height; i += 1) {
+      const refVal = refField.cost[i]!;
+      const gotVal = dialField.cost[i]!;
+      const relErr = refVal > 0 ? Math.abs(gotVal - refVal) / refVal : Math.abs(gotVal);
+      if (relErr > maxRelErr) maxRelErr = relErr;
+    }
+    expect(maxRelErr).toBeLessThan(1e-6);
+
+    const targets = [
+      { x: 208, y: 128 },
+      { x: 128, y: 60 },
+      { x: 128, y: 196 },
+      { x: 185, y: 80 },
+    ];
+    for (const target of targets) {
+      const dialPath = traceLivewirePath(dialField, target);
+      const refPath = traceLivewirePath({ map, seed: dialField.seed, link: refField.link }, target);
+      expect(dialPath).toEqual(refPath);
+    }
+  });
+
+  it('handles a 1x1 region cleanly', () => {
+    const source = solidImage(1, 1, 128);
+    const map = buildCostMap(source, fullRegion(source));
+    const field = computeLivewireField(map, { x: 0, y: 0 });
+    expect(field.cost[0]).toBe(0);
+    expect(field.link[0]).toBe(SEED_LINK);
+    expect(traceLivewirePath(field, { x: 0, y: 0 })).toEqual([{ x: 0, y: 0 }]);
   });
 });
 
