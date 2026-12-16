@@ -291,3 +291,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0282 | [Content-Aware Fill and Smooth Fill finish at full size](0282-content-aware-fill-and-smooth-fill-finish-at-full-size.md) |
 | 0283 | [Draft ADR — Prepare Image Sizes and Marketplace export use clamped linear-light Lanczos-3](0283-draft-adr-prepare-image-sizes-and-marketplace-export-use.md) |
 | 0284 | [Draft ADR: noise reduction works on the photo's own pixels](0284-draft-adr-noise-reduction-works-on-the-photo-s-own-pixels.md) |
+| 0285 | [Paid removal requests always name the object](0285-paid-removal-requests-always-name-the-object.md) |

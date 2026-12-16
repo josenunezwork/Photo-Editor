@@ -1,4 +1,4 @@
-# Paid removal requests always name the object
+# ADR 0285 — Paid removal requests always name the object
 
 - Status: accepted
 - Date: 2026-12-16
