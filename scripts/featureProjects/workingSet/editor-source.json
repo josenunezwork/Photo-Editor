@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4af93aacc4fd7ca810c1a07d84316c29671cf532",
-  "editorRevision": "4af93aacc4fd7ca810c1a07d84316c29671cf532",
+  "qualifiedBase": "2a11022159b05f8e29fb1616bcd13b575f9fcbff",
+  "editorRevision": "2a11022159b05f8e29fb1616bcd13b575f9fcbff",
   "files": [
     {
       "path": "index.html",
@@ -13796,8 +13796,8 @@
     },
     {
       "path": "src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx",
-      "sha256": "8825d26ae963c03d975d54526b401ba6ca05ae287e9e6ccc108559700e019f16",
-      "bytes": 33964
+      "sha256": "80403984100dd614c819f733f4204546ba46e224c5b6d7e16dbcac2f2bb82be1",
+      "bytes": 34186
     },
     {
       "path": "src/ui/automation/projectMission/projectAutomationModel.ts",
@@ -18061,8 +18061,8 @@
     },
     {
       "path": "src/ui/projects/SyncControls.tsx",
-      "sha256": "902a04279dd46a6a77bd2e997086f8a0fbdf29db7fc0de472aa5e1c3d194a81a",
-      "bytes": 29165
+      "sha256": "54948c97f2243a5a6ef187efb1b3626ca3e6ad4ce06aee50db7bcb4c00cd3352",
+      "bytes": 29498
     },
     {
       "path": "src/ui/projects/addCurrentDocument.ts",
@@ -18376,8 +18376,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
-      "sha256": "60bfefa188ad62bd833ae40ea7cf2e6248edb4a91c6c3911a6d5bd449ca0e1a9",
-      "bytes": 57715
+      "sha256": "88ed9cc2f061b5130ff750bd2a6a8fa72fc22aa1c24f62b9354882057b1b5dd9",
+      "bytes": 57665
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilies.ts",

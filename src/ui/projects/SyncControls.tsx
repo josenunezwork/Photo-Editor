@@ -115,7 +115,7 @@ const DisabledCloudAction = /* @__PURE__ */ forwardRef<HTMLSpanElement, Disabled
       aria-checked={ariaChecked}
       aria-disabled="true"
       aria-label={ariaLabel}
-      className={className + ' cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary'}
+      className={className + ' cursor-not-allowed opacity-40'}
       id={id}
       role={role}
       tabIndex={0}
@@ -148,7 +148,7 @@ export function SyncBadge({ state, label, title }: { state: SyncState; label: st
   const Icon = meta.Icon;
   return (
     <span
-      className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-input px-1.5 py-0.5 text-[11px] font-medium text-secondary"
+      className="inline-flex max-w-full items-center gap-1 rounded bg-control-fill px-1.5 py-0.5 text-[11px] font-medium text-secondary"
       data-sync-state={state}
       title={title ?? label}
     >
@@ -224,7 +224,7 @@ function HostedBrowserRefreshButton() {
       {disabled ? (
         <DisabledCloudAction
           ariaLabel={CLOUD_REFRESH_LABEL}
-          className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro"
+          className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro"
           dataAttributes={{ 'data-cloud-refresh': 'true' }}
         >
           <RefreshCw aria-hidden="true" className={'h-3.5 w-3.5 ' + (busy ? 'animate-spin' : '')} />
@@ -232,7 +232,7 @@ function HostedBrowserRefreshButton() {
       ) : (
       <button
         aria-label={CLOUD_REFRESH_LABEL}
-        className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
         data-cloud-refresh="true"
         onClick={refresh}
         type="button"
@@ -305,7 +305,7 @@ function HostedRemoteProjectActions({
           <Tooltip content={disabledReason}>
             <DisabledCloudAction
               ariaLabel={cloudDownloadLabel(remoteName)}
-              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro"
+              className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1 rounded bg-control-fill px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro"
               dataAttributes={{ 'data-remote-download': remoteId }}
             >
               <Download aria-hidden="true" className="h-3 w-3" />
@@ -314,7 +314,7 @@ function HostedRemoteProjectActions({
           </Tooltip>
         ) : <button
           aria-label={cloudDownloadLabel(remoteName)}
-          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1 rounded bg-control-fill px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
           data-remote-download={remoteId}
           onClick={download}
           type="button"
@@ -326,7 +326,7 @@ function HostedRemoteProjectActions({
           <Tooltip content={disabledReason}>
             <DisabledCloudAction
               ariaLabel={cloudDeleteLabel(remoteName)}
-              className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro"
+              className="focus-ring ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro"
               dataAttributes={{ 'data-remote-delete': remoteId }}
             >
               <Trash2 aria-hidden="true" className="h-3 w-3" />
@@ -334,7 +334,7 @@ function HostedRemoteProjectActions({
           </Tooltip>
         ) : <button
           aria-label={cloudDeleteLabel(remoteName)}
-          className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+          className="focus-ring ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
           data-remote-delete={remoteId}
           onClick={() => setDialog(true)}
           type="button"
@@ -383,11 +383,11 @@ function HostedPlaceholderDownloadButton({ projectId, documentId, title, source,
   const disabled = !getProjectSyncBackend() || Boolean(busyLabel) || busy;
   return <Tooltip content={disabled ? busyLabel ?? CLOUD_BACKUP_UNAVAILABLE : RECOVERY_COPY.cloudCopy} side="top">
     {disabled ? <DisabledCloudAction ariaLabel={RECOVERY_COPY.launchOne(title)}
-      className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary"
+      className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary"
       dataAttributes={{ 'data-project-doc-download': documentId }}>
       <Download aria-hidden="true" className="h-3 w-3" />
     </DisabledCloudAction> : <button aria-label={RECOVERY_COPY.launchOne(title)}
-      className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary hover:border-border hover:bg-hover hover:text-primary"
+      className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary hover:bg-control-fill-hover hover:text-primary"
       data-project-doc-download={documentId} onClick={event => onRecover(event.currentTarget, documentId)} type="button">
       <Download aria-hidden="true" className="h-3 w-3" />
     </button>}
@@ -500,7 +500,7 @@ function HostedCloudBackupSection({
         <Cloud aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
         {CLOUD_BACKUP_HEADING}
       </h3>
-      <div className="rounded border border-border bg-panel-raised p-3">
+      <div className="rounded bg-panel-raised p-3">
         <div className="flex items-center justify-between gap-3">
           <label className="text-[12px] text-primary" htmlFor="cloud-backup-toggle">
             {CLOUD_BACKUP_TOGGLE_LABEL}
@@ -521,20 +521,20 @@ function HostedCloudBackupSection({
               <DisabledCloudAction
                 ariaChecked={enabled}
                 ariaLabel={CLOUD_BACKUP_TOGGLE_LABEL}
-                className={'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 ease-pro ' + (enabled ? 'border-accent bg-accent' : 'border-border bg-input')}
+                className={'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ease-pro ' + (enabled ? 'bg-accent' : 'bg-control-fill')}
                 dataAttributes={{ 'data-cloud-backup-toggle': 'true' }}
                 id="cloud-backup-toggle"
                 role="switch"
               >
-                <span className={'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform duration-150 ease-pro ' + (enabled ? 'translate-x-4' : 'translate-x-0.5')} />
+                <span className={'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform duration-150 ease-pro ' + (enabled ? 'translate-x-5' : 'translate-x-0.5')} />
               </DisabledCloudAction>
             </Tooltip>
           ) : <button
             aria-checked={enabled}
             aria-label={CLOUD_BACKUP_TOGGLE_LABEL}
             className={
-              'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ' +
-              (enabled ? 'border-accent bg-accent' : 'border-border bg-input')
+              'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ' +
+              (enabled ? 'bg-accent' : 'bg-control-fill')
             }
             data-cloud-backup-toggle="true"
             id="cloud-backup-toggle"
@@ -545,7 +545,7 @@ function HostedCloudBackupSection({
             <span
               className={
                 'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform duration-150 ease-pro ' +
-                (enabled ? 'translate-x-4' : 'translate-x-0.5')
+                (enabled ? 'translate-x-5' : 'translate-x-0.5')
               }
             />
           </button>}
@@ -555,7 +555,7 @@ function HostedCloudBackupSection({
           <div className="mt-2">
             <p className="text-[11px] leading-4 text-primary">{CLOUD_BACKUP_CHECK_FAILED}</p>
             <button
-              className="focus-ring mt-2 h-7 rounded border border-control bg-input px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring mt-2 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40"
               disabled={!bootstrap}
               onClick={() => bootstrap?.retry()}
               type="button"
@@ -573,7 +573,7 @@ function HostedCloudBackupSection({
               <Tooltip content={controlsDisabledReason}>
                 <DisabledCloudAction
                   ariaLabel={state === 'error' ? CLOUD_RETRY_BACKUP_LABEL : CLOUD_BACKUP_NOW}
-                  className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro"
+                  className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded bg-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro"
                   dataAttributes={{ 'data-cloud-backup-now': 'true' }}
                 >
                   <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
@@ -581,7 +581,7 @@ function HostedCloudBackupSection({
                 </DisabledCloudAction>
               </Tooltip>
               ) : <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded bg-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-40"
               data-cloud-backup-now="true"
               onClick={backupNow}
               type="button"
@@ -591,7 +591,7 @@ function HostedCloudBackupSection({
               </button>}
               {state === 'conflict' ? (
               <button
-                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                className="focus-ring inline-flex min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                 data-cloud-conflict-dismiss="true"
                 onClick={dismissConflict}
                 type="button"
@@ -603,7 +603,7 @@ function HostedCloudBackupSection({
             </div>
             {visibleSyncError ? (
               <p
-                className="mt-2 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary"
+                className="mt-2 rounded bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary"
                 data-cloud-backup-error="true"
                 role="status"
               >
@@ -623,7 +623,7 @@ function HostedCloudBackupSection({
                 <Tooltip content={controlsDisabledReason}>
                   <DisabledCloudAction
                     ariaLabel={deleteNeedsRetry ? CLOUD_RETRY_DELETE_COPY : CLOUD_DELETE_COPY}
-                    className="focus-ring-danger mt-2 h-7 rounded border border-danger bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
+                    className="focus-ring-danger mt-2 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
                     dataAttributes={{ 'data-cloud-delete-retry': 'true' }}
                   >
                     {deleteNeedsRetry ? CLOUD_RETRY_DELETE_COPY : CLOUD_DELETE_COPY}
@@ -631,7 +631,7 @@ function HostedCloudBackupSection({
                 </Tooltip>
               ) : (
               <button
-                className="focus-ring-danger mt-2 h-7 rounded border border-danger bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
+                className="focus-ring-danger mt-2 min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
                 data-cloud-delete-retry="true"
                 onClick={() => disableBackup(true)}
                 type="button"
@@ -658,14 +658,14 @@ function HostedCloudBackupSection({
       >
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-control-fill px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
             onClick={() => setDialog(false)}
             type="button"
           >
             {CLOUD_CANCEL}
           </button>
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            className="focus-ring min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
             data-cloud-backup-keep="true"
             onClick={() => disableBackup(false)}
             type="button"
@@ -673,7 +673,7 @@ function HostedCloudBackupSection({
             {CLOUD_KEEP_COPY}
           </button>
           <button
-            className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
+            className="focus-ring-danger min-h-8 [@media(pointer:coarse)]:min-h-11 rounded bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
             data-cloud-backup-delete="true"
             onClick={() => disableBackup(true)}
             type="button"
