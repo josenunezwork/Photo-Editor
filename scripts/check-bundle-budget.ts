@@ -223,10 +223,11 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     // Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm), TV denoise and
     // Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
     // (w-sketchblurwasm), SLIC superpixel mosaic and Match Color (w-slicmatchwasm), one-pass-per-row
-    // anisotropic smooth (w-anisof32): 124,195 B raw / 47,582 B gzip, under the precache ceiling.
+    // anisotropic smooth (w-anisof32), banded export resize (pf-wasmresize): 124,360 B raw / 47,653 B gzip,
+    // under the precache ceiling.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
-    sha256: '527cd137849ff287b4b697e943f1899c5da02c31d604833a098616576c827b74',
+    sha256: '9c7168376dcfc734cf9f65a6194fe12e2e00c3dd55285790e35f0c2c19f1005c',
     rawBudgetBytes: 160 * KB,
     gzipBudgetBytes: 64 * KB,
   },
