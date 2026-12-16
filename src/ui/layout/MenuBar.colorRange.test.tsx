@@ -92,6 +92,8 @@ vi.mock('@/ui/dialogs/SizeOnlyDialog', () => ({ SizeOnlyDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGuideDialog', () => ({ NewGuideDialog: () => null }));
 vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null }));
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
+// Never finishes loading, as on a stalled connection: Color Range must open and work without it.
+vi.mock('@/ui/dialogs/PhotoActionDialog', () => new Promise(() => {}));
 // Captures exactly what MenuBar hands the dialog, so the wiring under test is
 // the real preview/submit path rather than the dialog's own markup.
 vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({
@@ -111,11 +113,8 @@ import { combineSelections, createFullSelection } from '@/model/Selection';
 // Priming the barrel once lets React.lazy resolve from the module cache in
 // microtasks, so the act() flush after an open gesture settles the mount
 // deterministically instead of racing vite-node's first module transform.
-// The photo action dialog is a module of its own but sits in the same Suspense
-// boundary, so Color Range is not on screen until that has loaded too.
 beforeAll(async () => {
   await import('@/ui/dialogs/menuBarDialogs');
-  await import('@/ui/dialogs/PhotoActionDialog');
 });
 
 /** Left half red, right half white — a by-colour selection must find one half. */
