@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2a23607f0e7eb1ed7094d20b509b3aa6695b8fc7",
-  "editorRevision": "2a23607f0e7eb1ed7094d20b509b3aa6695b8fc7",
+  "qualifiedBase": "796d145c417133fa00ca8ed8dad71a6baaf54e14",
+  "editorRevision": "796d145c417133fa00ca8ed8dad71a6baaf54e14",
   "files": [
     {
       "path": "index.html",
@@ -9536,8 +9536,8 @@
     },
     {
       "path": "src/lib/library/projectDocuments.ts",
-      "sha256": "d9721e8c5a08a1e84a51f528e08cfb814d0a60af0d49098fcb4291c587fe785b",
-      "bytes": 73973
+      "sha256": "32892aebc255449ff6e970a4efa041b6a3d85604cd4a295fa8d41557afe18990",
+      "bytes": 78368
     },
     {
       "path": "src/lib/library/projectExportActivity.ts",
@@ -10206,8 +10206,8 @@
     },
     {
       "path": "src/lib/platform/recoveryResourceClient.ts",
-      "sha256": "598d8a4a0326391c7e44c7d4e7dd056f0d046c580a2e5dab4f82a51ef1a966d9",
-      "bytes": 7891
+      "sha256": "564b9bedca820eb9308556051ad8b937e461231a3450453a799e5178757b48d8",
+      "bytes": 14087
     },
     {
       "path": "src/lib/platform/recoveryResourceCodec.ts",
@@ -10271,8 +10271,8 @@
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
-      "sha256": "bcd7268d0dd57e0ef601566803a4adab98bbca2e3188e63fef2f7c21f4543457",
-      "bytes": 104370
+      "sha256": "0894d370bb4a0022893835ce304da7d9486ab9b8b064019087f95e6922f0bed1",
+      "bytes": 108782
     },
     {
       "path": "src/lib/platform/storageFullCopy.ts",
@@ -10306,8 +10306,8 @@
     },
     {
       "path": "src/lib/platform/tileStore.ts",
-      "sha256": "43636215b9409a42dec42b75e4ef3294da189e4b342425921744f8e20440cb16",
-      "bytes": 84280
+      "sha256": "a368a39bc7c5542c90786d29eeaceec14d19f0f086398e29fb32d7faee4add5a",
+      "bytes": 86748
     },
     {
       "path": "src/lib/poisson.ts",
@@ -13946,8 +13946,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "4d8648a9329ac928677915d868824d22bd966e0bf5c569af05c42dd66e1ee5d9",
-      "bytes": 573313
+      "sha256": "d0fbef37752e05896f962b8c79912aee079fbd63743db71d7318b53c970a0db7",
+      "bytes": 575446
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",

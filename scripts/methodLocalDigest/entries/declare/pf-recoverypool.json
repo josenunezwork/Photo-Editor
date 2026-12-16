@@ -1,6 +1,0 @@
-{
-  "lane": "pf-recoverypool",
-  "files": ["src/lib/library/projectDocuments.ts"],
-  "kind": "equivalent",
-  "reason": "Pipelining project snapshot encode/decode across the bounded recovery worker pool preserves deterministic resource ordering, knownHashes deduplication, and bit-identical CAS rows and decoded pixels (same pure codec, verified by projectDocuments.codecCompat.test.ts and projectDocuments.test.ts)."
-}
