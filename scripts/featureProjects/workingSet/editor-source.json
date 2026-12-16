@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "15bd2f8b16b71e56473692525c3d1cc96c3a8c33",
-  "editorRevision": "15bd2f8b16b71e56473692525c3d1cc96c3a8c33",
+  "qualifiedBase": "1afcf829b6889ca9ac2e534d6acfe6fb33da3aae",
+  "editorRevision": "1afcf829b6889ca9ac2e534d6acfe6fb33da3aae",
   "files": [
     {
       "path": "index.html",
@@ -3426,8 +3426,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "f4f8efd650cd6f524cfe48ce5b455607400f03887278875b68229bdf13c7bea8",
-      "bytes": 44727
+      "sha256": "acee7e7afce8fd5b3ca74f4b090a593be0d2dacdd3e7e30269223516caa2e6d4",
+      "bytes": 45123
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -17156,8 +17156,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "c11821483ceb9792ff4acb6905dfad330d5dc1e7d778249582a5a903736aa423",
-      "bytes": 11538
+      "sha256": "6d9f3436fb8149098f4857ab79079637a82920c3f4258f7f9c4e58f4d016ec47",
+      "bytes": 11514
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
@@ -17616,8 +17616,8 @@
     },
     {
       "path": "src/ui/primitives/Checkbox.tsx",
-      "sha256": "b4fadebb0b0b3a477f48d4a17e687d595aae387775e963644514db45c4c743e5",
-      "bytes": 4673
+      "sha256": "fcc8d5002bf8fcfc842cb61036bf5cdb1655cbfe35ea638b38638084d0430e44",
+      "bytes": 5129
     },
     {
       "path": "src/ui/primitives/ColorPickerPopover.tsx",
