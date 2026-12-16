@@ -170,14 +170,16 @@ function hashBinaryView(entry: FingerprintView): string | null {
     for (let index = 0; index < head; index += 1) { first = firstLaneStep(first, bytes[index]!); second = secondLaneStep(second, bytes[index]!); }
     if (wordCount > 0) {
       const words = new Uint32Array(bytes.buffer, bytes.byteOffset + head, wordCount);
-      // Four independent lanes take 16 bytes per iteration (word i goes to lane i mod 4), so the multiplies of one
-      // lane do not wait on another's. Two lanes continue the prefix state; the other two start from fixed seeds.
-      let third = 0x85ebca77 | 0; let fourth = 0xc2b2ae3d | 0;
-      const groups = wordCount & ~3;
+      // Even words feed lanes first/second, odd words feed third/fourth, so every word reaches 64 bits of state (as in
+      // the two-lane walk) while two independent chains still overlap their multiplies. The odd chains are seeded from
+      // the prefix state, so they depend on the field's kind and length too.
+      let third = (first ^ 0x85ebca77) | 0; let fourth = (second ^ 0xc2b2ae3d) | 0;
+      const pairs = wordCount & ~1;
       let index = 0;
-      for (; index < groups; index += 4) {
-        first = firstLaneStep(first, words[index]!); second = secondLaneStep(second, words[index + 1]!);
-        third = firstLaneStep(third, words[index + 2]!); fourth = secondLaneStep(fourth, words[index + 3]!);
+      for (; index < pairs; index += 2) {
+        const even = words[index]!; const odd = words[index + 1]!;
+        first = firstLaneStep(first, even); second = secondLaneStep(second, even);
+        third = firstLaneStep(third, odd); fourth = secondLaneStep(fourth, odd);
       }
       for (; index < wordCount; index += 1) { const word = words[index]!; first = firstLaneStep(first, word); second = secondLaneStep(second, word); }
       for (let tail = head + wordCount * 4; tail < length; tail += 1) { first = firstLaneStep(first, bytes[tail]!); second = secondLaneStep(second, bytes[tail]!); }

@@ -476,3 +476,38 @@ describe('one-shot final publication transaction boundary', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
+
+describe('binary field fingerprint resists single-lane inversion', () => {
+  const modInv32 = (a: number): number => { let x = 1; for (let i = 0; i < 5; i += 1) x = Math.imul(x, (2 - Math.imul(a, x)) | 0); return x >>> 0; };
+  const rotr = (v: number, r: number): number => (v >>> r) | (v << (32 - r));
+  const firstLaneStep = (lane: number, input: number): number => {
+    let k = Math.imul(input, 0xcc9e2d51); k = Math.imul((k << 15) | (k >>> 17), 0x1b873593);
+    lane ^= k; lane = (lane << 13) | (lane >>> 19);
+    return (Math.imul(lane, 5) + 0xe6546b64) | 0;
+  };
+  const invertFirstLaneInput = (laneIn: number, laneOut: number): number => {
+    const afterRot = Math.imul((laneOut - 0xe6546b64) | 0, modInv32(5));
+    const k = rotr(afterRot, 13) ^ laneIn;
+    return Math.imul(rotr(Math.imul(k, modInv32(0x1b873593)), 15), modInv32(0xcc9e2d51)) >>> 0;
+  };
+
+  it('rejects a two-word in-place mutation that keeps one 32-bit lane unchanged', async () => {
+    const document = fixture();
+    document.selection = createFullSelection(document.width, document.height);
+    useEditorStore.getState().setDocument(document);
+    const outcome = await executeExactAgentDocumentCommand({
+      expectedDocument: document, label: 'Agent Rename', gate: gate(),
+      build: current => {
+        const view = current.selection!.data;
+        const words = new Uint32Array(view.buffer, view.byteOffset, view.byteLength >>> 2);
+        const seed = 0x85ebca77 | 0;
+        const target = firstLaneStep(firstLaneStep(seed, words[2]!), words[6]!);
+        words[2] = 0;
+        words[6] = invertFirstLaneInput(firstLaneStep(seed, 0), target);
+        return { ok: true, after: rename(current), receipt: {} };
+      },
+    });
+    expect(outcome.code).toBe('plan-rejected');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
