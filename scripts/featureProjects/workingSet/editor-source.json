@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d5dc3def4c026844858d0838bc95639ed31126d1",
-  "editorRevision": "d5dc3def4c026844858d0838bc95639ed31126d1",
+  "qualifiedBase": "811a65f6f5992e5d5b8cad2534998c867388720c",
+  "editorRevision": "811a65f6f5992e5d5b8cad2534998c867388720c",
   "files": [
     {
       "path": "index.html",
@@ -1506,8 +1506,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "2ffbb40e6ee5cd84244eaaa8249541ad1d851bbba113c207925d5b7f1a20ad26",
-      "bytes": 118660
+      "sha256": "cd78e823ed82d3a436fb923b46566e783f394e8f63826367e3c45b2939642fc5",
+      "bytes": 118744
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -1521,8 +1521,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiProvider.ts",
-      "sha256": "c9c24d2ac572d017a46456162ae8c11f71632991113e7e9fc13be4e44b479a47",
-      "bytes": 34919
+      "sha256": "0d1181c8c7e03dbdfc2e4b00b35d31b4bfe2d49058f103ac9a9f7f03af3bbae3",
+      "bytes": 35178
     },
     {
       "path": "scripts/generalImageWorker/geminiProviderRouting.ts",
@@ -1571,8 +1571,8 @@
     },
     {
       "path": "scripts/generalImageWorker/imageVariantSelectorProvider.ts",
-      "sha256": "7e5a1423b4b29d2409c92e2ce658a95295a2062cf57022bb8e8609ec32ac5a5f",
-      "bytes": 7848
+      "sha256": "ed38bd7670709d639daf8e87da368b08ab1e41e27f3a0ac09a951b285a10ea74",
+      "bytes": 8541
     },
     {
       "path": "scripts/generalImageWorker/launcherBackend.ts",
@@ -1716,8 +1716,8 @@
     },
     {
       "path": "scripts/generalImageWorker/provider.ts",
-      "sha256": "1453031fd509be46af7bdcecf5f7e47740cc14cb0db3f65815e546b2523b9da8",
-      "bytes": 34174
+      "sha256": "0864544aeb24f785d0044186c3734743b008b75c7117bb5c5cfef17e330d3883",
+      "bytes": 35521
     },
     {
       "path": "scripts/generalImageWorker/providerPreflight.ts",
@@ -8616,8 +8616,8 @@
     },
     {
       "path": "src/lib/document/documentTabs.ts",
-      "sha256": "d7644cfcb004206f8e21b8fb6f84382f7aef55e876c4a18f35a005218ed151cd",
-      "bytes": 17873
+      "sha256": "c3f441a4d2d78d183ab1324b6299af1f38d3043d15e700e3cae1cebd18cba121",
+      "bytes": 17714
     },
     {
       "path": "src/lib/document/imageImportIntent.ts",
@@ -10106,8 +10106,8 @@
     },
     {
       "path": "src/lib/platform/autosaveStatus.ts",
-      "sha256": "83ddcb81eb194b4e22b6a80d9bd9bd0ced8149c2fb2358289bb18613fb7fd297",
-      "bytes": 12435
+      "sha256": "3b3f2cf8b271255a1147f3c7e79638651d403ba7264f65d79d281a9793fd3468",
+      "bytes": 12350
     },
     {
       "path": "src/lib/platform/desktopDragOut.ts",
@@ -10201,8 +10201,8 @@
     },
     {
       "path": "src/lib/platform/recoveryDeparture.ts",
-      "sha256": "d503b5a6fab4f92aa65c40f17466e7e292e1eec7c6d5d93a18308f31c866d907",
-      "bytes": 1957
+      "sha256": "f7a5574baf0ddf7de54f0c12fee970e8c925d223468fc4acd54417468cf51cf4",
+      "bytes": 1934
     },
     {
       "path": "src/lib/platform/recoveryResource.worker.ts",
@@ -10276,8 +10276,8 @@
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
-      "sha256": "442708ee36b468948f664472068e0bf10044dafb5a63e436931199ca1b419810",
-      "bytes": 130346
+      "sha256": "4e6565b2b6a4f03bab9d13ab24dc8df023cc001ccb78b70154353c864c24dcd2",
+      "bytes": 129442
     },
     {
       "path": "src/lib/platform/storageFullCopy.ts",
@@ -10311,8 +10311,8 @@
     },
     {
       "path": "src/lib/platform/tileStore.ts",
-      "sha256": "110b1b16f187eb6fc6ed2f4d6d147a9ac0477dc2f977fcc463644f029f17ada0",
-      "bytes": 88816
+      "sha256": "a55fa0f79e3a1627d36229350b25f0cd25441f93b046da627e846febb5263da4",
+      "bytes": 89129
     },
     {
       "path": "src/lib/poisson.ts",
@@ -14616,8 +14616,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useRecoveryReview.ts",
-      "sha256": "5dd119239e57640cc1e549abcf1edc062ed926036d4d818889ce9acb31911e65",
-      "bytes": 33207
+      "sha256": "e367d302136f167c1145fe5ae5f102d18fb9003aadbaa206aedef4753f96ad50",
+      "bytes": 33229
     },
     {
       "path": "src/ui/canvas/hooks/useSelectionRefinementWorkflow.ts",
@@ -17370,9 +17370,19 @@
       "bytes": 1521
     },
     {
+      "path": "src/ui/panels/properties/custom/AngleDial.tsx",
+      "sha256": "5891d8235f336dbf3197803715af35cb242d18da5c234567f361d9254acc36c1",
+      "bytes": 15868
+    },
+    {
+      "path": "src/ui/panels/properties/custom/ChannelMixerMatrix.tsx",
+      "sha256": "55acc3d327fb4c262c9fb2ac945b095bd29f7fd3ec0d9fbff39cb3acfc036590",
+      "bytes": 14657
+    },
+    {
       "path": "src/ui/panels/properties/custom/FillBar.tsx",
-      "sha256": "61a176781207822063d4bcd040949d66903490656e4e53ccf816542e1c600d80",
-      "bytes": 11620
+      "sha256": "45c1395c9b69d789bdb1f9ac9e17b669f8f92b319e3abd3407ee55d177bb1878",
+      "bytes": 12363
     },
     {
       "path": "src/ui/panels/properties/custom/HistogramThresholdTrack.tsx",
@@ -17383,6 +17393,11 @@
       "path": "src/ui/panels/properties/custom/HueRangeRing.tsx",
       "sha256": "ac41341c8c7016f4b87ad0a0c81473ee513487d0081271ab9b36b794fa8a83a2",
       "bytes": 13260
+    },
+    {
+      "path": "src/ui/panels/properties/custom/NotchStepper.tsx",
+      "sha256": "fae6df68fe578500d085674a3d7fab88d141d82d5ddd5966971b684c062c63c3",
+      "bytes": 11020
     },
     {
       "path": "src/ui/panels/properties/custom/PointPad.tsx",
@@ -17398,6 +17413,21 @@
       "path": "src/ui/panels/properties/custom/SeedControl.tsx",
       "sha256": "4d4d96c2e947bb1e0bf467148ed5d1381d075ea6bee3d68d407e889e14c950de",
       "bytes": 6097
+    },
+    {
+      "path": "src/ui/panels/properties/custom/SizePairPad.tsx",
+      "sha256": "78aad01fcdddc605c1f11a7846b68a18814d0c282e7981728bf19d4c246a99ee",
+      "bytes": 16909
+    },
+    {
+      "path": "src/ui/panels/properties/custom/WaveScope.tsx",
+      "sha256": "2be5ea3e2138bda339218736063447998c980d774b41dfbd056d75e321d3953b",
+      "bytes": 20926
+    },
+    {
+      "path": "src/ui/panels/properties/custom/WhiteBalancePad.tsx",
+      "sha256": "e50d1272468fe206e3284d261a48212695289c605079bf4fa327ede45ce87773",
+      "bytes": 17102
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewCopy.ts",
