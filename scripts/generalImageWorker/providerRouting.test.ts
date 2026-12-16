@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageProviderBackend } from './provider';
-import { createRoutingPolicy, parseProviderUsage, resolveRoutingPolicy, upperModelCostMicros } from './providerRouting';
+import { createRoutingPolicy, parseProviderUsage, resolveOpenAISol, resolveRoutingPolicy, upperModelCostMicros } from './providerRouting';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 
@@ -73,9 +73,25 @@ describe('model routing and provider admission', () => {
     await expect(backend.propose({ ...request, routingPolicyId: other.policyId }, new AbortController().signal)).rejects.toMatchObject({ reason: 'provider-refused' });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
-  it('fails closed when a newer catalog family has unknown pricing', async () => {
-    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [...ids, { id: 'gpt-7-sol' }] })));
+  it('keeps the priced Sol while it is listed beside a newer one without a price, and reports the newer one', async () => {
+    const urls: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      urls.push(`${String(url)} ${String(init?.body ?? '')}`);
+      if (String(url).endsWith('/models')) return Response.json({ data: [...ids, { id: 'gpt-7-sol' }] });
+      return String(url).endsWith('/input_tokens') ? Response.json({ input_tokens: 100 }) : completed('gpt-6.2-sol');
+    });
+    const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });
+    const status = await backend.status(new AbortController().signal);
+    expect(status).toMatchObject({ providerReady: true, newerModels: ['gpt-7-sol'] });
+    expect(status.modelRouting).toEqual(policy);
+    expect((await backend.propose(request, new AbortController().signal)).receipt.model).toBe('gpt-6.2-sol');
+    expect(urls.filter(url => url.includes('gpt-7'))).toEqual([]);
+  });
+  it('refuses when only an unpriced newer Sol and an older priced one are left', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ data: [...ids.filter(({ id }) => id !== 'gpt-6.2-sol'), { id: 'gpt-7-sol' }] }));
     await expect(resolveRoutingPolicy(fetcher, 'test-key', new AbortController().signal)).rejects.toThrow('price');
+    expect(resolveOpenAISol(['gpt-7-sol'])).toBeNull();
+    expect(resolveOpenAISol(ids.map(({ id }) => id))).toEqual({ model: 'gpt-6.2-sol', newerModel: null });
   });
   it('routes bounded planning and method repair to the newest Sol using the pinned policy, with one catalog lookup', async () => {
     const outbound: Array<{ endpoint: string; body: Record<string, unknown> }> = [];

@@ -62,6 +62,17 @@ describe('General Image launcher recipient configuration', () => {
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--image-provider', 'none', '--image-cost-micros', '500000'])).toThrow();
   });
 
+  it('stays ready on the priced models and reports both newer ones when the Gemini list moves ahead', async () => {
+    const names = ['gemini-4-carbon', 'gemini-5-carbon', 'gemini-nano-banana-3', 'gemini-nano-banana-4'];
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ models: names.map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+    for (const recipient of [['--image-provider', 'gemini'], ['--image-providers', 'gemini,openai']]) {
+      const configuration = generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', ...recipient, '--image-cost-micros', '1500000']);
+      expect(await createGeneralImageLauncherBackend(configuration, { GEMINI_API_KEY: 'test-key' }, 'worker', fetcher).status(new AbortController().signal))
+        .toMatchObject({ providerReady: true, model: 'gemini-4-carbon', imageService: { model: 'gemini-nano-banana-3' }, newerModels: ['gemini-5-carbon', 'gemini-nano-banana-4'] });
+    }
+    expect(fetcher.mock.calls.every(([url, init]) => String(url).includes('/v1/models?pageSize=') && init?.method !== 'POST')).toBe(true);
+  });
+
   it('parses ordered image providers and validates the ceiling for every recipient', () => {
     expect(generalImageLauncherBackendConfiguration(['--image-providers', 'gemini, openai', '--image-cost-micros', '1500000']))
       .toMatchObject({ imageProvider: 'gemini', imageProviders: ['gemini', 'openai'], imageCost: 1500000 });
