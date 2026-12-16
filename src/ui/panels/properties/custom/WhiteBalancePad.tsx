@@ -254,9 +254,9 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
   };
 
   return <div aria-label="White balance" className="space-y-2" data-motion={reduced ? 'reduced' : 'full'} role="group">
-    <div className="relative [@media(pointer:coarse)]:min-h-44" onDoubleClick={resetBoth}>
-      <div className="relative mx-auto aspect-[5/3] max-h-[132px] w-full touch-none select-none overflow-hidden rounded-floating bg-inset ring-1 ring-inset ring-border"
-        data-testid="white-balance-field" ref={padRef} style={{ ...FIELD_STYLE, maxWidth: 132 * 5 / 3 }}
+    <div className="relative mx-auto max-h-[132px] w-full" onDoubleClick={resetBoth} style={{ maxWidth: 132 * 5 / 3 }}>
+      <div className="relative aspect-[5/3] w-full touch-none select-none overflow-hidden rounded-floating bg-inset ring-1 ring-inset ring-border"
+        data-testid="white-balance-field" ref={padRef} style={FIELD_STYLE}
         onLostPointerCapture={event => { if (gesture.current.drag?.pointerId === event.pointerId) settle(false); }}
         onPointerCancel={event => { if (gesture.current.drag?.pointerId === event.pointerId) settle(true); }}
         onPointerDown={event => {
