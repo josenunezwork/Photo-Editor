@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronRight } from 'lucide-react';
@@ -33,6 +33,11 @@ export interface DropdownItem {
    * else: no keymap boundary, focus model, or styling hook reads either value.
    */
   standaloneToggle?: boolean;
+  /**
+   * On a `'-'` separator row: a small heading drawn under the rule, naming the group of rows that follows.
+   * Display only; a separator is never a command, so nothing that walks the items sees a new kind of row.
+   */
+  groupLabel?: string;
   commandAliasTitle?: string;
   commandId?: string;
   /** An alternate menu location for a command already registered by another row. */
@@ -167,7 +172,16 @@ interface DropdownItemsProps {
 function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownItemsProps) {
   return items.map((item, index) => {
     if (item.label === '-') {
-      return <DropdownMenu.Separator className="my-1 h-px bg-border" key={`separator-${index}`} />;
+      return (
+        <Fragment key={`separator-${index}`}>
+          {index > 0 || !item.groupLabel ? <DropdownMenu.Separator className="my-1 h-px bg-border" /> : null}
+          {item.groupLabel ? (
+            <DropdownMenu.Label className="px-2 py-1 text-[10px] uppercase tracking-normal text-secondary">
+              {item.groupLabel}
+            </DropdownMenu.Label>
+          ) : null}
+        </Fragment>
+      );
     }
 
     const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);

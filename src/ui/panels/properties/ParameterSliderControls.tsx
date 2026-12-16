@@ -132,16 +132,82 @@ interface ScalarSliderControlProps {
   onSet: (value: number) => void;
 }
 
-export function EffectParameterLabel({ createGesture, defaultValue, label, value }: {
+/** The range a label drag moves through, in the units the readout shows. */
+export interface EffectLabelScrub { min: number; max: number; step: number }
+
+/**
+ * The parameter name. Double-click resets to the default (one gesture, one Undo step); with `scrub`, pressing the name
+ * and dragging sideways changes the value like the readout does: Shift x10, Alt x0.1, Escape restores the start value,
+ * and release commits once. A press that never travels is a plain click and opens no gesture.
+ */
+export function EffectParameterLabel({ createGesture, defaultValue, label, scrub, value }: {
   createGesture: EffectGestureFactory<number>;
   defaultValue: number | undefined;
   label: string;
+  scrub?: EffectLabelScrub;
   value: number;
 }) {
+  const drag = useRef<{ pointerId: number; x: number; value: number; handle: EffectGesture<number> | null; retire?: () => void } | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
   const reset = () => resetEffectParameter(createGesture, defaultValue, value);
-  return <button aria-label={COPY.resetLabel(label)} className="focus-ring rounded text-left"
-    disabled={defaultValue === undefined} title={COPY.resetHelp} type="button"
-    onDoubleClick={reset} onClick={event => { if (event.detail === 0) reset(); }}>{label}</button>;
+  useEffect(() => () => {
+    const current = drag.current;
+    drag.current = null;
+    current?.retire?.();
+    current?.handle?.cancel();
+  }, []);
+  const settle = (event: PointerEvent<HTMLButtonElement> | null, pointerId: number, cancel: boolean) => {
+    const current = drag.current;
+    if (!current || current.pointerId !== pointerId) return;
+    drag.current = null;
+    current.retire?.();
+    setScrubbing(false);
+    if (event?.currentTarget.hasPointerCapture?.(pointerId)) event.currentTarget.releasePointerCapture(pointerId);
+    if (current.handle) { if (cancel) current.handle.cancel(); else current.handle.commit(); }
+  };
+  // Without a default there is nothing to reset to, but a scrubbable label stays a live target.
+  const inert = defaultValue === undefined;
+  const scrubs = scrub !== undefined;
+  return <button aria-label={COPY.resetLabel(label)}
+    aria-disabled={inert && scrubs ? 'true' : undefined}
+    className={'focus-ring rounded text-left' + (scrubs ? ' cursor-ew-resize touch-none select-none' + (scrubbing ? '' : ' hover:text-secondary') : '') + (scrubbing ? ' text-accent' : '')}
+    data-scrubbing={scrubbing ? '' : undefined}
+    disabled={inert && !scrubs} title={COPY.resetHelp} type="button"
+    onDoubleClick={reset} onClick={event => { if (event.detail === 0) reset(); }}
+    onPointerDown={scrub ? event => {
+      if (event.button !== 0 || drag.current) return;
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      drag.current = { pointerId: event.pointerId, x: event.clientX, value, handle: null };
+    } : undefined}
+    onPointerMove={scrub ? event => {
+      const current = drag.current;
+      if (!current || current.pointerId !== event.pointerId) return;
+      const dx = event.clientX - current.x;
+      if (!current.handle) {
+        if (!isScrubGesture(dx, 0)) return;
+        current.handle = createGesture();
+        // Refused (or no gesture to open): the label stays inert for this press.
+        if (!current.handle) { settle(event, event.pointerId, true); return; }
+        const pointerId = event.pointerId;
+        const target = event.currentTarget;
+        const keydown = (key: globalThis.KeyboardEvent) => {
+          if (key.key !== 'Escape' || drag.current !== current || key.isComposing) return;
+          key.preventDefault(); key.stopImmediatePropagation();
+          drag.current = null; current.retire?.(); setScrubbing(false);
+          if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId);
+          current.handle?.cancel();
+        };
+        window.addEventListener('keydown', keydown, true);
+        current.retire = () => window.removeEventListener('keydown', keydown, true);
+        setScrubbing(true);
+      }
+      event.preventDefault();
+      const next = scrubValue(current.value, dx, scrub, { shift: event.shiftKey, alt: event.altKey });
+      if (!current.handle.preview(next)) { current.retire?.(); drag.current = null; setScrubbing(false); }
+    } : undefined}
+    onPointerUp={scrub ? event => settle(event, event.pointerId, false) : undefined}
+    onPointerCancel={scrub ? event => settle(event, event.pointerId, true) : undefined}
+    onLostPointerCapture={scrub ? event => settle(event, event.pointerId, false) : undefined}>{label}</button>;
 }
 
 /** Reset to the default as one gesture, so it is one Undo step. A parameter already at its default spends none. */
@@ -215,6 +281,18 @@ export function EffectNumberInput({ createGesture, exact = false, inline = false
     handle?.cancel();
   }, []);
   return <span onBlurCapture={() => finish()} onKeyDownCapture={event => {
+    // Arrow keys step the typed figure (Shift x10) as a draft: Enter or leaving the field commits it once.
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.target instanceof HTMLInputElement && !event.target.readOnly
+      && !event.nativeEvent.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !drag.current) {
+      event.preventDefault();
+      const field = event.target;
+      const base = Number.isFinite(field.valueAsNumber) ? field.valueAsNumber : value;
+      const delta = (event.key === 'ArrowUp' ? 1 : -1) * step * (event.shiftKey ? 10 : 1);
+      const next = Math.min(max, Math.max(min, Number((base + delta).toFixed(6))));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, String(next));
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     if (!drag.current?.handle || event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(true); }
     else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
@@ -259,7 +337,8 @@ export function ScalarSliderControl({ createGesture, spec, value, onSet }: Scala
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-        <EffectParameterLabel createGesture={createGesture} defaultValue={defaultValue} label={spec.label} value={value} />
+        <EffectParameterLabel createGesture={createGesture} defaultValue={defaultValue} label={spec.label}
+          scrub={{ min: spec.min, max: spec.max, step: spec.step }} value={value} />
         <span className="flex min-w-0 items-center gap-0.5">
           <EffectNumberInput createGesture={createGesture} inline label={spec.label + ' value'} max={spec.max} min={spec.min}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, suffix))}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ColorPickerPanel, hexToHsva, hsvaToHex, normalizeHex, recentPickerColors, rememberPickerColor, resetRecentPickerColors } from './ColorPickerPopover';
@@ -107,5 +107,50 @@ describe('ColorPickerPanel keyboard', () => {
     const { rerender } = render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
     rerender(<ColorPickerPanel onChange={() => {}} value="#00ff00" />);
     expect(screen.getByRole('slider', { name: 'Hue' }).getAttribute('aria-valuenow')).toBe('120');
+  });
+});
+
+describe('ColorPickerPanel paste, eyedropper and handle', () => {
+  it('applies a pasted hex anywhere in the panel, keeping opacity when the paste has none', () => {
+    const onChange = vi.fn();
+    render(<ColorPickerPanel alpha onChange={onChange} value="#33669980" />);
+    const paste = (target: Element, text: string) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+      event.clipboardData = { getData: () => text };
+      target.dispatchEvent(event);
+      return event;
+    };
+    expect(paste(screen.getByRole('slider', { name: 'Hue' }), '#ff8800').defaultPrevented).toBe(true);
+    expect(onChange).toHaveBeenLastCalledWith('#ff880080');
+    paste(screen.getByRole('slider', { name: 'Saturation and brightness' }), '12ab34cc');
+    expect(onChange).toHaveBeenLastCalledWith('#12ab34cc');
+    onChange.mockClear();
+    expect(paste(screen.getByRole('slider', { name: 'Hue' }), 'not a colour').defaultPrevented).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('hides the eyedropper without window.EyeDropper and applies the picked colour with it', async () => {
+    const { unmount } = render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
+    expect(screen.queryByRole('button', { name: 'Pick colour from screen' })).toBeNull();
+    unmount();
+    const open = vi.fn().mockResolvedValue({ sRGBHex: '#12ab34' });
+    (window as unknown as { EyeDropper: unknown }).EyeDropper = class { open = open; };
+    try {
+      const onChange = vi.fn();
+      render(<ColorPickerPanel onChange={onChange} value="#000000" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Pick colour from screen' }));
+      await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('#12ab34'));
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (window as unknown as { EyeDropper?: unknown }).EyeDropper;
+    }
+  });
+
+  it('draws round handles with a contrasting dark ring around the white one', () => {
+    render(<ColorPickerPanel onChange={() => {}} value="#ffffff" />);
+    const thumb = document.querySelector('[data-color-picker-thumb]')!;
+    expect(thumb.className).toContain('rounded-full');
+    expect(thumb.className).toContain('border-white');
+    expect(thumb.className).toContain('rgba(0,0,0,0.45)');
   });
 });

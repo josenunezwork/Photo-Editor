@@ -232,4 +232,42 @@ describe('SearchInput', () => {
     expect(tokens).not.toContain('border-control');
     expect(tokens).not.toContain('hover:bg-control-fill-hover');
   });
+
+  it('clears on the first Escape, blurs on the second, and leaves a claimed Escape alone', () => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    let value = 'sky';
+    const onClear = vi.fn(() => { value = ''; render(); });
+    const outer = vi.fn();
+    const claimed = vi.fn((event: { key: string; preventDefault: () => void }) => { if (event.key === 'Escape') event.preventDefault(); });
+    let claim = false;
+    function render() {
+      root?.render(<div onKeyDown={outer}>
+        <SearchInput label="Search layers" onChange={() => undefined} onClear={onClear}
+          onKeyDown={claim ? claimed : undefined} placeholder="Search" value={value} />
+      </div>);
+    }
+    act(() => { render(); });
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error('missing input');
+    act(() => { input.focus(); });
+    const press = () => act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+
+    press();
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+
+    press();
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(input);
+
+    value = 'sky';
+    claim = true;
+    act(() => { render(); input.focus(); });
+    press();
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(input);
+  });
 });

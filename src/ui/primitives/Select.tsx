@@ -13,6 +13,8 @@ import * as SelectPrimitive from '@radix-ui/react-select';
 import { clsx } from 'clsx';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+
 import { Tooltip } from './Tooltip';
 import {
   selectDisabledTriggerLabel,
@@ -26,7 +28,13 @@ import {
   type SelectMetaOptionGroup,
 } from './selectMeta';
 
-export type SelectOption = SelectMetaOption & { disabled?: boolean; /** The full text for a hover tooltip, when the label is shortened. */ title?: string };
+export type SelectOption = SelectMetaOption & {
+  disabled?: boolean;
+  /** The full text for a hover tooltip, when the label is shortened. */
+  title?: string;
+  /** A key chord shown right-aligned in muted text, in the same glyphs the menus use. Display only; it binds nothing. */
+  shortcut?: string;
+};
 
 export type SelectOptionGroup = Omit<SelectMetaOptionGroup, 'options'> & { options: SelectOption[] };
 
@@ -246,7 +254,7 @@ export function Select({
   const hasGroups = groups.length > 0;
   const triggerClassName = clsx(
     // dialog-language.md "Controls": a filled field with no border; hover lifts the fill, focus draws the accent ring.
-    'control-field focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover data-[state=open]:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-control-fill data-[placeholder]:text-muted',
+    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover data-[state=open]:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-control-fill data-[placeholder]:text-muted',
     disabled && 'cursor-not-allowed opacity-40 hover:bg-control-fill',
     className,
   );
@@ -296,7 +304,7 @@ export function Select({
     >
       <SelectPrimitive.Value>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
       <SelectPrimitive.Icon asChild>
-        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
+        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted transition-transform duration-150 ease-pro motion-reduce:transition-none group-data-[state=open]:rotate-180" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -432,7 +440,7 @@ function SelectItem({
       // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
       {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
       disabled={option.disabled}
-      className="focus-ring relative flex h-7 cursor-default select-none items-center rounded-sm px-7 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-sm pl-7 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
       onFocus={onFocus ? () => onFocus(option.value) : undefined}
       title={option.title}
       value={option.value}
@@ -441,6 +449,7 @@ function SelectItem({
         <Check aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
       </SelectPrimitive.ItemIndicator>
       <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+      {option.shortcut ? <span aria-hidden="true" className="numeric shrink-0 text-right text-[11px] text-muted" data-select-shortcut="true">{shortcutGlyphLabel(option.shortcut)}</span> : null}
     </SelectPrimitive.Item>
   );
 }
