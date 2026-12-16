@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
@@ -46,11 +46,15 @@ interface SliderProps {
 // the box is the target (24px, the floor) and the dot is the paint (14px, the density the
 // panels were laid out at). On a coarse pointer both are 24, so touch renders byte-identically
 // to what shipped — the coarse band (`h-10` on the root) is still the finger's real target.
-const THUMB_BOX_CLASS = 'grid h-6 w-6 place-items-center rounded-full';
-// The dot is white on both themes with the thumb shadow (dialog-language.md "Controls"); a fine pointer hovering the
-// band grows it to 16px inside a 6px accent-veil halo. The hover is fine-pointer only so a sticky touch hover cannot
-// shrink the 24px coarse dot.
-const THUMB_DOT_CLASS = 'pointer-events-none block h-3.5 w-3.5 rounded-full bg-white [box-shadow:var(--thumb-shadow)] transition-[width,height,box-shadow] duration-150 ease-pro [--slider-dot-shift:10px] [@media(pointer:fine)]:group-hover:h-4 [@media(pointer:fine)]:group-hover:w-4 [@media(pointer:fine)]:group-hover:[box-shadow:0_0_0_6px_var(--accent-veil),var(--thumb-shadow)] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
+const THUMB_BOX_CLASS = 'group/thumb relative grid h-6 w-6 place-items-center rounded-full';
+// The dot is white on both themes with the thumb shadow (dialog-language.md "Controls"). It rests at 16px; a fine pointer
+// hovering or pressing the band grows it by 1.15 (the `scale` property, so the shift transform below is untouched) inside a
+// 6px accent-veil halo, over 120ms and not at all under reduced motion. The grow is fine-pointer only so a sticky touch hover
+// cannot change the 24px coarse dot. A keyboard-focused thumb gets a two-ring halo (panel gap, then accent) around the dot.
+const THUMB_DOT_CLASS = 'pointer-events-none block h-4 w-4 rounded-full bg-white [box-shadow:var(--thumb-shadow)] transition-[scale,box-shadow] duration-[120ms] ease-pro motion-reduce:transition-none [--slider-dot-shift:8px] [@media(pointer:fine)]:group-hover:[scale:1.15] [@media(pointer:fine)]:group-active:[scale:1.15] [@media(pointer:fine)]:group-hover:[box-shadow:0_0_0_6px_var(--accent-veil),var(--thumb-shadow)] group-focus-visible/thumb:[box-shadow:0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent-hover),var(--thumb-shadow)] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
+// The value bubble: the kit tooltip's surface (raised panel, border, 11px text) sitting above the dot while a drag or a key
+// step is in progress, and mounted only then (at rest it would duplicate the readout's text). It is paint only (aria-hidden, no pointer events); the accessible value stays on the thumb.
+const BUBBLE_CLASS = 'pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 whitespace-nowrap rounded-floating border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 [--slider-dot-shift:8px] [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
 // 4px track, no border, the new translucent track token; the fill is the accent.
 const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-control-track';
 const FILL_CLASS = 'absolute h-full rounded-full bg-accent';
@@ -78,6 +82,16 @@ function thumbDotShiftStyle(value: number, min: number, max: number): { transfor
   return { transform: 'translateX(calc(var(--slider-dot-shift) * ' + (fraction - 0.5).toFixed(4) + '))' };
 }
 
+function bubbleStyle(value: number, min: number, max: number): { transform: string } {
+  const span = max - min;
+  const fraction = span === 0 ? 0 : Math.min(1, Math.max(0, (value - min) / span));
+
+  return { transform: 'translateX(calc(-50% + var(--slider-dot-shift) * ' + (fraction - 0.5).toFixed(4) + '))' };
+}
+
+// How long the bubble lingers after the last step key is released, so a single tap is readable.
+const BUBBLE_LINGER_MS = 700;
+
 export function Slider({
   value,
   min = 0,
@@ -101,6 +115,15 @@ export function Slider({
   thumbRef,
 }: SliderProps) {
   const disabledTooltipContent = disabledTooltip ?? tooltip;
+  // The value bubble shows while a pointer is down on the control or a step key is in use. Pure paint: it never gates a
+  // change or a commit.
+  const [bubbleOpen, setBubbleOpen] = useState(false);
+  const lingerTimer = useRef(null as ReturnType<typeof setTimeout> | null);
+  const clearLinger = () => {
+    if (lingerTimer.current !== null) clearTimeout(lingerTimer.current);
+    lingerTimer.current = null;
+  };
+  useEffect(() => clearLinger, []);
   // Pointer state for the detent and the fine drag. Both act only between a pointer-down and its release, so the
   // keyboard path (and `deferKeyboardCommit`) sees Radix's own values untouched.
   const heldKeys = useRef(new Set<string>());
@@ -132,9 +155,15 @@ export function Slider({
   const keyboardSteps = ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'];
 
   const endPointer = () => {
+    const wasPointer = drag.current.active;
     drag.current.active = false;
     drag.current.start = false;
     drag.current.lastRaw = null;
+    // A keyboard step also commits through here; its bubble hides on its own keyup/blur, not on that commit.
+    if (wasPointer) {
+      clearLinger();
+      setBubbleOpen(false);
+    }
   };
 
   const control = (
@@ -171,6 +200,8 @@ export function Slider({
           return;
         }
         if (event.button !== 0) return;
+        clearLinger();
+        setBubbleOpen(true);
         // Where the pointer went down, in track values, the way Radix reads it. A press on the track jumps there
         // (Radix's slide start, the first change while `start` holds); a press on the thumb does not, and the drag
         // then counts the pointer's travel from this point, so a Shift-drag never jumps under the pointer first.
@@ -209,9 +240,19 @@ export function Slider({
         state.lastRaw = raw;
         onChange?.(sliderDetent(roundToStep(state.virtual, step, trackMin), origin, trackMin, trackMax));
       }}
-      onBlurCapture={() => { heldKeys.current.clear(); }}
+      onBlurCapture={() => {
+        heldKeys.current.clear();
+        clearLinger();
+        setBubbleOpen(false);
+      }}
       onKeyDown={(event) => {
-        if (keyboardSteps.includes(event.key)) heldKeys.current.add(event.key);
+        if (keyboardSteps.includes(event.key)) {
+          heldKeys.current.add(event.key);
+          if (!disabled) {
+            clearLinger();
+            setBubbleOpen(true);
+          }
+        }
         // Home and End reach the legal range, not the soft span's ends: the keyboard is the exact path. Taking the
         // key here keeps Radix from moving the value to the span's end; the keyup below (or the deferring host) commits.
         if (disabled || (trackMin === min && trackMax === max) || (event.key !== 'Home' && event.key !== 'End')) return;
@@ -221,6 +262,10 @@ export function Slider({
       }}
       onKeyUp={(event) => {
         heldKeys.current.delete(event.key);
+        if (keyboardSteps.includes(event.key) && heldKeys.current.size === 0 && !drag.current.active) {
+          clearLinger();
+          lingerTimer.current = setTimeout(() => { setBubbleOpen(false); }, BUBBLE_LINGER_MS);
+        }
         if (
           !disabled
           && !deferKeyboardCommit
@@ -254,6 +299,16 @@ export function Slider({
         onDoubleClick={refused ? undefined : onThumbDoubleClick}
       >
         <span aria-hidden="true" className={THUMB_DOT_CLASS} style={thumbDotShiftStyle(shownValue, trackMin, trackMax)} />
+        {bubbleOpen && !refused ? (
+          <span
+            aria-hidden="true"
+            className={BUBBLE_CLASS}
+            data-slider-bubble=""
+            style={bubbleStyle(shownValue, trackMin, trackMax)}
+          >
+            {displayValue}
+          </span>
+        ) : null}
       </SliderPrimitive.Thumb>
     </SliderPrimitive.Root>
   );
