@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ad31346e0006eef259f99a6bb60cf264ac12880f",
-  "editorRevision": "ad31346e0006eef259f99a6bb60cf264ac12880f",
+  "qualifiedBase": "853863d775a98aa9a9e4dfa7f1fe9bf52c6255b8",
+  "editorRevision": "853863d775a98aa9a9e4dfa7f1fe9bf52c6255b8",
   "files": [
     {
       "path": "index.html",
@@ -731,8 +731,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "978cce453dfd7b507bacfd57963aca64b95f1664822fa4a61f36689ef255dc62",
-      "bytes": 16381
+      "sha256": "3bf6a2a7853265f525189008c7aa9fc9b9188d2356c4caa2cf431f3f0031555a",
+      "bytes": 16424
     },
     {
       "path": "scripts/check-ui-contract.ts",
@@ -5956,8 +5956,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "c91957a565df0e8aa0d7ad0c1198df7c38c34c3928767ca8d1ade4c3511c4e84",
-      "bytes": 19899
+      "sha256": "67f794b6d52b88132c3d6e4e2f8ad719b9609eb684836c8a84907e93a89e5c69",
+      "bytes": 19942
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -10515,6 +10515,11 @@
       "bytes": 727
     },
     {
+      "path": "src/lib/selection/contactShadowRoi.ts",
+      "sha256": "88f33465b16058f42e41790f47317029e66f6417de3d706d0396d9327a2988f7",
+      "bytes": 16598
+    },
+    {
       "path": "src/lib/selection/featherSelectionFast.ts",
       "sha256": "57590bc5715138a208a8c35a0d2526bf513415978bc0fae4a8dd253a112c51f7",
       "bytes": 6758
@@ -10591,8 +10596,8 @@
     },
     {
       "path": "src/lib/selection/subjectMattePreparation.ts",
-      "sha256": "3ff74ed92aab76cb1a15d38fcb2fb871ea9c74f00c30057f2df18d655cd7288a",
-      "bytes": 15853
+      "sha256": "19580d6e3a0648e8114bcdc7fb0c7e1b034369a5ea999c3a1bb6ec29a915eaa9",
+      "bytes": 8631
     },
     {
       "path": "src/lib/selection/subjectPhotoKey.ts",
@@ -11611,8 +11616,13 @@
     },
     {
       "path": "src/tools/select/livewire.ts",
-      "sha256": "eb96373dc920ba325ba6f328d475f9b67007d33a55c639ea04f650418cb609b1",
-      "bytes": 19045
+      "sha256": "110d1e36ec7beb97521dd4f16d0e67af7b17fd6a5f12279afe23a70c30fa572b",
+      "bytes": 33171
+    },
+    {
+      "path": "src/tools/select/livewire.worker.ts",
+      "sha256": "078557dd194ca380aff35aec132b206b9e1f53f2e9ed3eee7cd9da8765625802",
+      "bytes": 4706
     },
     {
       "path": "src/tools/select/selectionSourceCache.ts",
@@ -14461,8 +14471,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "955dac4bdd926efe34bb67549dd72b05a521cd7c75d24b9772a76a76185ea217",
-      "bytes": 342149
+      "sha256": "81fbf94ca1b9bd1717fe31a57937b46a6b97329cbaf79af51dee351b73cdc069",
+      "bytes": 348198
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -19826,8 +19836,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "23b60ab6013c307f76425751883f6bd3d04554ed9574644f600ec17f16330634",
-      "bytes": 178002
+      "sha256": "8b4a480421d8cef08b0fdad7457a4e1be475a049e475708ea53b7c4781fab9c9",
+      "bytes": 178106
     }
   ]
 }

@@ -1,9 +1,0 @@
-{
-  "lane": "pf-shadowroi",
-  "files": [
-    "src/lib/selection/subjectMattePreparation.ts",
-    "src/lib/selection/contactShadowRoi.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Move extractGroundedContactShadowAlpha8 into ROI-scoped contactShadowRoi.ts with edge-inward bounds scan, direct flank intervals, padded ROI buffers, and O(1) running-sum separable triangle blur (fused horizontal + ring-buffered vertical). contactShadowRoi.test.ts verifies parity against the full-frame reference across interior, border-clamped, small, sparse, detached, and large synthetic rasters."
-}

@@ -710,7 +710,7 @@
     {
       "file": "scripts/catalogue/roleProgramCatalogue.ts",
       "row": "e4538d6b5b680423bba514636146deb5ae7d9ca59e6cf5012a041cbce362484b",
-      "accepted": "e4538d6b5b680423bba514636146deb5ae7d9ca59e6cf5012a041cbce362484b"
+      "accepted": "c08f10c8934a9be96c0097191867cb4d9674cbeb28472cf0df7864218b42cd35"
     },
     {
       "file": "scripts/generalImageWorker/sam31Runner.ts",
@@ -770,7 +770,7 @@
     {
       "file": "src/lib/selection/subjectMattePreparation.ts",
       "row": "3ff74ed92aab76cb1a15d38fcb2fb871ea9c74f00c30057f2df18d655cd7288a",
-      "accepted": "3ff74ed92aab76cb1a15d38fcb2fb871ea9c74f00c30057f2df18d655cd7288a"
+      "accepted": "19580d6e3a0648e8114bcdc7fb0c7e1b034369a5ea999c3a1bb6ec29a915eaa9"
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
@@ -1156,6 +1156,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "src/lib/selection/contactShadowRoi.ts",
+      "accepted": "88f33465b16058f42e41790f47317029e66f6417de3d706d0396d9327a2988f7"
     }
   ]
 }

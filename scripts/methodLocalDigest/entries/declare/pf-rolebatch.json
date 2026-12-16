@@ -1,8 +1,0 @@
-{
-  "lane": "pf-rolebatch",
-  "files": [
-    "scripts/catalogue/roleProgramCatalogue.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Parallelises role-program catalogue file execution across memory-bounded workers, streams photos in bounded chunks, and encodes PNG outputs with the pinned png-wasm encoder (with JS fallback and GIMPSHOP_PNG_ENCODER=js); decoded RGBA8 pixels (maxAbsDiff 0), outputSha256, holds, brand-mark learner order, and set summaries are bit-identical."
-}
