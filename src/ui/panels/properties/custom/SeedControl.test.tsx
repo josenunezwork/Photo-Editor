@@ -18,7 +18,7 @@ function setup(props: Partial<SeedControlProps> = {}, initial = 100) {
   };
   const ui = () => <SeedControl label="Seed" value={current} min={0} max={1000} step={1} defaultValue={7} createGesture={createGesture} {...props} />;
   const view = render(ui());
-  return { log, slider: () => screen.getByRole('slider', { name: 'Seed' }), value: () => current, view, ui };
+  return { log, field: () => screen.getByRole('spinbutton', { name: 'Seed value' }), label: () => screen.getByRole('button', { name: 'Reset Seed' }), value: () => current, view, ui };
 }
 
 beforeEach(() => {
@@ -31,43 +31,34 @@ beforeEach(() => {
     hasPointerCapture: { configurable: true, value: vi.fn(() => true) },
     releasePointerCapture: { configurable: true, value: vi.fn() },
   });
-  Element.prototype.getBoundingClientRect = () => ({ width: 200, height: 12, top: 0, left: 0, right: 200, bottom: 12, x: 0, y: 0, toJSON: () => ({}) });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('SeedControl', () => {
-  it('renders named controls with slider values', () => {
-    const { slider } = setup();
+  it('renders a named group, a typeable field, dice and lock, and no track', () => {
+    const { field } = setup();
     expect(screen.getByRole('group', { name: 'Seed' })).toBeTruthy();
-    expect(slider().getAttribute('aria-valuenow')).toBe('100');
-    expect(slider().getAttribute('aria-valuemin')).toBe('0');
-    expect(slider().getAttribute('aria-valuemax')).toBe('1000');
-    expect(slider().getAttribute('aria-valuetext')).toBe('100');
+    expect((field() as HTMLInputElement).value).toBe('100');
     expect(screen.getByRole('button', { name: 'Roll a new seed' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Lock seed' }).getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByLabelText('Seed value')).toBeTruthy();
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.queryByTestId('seed-trail')).toBeNull();
   });
 
-  it('steps with arrows, PageUp/PageDown and Home/End, clamped, one gesture each', () => {
-    const { slider, log, value } = setup();
-    fireEvent.keyDown(slider(), { key: 'ArrowRight' }); expect(value()).toBe(101);
-    fireEvent.keyDown(slider(), { key: 'ArrowLeft', shiftKey: true }); expect(value()).toBe(91);
-    fireEvent.keyDown(slider(), { key: 'PageUp' }); expect(value()).toBe(101);
-    fireEvent.keyDown(slider(), { key: 'PageDown' }); expect(value()).toBe(91);
-    fireEvent.keyDown(slider(), { key: 'End' }); expect(value()).toBe(1000);
-    fireEvent.keyDown(slider(), { key: 'ArrowUp' }); expect(value()).toBe(1000);
-    fireEvent.keyDown(slider(), { key: 'Home' }); expect(value()).toBe(0);
-    fireEvent.keyDown(slider(), { key: 'ArrowDown' }); expect(value()).toBe(0);
-    expect(log.created).toBe(log.commits);
-    expect(log.created).toBe(6);
+  it('PageUp/PageDown step by ten, clamped, one gesture each', () => {
+    const { field, log, value } = setup({}, 995);
+    fireEvent.keyDown(field(), { key: 'PageUp' }); expect(value()).toBe(1000);
+    fireEvent.keyDown(field(), { key: 'PageUp' }); expect(value()).toBe(1000);
+    fireEvent.keyDown(field(), { key: 'PageDown' }); expect(value()).toBe(990);
+    expect([log.created, log.commits]).toEqual([2, 2]);
   });
 
-  it('resets to the default on double-click as one gesture, and spends none at the default', () => {
-    const { slider, log, value } = setup();
-    fireEvent.doubleClick(slider());
+  it('resets to the default on label double-click as one gesture, and spends none at the default', () => {
+    const { label, log, value } = setup();
+    fireEvent.doubleClick(label());
     expect(value()).toBe(7);
     expect([log.created, log.commits]).toEqual([1, 1]);
-    fireEvent.doubleClick(slider());
+    fireEvent.doubleClick(label());
     expect(log.created).toBe(1);
   });
 
@@ -83,49 +74,37 @@ describe('SeedControl', () => {
     for (let i = 0; i < 5; i++) { const before = value(); fireEvent.click(screen.getByRole('button', { name: 'Roll a new seed' })); expect(value()).not.toBe(before); }
   });
 
-  it('lock stops rolling, reports the toggle, and leaves keyboard edits working', () => {
+  it('lock stops rolling with a "Seed locked" tooltip, reports the toggle and tints the field', () => {
     const onLockedChange = vi.fn();
-    const { log, slider, value } = setup({ locked: true, onLockedChange });
-    const dice = screen.getByRole('button', { name: 'Roll a new seed' }) as HTMLButtonElement;
-    expect(dice.disabled).toBe(true);
+    const { log, field } = setup({ locked: true, onLockedChange });
+    const dice = screen.getByRole('button', { name: 'Roll a new seed' });
+    expect(dice.getAttribute('aria-disabled')).toBe('true');
+    expect(dice.getAttribute('title')).toBe('Seed locked');
     fireEvent.click(dice);
     expect(log.created).toBe(0);
+    expect(field().closest('span.min-w-0')!.className).toContain('bg-accent-surface');
     const lock = screen.getByRole('button', { name: 'Lock seed' });
     expect(lock.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(lock);
     expect(onLockedChange).toHaveBeenCalledWith(false);
-    fireEvent.keyDown(slider(), { key: 'ArrowRight' });
-    expect(value()).toBe(101);
   });
 
-  it('one pointer drag is one gesture: preview per move, one commit', () => {
-    const { slider, log, value } = setup();
-    fireEvent.pointerDown(slider(), { button: 0, clientX: 100, pointerId: 1 });
+  it('dragging the label scrubs as one gesture: preview per move, one commit', () => {
+    const { label, log, value } = setup();
+    fireEvent.pointerDown(label(), { button: 0, clientX: 100, pointerId: 1 });
     expect(log.created).toBe(0);
-    for (let i = 1; i <= 5; i++) fireEvent.pointerMove(slider(), { clientX: 100 + i * 10, pointerId: 1 });
-    expect(slider().hasAttribute('data-dragging')).toBe(true);
-    fireEvent.pointerUp(slider(), { button: 0, clientX: 150, pointerId: 1 });
+    for (let i = 1; i <= 5; i++) fireEvent.pointerMove(label(), { clientX: 100 + i * 8, pointerId: 1 });
+    fireEvent.pointerUp(label(), { button: 0, clientX: 140, pointerId: 1 });
     expect([log.created, log.commits, log.cancels]).toEqual([1, 1, 0]);
     expect(log.previews.length).toBe(5);
-    expect(value()).toBe(350);
-    expect(slider().hasAttribute('data-dragging')).toBe(false);
-  });
-
-  it('Alt drags finer and Escape cancels the drag without a commit', () => {
-    const { slider, log, value } = setup();
-    fireEvent.pointerDown(slider(), { button: 0, clientX: 0, pointerId: 1 });
-    fireEvent.pointerMove(slider(), { clientX: 20, pointerId: 1, altKey: true });
     expect(value()).toBe(110);
-    fireEvent.keyDown(slider(), { key: 'Escape' });
-    fireEvent.pointerUp(slider(), { button: 0, clientX: 20, pointerId: 1 });
-    expect([log.commits, log.cancels]).toEqual([0, 1]);
   });
 
   it('a press that never travels opens no gesture, and the wheel never changes the value', () => {
-    const { slider, log, value } = setup();
-    fireEvent.pointerDown(slider(), { button: 0, clientX: 50, pointerId: 1 });
-    fireEvent.pointerUp(slider(), { button: 0, clientX: 50, pointerId: 1 });
-    fireEvent.wheel(slider(), { deltaY: -100 });
+    const { label, field, log, value } = setup();
+    fireEvent.pointerDown(label(), { button: 0, clientX: 50, pointerId: 1 });
+    fireEvent.pointerUp(label(), { button: 0, clientX: 50, pointerId: 1 });
+    fireEvent.wheel(field(), { deltaY: -100 });
     expect(log.created).toBe(0);
     expect(value()).toBe(100);
   });
@@ -162,13 +141,6 @@ describe('SeedControl', () => {
       expect(value()).toBe(500);
       expect(screen.getByTestId('seed-dice').style.transform).toBe('rotate(0deg)');
       expect(screen.getByTestId('seed-dice').className).toContain('motion-reduce:transition-none');
-    });
-
-    it('moves the needle and trail by transform only', () => {
-      media(false);
-      setup({}, 500);
-      expect(screen.getByTestId('seed-trail').style.transform).toBe('scaleX(0.5)');
-      expect(screen.getByTestId('seed-needle').style.transform).toBe('translateX(-50%)');
     });
   });
 });
