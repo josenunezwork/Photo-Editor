@@ -207,8 +207,7 @@ export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveS
     };
     window.addEventListener('keydown', keydown, true);
     return () => window.removeEventListener('keydown', keydown, true);
-    // endDrag only reads refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- endDrag only reads refs
   }, [dragging]);
 
   const onStripPointerDown = (event: PointerEvent<HTMLDivElement>) => {
