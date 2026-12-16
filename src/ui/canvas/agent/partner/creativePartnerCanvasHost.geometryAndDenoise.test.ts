@@ -1433,6 +1433,42 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(looks()).toEqual(twice);
   });
 
+  it('changes only the look that is asked for again, and leaves the one kept beside it alone', async () => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(effect => ({ layer: layer.id, type: effect.type, effect })));
+    for (const text of ['sharpen it', 'make it warmer', 'reduce noise']) await ask.say(text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const warmer = looks().find(look => look.type === 'color-temperature')!;
+    await ask.say('sharpen it');
+    expect(ask.view().currentDraft!.graph.operations.map(item => item.kind)).toEqual(['sharpen']);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(looks().map(look => look.type).sort()).toEqual(['color-temperature', 'sharpen']);
+    expect(looks().find(look => look.type === 'color-temperature')).toEqual(warmer);
+    expect(ask.h.maskStore.has(warmer.layer)).toBe(true);
+  });
+
+  it.each([[[]], [['crop to square']]])('changes a look kept through a marked area with %j when it is asked for on the same area again', async (framing: string[]) => {
+    const mask = new Float32Array(400 * 300);
+    for (let y = 100; y < 200; y++) mask.fill(1, y * 400 + 100, y * 400 + 250);
+    const h = createRealSessionHarness({ width: 400, height: 300, pixels: productPhoto(400, 300).pixels });
+    useEditorStore.setState({ document: { ...useEditorStore.getState().document!, selection: createSelectionFromMask(400, 300, mask, 0) } });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    const view = () => h.session.client.getView();
+    const say = async (text: string) => {
+      expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext }).code).toBe('accepted');
+      await vi.waitFor(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
+    };
+    const exposures = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects).filter(effect => effect.type === 'exposure');
+    await say('make it brighter');
+    for (const text of framing) await say(text);
+    expect(await h.session.keep(view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const [once] = exposures();
+    await say('make it brighter');
+    expect(await h.session.keep(view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(exposures()).toHaveLength(1);
+    expect(exposures()[0]!.params.exposure).toBeGreaterThan(once!.params.exposure as number);
+  });
+
   it('accepts the next request after a crop rebuilt the mask of a look kept earlier', async () => {
     const ask = await conversing(productPhoto(400, 300).pixels);
     const keep = async (...requests: string[]) => {

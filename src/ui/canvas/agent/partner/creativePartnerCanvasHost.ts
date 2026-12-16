@@ -1373,6 +1373,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (adopted.code !== 'accepted') return adopted;
             markedAreaRegion = adopted.region;
           }
+          // The same area again keeps the slots of what was kept through it.
+          const marked = markedAreaRegion;
+          markedAreaRegion = request.graph.regions.find(item => item.provenance === marked.provenance
+            && item.maskDigest === marked.maskDigest && item.source.sourceDigest === marked.source.sourceDigest) ?? marked;
         }
         const sample = await readSample();
         if (signal.aborted) return refused('cancelled');

@@ -81,7 +81,8 @@ export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssign
  */
 export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: readonly CreativePartnerKeptLookV1[],
   productRegionIds: ReadonlySet<string>, marked: Readonly<{ regionId: string; maskDigest: string }> | null): CreativeAssignmentGraphV1 {
-  const scope = marked ? { kind: 'region' as const, regionId: marked.regionId } : { kind: 'whole-photo' as const };
+  // Each operation gets a scope of its own: a graph that shares one object is refused.
+  const scope = () => marked ? { kind: 'region' as const, regionId: marked.regionId } : { kind: 'whole-photo' as const };
   const inScope = (operation: CreativeAssignmentOperationV1) => operation.scope.kind === 'region' ? operation.scope.regionId === marked?.regionId : !marked;
   const taken = new Set<string>(graph.operations.filter(inScope).map(operation => operation.kind));
   const held = new Set(graph.operations.map(operation => operation.instanceId));
@@ -93,7 +94,7 @@ export function graphWithKeptLooksV1(graph: CreativeAssignmentGraphV1, looks: re
     const meant = marked ? look.area?.maskDigests.includes(marked.maskDigest) : !look.area || productRegionIds.has(look.area.regionId);
     if (!meant || taken.has(look.operation.kind) || held.has(look.operation.instanceId)) continue;
     taken.add(look.operation.kind);
-    shown.unshift({ ...look.operation, scope });
+    shown.unshift({ ...look.operation, scope: scope() });
   }
   if (!shown.length) return graph;
   if (graph.operationOrder === 'request') return { ...graph, operations: [...shown, ...graph.operations] };
