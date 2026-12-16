@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { loadColourWasm } from '../../../scripts/marketplaceBatch/colourWasm';
-import { COLOUR_WASM_SHA256 } from '../../../scripts/marketplaceBatch/decode';
+import { loadColourWasm } from '@/../scripts/marketplaceBatch/colourWasm';
+import { COLOUR_WASM_SHA256 } from '@/../scripts/marketplaceBatch/decode';
 import { extractColorProfileFromBytes } from './colorProfile';
 import { FOREIGN_BITMAP_WORKER_GRACE_MS, type ImageDecodeRequest } from './decodeWorkerClient';
 import { extractImageDensityFromBytes } from './density';

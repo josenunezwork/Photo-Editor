@@ -10,9 +10,9 @@ import {
   deltaE2000Srgb8,
   linearToSrgb,
   srgbToSpace,
-} from '../../../scripts/bench/compat/colour';
-import { loadColourWasm } from '../../../scripts/marketplaceBatch/colourWasm';
-import { COLOUR_WASM_SHA256 } from '../../../scripts/marketplaceBatch/decode';
+} from '@/../scripts/bench/compat/colour';
+import { loadColourWasm } from '@/../scripts/marketplaceBatch/colourWasm';
+import { COLOUR_WASM_SHA256 } from '@/../scripts/marketplaceBatch/decode';
 import {
   ICC_TRANSFORM_CHUNK_BYTES,
   ICC_TRANSFORM_WASM_SHA256,

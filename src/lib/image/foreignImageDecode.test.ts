@@ -163,8 +163,8 @@ describe('HEIC colour described by an nclx box only', () => {
 
 describe('HEIC colour for callers outside the open path', () => {
   it('converts a profiled HEIC in place via icc_transform.wasm without encoding a stand-in PNG', async () => {
-    const { loadColourWasm } = await import('../../../scripts/marketplaceBatch/colourWasm');
-    const { COLOUR_WASM_SHA256 } = await import('../../../scripts/marketplaceBatch/decode');
+    const { loadColourWasm } = await import('@/../scripts/marketplaceBatch/colourWasm');
+    const { COLOUR_WASM_SHA256 } = await import('@/../scripts/marketplaceBatch/decode');
     const { decodeForeignImageToSrgbPixels } = await import('./foreignImageDecode');
     const { iccTransformWasmCalls, setIccTransformWasmSourceForTests } = await import('./iccTransformWasm');
     const refWasm = loadColourWasm(COLOUR_WASM_SHA256)!;
