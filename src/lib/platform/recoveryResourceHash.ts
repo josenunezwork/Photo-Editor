@@ -116,6 +116,13 @@ export function computeRecoveryResourceHash(
   return `${format}:${size}:${hex32(h0)}-${hex32(h1)}-${hex32(h2)}-${hex32(h3)}`;
 }
 
+/**
+ * `compressedChecksum` stored for a 'raw' resource written by the fast path: no byte-wise FNV-1a was computed,
+ * because `contentHash` already covers every raw byte and is verified at decode. It is above 0xffffffff, so it
+ * can never equal a real FNV-1a value, and it still satisfies the stored-record admission (a non-negative integer).
+ */
+export const RAW_PAYLOAD_CHECKSUM_VERIFIED_BY_CONTENT_HASH = 0x100000000;
+
 /** Fast integrity check over compressed bytes before retaining a recovery snapshot. */
 export function computeCompressedPayloadChecksum(data: Uint8Array): number {
   let hash = 0x811c9dc5;
@@ -139,8 +146,19 @@ export function quantizeSelectionToMask8(width: number, height: number, data: Fl
   return out;
 }
 
+const LITTLE_ENDIAN_HOST = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 export function expandMask8ToRgba8(mask8: Uint8Array): Uint8Array {
   const rgba = new Uint8Array(mask8.byteLength * 4);
+  if (LITTLE_ENDIAN_HOST) {
+    // One 32-bit store per pixel: r, g, b = value, a = 255 (little-endian byte order).
+    const words = new Uint32Array(rgba.buffer);
+    for (let index = 0; index < mask8.byteLength; index += 1) {
+      const value = mask8[index]!;
+      words[index] = (value | (value << 8) | (value << 16) | 0xff000000) >>> 0;
+    }
+    return rgba;
+  }
   for (let index = 0; index < mask8.byteLength; index += 1) {
     const value = mask8[index]!;
     const offset = index * 4;

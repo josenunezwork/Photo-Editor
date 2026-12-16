@@ -1,6 +1,7 @@
 import { deflateSync, inflateSync } from 'fflate';
 
 import {
+  RAW_PAYLOAD_CHECKSUM_VERIFIED_BY_CONTENT_HASH,
   computeCompressedPayloadChecksum,
   computeRecoveryResourceHash,
   expandMask8ToRgba8,
@@ -14,6 +15,7 @@ import {
 } from './recoveryResourceHash';
 
 export {
+  RAW_PAYLOAD_CHECKSUM_VERIFIED_BY_CONTENT_HASH,
   computeCompressedPayloadChecksum,
   computeRecoveryResourceHash,
   expandMask8ToRgba8,
@@ -54,6 +56,7 @@ export interface DecodeRecoveryPixelResourceInput {
   readonly height: number;
   readonly rawByteLength: number;
   readonly compression: RecoveryPixelResourceCompression;
+  /** Carried for record round-trips; decode verifies `contentHash` over the raw bytes once instead. */
   readonly compressedChecksum?: number;
   readonly compressed: Uint8Array;
 }
@@ -63,6 +66,40 @@ export interface DecodedRecoveryPixelResource {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8Array;
+}
+
+/** Rasters below this are deflated without probing: the probe would cost about as much as the deflate. */
+const COMPRESSIBILITY_PROBE_MIN_BYTES = 512 * 1024;
+const COMPRESSIBILITY_PROBE_SAMPLE_BYTES = 64 * 1024;
+const COMPRESSIBILITY_PROBE_CHUNK_BYTES = 1024;
+/** Sample deflated/raw ratio at or above which the layer is stored 'raw' (photographic noise saves about 19%). */
+const COMPRESSIBILITY_PROBE_RAW_RATIO = 0.75;
+
+/** Deflates a 64 KB strided sample; true when it saves too little to be worth deflating the whole raster. */
+function looksIncompressible(raw: Uint8Array): boolean {
+  if (raw.byteLength < COMPRESSIBILITY_PROBE_MIN_BYTES) return false;
+  const chunks = COMPRESSIBILITY_PROBE_SAMPLE_BYTES / COMPRESSIBILITY_PROBE_CHUNK_BYTES;
+  const stride = Math.floor((raw.byteLength - COMPRESSIBILITY_PROBE_CHUNK_BYTES) / (chunks - 1));
+  const sample = new Uint8Array(COMPRESSIBILITY_PROBE_SAMPLE_BYTES);
+  for (let chunk = 0; chunk < chunks; chunk += 1) {
+    const start = chunk * stride;
+    sample.set(raw.subarray(start, start + COMPRESSIBILITY_PROBE_CHUNK_BYTES), chunk * COMPRESSIBILITY_PROBE_CHUNK_BYTES);
+  }
+  return deflateSync(sample, { level: 1 }).byteLength >= sample.byteLength * COMPRESSIBILITY_PROBE_RAW_RATIO;
+}
+
+/** Drops the one-byte overflow sentinel without copying when the runtime can shrink an ArrayBuffer in place. */
+function trimToExpectedBytes(inflated: Uint8Array, expectedRawBytes: number): Uint8Array {
+  const buffer = inflated.buffer as ArrayBuffer & { transfer?: (newByteLength?: number) => ArrayBuffer };
+  if (inflated.byteOffset === 0 && buffer.byteLength === expectedRawBytes) return inflated;
+  if (inflated.byteOffset === 0 && typeof buffer.transfer === 'function') {
+    try {
+      return new Uint8Array(buffer.transfer(expectedRawBytes), 0, expectedRawBytes);
+    } catch {
+      // fall through to the view
+    }
+  }
+  return inflated.subarray(0, expectedRawBytes);
 }
 
 function exactOwnedBytes(data: Uint8Array): Uint8Array {
@@ -141,8 +178,9 @@ export function encodeRecoveryPixelResource({
     };
   }
 
-  const deflated = deflateSync(raw, { level: 1 });
-  if (deflated.byteLength > 0 && deflated.byteLength < raw.byteLength) {
+  const skipDeflate = looksIncompressible(raw);
+  const deflated = skipDeflate ? null : deflateSync(raw, { level: 1 });
+  if (deflated && deflated.byteLength > 0 && deflated.byteLength < raw.byteLength) {
     const compressed = exactOwnedBytes(deflated);
     return {
       contentHash,
@@ -168,7 +206,11 @@ export function encodeRecoveryPixelResource({
     alreadyStored: false,
     compression: 'raw',
     byteLength: ownedRaw.byteLength,
-    compressedChecksum: computeCompressedPayloadChecksum(ownedRaw),
+    // Large rasters: contentHash (computed above, covers raw) is the integrity check; see the constant.
+    // Small ones keep the byte-wise checksum so their stored rows stay byte-identical to the old writer.
+    compressedChecksum: ownedRaw.byteLength >= COMPRESSIBILITY_PROBE_MIN_BYTES
+      ? RAW_PAYLOAD_CHECKSUM_VERIFIED_BY_CONTENT_HASH
+      : computeCompressedPayloadChecksum(ownedRaw),
     compressed: ownedRaw,
   };
 }
@@ -180,7 +222,6 @@ export function decodeRecoveryPixelResource({
   height,
   rawByteLength,
   compression,
-  compressedChecksum,
   compressed,
 }: DecodeRecoveryPixelResourceInput): DecodedRecoveryPixelResource | null {
   if ((format !== 'rgba8' && format !== 'mask8') || !validRecoveryResourceDimensions(width, height)) {
@@ -188,9 +229,6 @@ export function decodeRecoveryPixelResource({
   }
   const expectedRawBytes = width * height * (format === 'mask8' ? 1 : 4);
   if (rawByteLength !== expectedRawBytes || typeof contentHash !== 'string' || contentHash.length === 0) {
-    return null;
-  }
-  if (compressedChecksum !== undefined && computeCompressedPayloadChecksum(compressed) !== compressedChecksum) {
     return null;
   }
 
@@ -211,7 +249,7 @@ export function decodeRecoveryPixelResource({
       if (inflated.byteLength !== expectedRawBytes) {
         return null;
       }
-      raw = inflated.slice(0, expectedRawBytes);
+      raw = trimToExpectedBytes(inflated, expectedRawBytes);
     } catch {
       return null;
     }

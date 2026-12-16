@@ -1,7 +1,6 @@
 import { deflateSync, inflateSync } from 'fflate';
 
 import {
-  computeCompressedPayloadChecksum,
   validRecoveryResourceDimensions,
   type RecoveryPixelResourceCompression,
   type RecoveryPixelResourceFormat,
@@ -1697,10 +1696,8 @@ export class IndexedDbTileStore {
       const compressed = stored.data instanceof Uint8Array
         ? stored.data.slice()
         : new Uint8Array(await stored.data.arrayBuffer());
-      if (
-        compressed.byteLength !== stored.byteLength
-        || computeCompressedPayloadChecksum(compressed) !== stored.compressedChecksum
-      ) {
+      // No byte-wise checksum on the main thread: decode verifies contentHash over the raw bytes once, in the worker.
+      if (compressed.byteLength !== stored.byteLength) {
         resourcesByHash.clear();
         return null;
       }
@@ -1792,10 +1789,8 @@ export class IndexedDbTileStore {
     const compressed = stored.data instanceof Uint8Array
       ? stored.data.slice()
       : new Uint8Array(await stored.data.arrayBuffer());
-    if (
-      compressed.byteLength !== stored.byteLength
-      || computeCompressedPayloadChecksum(compressed) !== stored.compressedChecksum
-    ) {
+    // Integrity: decode verifies contentHash over the raw bytes (see decodeRecoveryPixelResource).
+    if (compressed.byteLength !== stored.byteLength) {
       return null;
     }
     return {
