@@ -119,18 +119,15 @@ function installBoxCanvasStub() {
       this.pixels = new Uint8ClampedArray(width * height * 4);
     }
     getContext() {
-      const self = this;
       return {
-        drawImage(bitmap: { raster: BrandMarkRaster }, _x: number, _y: number, dw = self.width, dh = self.height) {
+        drawImage: (bitmap: { raster: BrandMarkRaster }, _x: number, _y: number, dw = this.width, dh = this.height) => {
           const out = resampleBoxRgba(bitmap.raster, dw, dh);
-          self.pixels.set(out.rgba);
+          this.pixels.set(out.rgba);
         },
-        putImageData(imageData: { data: Uint8ClampedArray }) {
-          self.pixels = new Uint8ClampedArray(imageData.data);
+        putImageData: (imageData: { data: Uint8ClampedArray }) => {
+          this.pixels = new Uint8ClampedArray(imageData.data);
         },
-        getImageData() {
-          return { width: self.width, height: self.height, data: new Uint8ClampedArray(self.pixels) };
-        },
+        getImageData: () => ({ width: this.width, height: this.height, data: new Uint8ClampedArray(this.pixels) }),
       };
     }
     async convertToBlob(options?: { type?: string }) {
