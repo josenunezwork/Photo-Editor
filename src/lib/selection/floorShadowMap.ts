@@ -43,7 +43,7 @@ export function floorShadowParams(width: number, height: number, shadow: Uint8Ar
   let binary = '';
   for (let i = 0; i < strength.length; i += 8192) binary += String.fromCharCode(...strength.subarray(i, i + 8192));
   return {
-    floorShadow: `${w}x${h}:${btoa(binary)}`,
+    floorShadow: `${[w, h].join('x')}:${btoa(binary)}`,
     floorShadowPlace: [width / cell / w, 0, -left / w, 0, height / cell / h, -top / h],
   };
 }
