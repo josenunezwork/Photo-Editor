@@ -212,7 +212,6 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
   const sourceCurrent = () => !retired && bridgeIsCurrent() && sourceIsCurrent();
   const absent = () => safe(() => renderer.layerResourceAbsent(id) && (!input.retainAcrossPaging || !renderer.resources.isLayerResourcePaged(id)));
   const block = () => { phase = 'blocked'; try { onRecovery(); } catch { /* Quarantine is already sticky. */ } };
-  const verifyInstalled = () => phase === 'installed' && safe(() => sourceCurrent() && installedProof?.() === true);
   const proveInstallation = () => {
     if (input.retainAcrossPaging) installedProof = renderer.captureLayerHistoryResourceProof(id, width, height);
     else {
@@ -221,6 +220,21 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     }
     if (!safe(() => sourceCurrent() && installedProof?.() === true)) throw new Error('cp-mask-witness-unavailable');
   };
+  /** Rotate, flip and crop rebuild the mask, and their Undo puts the same bytes back in a new texture: the bytes decide then. */
+  const rebuiltUnchanged = () => {
+    if (!input.retainAcrossPaging || !bytes || !bridge.readMaskPixels || absent()) return false;
+    if (reference) {
+      const source = renderer.captureLayerResourceSnapshot(id, retainedMemoryBytes + width * height * 16)?.source;
+      const wanted = reference.data;
+      if (!source || source.storage !== reference.storage || source.data.length !== wanted.length
+        || !source.data.every((value, index) => value === wanted[index])) return false;
+    }
+    const expected = { ...snapshot, binding, resourceGeneration, approvedAlpha8: bytes };
+    if (!creativeMaskReadbackMatchesRegionV1(expected, bridge.readMaskPixels(layer), maximumPixels)) return false;
+    proveInstallation();
+    return true;
+  };
+  const verifyInstalled = () => phase === 'installed' && safe(() => sourceCurrent() && (installedProof?.() === true || rebuiltUnchanged()));
   const clean = () => {
     if (!ownsAllocation) return absent();
     try { bridge.disposeLayer(id); } catch { /* The entire dummy source and mask must be absent. */ }

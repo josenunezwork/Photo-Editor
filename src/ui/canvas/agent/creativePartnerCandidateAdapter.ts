@@ -876,6 +876,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       committedBranchId = c.draft.branchId; committedCaptureFrameId = createId('cp-kept-frame');
       if (pendingResources) {
         for (const [id, value] of committedResources) if (!pendingResources.has(id)) registry.release(value.handle);
+        for (const value of pendingResources.values()) value.onPublished();
         committedResources = pendingResources; pendingResources = null; pendingOwner = null;
       }
       // Publication is already proven. Never replace this settlement with a late cancellation.

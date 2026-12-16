@@ -720,7 +720,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
 }
 
 /** A mask resource the adapter keeps installed for a kept draft, by target layer. */
-export type CreativePartnerRetainedResourceV1 = { handle: CreativePartnerNativeResourceHandleV1; acceptanceId: string; referenceKey: string | null };
+export type CreativePartnerRetainedResourceV1 = { handle: CreativePartnerNativeResourceHandleV1; acceptanceId: string; referenceKey: string | null; readonly onPublished: () => void };
 
 /**
  * What the adapter's native Keep ports read from the adapter. The values a Keep rebases (`original`, `sourceModel`,
@@ -831,8 +831,10 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
           const historySourceModel = a.sourceModel;
           const sourceProofs = a.original.layers.filter(item => item.type === 'raster' || item.hasMask)
             .map(item => renderer.captureLayerHistoryResourceProof(item.id, item.sourceSize.w, item.sourceSize.h));
+          // Once kept, History's order stands for the photo: a later crop or rotation and its Undo rebuild the photo's textures.
+          let published = false;
           const sourceIsCurrent = () => creativePartnerDocumentModelV1(historySource) === historySourceModel
-            && sourceProofs.every(proof => proof?.() === true);
+            && (published || sourceProofs.every(proof => proof?.() === true));
           const bridgeIsCurrent = () => {
             const live = readHistoryEnvironment();
             return live?.document?.id === historySource.id && live.bridge === a.initialBridge;
@@ -847,7 +849,7 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
           const handle = registry.register(owner, () => bridgeIsCurrent() && renderer.layerResourceAbsent(resource.targetLayerId)
             && !renderer.resources.isLayerResourcePaged(resource.targetLayerId));
           if (!handle) { owner.disposeRetainedData(); throw new Error('cp-mask-registration-unavailable'); }
-          after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId, referenceKey });
+          after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId, referenceKey, onPublished: () => { published = true; } });
         }
         const pendingOwner = registry.transition([...a.committedResources.values()].map(value => value.handle), [...after.values()].map(value => value.handle));
         a.pendingOwner = pendingOwner;
