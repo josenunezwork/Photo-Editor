@@ -6,6 +6,8 @@ import { PLAIN_REQUESTS, geometryOf, keptAsDrafted, lookTwice, sameAfterSaving }
 /** What Ask says when it will not do a request, and the answers that are right to refuse. */
 const REFUSED = /can[’']t|cannot|could ?n[’']t|could not|weren[’']t applied|failed/iu;
 const HONEST = /already|too small|nothing (?:to|left)|no room/iu;
+/** Requests that leave a white background white: Ask keeps their looks to the product. Joined with "and" too. */
+const KEEPS_WHITE = /^(?:(?:brighten|darken|sharpen) it|make it (?:warmer|cooler)|warmer|cooler|reduce noise|crop to (?:square|4:5)|crop tighter|rotate it 3 degrees|straighten it|a bit (?:more|less)|undo that)(?: and (?:(?:brighten|darken|sharpen) it|make it (?:warmer|cooler)|crop to (?:square|4:5)|rotate it 3 degrees))*$/u;
 
 /** Returns `{ failures, ms }`. `shot` is where to save a picture of the first failure. */
 export async function runSequence(browser, url, { photo, steps }, { shot, log } = {}) {
@@ -13,6 +15,8 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
   let page, at = 0;
   /** `states[n]` is the photo with n History steps; `made[n]` names what made step n. Null where it was not seen. */
   let states = [], made = [], asked = '';
+  /** The photo opened on pure white, and every request since keeps that white. */
+  let white = false, keepsWhite = true;
 
   const fail = async (rule, about, detail) => {
     failures.push({ rule, about, detail, step: at });
@@ -91,7 +95,20 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
       const now = await remember(look, `Keep: ${asked}`);
       if (!look.kept) await fail('Keep landed but Ask says otherwise', asked, `"${look.reply}"`);
       if (look.depth !== before.depth + 1) await fail('Keep is not one step', asked, `History ${before.depth} to ${look.depth}`);
-      if (draft !== null) { const d = await page.compare(draft, now.id); if (!d.size && !keptAsDrafted(d)) await fail('kept photo is not the draft', asked, `${d.mean.toFixed(1)}/255 on average`); }
+      if (draft !== null) {
+        const d = await page.compare(draft, now.id);
+        if (!d.size && !keptAsDrafted(d)) await fail('kept photo is not the draft', asked, `${d.mean.toFixed(1)}/255 on average`);
+        // A look held by a mask lies where the draft showed it, through a crop or a turn too.
+        if (!d.size && d.far > 0.01 && geometryOf(before.draft) !== '[]' && look.layers.some((layer) => layer.startsWith('adjustment+mask'))) {
+          await fail('a masked look moves', asked, `${(d.far * 100).toFixed(1)}% of the kept photo is more than 32/255 from the draft`);
+        }
+      }
+      if (white && keepsWhite) {
+        for (const [shot, which] of [[draft, 'draft'], [now.id, 'kept photo']]) {
+          const corner = shot === null ? null : await page.corners(shot);
+          if (corner && corner.min < 250) await fail('white background changes', asked, `a corner of the ${which} is ${corner.rgb.join(',')}, not 255,255,255`);
+        }
+      }
       if (hides) { const most = await page.alpha(now.id, unkept.id); if (most > 1) await fail('the mask no longer hides the same part', asked, `the kept photo is up to ${most}/255 more or less see-through`); }
       if (lookTwice(look.layers) && !lookTwice(before.layers)) await fail('look applied twice', asked, look.layers.join(' '));
     } else {
@@ -135,6 +152,8 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
 
   const run = async (step) => {
     const [verb, value] = step.split(' '), before = await page.look();
+    const words = /^[^A-Z]/u.test(step) ? step : verb === 'Twice' || verb === 'Stop' ? step.slice(verb.length + 1) : null;
+    if (words !== null ? !KEEPS_WHITE.test(words) : verb === 'Opacity' || verb === 'Mask') keepsWhite = false;
     if (/^[^A-Z]/u.test(step)) return request(step);
     // The same words again before the first answer.
     if (verb === 'Twice') { await page.send(step.slice(6)); return request(step.slice(6)); }
@@ -178,6 +197,7 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
   try {
     page = await AskPage.open(browser, url, { photoName: photo });
     states = [await page.shoot()];
+    white = (await page.corners(states[0].id)).min >= 254;
     let heard = 0;
     const errors = async () => { for (const message of page.errors.slice(heard)) await fail('page error', message.replace(/\d+/gu, 'N'), message); heard = page.errors.length; };
     for (const step of steps) {

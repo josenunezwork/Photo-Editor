@@ -29,6 +29,7 @@ import {
   resolveBackdropRgbForSubjectFrame,
   SUBJECT_FRAME_PREVIEW_MAX_EDGE,
   buildGeometryKeepOperationV1,
+  cutAreaMaskOnFrameV1,
   framedLayersWithLookV1,
   installOrderedFrameEffectsV1,
   type DenoiseKernelRunnerV1,
@@ -48,6 +49,7 @@ import type { CreativeAssignmentNativeIdsV1, CreativeAssignmentCompiledV1, Creat
 import { regionMaskIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionAdmission';
 import { reviewedSelectionAlpha8DigestAsyncV1, reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { cropResamples } from '@/engine/documentGeometryResources';
 import type { CreativePartnerAdapterCandidateV1, CreativePartnerAdapterMaskV1, CreativePartnerCandidateAdapterDependenciesV1, CreativePartnerCandidateAdapterV1 } from './creativePartnerCandidateAdapter';
 import { creativePartnerDocumentModelV1 } from './creativePartnerSelectionContext';
 import { commitLayerFromAreaKeepV1 } from './creativePartnerLayerFromArea';
@@ -795,13 +797,20 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
       const outputMasks: CreativePartnerAdapterMaskV1[] = [];
       const emptied = new Set<string>();
       for (const mask of c.keepMasks ?? c.masks) {
-        const frame = new Uint8Array(crop.width * crop.height);
-        for (let y = 0; y < crop.height; y += 1) {
-          const start = (crop.y + y) * mask.region.width + crop.x;
-          frame.set(mask.alpha8.subarray(start, start + crop.width), y * crop.width);
+        let alpha8: Uint8Array | null;
+        if (cropResamples(crop, mask.region)) {
+          // A turn: the mask is cut as Keep cuts the mask of a look already on the photo, which a turn's draft shows turned whole.
+          alpha8 = cutAreaMaskOnFrameV1(mask.alpha8, mask.region.width, mask.region.height, crop, width, height);
+          if (!alpha8) return null;
+        } else {
+          const frame = new Uint8Array(crop.width * crop.height);
+          for (let y = 0; y < crop.height; y += 1) {
+            const start = (crop.y + y) * mask.region.width + crop.x;
+            frame.set(mask.alpha8.subarray(start, start + crop.width), y * crop.width);
+          }
+          alpha8 = width === crop.width && height === crop.height
+            ? frame : upsampleAlpha8Bilinear(frame, crop.width, crop.height, width, height);
         }
-        const alpha8 = width === crop.width && height === crop.height
-          ? frame : upsampleAlpha8Bilinear(frame, crop.width, crop.height, width, height);
         const maskDigest = reviewedSelectionAlpha8DigestV1(width, height, alpha8);
         if (!maskDigest) return null;
         const coverage = maskCoverage(alpha8);

@@ -1,4 +1,4 @@
-# ADR — Draft — A look asked for on an open crop or turn joins it in the order asked
+# ADR — Draft — A look asked for on an open crop or turn joins it, and keeps to its area through the frame
 
 ## Status
 
@@ -7,42 +7,50 @@ Proposed by lane mb-askstack, decided under the owner's delegation on 2026-12-16
 
 ## Context
 
-A person asks "rotate it 3 degrees" and, with that draft still open, "add a vignette" or "brighten it", or the other
-way round. Said in one message, Ask makes one compound in the order asked: the frame changes first and the looks after
-it are laid out on the new frame, over the whole photo, and the draft is the cropped photo itself. Said one after the
-other, the second request was merged into the draft and sorted by kind, so the look came before the frame and lay on
-the old frame. Two things then could not be carried through the frame change, and the draft was refused:
+A person asks "rotate it 3 degrees" and, with that draft still open, "add a vignette" or "make it warmer", or the
+other way round. Said one after the other, the second request was merged into the draft and sorted by kind, so the
+look came before the frame and lay on the old frame. Two kinds of look could not be carried through the frame change:
 
-- On a light background a look asked for alone is kept to the product through a mask. Only a crop of a photo whose
-  own layers it merely moves can cut that mask along. A turn cannot, and neither can a crop of a photo that already
-  holds a masked look, whose mask the crop must cut.
-- On a layered photo a look is a layer the size of the frame. A crop lays a vignette, grain or pixel pattern out again
-  from the new edges, which a draft drawn on the old frame cannot show.
+- On a light background a look asked for alone is kept to the product through a mask, so the white background stays
+  white. Only a crop could carry that mask; a turn could not.
+- On a layered photo a vignette, grain or pixel pattern is laid out from the frame's edges, which a draft drawn on the
+  old frame cannot show.
+
+A first version of this change spread a product look over the whole photo to put it after the frame. That turned a
+white background yellow or grey in the draft and in the kept photo. Its preview also moved and squeezed the mask of a
+look kept earlier, instead of cutting it as Keep does.
 
 ## Decision
 
-When the sorted draft would hold one of those, a follow-up that joins a frame change and looks keeps the order the
-requests were asked in, which is the compound one message makes. Its looks lie on the new frame over the whole photo,
-Keep applies it as one History command, and the draft shows what Keep makes. Where the sorted draft can be kept, it
-stays as it was: a look kept to the product through a crop on a plain photo stays on the product.
+A look kept to an area stays on that area through a crop or a turn. The draft cuts the area's mask onto the new frame
+with Keep's own geometry transform (`cutAreaMaskOnFrameV1`), and Keep cuts it with the same function, so the draft and
+the kept photo agree pixel for pixel. This holds in either order and when both are asked in one message; in one
+message the look is kept to the product as it is when asked alone.
 
-In the ordered draft's preview, a look layer that has a mask is moved and turned whole with the photo, as the turn's
-own preview shows it, because a preview cannot cut a mask as Keep does. A vignette, grain or pattern held in such a
-masked layer is still refused with a crop, as before.
+A vignette, grain or pattern still joins the frame in the order asked, laid out on the new frame over the whole photo.
+The masks of looks kept earlier are cut onto that frame for the draft by Keep's geometry code
+(`cutLookMasksOnFrameV1`), on copies the preview owns, so the earlier look sits where Keep will put it.
 
-A photo with a see-through background is drawn in place whatever its layer's place is, so its turned background
-cannot be shown on a preview of the new frame. A turn there with a vignette, grain or pixel pattern stays refused, and
-Ask now says why: turn it and Keep, then ask for the look. The same holds when both are asked in one message. A request refused on an open draft names such a reason
-after saying the earlier draft is still there.
+A turn keeps an area look this way only while the photo has no masked look yet. Native Keep takes such a mask away
+before it is published, and its proof of a turned photo just under 3 MP reads long enough for the recovery copy to put
+the mask back. The Keep then cannot roll back. A turn over a masked look is refused as it was before this change, and
+the kept photo is left alone.
+
+A photo with a see-through background is drawn in place, so its turned background cannot be shown on a preview of the
+new frame. A turn there with a vignette, grain or pixel pattern stays refused, and Ask says why: turn it and Keep, then
+ask for the look.
 
 ## Limits
 
-A look on an area the person marked, a product shadow or centring with a turn, and noise reduction with a crop stay
-refused as before. The same compound said in one message on a photo with a see-through background, turned with a
-warmer or brighter look, still shows a draft that differs from the kept photo; that is older than this change.
+A turn after a look was kept to the product is refused, as before. A crop with a new area look over a look kept with a
+mask is refused, as before; a crop and a look said in one message on a light photo now reach that refusal too, as the
+same requests said one after the other already did. An area the person marked, a product shadow or centring with a
+turn, and noise reduction with a crop stay refused.
 
 ## Evidence
 
-The canvas host tests (`creativePartnerCanvasHost.geometryAndDenoise.test.ts`) fail without the change and cover both
-orders, Keep, Undo and Redo on a photo with a masked look and on a light product photo. The Ask checker's known
-sequences hold the reproductions.
+The canvas host tests (`creativePartnerCanvasHost.geometryAndDenoise.test.ts`) fail without the change. They hold the
+white background at 255, 255, 255 in the draft and in the kept photo for five orders of a look with a crop or turn,
+place the mask of an earlier look at the same columns in the draft and the kept photo after a crop or turn, and check
+Keep, Undo and Redo in one step. The Ask checker now reports a white background that changes and a masked look that
+moves between the draft and the kept photo, and its known sequences hold the reproductions.

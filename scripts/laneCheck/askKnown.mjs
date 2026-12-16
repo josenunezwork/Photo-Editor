@@ -75,4 +75,14 @@ export const KNOWN = [
   'plain: brighten it > rotate it 3 degrees > Keep > Undo > Redo',
   'plain: remove the background > Keep > Reload > crop to square > add a vignette > Keep > Undo > Redo',
   'plain: remove the background > Keep > Reload > rotate it 3 degrees and add a vignette > Keep',
+  // 2026-12-16: a look kept to the product spread over a white background once a turn joined it, and the draft showed
+  // the mask of an earlier look in the wrong place.
+  'white: make it warmer > rotate it 3 degrees > Keep > Undo > Redo',
+  'white: darken it > rotate it 3 degrees > Keep',
+  'white: make it warmer > Keep > rotate it 3 degrees > Keep > Undo > Redo',
+  'white: rotate it 3 degrees and make it warmer > Keep > Undo > Redo',
+  'white: rotate it 3 degrees > brighten it > Keep',
+  'white: make it warmer > crop to square > Keep',
+  'masked: crop to square > add a vignette > Keep > Undo > Redo',
+  'masked: rotate it 3 degrees > add a vignette > Keep',
 ];

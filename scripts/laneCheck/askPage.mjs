@@ -72,6 +72,18 @@ function installReaders(barSelector) {
     for (let i = 3; most < 255 && i < x.data.length; i += 4) most = Math.max(most, Math.abs(x.data[i] - y.data[i]));
     return most;
   };
+  /** The darkest channel near the corners of a shot, and that colour: on a white background it stays 255. */
+  lane.corners = (id) => {
+    const s = shots[id];
+    let min = 255, rgb = [255, 255, 255];
+    for (const [left, top] of [[4, 4], [s.w - 9, 4], [4, s.h - 9], [s.w - 9, s.h - 9]]) {
+      for (let y = top; y < top + 5; y++) for (let x = left; x < left + 5; x++) {
+        const at = (y * s.w + x) * 4, low = Math.min(s.data[at], s.data[at + 1], s.data[at + 2]);
+        if (low < min) { min = low; rgb = [s.data[at], s.data[at + 1], s.data[at + 2]]; }
+      }
+    }
+    return { min, rgb };
+  };
   lane.compare = (a, b) => {
     let x = shots[a];
     const y = shots[b];
@@ -86,14 +98,19 @@ function installReaders(barSelector) {
       x = { ...y, data };
     }
     if (x.w !== y.w || x.h !== y.h) return { size: `${x.w}x${x.h} and ${y.w}x${y.h}`, most: 255, mean: 255, masks: 255 };
-    let most = 0, sum = 0, masks = x.masks.length === y.masks.length ? 0 : 255;
-    for (let i = 0; i < x.data.length; i++) { const d = Math.abs(x.data[i] - y.data[i]); sum += d; if (d > most) most = d; }
+    // `far`: the share of pixels more than 32/255 off in a colour, which a look shown in another place leaves.
+    let most = 0, sum = 0, far = 0, masks = x.masks.length === y.masks.length ? 0 : 255;
+    for (let i = 0; i < x.data.length; i += 4) {
+      let off = 0;
+      for (let k = 0; k < 4; k++) { const d = Math.abs(x.data[i + k] - y.data[i + k]); sum += d; if (d > most) most = d; if (k < 3 && d > off) off = d; }
+      if (off > 32) far++;
+    }
     for (let k = 0; k < x.masks.length && masks < 255; k++) {
       const p = x.masks[k], q = y.masks[k];
       if (!p || !q || p.length !== q.length) masks = p === q ? masks : 255;
       else for (let i = 0; i < p.length; i++) masks = Math.max(masks, Math.abs(p[i] - q[i]));
     }
-    return { most, mean: sum / x.data.length, masks };
+    return { most, mean: sum / x.data.length, masks, far: far / (x.data.length / 4) };
   };
   const pack = async (bytes) => bytes && new Promise((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result.slice(reader.result.indexOf(',') + 1)); reader.readAsDataURL(new Blob([bytes])); });
   const unpack = (text) => text && Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
@@ -163,6 +180,7 @@ export class AskPage {
   shootDraft() { return this.page.evaluate(() => (__laneCheck.draft ? __laneCheck.shootDraft() : null)); }
   compare(a, b) { return this.page.evaluate(([x, y]) => __laneCheck.compare(x, y), [a, b]); }
   alpha(a, b) { return this.page.evaluate(([x, y]) => __laneCheck.alpha(x, y), [a, b]); }
+  corners(id) { return this.page.evaluate((x) => __laneCheck.corners(x), id); }
   wait(test, arg, limit = SLACK_MS) { return this.page.waitForFunction(test, arg, { timeout: limit, polling: 30 }).then(() => true, () => false); }
 
   /** Types a request and sends it: 'sent', 'ignored' (not even refused), or 'locked' (Ask takes no request at all). */

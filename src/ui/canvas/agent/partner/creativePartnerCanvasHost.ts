@@ -1528,8 +1528,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               },
             };
           }
-          const framedCompound = interpreted.graph.operationOrder === 'request' && interpreted.graph.operations.some(operation =>
+          const framing = interpreted.graph.operationOrder === 'request' && interpreted.graph.operations.some(operation =>
             operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow');
+          // A crop or turn with looks alone keeps a look on the product, as the look asked alone is: Keep cuts its mask with the frame.
+          const framedCompound = framing && !adapter?.frameCarriesProductLook?.(interpreted.graph);
+          const unscoped = interpreted;
           if ((!framedCompound || briefWhite) && !markedAreaRegion && !automaticProtectionOff && (briefWhite || !wholeFrame.includingBackground && !lookRequestsMood(request.text)) && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
             && request.graph.regions.length === 0
@@ -1556,8 +1559,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
           if (wholeFrame.includingBackground && !briefWhite) automaticProtectionOff = true;
           if ((!framedCompound || briefWhite) && lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite, wholePhotoKeptLooks());
-          // Sorted by kind, the looks lie on the old frame. Where the frame change cannot carry them there, the draft
-          // keeps the order asked instead, which lays them on the new frame over the whole photo, as one message does.
+          // A look left on the whole photo beside one on the product cannot go through the frame change together.
+          if (framing && !framedCompound && !briefWhite && interpreted !== unscoped && interpreted.code === 'interpreted'
+            && !adapter?.frameCarriesProductLook?.(interpreted.graph)) interpreted = unscoped;
+          // Sorted by kind, the looks lie on the old frame. Where the frame change cannot carry a vignette, grain or pattern
+          // there, the draft keeps the order asked instead, which lays them on the new frame, as one message does.
           if (followed !== sorted.graph && !markedAreaRegion && !briefWhite && interpreted.code === 'interpreted'
             && adapter?.frameNeedsRequestOrder?.(interpreted.graph)) interpreted = { ...sorted, graph: followed };
         }
