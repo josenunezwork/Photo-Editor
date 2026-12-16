@@ -189,6 +189,29 @@ describe('recoveryResourceClient worker pool', () => {
       expect(encoded.contentHash).toBe(expected.contentHash);
       expect(encoded.compressed).toEqual(expected.compressed);
     });
+
+    // Decode all 8 concurrently through the same 4-worker pool and verify bit-identical pixels.
+    const decodePromises = results.map((encoded) =>
+      decodeRecoveryPixelResourceAsync({
+        contentHash: encoded.contentHash,
+        format: encoded.format,
+        width: encoded.width,
+        height: encoded.height,
+        rawByteLength: encoded.rawByteLength,
+        compression: encoded.compression,
+        compressedChecksum: encoded.compressedChecksum,
+        compressed: encoded.compressed!,
+      }),
+    );
+    await vi.waitFor(() => expect(deferredCompletions.length).toBe(8));
+    expect(created).toBe(4);
+    while (deferredCompletions.length > 0) {
+      deferredCompletions.pop()!();
+    }
+    const decodedAll = await Promise.all(decodePromises);
+    decodedAll.forEach((decoded, idx) => {
+      expect(decoded?.data).toEqual(makeSyntheticRgba(8, 8, 10 + idx));
+    });
   });
 
   it('isolates non-transferring buffers before async worker init so concurrent transferInput cannot detach them', async () => {

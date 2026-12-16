@@ -1863,20 +1863,22 @@ describe('pooled recovery capture, batched writes, and concurrent decode guards'
     }, [encA.contentHash, encB.contentHash]);
 
     let workerCalls = 0;
-    setRecoveryResourceWorkerFactoryForTests(() => ({
-      onmessage: null,
-      onerror: null,
-      postMessage(request, transfer = []) {
-        workerCalls += 1;
-        const cloned = structuredClone(request, { transfer });
-        const { response, transfer: resTransfer } = executeRecoveryWorkerRequest(cloned);
-        const selfWorker = this;
-        queueMicrotask(() => {
-          selfWorker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
-        });
-      },
-      terminate: vi.fn(),
-    }));
+    setRecoveryResourceWorkerFactoryForTests(() => {
+      const worker: RecoveryResourceWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        postMessage(request, transfer = []) {
+          workerCalls += 1;
+          const cloned = structuredClone(request, { transfer });
+          const { response, transfer: resTransfer } = executeRecoveryWorkerRequest(cloned);
+          queueMicrotask(() => {
+            worker.onmessage?.({ data: structuredClone(response, { transfer: resTransfer }) } as MessageEvent<RecoveryResourceWorkerResponse>);
+          });
+        },
+        terminate: vi.fn(),
+      };
+      return worker;
+    });
 
     const offer = await loadRecoverySession(tabId);
     expect(offer && isTiledRecoverySession(offer)).toBe(true);
