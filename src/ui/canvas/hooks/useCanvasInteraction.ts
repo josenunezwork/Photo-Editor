@@ -125,6 +125,7 @@ import {
   type BrushStroke,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
+import { convolveCenterWeight } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { gradientFillSpec } from '@/tools/paint/gradientRamp';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
@@ -408,13 +409,12 @@ const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set
 );
 
 /** Tools whose dabs the GPU evaluates once `Compositor.loadGpuPaint` has fetched the evaluator. */
-const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge']);
+const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge', 'blurSharpen']);
 
 /** Tools whose first stroke is pre-warmed on hover: the GPU dab tools plus the stroke tools that stage a backup. */
 const STROKE_BACKUP_WARM_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
   ...GPU_DAB_TOOLS,
   'smudge',
-  'blurSharpen',
   'heal',
 ]);
 
@@ -901,15 +901,70 @@ function tryScheduleSmudgeAsyncCommit(
   );
 }
 
+interface GpuConvolveState {
+  readonly strokeKey: string;
+  readonly effect: Extract<PaintCoverageEffect, { type: 'convolve' }>;
+  flushedOnce: boolean;
+  usedGpu: boolean;
+  retired: boolean;
+  needsCumulativeFallback: boolean;
+  readonly readWholeFallback?: () => ExportPixelBuffer | null;
+}
+
+const gpuConvolveSessions = new WeakMap<ConvolveSession, GpuConvolveState>();
+
+function canUseGpuConvolve(currentDocument: EditorDocument, target: DrawableTarget): boolean {
+  return !target.layer.quad
+    && (!currentDocument.selection || selectionClipTexelShift({ ...target.layer, offset: target.offset }, target.width, target.height) !== null)
+    && Boolean(useEditorStore.getState().resourceBridge?.applyGpuBrushDabs);
+}
+
+function isGpuConvolveActive(session: ConvolveSession): boolean {
+  const gpu = gpuConvolveSessions.get(session);
+  return Boolean(gpu && !gpu.retired);
+}
+
+function convolveBrushOptions(options: BrushOptions, deferCpuRaster: boolean): BrushOptions {
+  return deferCpuRaster ? { ...options, deferCpuRaster: true } : options;
+}
+
+function attachGpuConvolveSession(
+  session: ConvolveSession,
+  strokeKey: string,
+  mode: ConvolveSession['mode'],
+  rate: number,
+  readWholeFallback?: () => ExportPixelBuffer | null,
+): void {
+  gpuConvolveSessions.set(session, {
+    strokeKey,
+    effect: { type: 'convolve', mode, centerWeight: convolveCenterWeight(mode, rate) },
+    flushedOnce: false,
+    usedGpu: false,
+    retired: false,
+    needsCumulativeFallback: false,
+    readWholeFallback,
+  });
+}
+
+function convolveFallbackRect(session: ConvolveSession, padBleed: boolean): PixelRegionRect | null {
+  const dirty = strokeDirtyRect(session.stroke);
+  if (!dirty) return null;
+  if (!padBleed) return dirty;
+  const x0 = Math.max(0, dirty.x - GPU_COVERAGE_BLEED_PX);
+  const y0 = Math.max(0, dirty.y - GPU_COVERAGE_BLEED_PX);
+  const x1 = Math.min(session.width, dirty.x + dirty.w + GPU_COVERAGE_BLEED_PX);
+  const y1 = Math.min(session.height, dirty.y + dirty.h + GPU_COVERAGE_BLEED_PX);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
 /**
- * Uploads one Blur/Sharpen frame: the pixels whose coverage changed since the
- * previous frame, convolved from the stroke-start source and written over the
- * drawable in replace mode. A pixel's result depends only on that source and its
- * own coverage, and coverage changes only inside the stroke's pending rect, so
- * every pixel outside it still holds a correct earlier frame. Recomputing and
- * uploading the cumulative dirty rect instead made each sample cost more as the
- * stroke grew. Samples inside one display frame coalesce through `frameFlush`,
- * as Smudge's do; `forceSync` settles them now.
+ * Uploads one Blur/Sharpen frame: GPU dabs via `applyGpuBrushDabs` when eligible,
+ * otherwise the pixels whose coverage changed since the previous frame convolved
+ * on the CPU from the stroke-start source and written in replace mode. A pixel's
+ * result depends only on that source and its own coverage, and coverage changes
+ * only inside the stroke's pending rect, so every pixel outside it still holds a
+ * correct earlier frame. Samples inside one display frame coalesce through
+ * `frameFlush`, as Smudge's do; `forceSync` settles them now.
  */
 function flushConvolveSession(
   session: ConvolveSession,
@@ -932,10 +987,59 @@ function flushConvolveSession(
     return;
   }
   if (flush) flush.pendingFrameFlush = false;
-  const rect = strokePendingDirtyRect(session.stroke);
+  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  const gpu = gpuConvolveSessions.get(session);
+  if (gpu && !gpu.retired) {
+    const rect = combinedPendingStrokeDirtyRect([session.stroke]);
+    const dabs = consumePendingStrokeDabs([session.stroke]);
+    if (!rect) {
+      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
+      return;
+    }
+    const bridge = useEditorStore.getState().resourceBridge;
+    const applied = dabs.length > 0 && Boolean(bridge?.applyGpuBrushDabs?.(
+      target.layer.id,
+      'layer',
+      session.backupId,
+      gpu.strokeKey,
+      target.width,
+      target.height,
+      rect,
+      dabs,
+      !gpu.flushedOnce,
+      [0, 0, 0, 1],
+      1,
+      false,
+      'normal',
+      gpu.effect,
+      strokeSelectionClip([session.stroke]),
+    ));
+    if (applied) {
+      gpu.flushedOnce = true;
+      gpu.usedGpu = true;
+      clearPendingStrokeBounds([session.stroke]);
+      if (flush) flush.dirtyRef.current = true;
+      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
+      return;
+    }
+    // GPU refused (evaluator not loaded yet, context lost, or selection upload refused):
+    // retire GPU for the rest of this gesture and re-evaluate the cumulative stroke on CPU.
+    gpu.retired = true;
+    gpu.needsCumulativeFallback = true;
+    if (!session.sourceSnapshot && session.sourcePixels.data.length === 0 && gpu.readWholeFallback) {
+      const pixels = gpu.readWholeFallback();
+      if (pixels && pixels.width === target.width && pixels.height === target.height) {
+        session.sourcePixels = pixels;
+      }
+    }
+  }
+  const rect = gpu?.needsCumulativeFallback
+    ? convolveFallbackRect(session, gpu.usedGpu)
+    : strokePendingDirtyRect(session.stroke);
+  if (gpu) gpu.needsCumulativeFallback = false;
   clearPendingStrokeBounds([session.stroke]);
   if (!rect) return;
-  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  if (!session.sourceSnapshot && session.sourcePixels.data.length === 0) return;
   const full = { x: 0, y: 0, w: target.width, h: target.height };
   if (session.wholeDrawableRewrite) {
     const pixels = convolveWholeDrawablePixels(session);
@@ -948,10 +1052,7 @@ function flushConvolveSession(
     const pixels = convolveWholeDrawablePixels(session);
     if (pixels) applyImageReplaceScoped(target, session.backupId, full, pixels);
   }
-  if (flush) {
-    flush.flushedOnce = true;
-    if (presentAfter && wasFlushedOnce) flush.presentNow?.();
-  }
+  completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
 }
 
 function recordConvolveWrittenTiles(session: ConvolveSession, rect: PixelRegionRect): void {
@@ -966,6 +1067,20 @@ function recordConvolveWrittenTiles(session: ConvolveSession, rect: PixelRegionR
 
 /** The history tiles a Blur/Sharpen gesture wrote, in grid order, or null when it wrote none. */
 function convolveWrittenTileRects(session: ConvolveSession): TileCaptureRect[] | null {
+  const gpu = gpuConvolveSessions.get(session);
+  if (gpu?.usedGpu && !gpu.retired) {
+    const tight = combinedStrokeTightTileRects([session.stroke]);
+    if (tight) return tight.length > 0 ? tight : null;
+    const dirty = strokeDirtyRect(session.stroke);
+    if (!dirty) return null;
+    const near = tileRectsNearCoverage(
+      tileRectsForDirtyRect(dirty, session.width, session.height),
+      strokeCoverageSource(session.stroke),
+      session.width,
+      session.height,
+    );
+    return near.length > 0 ? near : null;
+  }
   if (session.writtenTiles.size === 0) return null;
   const size = RASTER_HISTORY_TILE_SIZE;
   const tilesX = Math.ceil(session.width / size);
@@ -1576,13 +1691,14 @@ const convolveSessionMachine = createLayerSessionMachine<
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
     const point = documentToSourcePoint(target.layer, docPoint);
     if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
+    const useGpu = canUseGpuConvolve(currentDocument, target);
     const backupId = createId('convolve-backup');
     ports.copyTarget(target, backupId);
     // The stroke-start pixels come from the backup a frame's footprint at a time;
     // a whole-layer readback here froze a 16 MP press for hundreds of milliseconds.
     const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
-    const sourcePixels = sourceSnapshot
-      ? { width: sourceSnapshot.width, height: sourceSnapshot.height, data: new Uint8Array(0) }
+    const sourcePixels = sourceSnapshot || useGpu
+      ? { width: target.width, height: target.height, data: new Uint8Array(0) }
       : compositor.readLayerPixelsSrgb(target.layer);
     if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) {
       sourceSnapshot?.dispose();
@@ -1590,7 +1706,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       return null;
     }
     const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
-    const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, ports.brushOptions(), currentDocument.selection, target.layer);
+    const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, convolveBrushOptions(ports.brushOptions(), useGpu), currentDocument.selection, target.layer);
     const session: ConvolveSession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
@@ -1607,6 +1723,7 @@ const convolveSessionMachine = createLayerSessionMachine<
       lastRaw: initial,
       frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
+    if (useGpu) attachGpuConvolveSession(session, backupId, ports.mode, ports.rate, sourceSnapshot ? undefined : () => compositor.readLayerPixelsSrgb(target.layer));
     return {
       kind: 'session',
       target,
@@ -1618,7 +1735,7 @@ const convolveSessionMachine = createLayerSessionMachine<
     kind: 'smoothed',
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
-      extendBrushStroke(session.stroke, sample, ports.brushOptions(), ports.document?.selection ?? null);
+      extendBrushStroke(session.stroke, sample, convolveBrushOptions(ports.brushOptions(), isGpuConvolveActive(session)), ports.document?.selection ?? null);
       flushConvolveSession(session, target, ports.applyImageReplaceScoped);
     },
   },
