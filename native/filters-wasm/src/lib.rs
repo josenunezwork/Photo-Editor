@@ -15,6 +15,8 @@
 //! - `clahe_rgba`    = `clahe` (src/lib/pixelOps/clahe.ts), within 1/255 (exact f64 lumaBin + f32x4 ratio scale).
 //! - `resample_catmull_rom_rgba` = `resampleRgbaCatmullRom` (src/lib/automation/generalImage/detailTransfer.ts), within 1/255.
 //! - `detail_transfer_composite_rgba` = `compositeDetailTransferPatch` (src/lib/automation/generalImage/detailTransfer.ts), within 1/255.
+//! - `harmonic_sor_solve` = Gauss-Seidel SOR over a 1-px zero-padded RGB grid (`inpaintSource.ts`), bit-identical.
+//! - `exemplar_pack_patches` / `exemplar_best_patch` = SIMD 9x9 patch SSD search (`inpaintSource.ts`), bit-identical.
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes, copies the input in, calls the op, reads the
 //! output buffer, then drops the instance (a fresh instance per call, so linear memory never outlives one image).
@@ -4643,4 +4645,289 @@ fn detail_transfer_composite_inner(
 
     unsafe { *out_changed = changed_pixels };
     Some(())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// On-device inpainting kernels (`harmonic_sor_solve`, `exemplar_pack_patches`, `exemplar_best_patch`)
+
+/// Exact V8 `Math.hypot(dx, dy)` formula for bounded coordinates (0 ULP vs V8, no libm link).
+#[inline]
+fn js_hypot(dx: f64, dy: f64) -> f64 {
+    let a = dx.abs();
+    let b = dy.abs();
+    let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
+    if hi == 0.0 {
+        return 0.0;
+    }
+    let r = lo / hi;
+    hi * (1.0 + r * r).sqrt()
+}
+
+/// In-place Gauss-Seidel SOR on a 1-px zero-padded interleaved `[r, g, b, 0]` `f32` grid (`stride = width + 2`).
+/// Uses exact `f64` updates (`f64x2` for R/G, scalar `f64` for B) so every iteration matches the JS `Float32Array`
+/// reference bit-for-bit without bounds checks or division by `width`.
+#[no_mangle]
+pub extern "C" fn harmonic_sor_solve(
+    grid_rgba: *mut f32,
+    stride: u32,
+    padded_h: u32,
+    pts_pad: *const u32,
+    degs: *const u8,
+    count: u32,
+    iters: u32,
+    omega: f64,
+) -> i32 {
+    if grid_rgba.is_null() || pts_pad.is_null() || degs.is_null() || !omega.is_finite() {
+        return 1;
+    }
+    let stride_u = stride as usize;
+    let ph_u = padded_h as usize;
+    let count_u = count as usize;
+    let iters_u = iters as usize;
+    if stride_u < 3 || ph_u < 3 {
+        return 1;
+    }
+    if count_u == 0 || iters_u == 0 {
+        return 0;
+    }
+    let total_px = match stride_u.checked_mul(ph_u) {
+        Some(v) => v,
+        None => return 1,
+    };
+    if total_px.checked_mul(4).is_none() {
+        return 1;
+    }
+
+    unsafe {
+        for k in 0..count_u {
+            let p = *pts_pad.add(k) as usize;
+            let d = *degs.add(k);
+            if p < stride_u || p + stride_u >= total_px || d == 0 || d > 4 {
+                return 1;
+            }
+        }
+        let stride4 = stride_u * 4;
+        let omega_v = f64x2_splat(omega);
+        let qtr_v = f64x2_splat(0.25);
+        for _ in 0..iters_u {
+            let mut prev_next = usize::MAX;
+            let mut prev_v = f32x4_splat(0.0);
+            for k in 0..count_u {
+                let p = *pts_pad.add(k) as usize;
+                let d = *degs.add(k);
+                let ptr = grid_rgba.add(p * 4);
+                let c = v128_load(ptr as *const v128);
+                let n0 = if p == prev_next { prev_v } else { v128_load(ptr.sub(4) as *const v128) };
+                let n1 = v128_load(ptr.add(4) as *const v128);
+                let n2 = v128_load(ptr.sub(stride4) as *const v128);
+                let n3 = v128_load(ptr.add(stride4) as *const v128);
+
+                let c_rg = f64x2_promote_low_f32x4(c);
+                let sum_rg = f64x2_add(
+                    f64x2_add(
+                        f64x2_add(f64x2_promote_low_f32x4(n0), f64x2_promote_low_f32x4(n1)),
+                        f64x2_promote_low_f32x4(n2),
+                    ),
+                    f64x2_promote_low_f32x4(n3),
+                );
+                let c_b = f32x4_extract_lane::<2>(c) as f64;
+                let sum_b = ((f32x4_extract_lane::<2>(n0) as f64 + f32x4_extract_lane::<2>(n1) as f64)
+                    + f32x4_extract_lane::<2>(n2) as f64)
+                    + f32x4_extract_lane::<2>(n3) as f64;
+
+                let (avg_rg, avg_b) = if d == 4 {
+                    // Exact IEEE-754 power-of-two multiply avoids 15-cycle f64 division on >99% of pixels.
+                    (f64x2_mul(sum_rg, qtr_v), sum_b * 0.25)
+                } else {
+                    let df = d as f64;
+                    (f64x2_div(sum_rg, f64x2_splat(df)), sum_b / df)
+                };
+
+                let next_rg = f64x2_add(c_rg, f64x2_mul(omega_v, f64x2_sub(avg_rg, c_rg)));
+                let next_b = (c_b + omega * (avg_b - c_b)) as f32;
+
+                let out_v = f32x4_replace_lane::<2>(f32x4_demote_f64x2_zero(next_rg), next_b);
+                v128_store(ptr as *mut v128, out_v);
+                prev_next = p + 1;
+                prev_v = out_v;
+            }
+        }
+    }
+    0
+}
+
+const EXEMPLAR_PATCH_STRIDE: usize = 288; // 6 chunks * 3 channels * 16 bytes (covers 81 pixels + zero pad)
+
+/// Packs `count` valid `(2*radius+1)^2` RGB patches (`radius == 4`, i.e. 9x9) into 16-byte-aligned
+/// chunked planar layout (`[c0_R(16), c0_G(16), c0_B(16), ..., c5_R(16), c5_G(16), c5_B(16)]` per candidate).
+#[no_mangle]
+pub extern "C" fn exemplar_pack_patches(
+    rgba: *const u8,
+    width: u32,
+    height: u32,
+    vx: *const i32,
+    vy: *const i32,
+    count: u32,
+    radius: u32,
+    out_packed: *mut u8,
+) -> i32 {
+    if rgba.is_null() || vx.is_null() || vy.is_null() || out_packed.is_null() {
+        return 1;
+    }
+    let r = radius as usize;
+    let side = r * 2 + 1;
+    let w = width as usize;
+    let h = height as usize;
+    let count_u = count as usize;
+    if r == 0 || r > 4 || w < side || h < side || count_u == 0 {
+        return 1;
+    }
+    if w.checked_mul(h).and_then(|n| n.checked_mul(4)).is_none()
+        || count_u.checked_mul(EXEMPLAR_PATCH_STRIDE).is_none()
+    {
+        return 1;
+    }
+    let min_c = r as i32;
+    let max_x = (w - 1 - r) as i32;
+    let max_y = (h - 1 - r) as i32;
+    let row_step = w * 4;
+    unsafe {
+        for k in 0..count_u {
+            let sx = *vx.add(k);
+            let sy = *vy.add(k);
+            if sx < min_c || sx > max_x || sy < min_c || sy > max_y {
+                return 1;
+            }
+            let dst = out_packed.add(k * EXEMPLAR_PATCH_STRIDE);
+            // Zero tail chunk 5 (slots 80..95) so padding lanes stay deterministic.
+            core::ptr::write_bytes(dst.add(5 * 48), 0, 48);
+
+            let mut slot = 0usize;
+            let mut row_ptr = rgba.add(((sy as usize - r) * w + (sx as usize - r)) * 4);
+            let mut dy = 0usize;
+            while dy < side {
+                let mut p = row_ptr;
+                let mut dx = 0usize;
+                while dx < side {
+                    let chunk_off = (slot >> 4) * 48 + (slot & 15);
+                    *dst.add(chunk_off) = *p;
+                    *dst.add(chunk_off + 16) = *p.add(1);
+                    *dst.add(chunk_off + 32) = *p.add(2);
+                    p = p.add(4);
+                    slot += 1;
+                    dx += 1;
+                }
+                row_ptr = row_ptr.add(row_step);
+                dy += 1;
+            }
+        }
+    }
+    0
+}
+
+#[inline]
+fn ssd_u8x16_masked(src: v128, tgt: v128, mask: v128) -> v128 {
+    let diff = v128_and(u8x16_sub(u8x16_max(src, tgt), u8x16_min(src, tgt)), mask);
+    let lo = i16x8_extend_low_u8x16(diff);
+    let hi = i16x8_extend_high_u8x16(diff);
+    i32x4_add(i32x4_dot_i16x8(lo, lo), i32x4_dot_i16x8(hi, hi))
+}
+
+#[inline]
+fn hsum_i32x4(v: v128) -> i32 {
+    let s1 = i32x4_add(v, i32x4_shuffle::<2, 3, 0, 1>(v, v));
+    let s2 = i32x4_add(s1, i32x4_shuffle::<1, 0, 3, 2>(s1, s1));
+    i32x4_extract_lane::<0>(s2)
+}
+
+/// Finds the lowest-cost candidate index in `0..count` matching the JS exemplar objective
+/// `0.05 * Math.hypot(sx - tx, sy - ty) * kn + sum_{known} (dr^2 + dg^2 + db^2)` with strict `<`
+/// tie-breaking and exact chunk-level early exit.
+/// `active_offs` holds `num_active` byte offsets (`c * 48`, `c in 0..6`), and `active_chunks` holds
+/// `num_active` 64-byte records `[mask(16), tgtR(16), tgtG(16), tgtB(16)]`. Returns `-1` on invalid args.
+#[no_mangle]
+pub extern "C" fn exemplar_best_patch(
+    packed: *const u8,
+    vx: *const i32,
+    vy: *const i32,
+    count: u32,
+    tx: i32,
+    ty: i32,
+    active_offs: *const u32,
+    active_chunks: *const u8,
+    num_active: u32,
+    kn: u32,
+) -> i32 {
+    if packed.is_null()
+        || vx.is_null()
+        || vy.is_null()
+        || active_offs.is_null()
+        || active_chunks.is_null()
+        || count == 0
+        || kn == 0
+        || kn > 81
+        || num_active == 0
+        || num_active > 6
+    {
+        return -1;
+    }
+    let count_u = count as usize;
+    let na = num_active as usize;
+    if count_u > (i32::MAX as usize) || count_u.checked_mul(EXEMPLAR_PATCH_STRIDE).is_none() {
+        return -1;
+    }
+
+    unsafe {
+        for a in 0..na {
+            let off = *active_offs.add(a) as usize;
+            if off > 5 * 48 || off % 48 != 0 {
+                return -1;
+            }
+        }
+        let kn_f64 = kn as f64;
+        let mut best_k: i32 = 0;
+        let mut best_cost: f64 = f64::INFINITY;
+        for k in 0..count_u {
+            let dx = (*vx.add(k) - tx) as f64;
+            let dy = (*vy.add(k) - ty) as f64;
+            let dist_cost = (0.05 * js_hypot(dx, dy)) * kn_f64;
+            if dist_cost >= best_cost {
+                continue;
+            }
+            let rem = best_cost - dist_cost;
+            let ssd_cap: i32 = if rem >= (i32::MAX as f64) {
+                i32::MAX
+            } else {
+                (rem.ceil() as i32).saturating_add(1)
+            };
+            let base = packed.add(k * EXEMPLAR_PATCH_STRIDE);
+            let mut ssd: i32 = 0;
+            let mut a = 0usize;
+            while a < na {
+                let p = base.add(*active_offs.add(a) as usize);
+                let cptr = active_chunks.add(a * 64);
+                let m = v128_load(cptr as *const v128);
+                let acc = i32x4_add(
+                    i32x4_add(
+                        ssd_u8x16_masked(v128_load(p as *const v128), v128_load(cptr.add(16) as *const v128), m),
+                        ssd_u8x16_masked(v128_load(p.add(16) as *const v128), v128_load(cptr.add(32) as *const v128), m),
+                    ),
+                    ssd_u8x16_masked(v128_load(p.add(32) as *const v128), v128_load(cptr.add(48) as *const v128), m),
+                );
+                ssd += hsum_i32x4(acc);
+                if ssd >= ssd_cap {
+                    break;
+                }
+                a += 1;
+            }
+            if a == na {
+                let cost = dist_cost + (ssd as f64);
+                if cost < best_cost {
+                    best_cost = cost;
+                    best_k = k as i32;
+                }
+            }
+        }
+        best_k
+    }
 }

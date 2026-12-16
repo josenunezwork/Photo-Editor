@@ -9,7 +9,8 @@
  * cap, allocation failure, trap) returns null so the JS path runs instead.
  *
  * Same input, same bytes, all session: resize, retinex, NLM, Kuwahara, TV denoise, anisotropic
- * diffusion, XDoG, bilateral, Match Color, CLAHE, Catmull-Rom resample and detail-transfer composite are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
+ * diffusion, XDoG, bilateral, Match Color, CLAHE, Catmull-Rom resample, detail-transfer composite,
+ * harmonic SOR and exemplar patch search are latched (most are only within a tolerance of JS), so each of them latches its path at its first call of the
  * session (WASM if ready then, else JS for the rest of the session) instead of
  * switching when a background load lands. Under Node (CLI, vitest) the module is
  * read and instantiated synchronously at the first call, so batch runs use WASM
@@ -61,11 +62,24 @@ interface FiltersExports {
     alpha: number, excludeMask: number, patchRgba: number, pw: number, ph: number,
     workingSrcRgba: number, preserveHf: number, srgbToLinear: number, linearToSrgb8: number, outChanged: number,
   ): number;
+  harmonic_sor_solve(
+    gridRgba: number, stride: number, paddedH: number, ptsPad: number, degs: number,
+    count: number, iters: number, omega: number,
+  ): number;
+  exemplar_pack_patches(
+    rgba: number, width: number, height: number, vx: number, vy: number,
+    count: number, radius: number, outPacked: number,
+  ): number;
+  exemplar_best_patch(
+    packed: number, vx: number, vy: number, count: number, tx: number, ty: number,
+    activeOffs: number, activeChunks: number, numActive: number, kn: number,
+  ): number;
 }
 
 const REQUIRED_EXPORTS = ['memory', 'alloc', 'free', 'median_rgba', 'retinex_rgba', 'resize_rgba', 'resize_rgba_band', 'nlm_rgba', 'kuwahara_rgba', 'tv_rgba',
   'anisotropic_rgba', 'xdog_rgba', 'bilateral_rgba', 'slic_rgba', 'match_color_rgba', 'clahe_rgba',
-  'resample_catmull_rom_rgba', 'detail_transfer_composite_rgba'] as const;
+  'resample_catmull_rom_rgba', 'detail_transfer_composite_rgba',
+  'harmonic_sor_solve', 'exemplar_pack_patches', 'exemplar_best_patch'] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
 
@@ -79,7 +93,7 @@ let calls = 0;
 let anisotropicLanes = null as readonly [number, number] | null;
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
 type LatchedOp = 'resize' | 'retinex' | 'nlm' | 'kuwahara' | 'tv' | 'anisotropic' | 'xdog' | 'bilateral' | 'matchColor' | 'clahe'
-  | 'catmullRom' | 'detailTransfer';
+  | 'catmullRom' | 'detailTransfer' | 'harmonicSor' | 'exemplar';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters-wasm/filters.wasm', import.meta.url);
@@ -835,6 +849,154 @@ export function detailTransferCompositeWasm(
     freeAll(ex, ptrs, lengths);
     return out;
   });
+}
+
+/**
+ * WASM `harmonic_sor_solve` body: runs `iters` Gauss-Seidel SOR iterations in-place on a 1-px zero-padded
+ * interleaved `[r, g, b, 0]` `Float32Array` grid (`stride * paddedH * 4` floats). Uses exact `f64` updates
+ * (`f64x2` for R/G, scalar `f64` for B) so the result is bit-identical to the JS `Float32Array` reference.
+ * Latched per session; returns `true` when WASM solved in-place, `false` to run the JS fallback.
+ */
+export function harmonicSorSolveWasm(
+  grid: Float32Array,
+  stride: number,
+  paddedH: number,
+  ptsPad: Uint32Array,
+  degs: Uint8Array,
+  count: number,
+  iters: number,
+  omega: number,
+): boolean {
+  if (!withinCap(stride, paddedH) || stride < 3 || paddedH < 3) return false;
+  if (!Number.isInteger(count) || count < 0 || !Number.isInteger(iters) || iters < 0 || !Number.isFinite(omega)) return false;
+  if (grid.length !== stride * paddedH * 4 || ptsPad.length < count || degs.length < count) return false;
+  if (count === 0 || iters === 0) return true;
+  const gridBytes = grid.byteLength;
+  const ptsBytes = count * 4;
+  const degsBytes = count;
+  const solved = run('harmonicSor', (ex) => {
+    const lengths = [gridBytes, ptsBytes, degsBytes];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [gPtr, pPtr, dPtr] = ptrs as [number, number, number];
+    new Float32Array(ex.memory.buffer, gPtr, grid.length).set(grid);
+    new Uint32Array(ex.memory.buffer, pPtr, count).set(ptsPad.subarray(0, count));
+    new Uint8Array(ex.memory.buffer, dPtr, count).set(degs.subarray(0, count));
+    const code = ex.harmonic_sor_solve(gPtr, stride, paddedH, pPtr, dPtr, count, iters, omega);
+    if (code === 0) {
+      grid.set(new Float32Array(ex.memory.buffer, gPtr, grid.length));
+    }
+    freeAll(ex, ptrs, lengths);
+    return code === 0 ? true : null;
+  });
+  return solved === true;
+}
+
+/** Packed chunked-planar stride per 9x9 candidate patch (6 chunks * 3 channels * 16 bytes). */
+const EXEMPLAR_PATCH_STRIDE = 288;
+/** Cap packed candidate buffer to 128 MiB (~466k candidates) to stay well within wasm32 memory. */
+const EXEMPLAR_MAX_PACKED_BYTES = 128 * 1024 * 1024;
+
+export interface ExemplarPatchSearchWasm {
+  /**
+   * Finds the lowest-cost candidate index in `0..count` matching JS `0.05 * Math.hypot(sx - tx, sy - ty) * kn + SSD`.
+   * `activeOffs` holds `numActive` chunk byte offsets (`c * 48`), `activeChunks` holds `numActive * 64` bytes
+   * `[mask(16), tgtR(16), tgtG(16), tgtB(16)]`. Returns `-1` to fall back to JS.
+   */
+  bestPatch(
+    tx: number,
+    ty: number,
+    activeOffs: Uint32Array,
+    activeChunks: Uint8Array,
+    numActive: number,
+    kn: number,
+  ): number;
+  /** Frees the packed candidate buffers in WASM linear memory. */
+  dispose(): void;
+}
+
+/**
+ * Packs immutable 9x9 (`R = 4`) valid source patches into WASM linear memory once per `exemplarInpaint`
+ * run and returns a handle that executes SIMD masked SSD searches (`exemplar_best_patch`) per fill step.
+ * Latched per session; returns null to run the JS path. Always call `dispose()` in a `finally` block.
+ */
+export function createExemplarSearchWasm(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  vx: Int32Array,
+  vy: Int32Array,
+): ExemplarPatchSearchWasm | null {
+  if (disabled) return null;
+  if (!withinCap(width, height) || width < 9 || height < 9 || rgba.length !== width * height * 4) return null;
+  const count = vx.length;
+  if (count <= 0 || vy.length !== count) return null;
+  const packedBytes = count * EXEMPLAR_PATCH_STRIDE;
+  if (packedBytes > EXEMPLAR_MAX_PACKED_BYTES) return null;
+
+  const ex = readyExports();
+  latched.exemplar ??= ex !== null;
+  if (!latched.exemplar || !ex) return null;
+
+  const rgbaBytes = rgba.byteLength;
+  const coordBytes = count * 4;
+  const offsBytes = 6 * 4;
+  const chunksBytes = 6 * 64;
+  const lengths = [rgbaBytes, coordBytes, coordBytes, packedBytes, offsBytes, chunksBytes];
+  const ptrs = allocAll(ex, lengths);
+  if (!ptrs) {
+    if (ex.memory.buffer.byteLength > RETAIN_MEMORY_BYTES) retire();
+    return null;
+  }
+  const [rgbaPtr, vxPtr, vyPtr, packedPtr, offsPtr, chunksPtr] = ptrs as [number, number, number, number, number, number];
+  let failed = false;
+  let code = 1;
+  try {
+    new Uint8Array(ex.memory.buffer, rgbaPtr, rgbaBytes).set(rgba);
+    new Int32Array(ex.memory.buffer, vxPtr, count).set(vx);
+    new Int32Array(ex.memory.buffer, vyPtr, count).set(vy);
+    code = ex.exemplar_pack_patches(rgbaPtr, width, height, vxPtr, vyPtr, count, 4, packedPtr);
+  } catch {
+    failed = true;
+    latched.exemplar = false;
+  }
+  if (failed || code !== 0) {
+    if (!failed) freeAll(ex, ptrs, lengths);
+    if (failed || ex.memory.buffer.byteLength > RETAIN_MEMORY_BYTES) retire();
+    return null;
+  }
+  // Source image copy is no longer needed once candidate patches are packed.
+  ex.free(rgbaPtr, rgbaBytes);
+  calls += 1;
+
+  const keepPtrs = [vxPtr, vyPtr, packedPtr, offsPtr, chunksPtr] as const;
+  const keepLengths = [coordBytes, coordBytes, packedBytes, offsBytes, chunksBytes] as const;
+  let disposed = false;
+
+  return {
+    bestPatch(tx, ty, activeOffs, activeChunks, numActive, kn) {
+      if (disposed || disabled || ex !== exportsReady) return -1;
+      if (numActive <= 0 || numActive > 6 || kn <= 0 || kn > 81) return -1;
+      try {
+        new Uint32Array(ex.memory.buffer, offsPtr, numActive).set(activeOffs.subarray(0, numActive));
+        new Uint8Array(ex.memory.buffer, chunksPtr, numActive * 64).set(activeChunks.subarray(0, numActive * 64));
+        return ex.exemplar_best_patch(packedPtr, vxPtr, vyPtr, count, tx, ty, offsPtr, chunksPtr, numActive, kn);
+      } catch {
+        latched.exemplar = false;
+        disposed = true;
+        retire();
+        return -1;
+      }
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (ex === exportsReady) {
+        freeAll(ex, keepPtrs, keepLengths);
+        if (ex.memory.buffer.byteLength > RETAIN_MEMORY_BYTES) retire();
+      }
+    },
+  };
 }
 
 /** Number of calls that ran in WASM since load (tests prove the fast path was reached). */
