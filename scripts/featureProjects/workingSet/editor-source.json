@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "20870e95498e0a5c89735894e7ef1cc70e993d33",
-  "editorRevision": "20870e95498e0a5c89735894e7ef1cc70e993d33",
+  "qualifiedBase": "2b2488464ff9418b1b2481a00077632d1f90ed26",
+  "editorRevision": "2b2488464ff9418b1b2481a00077632d1f90ed26",
   "files": [
     {
       "path": "index.html",
@@ -13906,8 +13906,8 @@
     },
     {
       "path": "src/ui/canvas/SelectionRefinementNumberInput.tsx",
-      "sha256": "2902c6de1111b2668c96edd22f0bac5f25df8fbee9337554fc31b312a8e88f0e",
-      "bytes": 3336
+      "sha256": "ef8dc444ef2518c2c0c57383ca2604015b1b923e3c93075e304f9c6aadc6713c",
+      "bytes": 4532
     },
     {
       "path": "src/ui/canvas/adjustmentBeforeCopy.ts",
@@ -15316,8 +15316,8 @@
     },
     {
       "path": "src/ui/dialogs/DocumentSizeDialog.tsx",
-      "sha256": "8c124132d4d8ec6d8337b213255eaeeebfc29a3293511f701e49030276d363d3",
-      "bytes": 8243
+      "sha256": "1ee7d43c2867affe1c7e794201561e6ed327dcb5264a61d491adf0b48d0c6bd2",
+      "bytes": 8268
     },
     {
       "path": "src/ui/dialogs/DuplicateLayerDialog.tsx",
@@ -15416,8 +15416,8 @@
     },
     {
       "path": "src/ui/dialogs/MaskCommandDialog.tsx",
-      "sha256": "7616ccdb3a434901dd2f96a1e7a95e46e2a25e3b8e82a756daf5c8df680590dc",
-      "bytes": 15625
+      "sha256": "7e6bf06e5ce5866492d54a801417ef904ea8246f2b091b7c541139f285f1f5fa",
+      "bytes": 15592
     },
     {
       "path": "src/ui/dialogs/NewGroupDialog.tsx",
@@ -15426,8 +15426,8 @@
     },
     {
       "path": "src/ui/dialogs/NewGuideDialog.tsx",
-      "sha256": "015047cb45b7fa94b9320197ec3f54cacaa394f881849151957b91b7a9546e4d",
-      "bytes": 9834
+      "sha256": "93d8fcadc915dfdff450d7e8467888699c6b838f2c98001c9113a7a06b4b95d3",
+      "bytes": 9792
     },
     {
       "path": "src/ui/dialogs/NewLayerDialog.tsx",
@@ -15496,8 +15496,8 @@
     },
     {
       "path": "src/ui/dialogs/SelectionAdjustDialog.tsx",
-      "sha256": "c5846eea69bdac18194179acc0d4a708b13ba98b29a04d0dad226cae1e43d28f",
-      "bytes": 11344
+      "sha256": "9ab05fc42ce95e23fa0e76102026d83cae5d2869150314ae8f653d3e409a5481",
+      "bytes": 11387
     },
     {
       "path": "src/ui/dialogs/ShortcutsDialog.copy.ts",
@@ -16281,8 +16281,8 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "8ca5bf374da3674e97de7fe3051ec686850e1e1f54fab81be25101cec3d6eeec",
-      "bytes": 115145
+      "sha256": "03a88c3463594e5be4b2c321078e38455f6099777b63195b94556ca0ce14afad",
+      "bytes": 115420
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
@@ -16576,8 +16576,8 @@
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
-      "sha256": "4e5f00860f5be3cccfb6a69f5cf6ee83ce23a6f46811a6060af68f165c563363",
-      "bytes": 13186
+      "sha256": "b9024c30190a61a9430fa3863d96dd64627866f2f4be947bbcfab134f1fa3467",
+      "bytes": 13126
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
@@ -17211,8 +17211,8 @@
     },
     {
       "path": "src/ui/panels/properties/VectorShapeStyleSection.tsx",
-      "sha256": "bc25b9b23a74483d55ebbc9e7353aa355c9e604f46dd53c8138c5a25de3f8316",
-      "bytes": 20895
+      "sha256": "8b1ba05924127c1da1d0ac786d69a1c845ef7078c0ff9198a45096963133d007",
+      "bytes": 21037
     },
     {
       "path": "src/ui/panels/properties/addPickerCopy.ts",
@@ -17701,8 +17701,8 @@
     },
     {
       "path": "src/ui/primitives/Slider.tsx",
-      "sha256": "b5975d0513817cfe3aa8030465dcc85853ad9ebc10dca95323224e41b2735610",
-      "bytes": 14849
+      "sha256": "3c44c93e779943faae33557821cd50ad3643cd34534a1b33443dc794d6ff806c",
+      "bytes": 17792
     },
     {
       "path": "src/ui/primitives/Switch.tsx",
