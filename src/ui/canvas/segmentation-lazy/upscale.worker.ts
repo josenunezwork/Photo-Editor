@@ -47,14 +47,6 @@ const running = new Map<number, AbortController>();
 
 const post = (reply: UpscaleWorkerReply, transfer: Transferable[] = []) => self.postMessage(reply, { transfer });
 
-function routeLiteRtLog(line: string, stream: 'out' | 'err'): void {
-  if (/^(?:INFO|VERBOSE|DEBUG|WARNING):/.test(line) || (stream === 'out' && !/^(?:ERROR|FATAL):/.test(line))) {
-    console.debug(line);
-  } else {
-    console.error(line);
-  }
-}
-
 function resolveSameOrigin(rawUrl: string): string {
   const base = self.location.protocol === 'blob:' ? self.location.origin : self.location.href;
   const resolved = new URL(rawUrl, base);
@@ -66,13 +58,8 @@ function resolveSameOrigin(rawUrl: string): string {
 
 function loadLiteRtWasmOnce(module: WorkerLiteRtModule, wasmUrl: string): Promise<void> {
   if (loadedWasm && loadedWasmUrl === wasmUrl) return loadedWasm;
-  const environment = self as typeof self & { Module?: Record<string, unknown> };
-  environment.Module = {
-    ...environment.Module,
-    locateFile: (path: string) => new URL(path, wasmUrl).href,
-    print: (line: string) => routeLiteRtLog(line, 'out'),
-    printErr: (line: string) => routeLiteRtLog(line, 'err'),
-  };
+  const environment = self as typeof self & { Module?: { locateFile?: (path: string) => string } };
+  environment.Module = { ...environment.Module, locateFile: (path: string) => new URL(path, wasmUrl).href };
   loadedWasmUrl = wasmUrl;
   const attempt = module.loadLiteRt(wasmUrl).then(() => undefined);
   loadedWasm = attempt;
