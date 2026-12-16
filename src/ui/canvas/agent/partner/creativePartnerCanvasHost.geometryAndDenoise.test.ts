@@ -1399,6 +1399,40 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       expect([...h.layerStore.keys()]).toEqual(['base']);
     });
 
+  it('drafts noise reduction over the canvas, not the larger layer a kept crop leaves', async () => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    await ask.say('crop to square');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!;
+    expect(kept.layers[0]!.size.w).toBeGreaterThan(kept.width);
+    await ask.say('reduce noise');
+    const drawn = ask.h.shownPreview()!.layers[0]!;
+    expect(drawn).toMatchObject({ offset: { x: 0, y: 0 }, size: { w: kept.width, h: kept.height } });
+  });
+
+  it.each([
+    { first: ['sharpen it'] }, { first: ['sharpen it', 'crop to 4:5'] }, { first: ['crop to 4:5', 'sharpen it'] }, { first: ['sharpen it', 'reduce noise'] },
+    { first: ['reduce noise', 'sharpen it'] }, { first: ['sharpen it across the whole photo', 'add a soft floor shadow'] },
+  ])('asks again for a look kept by $first and has one look, stronger', async ({ first }) => {
+    const { pixels, alpha } = productPhoto(400, 300);
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects).filter(effect => effect.type === 'sharpen');
+    for (const text of first) await ask.say(text);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const [once] = looks();
+    await ask.say('sharpen it');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const twice = looks();
+    expect(twice).toHaveLength(1);
+    expect(twice[0]!.params.scale).toBeGreaterThan(once!.params.scale as number);
+    expect(twice[0]!.params.stdDev).toBe(once!.params.stdDev);
+    useEditorStore.getState().undo();
+    expect(looks()).toEqual([once]);
+    useEditorStore.getState().redo();
+    expect(looks()).toEqual(twice);
+  });
+
   it('accepts the next request after a crop rebuilt the mask of a look kept earlier', async () => {
     const ask = await conversing(productPhoto(400, 300).pixels);
     const keep = async (...requests: string[]) => {

@@ -29,6 +29,7 @@ import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '
 import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { graphWithKeptLooksV1, settleKeptLooksV1 } from '@/ui/canvas/agent/creativePartnerKeptLooks';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -317,6 +318,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   // (kept so a later area mask can be intersected with it), and whether an explicit area choice
   // ("only the background", "the whole photo instead", "including the background") has replaced it.
   let lightBackgroundRegion: CreativeAssignmentRegionV1 | null = null;
+  /** Automatic product areas whose looks a Keep left inside the photo. */
+  const productRegionIds = new Set<string>();
+  const wholePhotoKeptLooks = () => (native?.readKeptLooks?.() ?? []).filter(look => !look.area).map(look => look.operation);
   let lightBackgroundMask: Readonly<{ working: LightBackgroundMask; selection: Parameters<typeof expandLightBackgroundMask>[3] }> | null = null;
   let automaticProtectionOff = false;
   /** Area regions whose cached mask was intersected with the protection; reused only while that still holds. */
@@ -1055,7 +1059,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (interpreted?.code === 'interpreted' && lightBackgroundRegion && !automaticProtectionOff) {
           if (explicitArea && !briefWhite) automaticProtectionOff = true;
           // Colour corrections retain the automatic protection; an explicit mood keeps its whole-photo scope.
-          else interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite);
+          else interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite, wholePhotoKeptLooks());
         }
       }
       // Follow-up steering on an active frame-subject or floor-shadow draft ("more margin", "less margin", "stronger", "softer").
@@ -1469,9 +1473,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const bounds = alphaBounds ?? reliableBounds;
           cropBounds = { key, bounds: bounds ?? (cropBounds?.key === key ? cropBounds.bounds : null) };
         }
-        interpreted = wholeFrame.includingBackground && !wholeFrame.text && region
+        const interpretIn = (graph: CreativeAssignmentGraphV1): ReturnType<typeof interpretCreativeAssignmentLocallyV1> => wholeFrame.includingBackground && !wholeFrame.text && region
           ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }
-          : interpretCreativeAssignmentLocallyV1({ ...unmasked, graph: interpretGraph, scope: interpretScope,
+          : interpretCreativeAssignmentLocallyV1({ ...unmasked, graph, scope: interpretScope,
             subjectBackgroundCapability: adapter?.getSubjectBackgroundCapability() ?? unmasked.subjectBackgroundCapability,
             text: wholeFrame.text, conversation,
             photoStatistics: sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null,
@@ -1485,6 +1489,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               && editWords.some(words => readCropToAreaIntentV1(words, true) || readsCreativeAssignmentAreaPixelateV1(words))
               ? { markedAreaBounds: askMarkedAreaBoundsV1(markedMask, request.attempt.source.width, request.attempt.source.height) } : {}),
             straightenProposal, stepOffset });
+        // A look kept along with a crop, less noise or a shadow is in the photo itself. Asked for again, it changes there.
+        const keptLooks = request.attempt.origin === 'local' ? adapter?.readKeptLooks?.() ?? [] : [];
+        const withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, productRegionIds, markedAreaRegion);
+        interpreted = interpretIn(withKept);
+        if (withKept !== interpretGraph) {
+          interpreted = (interpreted.code === 'interpreted' ? settleKeptLooksV1(interpreted, interpretGraph, withKept) : null) ?? interpretIn(interpretGraph);
+        }
         if (interpreted.code === 'interpreted') {
           if (
             markedAreaRegion
@@ -1504,7 +1515,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           if ((!framedCompound || briefWhite) && !markedAreaRegion && !automaticProtectionOff && (briefWhite || !wholeFrame.includingBackground && !lookRequestsMood(request.text)) && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
             && request.graph.regions.length === 0
-            && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo' && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind))
+            && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo' && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind)
+              && (briefWhite || !wholePhotoKeptLooks().some(look => look.instanceId === operation.instanceId)))
             && interpreted.brief.clauses.every(clause => clause.support === 'executable' || clause.support === 'already-satisfied')) {
             const reference = analyseLightBackground(sample.sample);
             if (reference) {
@@ -1525,7 +1537,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             }
           }
           if (wholeFrame.includingBackground && !briefWhite) automaticProtectionOff = true;
-          if ((!framedCompound || briefWhite) && lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite);
+          if ((!framedCompound || briefWhite) && lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite, wholePhotoKeptLooks());
         }
       }
       return interpreted;
@@ -2555,7 +2567,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           provider.recordCommitted(outcome.anchor.currentSource);
           // A Keep that replaced the photo's pixels or frame ends the product mask measured on the old ones.
           if (view.currentDraft?.graph.operations.some(operation => operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'denoise'
-            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow')) { lightBackgroundRegion = null; lightBackgroundMask = null; }
+            || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow')) { if (lightBackgroundRegion) productRegionIds.add(lightBackgroundRegion.regionId); lightBackgroundRegion = null; lightBackgroundMask = null; }
           const live = read();
           if (live && live.document.id === outcome.anchor.currentSource.documentId && live.document.revision === outcome.anchor.currentSource.revision) {
             bound = live; boundModel = creativePartnerDocumentModelV1(live.document);

@@ -1,6 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
-import type { CreativeAssignmentGraphV1, CreativeAssignmentBriefV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1 } from './assignmentTypes';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentBriefV1, CreativeAssignmentOperationV1, CreativeAssignmentRegionV1, CreativeAssignmentScopeV1 } from './assignmentTypes';
 
 export interface LightBackgroundSample {
   readonly width: number;
@@ -521,19 +521,25 @@ export function readWholeFrameLook(text: string): Readonly<{ text: string; inclu
 
 const WHOLE_PHOTO_ONLY_KINDS = new Set(['crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow']);
 
-/** Scope changes retain operation identity and values so steering never compounds the look. */
-export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>(input: T, region: CreativeAssignmentRegionV1, protect: boolean, forceProtection = false): T {
+/**
+ * Scope changes retain operation identity and values so steering never compounds the look. `wholePhoto` names looks
+ * already kept across the whole photo, which changing their strength must not narrow to the product.
+ */
+export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>(input: T, region: CreativeAssignmentRegionV1, protect: boolean, forceProtection = false,
+  wholePhoto: readonly CreativeAssignmentOperationV1[] = []): T {
   if (protect && !forceProtection && input.brief.clauses.some(clause => lookRequestsMood(clause.wording))) return input;
   const scope = (value: CreativeAssignmentScopeV1, kind?: string): CreativeAssignmentScopeV1 => protect
     ? value.kind === 'whole-photo' && (!kind || !WHOLE_PHOTO_ONLY_KINDS.has(kind)) ? { kind: 'region', regionId: region.regionId } : value
     : value.kind === 'region' && value.regionId === region.regionId ? { kind: 'whole-photo' } : value;
   const regions = input.graph.regions.filter(value => value.regionId !== region.regionId);
-  const operations = input.graph.operations.map(operation => ({ ...operation, scope: scope(operation.scope, operation.kind) }));
+  const stays = (kind: string | undefined) => protect && !forceProtection && wholePhoto.some(look => look.kind === kind
+    && input.graph.operations.some(operation => operation.instanceId === look.instanceId));
+  const operations = input.graph.operations.map(operation => ({ ...operation, scope: stays(operation.kind) ? operation.scope : scope(operation.scope, operation.kind) }));
   if (protect && operations.some(operation => operation.scope.kind === 'region' && operation.scope.regionId === region.regionId)) regions.push(region);
   const rank = (value: CreativeAssignmentScopeV1) => value.kind === 'whole-photo' ? -1 : regions.findIndex(item => item.regionId === value.regionId);
   // Lifting the mask puts the look beside a crop in one scope, where a graph lists its operations by kind.
   const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
   if (input.graph.operationOrder !== 'request') operations.sort((a, b) => rank(a.scope) - rank(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
   return { ...input, graph: { ...input.graph, regions, operations },
-    brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: scope(clause.scope, clause.operation?.kind) })) } };
+    brief: { ...input.brief, clauses: input.brief.clauses.map(clause => ({ ...clause, scope: stays(clause.operation?.kind) ? clause.scope : scope(clause.scope, clause.operation?.kind) })) } };
 }
