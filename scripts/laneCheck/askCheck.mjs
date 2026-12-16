@@ -74,7 +74,8 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
       if (d && !keptAsDrafted(d)) await fail('draft cannot be kept', asked, `Keep says nothing changed; the draft is ${d.size ?? `${d.mean.toFixed(1)}/255 on average`} from the photo`);
       return;
     }
-    const draft = await page.shootDraft(), racing = /at (\d+)$/u.exec(step);
+    const draft = await page.shootDraft(), racing = /at (\d+)$/u.exec(step), unkept = states[before.depth];
+    if (draft !== null && unkept) { const d = await page.compare(draft, unkept.id); if (!d.size && d.most === 0) await fail('Keep offers no change', asked, 'the draft is the photo, yet Keep is on'); }
     const opacity = racing ? await page.keepWhile(Number(racing[1])) : undefined;
     if (!racing && !(await page.press(/^Keep/u))) { await fail('draft cannot be kept', asked, 'Keep could not be pressed'); return; }
     const look = await settle(step), kept = !look.bar && look.depth > before.depth, was = states[before.depth];
@@ -129,6 +130,8 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
   const run = async (step) => {
     const [verb, value] = step.split(' '), before = await page.look();
     if (/^[^A-Z]/u.test(step)) return request(step);
+    // The same words again before the first answer.
+    if (verb === 'Twice') { await page.send(step.slice(6)); return request(step.slice(6)); }
     if (verb === 'Keep') return keep(step);
     if (verb === 'Reload' || verb === 'Reopen') return stored(step);
     if (verb === 'Undo' || verb === 'Redo') {

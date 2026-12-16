@@ -51,15 +51,6 @@ export interface AskKeepOptions {
   readonly comparing?: boolean;
 }
 
-/**
- * "Undo that" on a draft keeps the draft's operations and sets each amount to zero, so the photo shows as it was while
- * the runtime still offers its Keep. Such a draft has nothing to keep. A kind with no amount field never counts as zero.
- */
-function draftChangesNothing(view: CreativeAssignmentViewV1): boolean {
-  const operations = view.currentDraft?.graph.operations ?? [];
-  return operations.length > 0 && operations.every(askOperationChangesNothing);
-}
-
 /** One draft operation that "Undo that" (or strength at 0 %) left at zero, so it is not on the photo. */
 export function askOperationChangesNothing(operation: CreativeAssignmentDraftOperation): boolean {
   if (operation.kind === 'invert') return operation.enabled === false;
@@ -81,15 +72,14 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
   const [failed, setFailure] = useState<Readonly<{ reviewId: string; message: string }> | null>(null);
   const failure = failed !== null && failed.reviewId === view.publicationReview?.reviewId ? failed.message : null;
   const pending = pendingReview !== null && pendingReview === view.publicationReview?.reviewId;
-  const unchanged = !progressing && view.execution === 'idle' && view.presentation === 'exact-draft' && draftChangesNothing(view);
-  const canKeep = askCanReviewKeep(view) && !unchanged && !pending && !progressing && !comparing;
+  const canKeep = askCanReviewKeep(view) && !pending && !progressing && !comparing;
   const checking = !canKeep && !pending && !comparing && view.publication !== 'committing'
     && (progressing || view.currentDraft !== null) && (progressing || view.execution === 'evaluating' || view.execution === 'rendering'
       || view.actions.keep.enabled === false && view.actions.keep.reason === 'proof-unavailable');
   const unchecked = !canKeep && !pending && !comparing && !progressing && view.execution === 'idle' && view.presentation === 'exact-draft'
     && view.publication !== 'committing' && !view.actions.keep.enabled && view.actions.keep.reason === 'busy';
   const samePhoto = !progressing && view.execution === 'idle' && view.presentation === 'exact-draft' && view.currentDraft !== null
-    && (unchanged || !view.actions.keep.enabled && view.actions.keep.reason === 'invalid-input');
+    && !view.actions.keep.enabled && view.actions.keep.reason === 'invalid-input';
   const reason = canKeep ? null : comparing ? ASK_COPY.beforeHeld : progressing ? ASK_REFUSAL_COPY['proof-unavailable']
     : samePhoto ? ASK_COPY.samePhoto : unchecked ? ASK_DRAFT_BAR_COPY.uncheckedReason
     : !view.actions.keep.enabled ? askRefusalLine(view, view.actions.keep.reason) : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable'];

@@ -1471,6 +1471,34 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'invalid-input' });
   });
 
+  it.each(['undo that', 'Strength 0'])('has nothing to keep after "%s", though the looks it took back were in another area', async back => {
+    const ask = await conversing(productPhoto(400, 300).pixels);
+    await ask.say('brighten it and crop to square');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    await ask.say('brighten it and make it warmer');
+    expect(ask.view().actions.keep.enabled).toBe(true);
+    if (back === 'undo that') ask.h.session.client.dispatch({ type: 'submit', text: back, context: ask.view().inputContext });
+    else ask.h.session.client.dispatch({ type: 'set-strength', percent: 0, context: ask.view().inputContext! });
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', reply: { text: 'Back to what you kept.' } }));
+    expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'invalid-input' });
+  });
+
+  it('can keep the draft it goes back to when a request was asked again before the first one finished', async () => {
+    const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+    await ask.say('brighten it');
+    const draft = ask.view().currentDraft;
+    let finish!: () => void;
+    subjectCutout.compute.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve(null as never); })).mockResolvedValue(null as never);
+    for (const code of ['accepted', 'queued']) {
+      expect(ask.h.session.client.dispatch({ type: 'submit', text: 'remove the background', context: ask.view().inputContext }).code).toBe(code);
+      await vi.waitFor(() => expect(subjectCutout.compute).toHaveBeenCalled());
+    }
+    finish();
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', actions: { keep: { enabled: true } } }));
+    expect(ask.view().currentDraft).toEqual(draft);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+  });
+
   it('changes only the look that is asked for again, and leaves the one kept beside it alone', async () => {
     const ask = await conversing(productPhoto(400, 300).pixels);
     const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(effect => ({ layer: layer.id, type: effect.type, effect })));
