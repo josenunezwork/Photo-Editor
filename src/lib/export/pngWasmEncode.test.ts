@@ -9,7 +9,6 @@ import { PNG_WASM_EXPORT_MODE, PNG_WASM_PACK_MODE, PNG_WASM_SHA256, encodePngWas
 import { encodeRgba8Png, encodeRgba8PngFastBytes } from './pngWriter';
 import { processPack } from './pngSizePack/process';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { PNG_WASM_SHA256 as CLI_PNG_WASM_SHA256 } from '@/../scripts/catalogue/pngWasmEncoder';
 
 const WASM_PATH = new URL('../../../native/png-wasm/png_encoder.wasm', import.meta.url);
 const realSource = async () => new Uint8Array(readFileSync(WASM_PATH));
@@ -35,9 +34,8 @@ function synthetic(width: number, height: number, seed = 11) {
 describe('PNG export through the png-encoder WASM module', () => {
   afterEach(() => setPngWasmSourceForTests(null));
 
-  it('pins the same binary as the CLI loader', () => {
+  it('pins the committed binary (the CLI loader digest is pinned in scripts/check-bundle-budget.lazyWasm.test.ts)', () => {
     expect(createHash('sha256').update(readFileSync(WASM_PATH)).digest('hex')).toBe(PNG_WASM_SHA256);
-    expect(CLI_PNG_WASM_SHA256).toBe(PNG_WASM_SHA256);
   });
 
   it('routes an Export PNG through encode_rgba8 and decodes to identical pixels as the JS writer', async () => {

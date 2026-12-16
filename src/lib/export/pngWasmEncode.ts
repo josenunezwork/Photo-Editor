@@ -4,7 +4,7 @@
  * pngWriter.ts stays the reference: the bytes differ, the pixels do not.
  *
  * Reached only from lazily imported export paths, never from boot (ADR 0011). The bytes are checked against the
- * pinned sha256 before compiling, the same pin as the CLI's Node loader (scripts/catalogue/pngWasmEncoder.ts). Every
+ * pinned sha256 before compiling, the same pin as the CLI's Node loader (the CLI's Node loader under scripts/catalogue). Every
  * failure (fetch, digest, compile, instantiate, encoder refusal, trap) resolves to null and the caller writes the file
  * with pngWriter instead. A load failure or a trap sets one session latch that keeps every later export on JS, so the
  * same pixels give the same bytes all session. An export that finished before the latch was set keeps its WASM bytes.

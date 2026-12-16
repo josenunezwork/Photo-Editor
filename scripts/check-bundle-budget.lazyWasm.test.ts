@@ -16,6 +16,7 @@ import {
   type LazyWasmModule,
   type WasmBudget,
   type WasmReport,
+  measureGzipBytes,
 } from './check-bundle-budget';
 
 const KB = 1000; // the gate's kB
@@ -30,7 +31,7 @@ const filters2Size = { rawBytes: 33_879, gzipBytes: 14_073, sha256: FILTERS2.sha
 const HEIC = LAZY_WASM_MODULES.find((module) => module.feature === 'heic-decode')!;
 const heicSize = { rawBytes: 1_463_506, gzipBytes: 483_700, sha256: '184d3d20f8323877f13e9f5254f9c6a0ce272c9a3a2f823b0b2bcd2ee9f73f80' };
 const PNG = LAZY_WASM_MODULES.find((module) => module.feature === 'png-export')!;
-const pngSize = { rawBytes: 98_337, gzipBytes: 35_000, sha256: PNG.sha256 };
+const pngSize = { rawBytes: 98_337, gzipBytes: 48_536, sha256: PNG.sha256 };
 const ICC = LAZY_WASM_MODULES.find((module) => module.feature === 'icc-transform')!;
 const iccSize = { rawBytes: 186_016, gzipBytes: 84_401, sha256: ICC.sha256 };
 const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
@@ -235,6 +236,16 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const bytes = readFileSync(new URL('../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(JPEG.sha256);
     expect([cli, browser]).toEqual([JPEG.sha256, JPEG.sha256]);
+  });
+
+  it('keeps the real committed PNG export binary inside its own gzip and raw budgets (measured, not hardcoded)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const bytes = readFileSync(new URL('../native/png-wasm/png_encoder.wasm', import.meta.url));
+    const real = { rawBytes: bytes.byteLength, gzipBytes: measureGzipBytes(bytes), sha256: PNG.sha256 };
+    expect(real.gzipBytes).toBeLessThanOrEqual(PNG.gzipBudgetBytes);
+    expect(real.rawBytes).toBeLessThanOrEqual(PNG.rawBudgetBytes);
+    const report = { files: { ...liteRtFiles(), 'assets/png_encoder-Cd4Fg_h1.wasm': { ...real }, 'worker-lazy/png_encoder-Cd4Fg_h1.wasm': { ...real } } };
+    expect(evaluateLazyWasmModules(report, [PNG], quiet).filter((error) => error.includes('png-export'))).toEqual([]);
   });
 
   it('pins the committed PNG export binary to the CLI loader\'s and the browser loader\'s digest', async () => {
