@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f4cee3bed2934fa65a40a02813ba796ef2f92596",
-  "editorRevision": "f4cee3bed2934fa65a40a02813ba796ef2f92596",
+  "qualifiedBase": "87e290bb30257a8b995ed0443d0f7ff038b06f40",
+  "editorRevision": "87e290bb30257a8b995ed0443d0f7ff038b06f40",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "950031bb80d871f4a9003dc4f299224da309fb084a6bc00b36a9d4aed09ed7cd",
-      "bytes": 210605
+      "sha256": "3c4cb0b6776ff6444e62c3d2dbd97084ac2e18e793aef0599243fff2b0a9fd3e",
+      "bytes": 210635
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -8746,8 +8746,8 @@
     },
     {
       "path": "src/lib/export/pdf.ts",
-      "sha256": "e61f2db94708df935a463875b5198dfb297b844d2de38d2326d3a02d28c88309",
-      "bytes": 14722
+      "sha256": "c641841bcfbc155a0668add97251b15ad6c0cbd41088c1c2d54c9d6270ceac67",
+      "bytes": 16663
     },
     {
       "path": "src/lib/export/pdfProduction.ts",
@@ -9981,8 +9981,8 @@
     },
     {
       "path": "src/lib/pixelOps/median.ts",
-      "sha256": "87b51a7ff024b8559d5079efaa3295b85bc64551af3c5e8028499e389ef25ec9",
-      "bytes": 5263
+      "sha256": "0ac32ad1a6f1f1c73dc0e9bf4885f5b24fd0683e9eb4ab193444d9971c94234a",
+      "bytes": 5292
     },
     {
       "path": "src/lib/pixelOps/nlm.ts",
