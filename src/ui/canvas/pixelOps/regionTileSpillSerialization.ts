@@ -52,8 +52,8 @@ export function spillBlobNeedsCodec(blob: Uint8Array): boolean {
     if (offset + payloadLength > blob.byteLength) {
       return false;
     }
-    // Raw deflated tiles need inflateSync during deserialize; deflated mask entries
-    // need the codec loaded so synchronous undo/redo can inflate them on replay.
+    // Raw deflated tiles (code 1) and deflated mask entries (codes 2, 4) need inflateSync
+    // during deserialize; raw (0, 3, 5) and 1-byte solid-mask8 (6) entries need no codec.
     if (
       (kindCode === 0 && encodingCode === 1)
       || (kindCode !== 0 && (encodingCode === 2 || encodingCode === 4))
@@ -136,13 +136,32 @@ export function serializeRetainedTilePair(
       };
     }
 
-    const encodingCode = entry.encoding === 'mask8-deflate'
-      ? 2
-      : entry.encoding === 'mask8-raw'
-        ? 3
-        : entry.encoding === 'rgba8-deflate'
-          ? 4
-          : 5;
+    let encodingCode: number;
+    let payload: Uint8Array;
+    if (entry.encoding === 'solid-mask8') {
+      encodingCode = 6;
+      payload = entry.payload;
+    } else if (entry.encoding === 'mask8-raw') {
+      const compressed = codec && entry.payload.byteLength > 0 && entry.incompressible !== true
+        ? codec.deflateSync(entry.payload, { level: 1 })
+        : null;
+      const useCompressed = compressed !== null && compressed.byteLength < entry.payload.byteLength;
+      encodingCode = useCompressed ? 2 : 3;
+      payload = useCompressed ? compressed : entry.payload;
+    } else if (entry.encoding === 'rgba8-raw') {
+      const compressed = codec && entry.payload.byteLength > 0 && entry.incompressible !== true
+        ? codec.deflateSync(entry.payload, { level: 1 })
+        : null;
+      const useCompressed = compressed !== null && compressed.byteLength < entry.payload.byteLength;
+      encodingCode = useCompressed ? 4 : 5;
+      payload = useCompressed ? compressed : entry.payload;
+    } else if (entry.encoding === 'mask8-deflate') {
+      encodingCode = 2;
+      payload = entry.payload;
+    } else {
+      encodingCode = 4;
+      payload = entry.payload;
+    }
     return {
       kindCode: 1,
       roleCode: Math.max(0, SPILL_ROLES.indexOf(entry.role)),
@@ -153,7 +172,7 @@ export function serializeRetainedTilePair(
       width: entry.width,
       height: entry.height,
       glY: entry.glY,
-      payload: entry.payload,
+      payload,
     };
   });
 
@@ -249,25 +268,87 @@ export function deserializeRetainedTilePair(
         tile: { role, storage, x, y, width, height, glY, data },
       });
     } else {
-      const encoding = encodingCode === 2
-        ? 'mask8-deflate'
-        : encodingCode === 3
-          ? 'mask8-raw'
-          : encodingCode === 4
-            ? 'rgba8-deflate'
-            : 'rgba8-raw';
-      decoded.push({
-        kind: 'compressed-mask',
-        role,
-        storage: 'rgba8',
-        x,
-        y,
-        width,
-        height,
-        glY,
-        encoding,
-        payload: payloadSlice,
-      });
+      const pixelCount = width * height;
+      if (encodingCode === 2 || encodingCode === 4) {
+        if (!codec) {
+          return null;
+        }
+        let inflated: Uint8Array;
+        try {
+          inflated = codec.inflateSync(payloadSlice);
+        } catch {
+          return null;
+        }
+        const expectedBytes = encodingCode === 2 ? pixelCount : pixelCount * 4;
+        if (inflated.byteLength !== expectedBytes) {
+          return null;
+        }
+        const ownedPayload = inflated.byteOffset === 0 && inflated.byteLength === inflated.buffer.byteLength
+          ? inflated
+          : inflated.slice();
+        decoded.push({
+          kind: 'compressed-mask',
+          role,
+          storage: 'rgba8',
+          x,
+          y,
+          width,
+          height,
+          glY,
+          encoding: encodingCode === 2 ? 'mask8-raw' : 'rgba8-raw',
+          payload: ownedPayload,
+        });
+      } else if (encodingCode === 3) {
+        if (payloadSlice.byteLength !== pixelCount) {
+          return null;
+        }
+        decoded.push({
+          kind: 'compressed-mask',
+          role,
+          storage: 'rgba8',
+          x,
+          y,
+          width,
+          height,
+          glY,
+          encoding: 'mask8-raw',
+          payload: payloadSlice,
+        });
+      } else if (encodingCode === 5) {
+        if (payloadSlice.byteLength !== pixelCount * 4) {
+          return null;
+        }
+        decoded.push({
+          kind: 'compressed-mask',
+          role,
+          storage: 'rgba8',
+          x,
+          y,
+          width,
+          height,
+          glY,
+          encoding: 'rgba8-raw',
+          payload: payloadSlice,
+        });
+      } else if (encodingCode === 6) {
+        if (payloadSlice.byteLength !== 1 || pixelCount === 0) {
+          return null;
+        }
+        decoded.push({
+          kind: 'compressed-mask',
+          role,
+          storage: 'rgba8',
+          x,
+          y,
+          width,
+          height,
+          glY,
+          encoding: 'solid-mask8',
+          payload: payloadSlice,
+        });
+      } else {
+        return null;
+      }
     }
   }
 
