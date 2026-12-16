@@ -46,5 +46,6 @@ export type CreativeAssignmentHostEventV1 =
   | Readonly<{ type: 'region-review-cancelled'; decisionId: string }>
   | Readonly<{ type: 'publication-review-prepared'; review: CreativeAssignmentPublicationReviewV1 }>
   | Readonly<{ type: 'publication-started'; reviewId: string; branchId: string }>
-  | Readonly<{ type: 'publication-settled'; outcome: CreativeAssignmentPublicationOutcomeV1 }>
+  | Readonly<{ type: 'publication-settled'; outcome: CreativeAssignmentPublicationOutcomeV1;
+    /** A refused Keep had already taken the draft off the photo, so it must be shown and checked again. */ draftHidden?: true }>
   | Readonly<{ type: 'coverage-changed'; allowance: CreativeAssignmentAllowanceV1 }>;

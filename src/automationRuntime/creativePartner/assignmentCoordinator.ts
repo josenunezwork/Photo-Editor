@@ -1989,7 +1989,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           installContext(change, true);
         }
         applyPendingMode();
-        drain();
+        const hidden = event.draftHidden && state.view.sourceStatus === 'current' && state.view.execution === 'idle' && !state.pendingInput
+          && state.view.presentation === 'exact-draft' && state.view.currentDraft ? retained.get(state.view.currentDraft.branchId) : undefined;
+        if (hidden) void selectRetained(hidden); else drain();
         break;
       }
       default: { const unhandled: never = event; void unhandled; }

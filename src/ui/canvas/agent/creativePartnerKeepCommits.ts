@@ -112,6 +112,11 @@ export async function computeFullSizeDenoiseV1(
   return out;
 }
 
+function maskCoverage(alpha8: Uint8Array): 'none' | 'some' | 'all' {
+  const first = alpha8[0]! > 0;
+  return alpha8.every(value => value > 0 === first) ? first ? 'all' : 'none' : 'some';
+}
+
 /**
  * The masks of the look a pixel Keep carries along. The compiled document only says those layers have a mask: kept
  * without one, the look covers the whole photo and neither a save nor a recovery copy can be written.
@@ -730,6 +735,9 @@ export interface CreativePartnerAdapterKeepV1 {
   readonly displayedCurrent: (c: CreativePartnerAdapterCandidateV1) => boolean;
   readonly clear: (c: CreativePartnerAdapterCandidateV1) => boolean;
   readonly localMaskedCrop: (split: SplitCreativeAssignmentGraphV1) => ReturnType<typeof buildGeometryKeepOperationV1> | null;
+  readonly geometryKeepPlan: (split: SplitCreativeAssignmentGraphV1, compiled: Document, live: Pick<CreativePartnerNativeEnvironmentV1, 'document' | 'history'>) =>
+    | Readonly<{ code: 'planned'; plan: Extract<ReturnType<typeof planDocumentGeometry>, { kind: 'planned' }>; masked: ReturnType<typeof buildGeometryKeepOperationV1> | null }>
+    | Readonly<{ code: 'refused'; reason: 'unsupported' }> | null;
   readonly renderer: Compositor;
   readonly registry: ReturnType<typeof createCreativePartnerNativeResourceRegistryV1>;
   readonly block: () => void;
@@ -759,7 +767,7 @@ export interface CreativePartnerAdapterKeepV1 {
 
 /** The adapter's native Keep ports. Keep-only, so they load with this module (see the note at the top). */
 export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartnerAdapterKeepV1): CreativePartnerNativeKeepPortsV1 {
-  const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, localMaskedCrop, renderer, registry, block, readHistoryEnvironment, storage, singleLayerCutoutCandidate } = a;
+  const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, storage, singleLayerCutoutCandidate } = a;
   return { compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
@@ -773,21 +781,14 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
     materializeForKeep(p, built) {
       const c = claimCandidates.get(p);
       if (!c || !c.split.changesDocumentPixelsOrGeometry) return built.document;
-      const crop = localMaskedCrop(c.split);
-      if (!crop) return null;
-      const plan = planDocumentGeometry(built.document, crop);
-      if (plan.kind !== 'planned') return null;
+      const keep = geometryKeepPlan(c.split, built.document, p.anchor);
+      if (keep?.code !== 'planned' || !keep.masked || keep.masked.kind !== 'crop') return null;
+      const { plan, masked: crop } = keep;
       const { w: width, h: height } = plan.outputSize;
-      if (Math.max(width, height) > renderer.caps.maxTextureSize
-        || !admitPredictedDocumentByteGrowth({
-          beforeDocument: p.anchor.document,
-          predictedAfterRetainedBytes: plan.predictedRetainedBytes,
-          historyBytes: p.anchor.history.estimatedMemoryBytes,
-          additionalCommandHistoryBytes: width * height * built.resourcePlan.length,
-        }).admitted) return null;
       const after = materializeDocumentGeometryPlan(plan, built.document);
       if (!after) return null;
       const outputMasks: CreativePartnerAdapterMaskV1[] = [];
+      const emptied = new Set<string>();
       for (const mask of c.keepMasks ?? c.masks) {
         const frame = new Uint8Array(crop.width * crop.height);
         for (let y = 0; y < crop.height; y += 1) {
@@ -797,11 +798,16 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
         const alpha8 = width === crop.width && height === crop.height
           ? frame : upsampleAlpha8Bilinear(frame, crop.width, crop.height, width, height);
         const maskDigest = reviewedSelectionAlpha8DigestV1(width, height, alpha8);
-        if (!maskDigest || !regionMaskIsAdmittedV1(alpha8, width, height, Number.MAX_SAFE_INTEGER)) return null;
-        outputMasks.push({ region: { ...mask.region, width, height, maskDigest }, alpha8, localPreview: true });
+        if (!maskDigest) return null;
+        const coverage = maskCoverage(alpha8);
+        // The crop left none of this area in the frame: its look changes nothing, so it is not kept as an empty layer.
+        if (coverage === 'none') { emptied.add(mask.region.regionId); continue; }
+        outputMasks.push({ region: { ...mask.region, width, height, maskDigest }, alpha8, localPreview: true, ...(coverage === 'all' ? { coversFrame: true as const } : {}) });
       }
       c.keepMasks = outputMasks;
-      return after;
+      const dropped = new Set(built.resourcePlan.filter(resource => resource.kind === 'mask-only' && emptied.has(resource.regionId)).map(resource => resource.targetLayerId));
+      return dropped.size === 0 ? after : { ...after, layers: after.layers.filter(layer => !dropped.has(layer.id)),
+        activeLayerId: after.activeLayerId !== null && dropped.has(after.activeLayerId) ? after.layers[0]!.id : after.activeLayerId };
     },
     resources(p, built) {
       {
@@ -856,7 +862,9 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
       // A module that fails to load is an unproven Keep, so it refuses before anything is written.
       const keptProof = await import('./creativePartnerKeptProof').catch(() => null);
       if (!keptProof) return false;
-      if (!await keptProof.proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
+      // With every look dropped the Keep is a crop alone: no look means no edge outside which the photo must be unchanged.
+      const cropAlone = c.split.changesDocumentPixelsOrGeometry && built.proofStages.length === 0;
+      if (!cropAlone && !await keptProof.proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
         sourceAllowsTranslucent: singleLayerCutoutCandidate,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
         onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;

@@ -60,6 +60,7 @@ import { displayedTransientFrameIsLiveV1, type DisplayedTransientFrameV1 } from 
 import { digestCreativePartnerNativeFrameV1, proveCreativePartnerMaskedGraphV1, type CreativePartnerNativeProofV1 } from './creativePartnerNativeProof';
 import { createReviewedRegionInspectionV1, type AcceptedRegionInspectionV1 } from './creativePartnerReviewedRegionInspection';
 import { createCreativePartnerSelectionNeutralCompilerV1, creativePartnerDocumentModelV1, creativePartnerDocumentWithoutSelectionV1 } from './creativePartnerSelectionContext';
+import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { materializeDocumentGeometryPlan, planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
   applyStraightenPreviewTransformV1,
@@ -112,6 +113,8 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly onRecovery: () => void;
   /** The photo is unchanged but kept being redrawn while it was read, so the null this returns is not about the photo. */
   readonly onSourceReadInterrupted?: () => void;
+  /** False once the person stopped the request this read is for; the read then ends without another try. */
+  readonly sourceReadWanted?: () => boolean;
 }
 export interface CreativePartnerComparisonCaptureV1 {
   readonly code: 'captured';
@@ -351,6 +354,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       && creativePartnerDocumentModelV1(original) === sourceModel && witnesses.every(witness => renderer.layerResourceWitnessMatches(witness))
       && baselineMasksCurrent() && !renderer.isContextLost() ? live : null;
   };
+  const wanted = ports.sourceReadWanted ?? (() => true);
   let streamedSource: Awaited<ReturnType<typeof digestCreativePartnerNativeFrameV1>> = null;
   // A redraw (a preview leaving the photo, a thumbnail being made) takes back the copy being read. That says nothing
   // about the photo, so a photo proven unchanged is read again once the redraw is over; anything else is refused at once.
@@ -360,11 +364,12 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       width: original.width, height: original.height, storage, localPreview: true,
       allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
       requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop,
-      isCurrent: () => ports.readEnvironment()?.document === original, onCaptureLost: () => { interrupted = true; } });
+      isCurrent: () => wanted() && ports.readEnvironment()?.document === original, onCaptureLost: () => { interrupted = true; } });
     if (streamedSource) break;
-    if (!interrupted || !unchangedPhoto()) return null;
+    if (!wanted() || !interrupted || !unchangedPhoto()) return null;
     if (read >= SOURCE_READ_LIMIT) { ports.onSourceReadInterrupted?.(); return null; }
     await new Promise<void>(resolve => { setTimeout(resolve, SOURCE_READ_SETTLE_MS); });
+    if (!wanted()) return null;
   }
   let sourceDigest = streamedSource.nativeDigest;
   const stableInitial = unchangedPhoto();
@@ -468,6 +473,23 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     const plan = planDocumentGeometry(sourceDocument, operation);
     // The crop may move/scale the source layer without rewriting its pixels. Only newly minted masks need resources.
     return plan.kind === 'planned' && plan.resourceEntries.every(entry => !entry.source && !entry.mask) ? operation : null;
+  }
+  /**
+   * The crop this draft's Keep will make, or why it cannot: the one check that both drafting and Keep use, so a draft
+   * that could not be kept is refused before it is shown. Null for a draft that does not change the frame.
+   */
+  function geometryKeepPlan(split: SplitCreativeAssignmentGraphV1, compiled: Document, live: Pick<CreativePartnerNativeEnvironmentV1, 'document' | 'history'>) {
+    if (!split.crop && !split.straighten) return null;
+    const masked = localMaskedCrop(split);
+    const plan = planDocumentGeometry(masked ? compiled : live.document, masked ?? buildGeometryKeepOperationV1(live.document, split.crop, split.straighten));
+    if (plan.kind === 'no-op') return null;
+    const refusal = { code: 'refused' as const, reason: 'unsupported' as const };
+    if (plan.kind !== 'planned') return refusal;
+    const { w, h } = plan.outputSize;
+    return Math.max(w, h) <= (renderer.caps?.maxTextureSize ?? Infinity) && admitPredictedDocumentByteGrowth({
+      beforeDocument: live.document, predictedAfterRetainedBytes: plan.predictedRetainedBytes, historyBytes: live.history.estimatedMemoryBytes,
+      additionalCommandHistoryBytes: masked ? w * h * split.mappedGraph.regions.length : 0,
+    }).admitted ? { code: 'planned' as const, plan, masked } : refusal;
   }
   const releasePreviewOwners = (c: Candidate): boolean => {
     let absent = true;
@@ -835,7 +857,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // Keep, the native Keep and its ports are in `creativePartnerKeepCommits.ts`, in Ask's own chunk. They read the adapter through this object; what a Keep rebases is read and
   // written through its accessors.
   const keepAdapter: CreativePartnerAdapterKeepV1 = { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear,
-    localMaskedCrop, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, singleLayerCutoutCandidate,
+    localMaskedCrop, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, singleLayerCutoutCandidate,
     reviews, refinedMasks, keptTransparentBackdrop, ports, denoiseRunner, initialDocumentEpoch: initial.documentEpoch, initialContextGeneration,
     rebaseGeometryKeep, get sourceDocument() { return sourceDocument; }, get source() { return source; }, get recovery() { return recovery; },
     get committedResources() { return committedResources; },
@@ -1009,6 +1031,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const documentUnitInstanceIds = unitIds(split.mappedGraph, attempt.origin);
         const compiled = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: split.mappedGraph, ownedIds: nativeIds, regions: split.mappedGraph.regions, subjectBackgroundCapability, attemptOrigin: attempt.origin, documentUnitInstanceIds });
         if (compiled.code !== 'compiled') return compiled;
+        const keepPlan = geometryKeepPlan(split, compiled.document, anchor);
+        if (keepPlan?.code === 'refused') return refused(keepPlan.reason);
         let markRepair: Candidate['markRepair'] = null;
         if (markPatch && split.markRemoval) {
           const { renderMarkRemovalPatch } = await import('@/lib/automation/agent/creativePartner/markRemovalPatch');

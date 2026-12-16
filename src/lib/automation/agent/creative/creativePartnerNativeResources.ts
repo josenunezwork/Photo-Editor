@@ -11,7 +11,7 @@ import { creativeAcceptedRegionIsValidV1 } from '@/lib/automation/agent/creative
 /** Metadata adaptation only: no numerical mask conversion, ownership or authority is inferred. */
 export function creativePartnerRegionSnapshotV1(mask: CreativePartnerAcceptedMaskV1): CreativeAcceptedRegionSnapshotV1 {
   const r = mask.region;
-  return { approvedAlpha8: mask.alpha8.slice(), resourceGeneration: r.source.resourceGeneration,
+  return { ...(mask.coversFrame ? { coversFrame: true as const } : {}), approvedAlpha8: mask.alpha8.slice(), resourceGeneration: r.source.resourceGeneration,
     binding: { acceptanceId: r.acceptanceId, referenceCandidateId: r.referenceBranchId, width: r.width, height: r.height,
       maskDigest: r.maskDigest, sourceGridMapping: 'identity-v1', source: { documentId: r.source.documentId,
         revision: r.source.revision, generation: r.source.replacementEpoch, resourceGeneration: r.source.resourceGeneration,
@@ -233,7 +233,7 @@ function createMaskResourceOwner(input: CreativePartnerMaskOwnerInputV1, referen
     if (reference) renderer.restoreLayerResourceSnapshotChecked({ id, source: reference, mask: null }, retainedMemoryBytes);
     bridge.createMask(layer, 0);
     if (!safe(sourceCurrent)) throw new Error('cp-mask-source-changed');
-    const currentMask = { binding, resourceGeneration, approvedAlpha8: bytes };
+    const currentMask = { ...snapshot, binding, resourceGeneration, approvedAlpha8: bytes };
     const upload = buildCreativeRegionMaskResourceV1(currentMask, id, maximumPixels);
     if (!upload) throw new Error('cp-mask-upload-unavailable');
     bridge.uploadMask(id, width, height, upload.data);

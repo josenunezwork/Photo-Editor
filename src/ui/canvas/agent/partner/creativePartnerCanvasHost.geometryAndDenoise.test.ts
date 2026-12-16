@@ -7,7 +7,7 @@ import {
 } from '@/lib/document/documentGeometry';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { createDocument, type Document } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
@@ -117,7 +117,7 @@ function createRealSessionHarness(options: {
   let shownPreviewDocument: Document | null = null;
   const captures = new Set<object>();
   /** `redraws`: how many of the next photo reads a redraw ends. `intact`: the stored pixels are still the ones first read. */
-  const reading = { redraws: 0, opened: 0, intact: true };
+  const reading = { redraws: 0, opened: 0, intact: true, onRedraw: () => {} };
 
   const currentBase = () => layerStore.get('base')!;
   const uploadPixels = (id: string, w: number, h: number, data: Uint8Array) => {
@@ -178,7 +178,7 @@ function createRealSessionHarness(options: {
       req: { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array },
     ) => {
       const ticket = rawTicket as { width: number; glBytes: Uint8Array };
-      if (reading.redraws > 0) { reading.redraws--; captures.delete(ticket); }
+      if (reading.redraws > 0) { reading.redraws--; captures.delete(ticket); reading.onRedraw(); }
       if (!captures.has(ticket) || !(req.target instanceof Uint8Array)) return false;
       for (let row = 0; row < req.tile.height; row++) {
         const from = ((req.tile.glY + row) * ticket.width + req.tile.x) * 4;
@@ -517,6 +517,35 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(h.reading.opened).toBe(1);
   });
 
+  it.each(['history', 'mask'] as const)('never reads again once the %s has changed', async changed => {
+    const h = createRealSessionHarness({ width: 400, height: 300 });
+    const look = { ...createAdjustmentLayer({ id: 'look', name: 'Look', width: 400, height: 300, effects: [] }), hasMask: true };
+    const mask = { width: 400, height: 300, data: new Float32Array(400 * 300).fill(1), storageMutationGeneration: 1 };
+    h.maskStore.set('look', mask);
+    const state = useEditorStore.getState();
+    const document = { ...state.document!, layers: [...state.document!.layers, look] };
+    useEditorStore.setState({ document });
+    h.reading.redraws = 1;
+    h.reading.onRedraw = () => {
+      if (changed === 'mask') mask.storageMutationGeneration++;
+      else useEditorStore.setState({ history: { ...useEditorStore.getState().history } });
+    };
+    expect(await h.session.admitSource(document)).toMatchObject({ code: 'refused' });
+    expect(h.reading.opened).toBe(1);
+    h.reading.onRedraw = () => {}; h.reading.redraws = 1;
+    expect(await h.session.admitSource(document)).toEqual({ code: 'admitted' });
+    expect(h.reading.opened).toBe(3);
+  });
+
+  it('stops reading the photo as soon as the person stops the request', async () => {
+    const h = createRealSessionHarness({ width: 400, height: 300 });
+    let wanted = true;
+    h.reading.redraws = Infinity;
+    h.reading.onRedraw = () => { wanted = h.reading.opened < 2; };
+    expect(await h.session.admitSource(useEditorStore.getState().document!, () => wanted)).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(h.reading.opened).toBe(2);
+  });
+
   it('still refuses a photo it truly cannot edit, after one read', async () => {
     const h = createRealSessionHarness({ width: 400, height: 300, pixels: new Uint8Array(400 * 300 * 4) });
     expect(await h.session.admitSource(useEditorStore.getState().document!)).toMatchObject({ code: 'refused', reason: 'unsupported' });
@@ -765,6 +794,14 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       type: 'submit', text: `Make it a ${edge} × ${edge} square, turn the background white, and brighten the locker a little.`,
       context: h.session.client.getView().inputContext,
     }).code).toBe('accepted');
+    if (scenario === 'oversized') {
+      // Larger than the graphics card can draw: refused while drafting, so nothing that cannot be kept is shown.
+      await vi.waitFor(() => expect(h.session.client.getView()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
+      expect(h.session.client.getView()).toMatchObject({ currentDraft: null, publicationReview: null });
+      expect(h.shownPreview()).toBeNull();
+      expect(useEditorStore.getState().document).toBe(before);
+      return;
+    }
     await vi.waitFor(() => expect(h.session.client.getView().currentDraft?.graph.operations.map(op => op.kind))
       .toEqual(['crop', 'color-fill', 'exposure']));
     expect(useEditorStore.getState().document).toBe(before);
@@ -773,12 +810,14 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     if (scenario === 'unreadable') h.readMaskPixels.mockReturnValueOnce(null);
     const result = await h.session.keep(h.session.client.getView().publicationReview!);
     if (scenario !== 'verified') {
-      expect(result).toMatchObject({ code: 'refused', reason: scenario === 'oversized' ? 'unsupported' : 'publication-refused' });
-      if (scenario === 'oversized') expect(h.readMaskPixels).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ code: 'refused', reason: 'publication-refused' });
       expect(useEditorStore.getState().document).toBe(before);
       expect(useEditorStore.getState().history).toBe(beforeHistory);
       expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
       expect(h.layerStore.get('base')).toBe(raster);
+      // The draft is offered again, and keeping it now works.
+      await vi.waitFor(() => expect(h.session.client.getView().actions.keep).toEqual({ enabled: true }));
+      expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
       return;
     }
     expect(result).toMatchObject({ code: 'committed' });
@@ -1158,6 +1197,51 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
     expect(h.layerStore.get('base')!.data[centerOff]!).toBe(255);
+  });
+
+  const markedPhoto = async (left: number, right: number, top: number, bottom: number, options: Readonly<{ maxTextureSize?: number }> = {}) => {
+    const width = 240, height = 160;
+    const h = createRealSessionHarness({ width, height, ...options });
+    const mask = new Float32Array(width * height);
+    for (let y = height - bottom; y < height - top; y++) mask.fill(1, y * width + left, y * width + right);
+    const document = { ...useEditorStore.getState().document!, selection: createSelectionFromMask(width, height, mask, 0) };
+    useEditorStore.setState({ document });
+    expect(await h.session.admitSource(document)).toEqual({ code: 'admitted' });
+    const view = () => h.session.client.getView();
+    return { h, view, document, say: async (text: string) => {
+      expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext }).code).toBe('accepted');
+      await vi.waitFor(() => { expect(view().execution).toBe('idle'); expect(view().publicationReview !== null || view().refusal !== null).toBe(true); });
+    } };
+  };
+
+  it.each([
+    ['drops a look whose area the crop leaves out', 4, 30, 4, 60, 0],
+    ['keeps a look whose area fills the crop, over all of it', 30, 210, 0, 160, 1],
+  ] as const)('%s', async (_name, left, right, top, bottom, looks) => {
+    const photo = await markedPhoto(left, right, top, bottom);
+    await photo.say('make this area warmer');
+    await photo.say('crop to square');
+    expect(photo.view().currentDraft!.graph.operations).toHaveLength(2);
+    expect(await photo.h.session.keep(photo.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!;
+    expect([kept.width, kept.height]).toEqual([160, 160]);
+    const added = kept.layers.filter(layer => layer.type === 'adjustment');
+    expect(added).toHaveLength(looks);
+    for (const layer of added) expect(photo.h.maskStore.get(layer.id)!.data.every(value => value === 1)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(photo.document);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers).toHaveLength(1 + looks);
+  });
+
+  it.each(['pixelate this area', 'add film grain to this area', 'add a vignette to this area'])('refuses to crop after "%s", before any draft is shown', async text => {
+    const photo = await markedPhoto(60, 180, 20, 140);
+    await photo.say(text);
+    const before = photo.view().currentDraft?.graph.operations.map(item => item.kind) ?? [];
+    await photo.say('crop to square');
+    expect(photo.view().refusal).not.toBeNull();
+    expect(photo.view().currentDraft?.graph.operations.map(item => item.kind) ?? []).toEqual(before);
   });
 
   it('reduces noise over a look kept earlier, and Undo leaves that look in place', async () => {

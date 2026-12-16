@@ -2223,7 +2223,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       },
     }),
     getTasteReview: decisionId => controller.client.getView().decision?.decisionId === decisionId && tasteReview?.decisionId === decisionId ? tasteReview : null,
-    async admitSource(expectedDocument) {
+    async admitSource(expectedDocument, wanted = () => true) {
       if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
       if (publishing) return refused('busy');
       reviewedWork++; admitting++; releaseReviewedPreview();
@@ -2253,10 +2253,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         await yieldForLargePhotoPaint((expectedDocument?.width ?? 0) * (expectedDocument?.height ?? 0));
         if (disposed || sequence !== admission) return refused('stale-source');
         next = await createCreativePartnerCandidateAdapterV1({ ...adapterDependencies(expectedDocument, () => { recovering = true; }),
-          onSourceReadInterrupted: () => { interrupted = true; } });
+          onSourceReadInterrupted: () => { interrupted = true; }, sourceReadWanted: wanted });
       }
       if (disposed || sequence !== admission) { next?.dispose(); return refused('stale-source'); }
       if (!next) {
+        if (!wanted()) return refused('cancelled');
         // The photo never stayed still long enough to read, so nothing was learned about it or the request.
         if (interrupted) return refused('internal-failure');
         if (translucentSource(expectedDocument)) return { ...refused('unsupported'), source: 'translucent' as const };
@@ -2523,7 +2524,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           controller.host.notify({ type: 'publication-settled', outcome: publication });
           return { ...publication, historyCommand };
         }
-        controller.host.notify({ type: 'publication-settled', outcome });
+        // A draft still on the photo is offered to Keep again at once. One the Keep had already taken off is put back and
+        // checked first. Without either, the bar would wait for a check that never comes.
+        reviewFrameId = null;
+        controller.host.notify({ type: 'publication-settled', outcome, ...(outcome.code === 'refused' && !rawFrameFor(view.displayedFrame) ? { draftHidden: true as const } : {}) });
         return outcome;
       } catch {
         recovering = true;

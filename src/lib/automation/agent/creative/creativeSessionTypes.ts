@@ -98,6 +98,8 @@ export interface CreativeAcceptedRegionSnapshotV1 {
   /** Detached copy. Not session state, a wire payload, or a live selection. */
   readonly approvedAlpha8: Uint8Array;
   readonly resourceGeneration: number;
+  /** A crop left nothing but the area in the frame, so there is no protected pixel to ask for. */
+  readonly coversFrame?: true;
 }
 
 export interface CreativeRegionResolverPortV1 {
