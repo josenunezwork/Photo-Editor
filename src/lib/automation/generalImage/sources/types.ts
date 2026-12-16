@@ -85,9 +85,10 @@ export interface GenerativeSourceRequest {
   /**
    * The paid removal's soft zone on the `rgbCrop` grid (one byte per pixel, nonzero = inside): `core` is always
    * replaced; `alpha` minus `core` is weighted by the carrier composition before its seam blend and pixel lock;
-   * `protect` is never written and is kept out of the drift fit.
+   * `protect` is never written and is kept out of the drift fit. `follow` (0 to 255, outside `alpha`) is where the
+   * composition may follow a shadow the reply lifted; it is for the local worker and is never sent to the provider.
    */
-  readonly softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
+  readonly softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; follow?: Uint8Array }>;
   /**
    * A graphic print (`graphicPrintSource.ts`): `refs[0]` names the person's graphic, `alpha` is the outline to fill and
    * `softZone.core` the on-device placement's ink. The port sends the graphic only when the person approved it for sending.

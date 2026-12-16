@@ -783,9 +783,10 @@ export function regionalCallStepsUpTo2K(input: Readonly<{
   return maxX >= 0 && Math.max(maxX - minX + 1, maxY - minY + 1) > REGIONAL_1K_NATIVE_LONG_EDGE;
 }
 
-/** Projects a crop-local soft zone onto the stage grid as RGBA: red = core, green = protected (null when it does not fit). */
+/** Projects a crop-local soft zone onto the stage grid as RGBA: red = core, green = protected, blue = where a lifted
+ * shadow may be followed (null when it does not fit). */
 function encodeSoftZonePixels(
-  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array }>,
+  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array; follow?: Uint8Array }>,
   crop: Readonly<{ width: number; height: number; roi: PixelRect }>,
   stage: Readonly<{ width: number; height: number }>,
 ): GeneralImagePixels | null {
@@ -798,8 +799,31 @@ function encodeSoftZonePixels(
     const from = y * width + x, to = ((roi.y + y) * stage.width + roi.x + x) * 4;
     if (softZone.core[from]) rgba[to] = 255;
     if (softZone.protect[from]) rgba[to + 1] = 255;
+    else if (softZone.follow?.[from]) rgba[to + 2] = softZone.follow[from]!;
   }
   return encodeGeneralImagePixels(stage.width, stage.height, rgba);
+}
+
+/**
+ * The mask the delivered pixels are locked to: the mask that was sent, plus the pixels where the composition followed a
+ * lifted shadow (blue in the soft zone, never protected) and really changed them. With none, the sent mask itself.
+ */
+export function followedLockMask(
+  mask: GeneralImageAsset, softZone: GeneralImagePixels | null, before: GeneralImagePixels, after: GeneralImagePixels,
+): { asset: GeneralImageAsset; rgba: Uint8Array } | null {
+  const soft = softZone && decodeGeneralImagePixels(softZone);
+  if (!soft || before.width !== after.width || before.height !== after.height) return null;
+  const sent = decodeGeneralImagePixels(mask), source = decodeGeneralImagePixels(before), result = decodeGeneralImagePixels(after);
+  if (!sent || !source || !result || sent.length !== soft.length || source.length !== soft.length) return null;
+  let grown = false;
+  for (let at = 0; at < soft.length; at += 4) {
+    if (!soft[at + 2] || soft[at + 1] || sent[at + 3]
+      || source[at] === result[at] && source[at + 1] === result[at + 1] && source[at + 2] === result[at + 2]) continue;
+    sent.fill(255, at, at + 4);
+    grown = true;
+  }
+  const pixels = grown ? encodeGeneralImagePixels(mask.width, mask.height, sent) : null;
+  return pixels ? { asset: { ...mask, ...pixels }, rgba: sent } : null;
 }
 
 function generativeLayerIds(program: LayerProgram): Set<string> {
@@ -1482,7 +1506,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop;
         alpha: Uint8Array;
         ring: Uint8Array;
-        softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
+        softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; follow?: Uint8Array }>;
         graphicPrint?: true;
         nearMiss?: true;
       }>,
@@ -1661,7 +1685,8 @@ export function createGeneralImageProgramTask<RequestToken>(
                 ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data)
                 : (surgicalCheckpoint ?? source);
               if (!stagePixels) throw new Error('Could not encode the framed image.');
-              const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, serviceMask, {
+              const followed = followedLockMask(serviceMask, softZone, stagePixels, service.pixels);
+              const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, followed?.asset ?? serviceMask, {
                 ...(cropOnly || frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
                 mutate: true,
               });
@@ -1669,7 +1694,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               lastGenerativePixelLock = buildGeneralImagePixelLockSummary(
                 stageSource.data,
                 locked.composite.pixels,
-                maskRgba,
+                followed?.rgba ?? maskRgba,
                 stageSize.width,
                 stageSize.height,
                 locked.composite.inwardFeatherPx,

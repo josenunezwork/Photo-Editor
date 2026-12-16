@@ -5,7 +5,7 @@ import {
   extractStructuralLineProtectionConstraint,
   type StructuralLineProtectionConstraint,
 } from './structuralLineProtection';
-import { paidMarkSourceScope, paidRemovalZone } from './paidMarkFootprint';
+import { paidMarkSourceScope, paidRemovalZone, removalZoneReach } from './paidMarkFootprint';
 import { workerRefusalBehaviour } from './sources/workerRefusalReasons';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
@@ -1889,7 +1889,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           throw new LayerSourceRefusedError(layer.id, 'source:generative', 'The paid patch no longer has the grounded write footprint.');
         }
         const zoneAlpha = paidScope && paidScope.alpha.length === zoneRoi.width * zoneRoi.height
-          ? paidScope.alpha
+          // The zone itself also permits its shadow-follow allowance; a footprint narrowed after the draft stays as narrowed.
+          ? paidScope.alpha === paidZone.zone ? removalZoneReach(paidZone) : paidScope.alpha
           : paidZone.zone;
         matte = {
           ...matte,

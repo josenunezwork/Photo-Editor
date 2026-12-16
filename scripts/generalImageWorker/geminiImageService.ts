@@ -527,13 +527,15 @@ function decodeGeminiSoftZone(pixels: GeneralImagePixels, width: number, height:
 function geminiSoftZonePlanes(rgba: Uint8Array, focus: GeminiFocusWindow | null): GenerativeSoftZone {
   const window = focus ? cropGeminiFocusWindow(rgba, focus) : rgba;
   const count = window.length / 4, core = new Uint8Array(count), protectedPixels = new Uint8Array(count);
+  let follow: Uint8Array | null = null; // blue: where the composition may follow a lifted shadow; never sent, protection wins
   for (let i = 0; i < count; i++) {
+    if (window[i * 4 + 2] && !window[i * 4 + 1]) (follow ??= new Uint8Array(count))[i] = window[i * 4 + 2]!;
     if (window[i * 4]) core[i] = 255;
     if (window[i * 4 + 1]) protectedPixels[i] = 255;
   }
   if (window !== rgba) window.fill(0);
   rgba.fill(0);
-  return { core, protectedPixels };
+  return { core, protectedPixels, ...(follow ? { follow } : {}) };
 }
 
 /**

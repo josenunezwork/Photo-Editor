@@ -19,6 +19,7 @@ import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateC
 import { guardGenerativeDetail } from './localDetailGuard';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { attachedCastShadow, growThinRemovalMatte } from './layerSourceExecutor';
+import { followLiftedShadow } from './followShadow';
 import { COLLATERAL_OBJECT_ERASED, measureRemovalCollateralDraft } from './removalCollateralDraft';
 
 /** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
@@ -356,6 +357,11 @@ export interface GenerativeSoftZone {
   readonly core: Uint8Array;
   /** Pixels no write may touch (eroded product, on-product text, person marks), subtracted from zone and core. */
   readonly protectedPixels?: Uint8Array | null;
+  /**
+   * Where the zone may follow a shadow the reply lifted (see followShadow.ts): 0 = never, 255 = fully, between = fading
+   * to the source at the allowance's outer limit. Omitted (an older app), the zone stays exactly as sent.
+   */
+  readonly follow?: Uint8Array | null;
 }
 
 const SOFT_ZONE_RING_PX = 6;
@@ -543,6 +549,15 @@ function alphaMask(plane: Uint8Array): Uint8Array {
   return rgba;
 }
 
+/** A copy of the full-frame paste mask that also admits the pixels `added` marks on the focus window. */
+function widenFocusMask(mask: Uint8Array, added: Uint8Array, focus: GeminiFocusWindow, width: number): Uint8Array {
+  const out = mask.slice();
+  for (let y = 0; y < focus.height; y++) for (let x = 0; x < focus.width; x++) {
+    if (added[y * focus.width + x]) { const at = ((y + focus.y) * width + x + focus.x) * 4; out.fill(255, at, at + 4); }
+  }
+  return out;
+}
+
 export interface GenerativeZoneComposition {
   /** Target-grid source (RGBA). */
   readonly source: Uint8Array;
@@ -648,7 +663,9 @@ export function composeGenerativeZone(input: GenerativeZoneComposition): { pixel
  * detail and spectral grain restoration, the detail guard, the focus-window paste and the optional gate.
  */
 export function composePaidCarrierResult(input: PaidCarrierComposition): { pixels: Uint8Array; measurements: Record<string, number>; facts: string; gate: CollateralGateReport | null } {
-  const { frame, source, mask, width, height, target, focus, fullFrame, gateMode } = input;
+  const { frame, source, width, height, focus, fullFrame, gateMode } = input;
+  // Both grow together when the zone follows a lifted shadow: every later reader (soft zone, ring, locks) sees one zone.
+  let { mask, target } = input;
   const regions = fullFrame && input.taskRegions && taskRegionsFit(input.taskRegions, width, height) ? input.taskRegions : null;
   const regionMeasurement: Record<string, number> = input.taskRegions ? (regions ? { taskRegionsOracle: regions.oracle ? 1 : 0 } : { taskRegionsMismatch: 1 }) : {};
   // Without cited rects, boxes the prompt names (accepted only as a bounded set) stand in as the target.
@@ -772,7 +789,22 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     let lockMask = target.mask;
     let candidate = registration.pixels;
     if (softZone && target.mask !== null) {
-      const zonePlane = Uint8Array.from({ length: target.width * target.height }, (_, i) => target.mask![i * 4 + 3]!);
+      let zonePlane = Uint8Array.from({ length: target.width * target.height }, (_, i) => target.mask![i * 4 + 3]!);
+      const shadow = checkRegion && softZone.follow ? followLiftedShadow({ source: target.source, generated: registration.pixels, zone: zonePlane,
+        follow: softZone.follow, protectedPixels: softZone.protectedPixels, width: target.width, height: target.height }) : null;
+      if (shadow) {
+        const { followed } = shadow, allowance = softZone.follow!;
+        for (let i = 0; i < followed.length; i++) {
+          const share = allowance[i]! / 255;
+          if (followed[i] && share < 1) for (let c = i * 4; c < i * 4 + 3; c++) {
+            registration.pixels[c] = Math.round(target.source[c]! + share * (registration.pixels[c]! - target.source[c]!));
+          }
+        }
+        zonePlane = zonePlane.map((value, i) => followed[i] ? 255 : value);
+        target = { ...target, mask: alphaMask(zonePlane) };
+        mask = focus && mask ? widenFocusMask(mask, followed, focus, width) : target.mask;
+        lockMeasurements.followedShadowPixels = shadow.pixels;
+      }
       const weighted = weightGenerativeSoftZone(target.source, registration.pixels, zonePlane, softZone, target.width, target.height);
       lockMask = alphaMask(weighted.write);
       softenedPixels = candidate = weighted.generated;

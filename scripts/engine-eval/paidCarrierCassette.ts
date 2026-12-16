@@ -102,11 +102,13 @@ function focusWindow(value: unknown, sourceWidth: number, sourceHeight: number):
 function softZoneFor(rgba: Uint8Array, focus: GeminiFocusWindow | null): GenerativeSoftZone {
   const window = focus ? cropGeminiFocusWindow(rgba, focus) : rgba;
   const count = window.length / 4, core = new Uint8Array(count), protectedPixels = new Uint8Array(count);
+  let follow: Uint8Array | null = null;
   for (let i = 0; i < count; i++) {
+    if (window[i * 4 + 2] && !window[i * 4 + 1]) (follow ??= new Uint8Array(count))[i] = window[i * 4 + 2]!;
     if (window[i * 4]) core[i] = 255;
     if (window[i * 4 + 1]) protectedPixels[i] = 255;
   }
-  return { core, protectedPixels };
+  return { core, protectedPixels, ...(follow ? { follow } : {}) };
 }
 const samePixels = (a: Uint8Array, b: Uint8Array | null) => b !== null && a.length === b.length && a.every((value, i) => value === b[i]);
 

@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Layer, Raster, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { withContainmentFence } from '@/lib/automation/generalImage/matteWriteScope';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
-import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { paidMarkSourceScope, paidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
 import type { GenerativeSourceRequest } from '@/lib/automation/generalImage/sources/types';
@@ -144,23 +145,65 @@ function combined(reply: (request: GenerativeSourceRequest) => RgbCrop) {
   return { input, paid: base.paid, source: base.source, label };
 }
 const clean = (at: number) => { const t = 120 + (at * 7) % 31; return [t + RELIT, t + 3 + RELIT, t - 5 + RELIT, 255]; };
-/** A worker that answers inside the mask it was sent. */
-const worker = (seen: GenerativeSourceRequest[]) => (request: GenerativeSourceRequest): RgbCrop => {
+/** A worker that answers inside the mask it was sent and, where it is told it may follow, on `follows` too. */
+const worker = (seen: GenerativeSourceRequest[], follows: (at: number) => boolean, strays = false) => (request: GenerativeSourceRequest): RgbCrop => {
   seen.push(request);
   const { rgbCrop: crop, alpha } = request, data = crop.data.slice();
   for (let i = 0; i < alpha.length; i++) {
     const at = (Math.floor(i / crop.width) + crop.roi.y) * size.width + i % crop.width + crop.roi.x;
-    if (alpha[i]) data.set(clean(at), i * 4);
+    if (strays || alpha[i] || request.softZone?.follow?.[i] && follows(at)) data.set(clean(at), i * 4);
   }
   return { ...crop, data };
 };
 
 it('a combined target is written past the search boxes of its parts', async () => {
   const seen: GenerativeSourceRequest[] = [];
-  const { input } = combined(worker(seen));
+  const { input } = combined(worker(seen, () => false));
   const raster = finalRaster(await runLayerProgramFlow(input))!;
   expect(seen).toHaveLength(1);
   for (const [x, y] of [[48, 35], [22, 40], [74, 46], [48, 60]] as const) {
     expect(pixel(raster, x, y), `(${x},${y})`).toEqual(clean(y * size.width + x));
   }
+});
+
+it('a followed shadow reaches the draft and Keep at native size; the mask sent, the protected part and a stray reply do not widen', async () => {
+  const seen: GenerativeSourceRequest[] = [];
+  const first = combined(worker(seen, () => false));
+  await runLayerProgramFlow(first.input);
+  const { alpha, rgbCrop: { roi }, softZone } = seen[0]!;
+  const at = (i: number) => (Math.floor(i / roi.width) + roi.y) * size.width + i % roi.width + roi.x;
+  const allowed = new Set([...softZone!.follow!.keys()].filter(i => softZone!.follow![i]).map(at));
+  expect(allowed.size).toBeGreaterThan(100);
+  for (const i of alpha.keys()) if (alpha[i]) expect(allowed.has(at(i)), 'the allowance is never in the mask').toBe(false);
+  expect([...allowed].filter(i => first.label[i])).toEqual([]);
+
+  const native = { width: size.width * 2, height: size.height * 2 };
+  for (const strays of [false, true]) {
+    const run = combined(worker(seen, i => i % size.width < 48, strays));
+    const outcome = await runLayerProgramFlow({ ...run.input, scene: { ...run.input.scene, native }, atlas: { ...run.input.atlas, nativeSize: native } });
+    const raster = finalRaster(outcome)!, execution = 'execution' in outcome ? outcome.execution! : null;
+    const zones = new Map([...outcome.program!.pre].flatMap(layer => {
+      const zone = layer.kind === 'patch' ? paidRemovalZone(layer.source) : undefined;
+      return zone ? [[layer.id, zone] as const] : [];
+    }));
+    const data = new Uint8Array(native.width * native.height * 4);
+    for (let i = 0; i < native.width * native.height; i++) {
+      const from = (Math.floor(i / native.width / 2) * size.width + (i % native.width >> 1)) * 4;
+      data.set(run.source.data.subarray(from, from + 4), i * 4);
+    }
+    const kept = renderLayerProgramPublication({ ...native, data }, buildLayerProgramOperationRaster(execution!, 0, native, zones).programSteps!).after;
+    let followed = 0, followedNative = 0;
+    for (let i = 0; i < size.width * size.height; i++) {
+      const x = i % size.width, y = Math.floor(i / size.width), before = pixel(run.source, x, y), now = pixel(raster, x, y);
+      const o = (y * 2 * native.width + x * 2) * 4, keptNow = [...kept.data.subarray(o, o + 4)];
+      const changed = now.some((v, c) => v !== before[c]), keptChanged = keptNow.some((v, c) => v !== before[c]);
+      const sent = alpha[(y - roi.y) * roi.width + x - roi.x];
+      if (first.label[i] || !allowed.has(i) && !(x >= roi.x && y >= roi.y && x < roi.x + roi.width && y < roi.y + roi.height && sent)) {
+        expect([changed, keptChanged], `(${x},${y}) is outside the zone, the allowance or on the protected label`).toEqual([false, false]);
+      } else if (allowed.has(i)) { followed += Number(changed); followedNative += Number(keptChanged); }
+    }
+    expect(followed).toBeGreaterThan(50);
+    expect(followedNative).toBeGreaterThan(followed * 0.8);
+  }
+  expect(seen.every(request => request.alpha.every((value, i) => value === alpha[i])), 'every request sends the same mask').toBe(true);
 });
