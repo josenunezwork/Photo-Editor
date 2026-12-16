@@ -174,6 +174,21 @@ describe('FillBar', () => {
     expect(animate).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the text above the fills, marks the value with an edge line and a faint zero tick, and draws one ring', () => {
+    const { bar } = setup({ min: -100, max: 100, value: -100, defaultValue: 0 });
+    expect(screen.getByText('Strength').className).toContain('z-10');
+    expect(screen.getByText('-100').className).toContain('z-10');
+    expect(document.querySelector('[data-centre-tick]')).not.toBeNull();
+    expect(document.querySelector('[data-marker]')).toBeNull();
+    fireEvent.keyDown(bar, { key: 'ArrowUp' });
+    expect(bar.className).not.toContain('focus-ring');
+    expect(bar.className.match(/shadow-\[0_0_0_/g)?.length ?? 0).toBe(1);
+    cleanup();
+    setup({ value: 40 });
+    expect(document.querySelector<HTMLElement>('[data-marker]')?.style.transform).toBe('translateX(40%)');
+    expect(document.querySelector('[data-centre-tick]')).toBeNull();
+  });
+
   it('is inert when disabled', () => {
     const { bar, log } = setup({ disabled: true });
     fireEvent.keyDown(bar, { key: 'ArrowUp' });

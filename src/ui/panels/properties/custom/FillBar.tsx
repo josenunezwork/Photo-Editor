@@ -185,7 +185,11 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
   };
 
   const motion = reduced ? '' : 'transition-[transform] duration-150 ease-pro';
-  const fillStyle = { background: 'color-mix(in srgb, var(--accent) 42%, var(--bg-panel))' };
+  // About 35% accent on average, brighter toward the leading edge; the marker line carries the exact value.
+  const tint = (percent: number) => 'color-mix(in srgb, var(--accent) ' + percent + '%, transparent)';
+  const fillPositive = { background: 'linear-gradient(to right, ' + tint(22) + ', ' + tint(48) + ')' };
+  const fillNegative = { background: 'linear-gradient(to left, ' + tint(22) + ', ' + tint(48) + ')' };
+  const position = span > 0 ? clampFinite((value - min) / span, 0, 1) : 0;
 
   return (
     <div
@@ -203,10 +207,10 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
         aria-valuenow={value}
         aria-valuetext={formatted}
         className={clsx(
-          'focus-ring relative flex h-full w-full touch-none select-none items-center justify-between overflow-hidden rounded-floating bg-inset px-2 text-[11px]',
+          'relative flex h-full w-full touch-none select-none items-center justify-between overflow-hidden rounded-floating bg-inset px-2 text-[11px]',
           reduced ? '' : 'transition-shadow duration-150 ease-pro',
-          disabled ? 'cursor-not-allowed text-muted' : 'cursor-ew-resize text-secondary hover:shadow-[0_0_0_1px_var(--accent),0_0_10px_var(--accent-surface-strong)] focus-visible:outline-accent',
-          dragging ? 'shadow-[0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-surface)]' : '',
+          disabled ? 'cursor-not-allowed text-muted' : 'cursor-ew-resize hover:shadow-[0_0_10px_var(--accent-surface-strong)] focus-visible:shadow-[0_0_0_2px_var(--accent)] focus-visible:outline-none',
+          dragging ? 'shadow-[0_0_0_2px_var(--accent)]' : '',
         )}
         data-dragging={dragging ? '' : undefined}
         role="slider"
@@ -219,15 +223,19 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
         onPointerUp={event => settle(event, event.pointerId, false)}
       >
         {origin > min ? <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 left-0 origin-right', motion)}
-          data-fill="negative" style={{ ...fillStyle, width: originFraction * 100 + '%', transform: 'scaleX(' + negative + ')' }} /> : null}
+          data-fill="negative" style={{ ...fillNegative, width: originFraction * 100 + '%', transform: 'scaleX(' + negative + ')' }} /> : null}
         <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 origin-left overflow-hidden', motion)}
-          data-fill="positive" style={{ ...fillStyle, left: originFraction * 100 + '%', width: (1 - originFraction) * 100 + '%', transform: 'scaleX(' + positive + ')' }}>
+          data-fill="positive" style={{ ...fillPositive, left: originFraction * 100 + '%', width: (1 - originFraction) * 100 + '%', transform: 'scaleX(' + positive + ')' }}>
           <div ref={shimmerRef} className="absolute inset-0 opacity-0" data-shimmer=""
             style={{ background: 'linear-gradient(100deg, transparent 20%, var(--accent-surface-strong) 50%, transparent 80%)' }} />
         </div>
-        {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-px bg-muted" style={{ left: originFraction * 100 + '%' }} /> : null}
-        <span className="pointer-events-none relative truncate">{label}</span>
-        <span aria-hidden="true" className={clsx('numeric pointer-events-none relative tabular-nums text-primary', editing ? 'invisible' : '')}>{formatted}</span>
+        {position > 0 ? <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 -left-full w-full', motion)}
+          data-marker="" style={{ transform: 'translateX(' + position * 100 + '%)' }}>
+          <div className="absolute inset-y-0 right-0 w-0.5 bg-accent" />
+        </div> : null}
+        {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-25" data-centre-tick="" style={{ left: originFraction * 100 + '%' }} /> : null}
+        <span className="pointer-events-none relative z-10 truncate text-primary">{label}</span>
+        <span aria-hidden="true" className={clsx('numeric pointer-events-none relative z-10 tabular-nums text-primary', editing ? 'invisible' : '')}>{formatted}</span>
       </div>
       {editing ? (
         <input
