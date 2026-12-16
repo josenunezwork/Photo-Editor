@@ -244,6 +244,9 @@ export type { Candidate as CreativePartnerAdapterCandidateV1, Mask as CreativePa
  */
 interface FrozenProtection { readonly binding: NonNullable<CreativeAssignmentGraphV1['protection']>; readonly pixels: RawTextureSnapshot; readonly referenceDigest: string; }
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
+/** Looks laid out from the frame's own edges: a crop would move their pattern, so the kept photo would not match the draft. */
+const FRAME_ANCHORED_KINDS: ReadonlySet<string> = new Set(['pixelate', 'film-grain', 'vignette']);
+
 const same = (left: unknown, right: unknown) => {
   try { const budget = { maxDepth: 24, maxNodes: 8192, maxStringCodeUnits: 131072, maxUtf8Bytes: 262144 };
     return canonicalStableJson(left, budget) === canonicalStableJson(right, budget); } catch { return false; }
@@ -455,7 +458,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   function localMaskedCrop(split: SplitCreativeAssignmentGraphV1) {
     if (!split.crop || split.straighten || split.denoise || split.frameSubject || split.floorShadow
       || !split.mappedGraph.regions.length
-      || !split.mappedGraph.operations.every(op => op.scope.kind === 'region' && (op.kind === 'color-fill' || op.kind === 'exposure'))) return null;
+      || !split.mappedGraph.operations.every(op => op.scope.kind === 'region' && !FRAME_ANCHORED_KINDS.has(op.kind))) return null;
     // Plan on the immutable source, not the live anchor: the anchor also holds the masked layers of
     // earlier Keeps in this session, which this draft re-mints from its graph (and crops through
     // keepMasks). Planning on the anchor refused "crop to square" after a kept transparent background.

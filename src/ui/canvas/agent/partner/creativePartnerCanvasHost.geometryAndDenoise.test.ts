@@ -785,6 +785,49 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(maskIds.map(id => h.maskStore.get(id)?.data)).toEqual(masks.map(mask => mask.data));
   });
 
+  // On a plain light background a look is drawn on the product alone, through a mask the crop has to carry along.
+  it.each([['brighten it', 'crop to square'], ['warmer', 'crop to square'], ['make it pop', 'crop to square'], ['sharpen it', 'crop to 4:5'],
+    ['crop to square', 'brighten it']])('keeps "%s" then "%s" on a product photo in one step', async (first, second) => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [244, 244, 244, 255], (y * 400 + x) * 4);
+    }
+    const ask = await conversing(pixels);
+    await ask.say(first);
+    const before = ask.view().currentDraft!.graph.operations;
+    await ask.say(second);
+    const graph = ask.view().currentDraft!.graph;
+    const looks = graph.operations.filter(item => item.kind !== 'crop');
+    expect(ask.operation('crop')).toBeDefined();
+    expect(looks.length).toBeGreaterThan(0);
+    expect(looks.every(item => item.scope.kind === 'region')).toBe(true);
+    for (const item of before) expect(graph.operations).toContainEqual(item);
+    const undo = useEditorStore.getState().history.undoStack.length;
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!;
+    expect([kept.width, kept.height]).toEqual(second === 'crop to 4:5' ? [240, 300] : [300, 300]);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(undo + 1);
+    const masked = kept.layers.filter(layer => layer.hasMask);
+    expect(masked.length).toBeGreaterThan(0);
+    for (const layer of masked) expect(ask.h.maskStore.get(layer.id)).toMatchObject({ width: kept.width, height: kept.height });
+  });
+
+  it.each(['tighter', 'a bit more', 'warmer'])('follows a crop over a product look with "%s"', async words => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [244, 244, 244, 255], (y * 400 + x) * 4);
+    }
+    const ask = await conversing(pixels);
+    await ask.say('brighten it');
+    await ask.say('crop to square');
+    const before = ask.view().currentDraft!.graph;
+    await ask.say(words);
+    expect(ask.view().refusal).toBeNull();
+    const after = ask.view().currentDraft!.graph;
+    expect(after.operations).not.toEqual(before.operations);
+    expect(after.operations.filter(item => item.kind !== 'crop').every(item => item.scope.kind === 'region')).toBe(true);
+  });
+
   it('cannot report a replacement edit as the crop Keep even at the same revision and History depth', async () => {
     const h = createRealSessionHarness({ width: 360, height: 240, pixels: createTiltedHorizonPixels(360, 240, 4.0) });
     const before = useEditorStore.getState().document!;
