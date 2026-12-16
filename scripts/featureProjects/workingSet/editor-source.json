@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c134bc5ca01b224e96a555f352e28969b2631f63",
-  "editorRevision": "c134bc5ca01b224e96a555f352e28969b2631f63",
+  "qualifiedBase": "0df01ce250535f182720fe97ff8266d6d505ec93",
+  "editorRevision": "0df01ce250535f182720fe97ff8266d6d505ec93",
   "files": [
     {
       "path": "index.html",
@@ -2601,8 +2601,8 @@
     },
     {
       "path": "src/automationRuntime/creativePartner/assignmentCoordinator.ts",
-      "sha256": "4ebaed7a794d0634fb9a7b8c73b67928121aeec00f0263c46c68df003c93619f",
-      "bytes": 157547
+      "sha256": "21066e1cf4f8cf61f26f5343e6abe7d7b4a7c103acfb1d82ce9a48a7cd52bece",
+      "bytes": 157898
     },
     {
       "path": "src/automationRuntime/creativePartner/assignmentInterruption.ts",
@@ -3931,8 +3931,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "e0479d0ded1692c7e02bd845b373c5e309a94aa84f4499ea66ed228b7e41dfef",
-      "bytes": 186465
+      "sha256": "bbda523a51f7e97cfa198ae8349ccee0e3f6d892b6ad8818fb2ea20332abdac8",
+      "bytes": 186871
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
@@ -12731,8 +12731,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskKeep.ts",
-      "sha256": "69268201cd1241f857e70944fedaa827b76766935f1136f55d274c956e0945ec",
-      "bytes": 7583
+      "sha256": "25c1186962cfef947158945164378291e9537f0c4dfc33bbcc8a0943f56ec5fd",
+      "bytes": 6954
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskProjectEarlierChoices.ts",
@@ -14191,8 +14191,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "81b123d3e806683c8a6ced5c1a5561406858b56a3f4a8dab59fb5c6c775926e4",
-      "bytes": 185466
+      "sha256": "c98f5bdd6825197f40d76c3dd617be280adaee6d72f55fbfe896268f40a5ab7a",
+      "bytes": 185145
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
