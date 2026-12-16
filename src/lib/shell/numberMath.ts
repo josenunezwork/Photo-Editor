@@ -15,7 +15,7 @@ export function evaluateNumberExpression(text: string, current: number): number 
   const relative = /^[*/+]/.test(source);
   if (relative && !Number.isFinite(current)) return null;
 
-  const tokens = source.match(/\d+\.?\d*|\.\d+|[-+*/()]|\S/g) ?? [];
+  const tokens: string[] = source.match(/\d+\.?\d*|\.\d+|[-+*/()]|\S/g) ?? [];
   let index = 0;
   const peek = () => tokens[index];
 
