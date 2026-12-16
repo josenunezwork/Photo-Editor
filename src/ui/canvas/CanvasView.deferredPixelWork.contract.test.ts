@@ -39,7 +39,7 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
     const body = runSelectionFillBody();
     const start = body.indexOf('if (!layerHasVisibleAncestry(currentDocument, layer)) {');
     expect(start).toBeGreaterThan(-1);
-    expect(start).toBeLessThan(body.indexOf('await pendingFill'));
+    expect(start).toBeLessThan(body.indexOf('await deferHeavyWork('));
     const block = body.slice(start, body.indexOf('\n      }\n', start));
     expect(block).toContain("showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');");
     expect(block).toContain('return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);');
@@ -72,7 +72,7 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
   it('reads the layer pixels only after the post-yield fence, never before the yield', () => {
     // Two things break when the readback sits above `deferHeavyWork`: the synchronous GPU→CPU
     // stall lands on the frame the busy overlay needs in order to paint, and the snapshot is up
-    // to ~250 ms old by the time `fillSelectionRegion` consumes it (`deferHeavyWork`'s timeout
+    // to ~250 ms old by the time `prepareSelectionFill` consumes it (`deferHeavyWork`'s timeout
     // fallback on a backgrounded tab). The second is the data-loss half.
     const body = runSelectionFillBody();
     expect(body.match(/readLayerPixelsSrgb\(/g) ?? []).toHaveLength(1);
@@ -85,7 +85,7 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
     expect(readback, 'the readback must follow the identity fence').toBeGreaterThan(fence);
     // The fill consumes the layer the fence just proved live, so a retained pre-yield capture
     // cannot be smuggled back in by re-pointing the readback at it.
-    expect(body).toContain('fillSelectionRegion(liveLayer, sourcePixels, selection, config, fill)');
+    expect(body).toContain('prepareSelectionFill(liveLayer, sourcePixels, selection, kind)');
   });
 
   it('refuses a fill that would overwrite a live gesture, as info rather than error', () => {
