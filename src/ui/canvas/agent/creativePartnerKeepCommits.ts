@@ -53,7 +53,28 @@ import { creativePartnerDocumentModelV1 } from './creativePartnerSelectionContex
 import { commitLayerFromAreaKeepV1 } from './creativePartnerLayerFromArea';
 import { digestCreativePartnerNativeFrameV1 } from './creativePartnerNativeProof';
 import { commitCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './partner/creativePartnerProductDraft';
-import { createCreativePartnerKeepGuardV1, type CreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
+import type { CreativePartnerEditorStateV1, CreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
+
+/**
+ * The one check every destructive Ask Keep writes through. `publish` leaves the stored pixels out: by then the Keep
+ * itself has replaced them, and nothing yields between `current` and it.
+ */
+export function createCreativePartnerKeepGuardV1(input: Readonly<{
+  document: Document; history: HistoryState; bridge: LayerResourceBridge; renderer: Compositor;
+  /** The adapter's own check, which also compares the stored pixels and masks. */
+  sourceCurrent: () => boolean;
+}>): CreativePartnerKeepGuardV1 {
+  const same = (state: CreativePartnerEditorStateV1) => state.document === input.document && state.history === input.history
+    && state.resourceBridge === input.bridge && !input.renderer.isContextLost();
+  return Object.freeze({
+    current: () => same(useEditorStore.getState()) && input.sourceCurrent(),
+    publish: <T>(commit: (state: CreativePartnerEditorStateV1) => T): T => {
+      const state = useEditorStore.getState();
+      if (!same(state)) throw new Error('The photo changed while it was being kept.');
+      return commit(state);
+    },
+  });
+}
 
 type DestructiveKeepRefusalV1 = Extract<Awaited<ReturnType<CreativePartnerCandidateAdapterV1['keep']>>, { code: 'refused' }>['reason'];
 

@@ -8,7 +8,7 @@ import { proveCreativePartnerKeptLayerFromAreaV1 } from './creativePartnerKeptPr
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { commitLayerFromAreaKeepV1, layerFromAreaDocumentRefusalV1, layerFromAreaPrepareRefusalV1, splitLayerFromAreaPixelsV1 } from './creativePartnerLayerFromArea';
-import { createCreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
+import { createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
 
 const W = 6, H = 4;
 /** A photo layer with a transparent left column, so alpha is exercised; the mark covers x 2..4 of rows 1..2, soft at x 4. */

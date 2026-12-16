@@ -3,8 +3,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { commitDestructiveKeepV1 } from './creativePartnerKeepCommits';
-import { createCreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
+import { commitDestructiveKeepV1, createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
 
 afterEach(() => { useEditorStore.getState().setDocument(null); useEditorStore.setState({ resourceBridge: null }); });
 

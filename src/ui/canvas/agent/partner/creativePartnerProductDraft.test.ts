@@ -9,7 +9,7 @@ import {
   checkCreativePartnerProductDraftV1, commitCreativePartnerProductDraftV1, prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
 } from './creativePartnerProductDraft';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
-import { createCreativePartnerKeepGuardV1 } from '@/ui/canvas/agent/creativePartnerKeepGuard';
+import { createCreativePartnerKeepGuardV1 } from '@/ui/canvas/agent/creativePartnerKeepCommits';
 
 const frame = {
   kind: 'frame-subject', square: 1, squarePixels: 100, marginPermille: 60, scope: { kind: 'whole-photo' }, instanceId: 'frame',

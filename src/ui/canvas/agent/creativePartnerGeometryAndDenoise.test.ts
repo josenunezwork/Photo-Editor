@@ -6,8 +6,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
-import { commitFullSizeSubjectFrameOrShadowKeepV1 } from './creativePartnerKeepCommits';
-import { createCreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
+import { commitFullSizeSubjectFrameOrShadowKeepV1, createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
 
 describe('Ask subject composition', () => {
   afterEach(() => useEditorStore.getState().setDocument(null));
