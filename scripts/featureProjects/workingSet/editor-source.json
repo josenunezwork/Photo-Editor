@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "682b71e02c3faece943c46d0ce1350c2a2c8172d",
-  "editorRevision": "682b71e02c3faece943c46d0ce1350c2a2c8172d",
+  "qualifiedBase": "d54f8240bebb6c772203cc670eeeb1fadef0c49b",
+  "editorRevision": "d54f8240bebb6c772203cc670eeeb1fadef0c49b",
   "files": [
     {
       "path": "index.html",
@@ -17368,6 +17368,16 @@
       "path": "src/ui/panels/properties/curvePointEditModel.ts",
       "sha256": "d001c61b650bd785dbdc4484d936fddf7d90ea105a372134dbaa19f3112a7e24",
       "bytes": 1521
+    },
+    {
+      "path": "src/ui/panels/properties/custom/HueRangeRing.tsx",
+      "sha256": "4c08c2983fa48242230722b4538ff4e2cce996f4ceba0028dab2f1954bc20618",
+      "bytes": 12836
+    },
+    {
+      "path": "src/ui/panels/properties/custom/SeedControl.tsx",
+      "sha256": "6b4a2dc26145b8778402ea4e7a60de4e3ab8f3c9e0bdd7df4ad6deb37036826f",
+      "bytes": 9697
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewCopy.ts",
