@@ -1,6 +1,6 @@
 /**
  * Lazy WASM-SIMD fast path for the second filter crate (native/filters2-wasm: image pyramid,
- * focus stack, exposure fusion, dehaze).
+ * focus stack, exposure fusion, dehaze, canny).
  *
  * The JS kernels stay the reference and keep their synchronous signatures. Each caller asks here
  * first: if the module is compiled and instantiated, the call runs in WASM; otherwise the first
@@ -11,14 +11,15 @@
  *
  * Same input, same bytes, all session: `pyramid` and `dehaze` are latched as tolerance ops (within
  * 1/255 of JS), fixing each op's path at its first call of the session (WASM if ready then, else JS
- * for the rest of the session). Under Node (CLI, vitest) the module is read, digest-checked and
- * instantiated synchronously on first call; a browser host that wants the fast path awaits
- * `loadFilters2Wasm()` before first use. A retired instance is rebuilt synchronously from the
- * compiled module so a large call never flips the next one to JS.
+ * for the rest of the session). `canny` is bit-identical to the JS reference so it is not latched
+ * (preloading in the worker still ensures the first browser call hits WASM). Under Node (CLI, vitest)
+ * the module is read, digest-checked and instantiated synchronously on first call; a browser host
+ * that wants the fast path awaits `loadFilters2Wasm()` before first use. A retired instance is rebuilt
+ * synchronously from the compiled module so a large call never flips the next one to JS.
  */
 
 /** sha256 of native/filters2-wasm/filters2.wasm as built by native/filters2-wasm/build.sh. */
-export const FILTERS2_WASM_SHA256 = '2cd3bed69f84e16e825f108c878ff1b6f23d428b1c56fe4a9d62055f3e4077de';
+export const FILTERS2_WASM_SHA256 = 'a6de83ee8c9537db713a730fcd0cc3c71f5d1eba4699a7db2b1b5267e277f53e';
 
 /** Larger single-channel planes run in JS so 1-2 Float32 planes stay comfortably inside wasm32 linear memory. */
 export const FILTERS2_WASM_MAX_PIXELS = 40_000_000;
@@ -52,6 +53,15 @@ interface Filters2Exports {
     t0: number,
     smoothRadius: number,
   ): number;
+  canny_rgba(
+    rgba: number,
+    w: number,
+    h: number,
+    kernel: number,
+    kLen: number,
+    highP: number,
+    lowRatio: number,
+  ): number;
 }
 
 const REQUIRED_EXPORTS = [
@@ -64,6 +74,7 @@ const REQUIRED_EXPORTS = [
   'laplacian3x3_f32',
   'pyramid_accum_band_f32',
   'dehaze_rgba',
+  'canny_rgba',
 ] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
@@ -475,6 +486,39 @@ export function dehazeRgbaWasm(
     const [buf] = ptrs as [number];
     new Uint8Array(ex.memory.buffer, buf, len).set(data);
     const code = ex.dehaze_rgba(buf, width, height, patchRadius, omega, t0, smoothRadius);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(buf, buf + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/**
+ * WASM `canny` body (in-place RGBA with JS-supplied f64 Gaussian kernel for bit-identical binary
+ * edge output). Returns a fresh RGBA byte buffer on success, or null to run the JS reference path.
+ */
+export function cannyRgbaWasm(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  kernel: Float64Array,
+  highP: number,
+  lowRatio: number,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || width < 3 || height < 3 || data.length !== width * height * 4) return null;
+  if (kernel.length < 1 || kernel.length % 2 === 0 || kernel.length > 2 * GAUSSIAN_MAX_RADIUS + 1) return null;
+  if (!kernel.every(Number.isFinite)) return null;
+  if (!Number.isFinite(highP) || highP <= 0 || highP >= 1) return null;
+  if (!Number.isFinite(lowRatio) || lowRatio <= 0 || lowRatio >= 1) return null;
+  const len = data.length;
+  const kBytes = kernel.byteLength;
+  return run(null, (ex) => {
+    const lengths = [len, kBytes];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [buf, kPtr] = ptrs as [number, number];
+    new Uint8Array(ex.memory.buffer, buf, len).set(data);
+    new Float64Array(ex.memory.buffer, kPtr, kernel.length).set(kernel);
+    const code = ex.canny_rgba(buf, width, height, kPtr, kernel.length, highP, lowRatio);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(buf, buf + len)) : null;
     freeAll(ex, ptrs, lengths);
     return out;

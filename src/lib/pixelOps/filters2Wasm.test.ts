@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { canny } from './canny';
 import { dehaze } from './dehaze';
 import { exposureFusionWeights, fuseExposures } from './exposureFusion';
 import {
   FILTERS2_WASM_MAX_PIXELS,
   FILTERS2_WASM_SHA256,
+  cannyRgbaWasm,
   dehazeRgbaWasm,
   expandPlaneWasm,
   filters2WasmCallCount,
@@ -400,6 +402,139 @@ describe('filters2.wasm dehaze parity, edge cases, and alpha-0 semantics', () =>
   });
 });
 
+describe('filters2.wasm canny bit-identical parity, edge cases, and alpha-0 semantics', () => {
+  it('matches the JS reference bit-for-bit across all sizes (including <3 and SIMD boundaries) and alpha modes', () => {
+    const sizes: Array<[number, number]> = [...SIZES, [3, 4], [4, 3], [6, 6], [7, 9], [10, 11]];
+    for (const [w, h] of sizes) {
+      for (const kind of ['opaque', 'holes', 'ramp'] as const) {
+        const src = syntheticImage(w, h, kind, w * 13 + h * 7 + 3);
+        const beforeData = src.data.slice();
+        const callsBefore = filters2WasmCallCount();
+        const actual = canny(src);
+        const expectWasm = w >= 3 && h >= 3;
+        expect(filters2WasmCallCount(), `canny ${w}x${h} ${kind}`).toBe(callsBefore + (expectWasm ? 1 : 0));
+        expect(sameBytes(src.data, beforeData), 'input image must not be mutated').toBe(true);
+        const expected = jsOnly(() => canny(src));
+        expect(sameBytes(actual.data, expected.data), `canny bit-exact ${w}x${h} ${kind}`).toBe(true);
+      }
+    }
+  });
+
+  it('matches JS bit-for-bit across sigmas (including r > 64 large-radius path), percentiles, diagonals, and uniform/transparent frames', () => {
+    const diagonal: RgbaImage = {
+      width: 64,
+      height: 64,
+      data: new Uint8ClampedArray(64 * 64 * 4),
+    };
+    for (let y = 0; y < 64; y += 1) {
+      for (let x = 0; x < 64; x += 1) {
+        const i = (y * 64 + x) * 4;
+        const v = x > y ? 220 : 30;
+        diagonal.data[i] = v;
+        diagonal.data[i + 1] = v;
+        diagonal.data[i + 2] = v;
+        diagonal.data[i + 3] = 255;
+      }
+    }
+
+    const singleVisible: RgbaImage = {
+      width: 21,
+      height: 19,
+      data: Uint8ClampedArray.from({ length: 21 * 19 * 4 }, (_, i) => (i % 4 === 3 ? 0 : (i * 19) & 255)),
+    };
+    const mid = (10 * 21 + 10) * 4;
+    singleVisible.data[mid] = 180;
+    singleVisible.data[mid + 1] = 180;
+    singleVisible.data[mid + 2] = 180;
+    singleVisible.data[mid + 3] = 255;
+
+    const allTransparent: RgbaImage = {
+      width: 19,
+      height: 17,
+      data: Uint8ClampedArray.from({ length: 19 * 17 * 4 }, (_, i) => (i % 4 === 3 ? 0 : (i * 17) & 255)),
+    };
+
+    const uniform: RgbaImage = {
+      width: 25,
+      height: 23,
+      data: Uint8ClampedArray.from({ length: 25 * 23 * 4 }, (_, i) => (i % 4 === 3 ? 255 : 128)),
+    };
+
+    const thresholdFloor: RgbaImage = {
+      width: 96,
+      height: 64,
+      data: new Uint8ClampedArray(96 * 64 * 4),
+    };
+    let s = 12345 >>> 0;
+    for (let y = 0; y < 64; y += 1) {
+      for (let x = 0; x < 96; x += 1) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        const base = x < 48 ? 18 : 236;
+        const v = base + ((s >>> 30) - 1);
+        const i = (y * 96 + x) * 4;
+        thresholdFloor.data[i] = v;
+        thresholdFloor.data[i + 1] = v;
+        thresholdFloor.data[i + 2] = v;
+        thresholdFloor.data[i + 3] = 255;
+      }
+    }
+
+    const cases: Array<[string, RgbaImage, Parameters<typeof canny>[1]]> = [
+      ['sigma=0.3 (r=1)', syntheticImage(48, 36, 'opaque', 2), { sigma: 0.3 }],
+      ['sigma=3.5 (r=11)', syntheticImage(64, 48, 'holes', 4), { sigma: 3.5 }],
+      ['sigma=25 opaque (r=75 > 64 large-radius path)', syntheticImage(80, 60, 'opaque', 6), { sigma: 25 }],
+      ['sigma=25 holes r > dims', syntheticImage(17, 13, 'holes', 8), { sigma: 25 }],
+      ['low percentile 0.01', syntheticImage(48, 36, 'opaque', 10), { highPercentile: 0.01, lowRatio: 0.01 }],
+      ['high percentile 0.999', syntheticImage(48, 36, 'ramp', 12), { highPercentile: 0.999, lowRatio: 0.99 }],
+      ['45-degree diagonal', diagonal, { sigma: 1.2 }],
+      ['single visible pixel in alpha-0 sea', singleVisible, { sigma: 1.2 }],
+      ['all transparent', allTransparent, { sigma: 1.2 }],
+      ['uniform opaque', uniform, { sigma: 1.2 }],
+      ['threshold floor (bin-0 clamp)', thresholdFloor, { sigma: 1.2 }],
+    ];
+
+    for (const [label, src, opts] of cases) {
+      const callsBefore = filters2WasmCallCount();
+      const actual = canny(src, opts);
+      expect(filters2WasmCallCount(), label).toBe(callsBefore + 1);
+      const expected = jsOnly(() => canny(src, opts));
+      expect(sameBytes(actual.data, expected.data), `${label} bit-identical`).toBe(true);
+    }
+  });
+
+  it('preserves alpha-0 hidden-RGB invariance and draws no silhouette edge under WASM', () => {
+    const mkCutout = (hidden: number): RgbaImage => {
+      const img = syntheticImage(48, 40, 'opaque', 91);
+      for (let y = 0; y < 40; y += 1) {
+        for (let x = 0; x < 48; x += 1) {
+          if (x < 8 || x >= 40 || y < 8 || y >= 32) {
+            const i = (y * 48 + x) * 4;
+            img.data[i] = hidden;
+            img.data[i + 1] = hidden;
+            img.data[i + 2] = hidden;
+            img.data[i + 3] = 0;
+          }
+        }
+      }
+      return img;
+    };
+    const before = filters2WasmCallCount();
+    const out0 = canny(mkCutout(0));
+    const out255 = canny(mkCutout(255));
+    expect(filters2WasmCallCount()).toBe(before + 2);
+    expect(sameBytes(out0.data, out255.data)).toBe(true);
+    // Alpha-0 pixels render black RGB with alpha preserved as 0.
+    for (let y = 0; y < 40; y += 1) {
+      for (let x = 0; x < 48; x += 1) {
+        if (x < 8 || x >= 40 || y < 8 || y >= 32) {
+          const i = (y * 48 + x) * 4;
+          expect([out0.data[i], out0.data[i + 1], out0.data[i + 2], out0.data[i + 3]]).toEqual([0, 0, 0, 0]);
+        }
+      }
+    }
+  });
+});
+
 describe('filters2.wasm loader, guards, and session determinism', () => {
   afterEach(async () => {
     resetFilters2WasmForTests();
@@ -428,6 +563,14 @@ describe('filters2.wasm loader, guards, and session determinism', () => {
     expect(dehazeRgbaWasm(new Uint8ClampedArray(4), 1, 1, 0, 0.95, 0.1, 12)).toBeNull();
     expect(dehazeRgbaWasm(new Uint8ClampedArray(4), 1, 1, 7, Number.NaN, 0.1, 12)).toBeNull();
     expect(dehazeRgbaWasm(new Uint8ClampedArray(4), 1, 1, 7, 0.95, 0.1, -1)).toBeNull();
+    const k3 = new Float64Array([0.25, 0.5, 0.25]);
+    expect(cannyRgbaWasm(new Uint8ClampedArray(4), over, 3, k3, 0.7, 0.4)).toBeNull();
+    expect(cannyRgbaWasm(new Uint8ClampedArray(2 * 3 * 4), 2, 3, k3, 0.7, 0.4)).toBeNull();
+    expect(cannyRgbaWasm(new Uint8ClampedArray(3 * 2 * 4), 3, 2, k3, 0.7, 0.4)).toBeNull();
+    expect(cannyRgbaWasm(new Uint8ClampedArray(3 * 3 * 4), 3, 3, new Float64Array([0.5, 0.5]), 0.7, 0.4)).toBeNull();
+    expect(cannyRgbaWasm(new Uint8ClampedArray(3 * 3 * 4), 3, 3, new Float64Array([Number.NaN]), 0.7, 0.4)).toBeNull();
+    expect(cannyRgbaWasm(new Uint8ClampedArray(3 * 3 * 4), 3, 3, k3, 0, 0.4)).toBeNull();
+    expect(cannyRgbaWasm(new Uint8ClampedArray(3 * 3 * 4), 3, 3, k3, 0.7, 1)).toBeNull();
   });
 
   it('refuses a tampered binary (sha256 mismatch) and falls back cleanly to JS', async () => {
@@ -503,6 +646,17 @@ describe('filters2.wasm loader, guards, and session determinism', () => {
     const before = filters2WasmCallCount();
     dehaze(img);
     expect(filters2WasmCallCount()).toBe(before + 1);
+  });
+
+  it('browser-like load: bit-identical canny upgrades to WASM once loaded without changing output bytes', async () => {
+    resetFilters2WasmForTests(browserLikeSource);
+    const img = syntheticImage(48, 36, 'holes', 83);
+    const first = canny(img);
+    expect(filters2WasmCallCount()).toBe(0);
+    expect(await loadFilters2Wasm()).toBe(true);
+    const second = canny(img);
+    expect(filters2WasmCallCount()).toBe(1);
+    expect(sameBytes(second.data, first.data)).toBe(true);
   });
 
   it('pyramidAccumBandWasm leaves acc untouched when a later chunk fails (no double accumulate in the JS fallback)', async () => {

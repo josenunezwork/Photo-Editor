@@ -148,9 +148,9 @@ const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
   'superpixelMosaic', 'medianDenoise', 'adaptiveEqualize', 'match-color',
 ]);
 
-/** Methods whose kernel asks `filters2Wasm.ts` for a tolerance op (`native/filters2-wasm/filters2.wasm`). */
+/** Methods whose kernel asks `filters2Wasm.ts` (`native/filters2-wasm/filters2.wasm`). */
 const WASM2_PRELOAD_METHODS: ReadonlySet<string> = new Set([
-  'dehazeImage',
+  'dehazeImage', 'cannyEdges',
 ]);
 
 /** The preload key of a request: its method for a registry run/band, its kind for Match Color, else null. */

@@ -233,11 +233,11 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 64 * KB,
   },
   {
-    // Image pyramid, focus stack, exposure fusion (pf-pyramid) and Dark Channel Prior dehaze (pf-dehaze;
-    // pf-canny adds to this crate next): 65,174 B raw / 24,774 B gzip, under the precache ceiling.
+    // Image pyramid, focus stack, exposure fusion (pf-pyramid), Dark Channel Prior dehaze (pf-dehaze) and
+    // Canny Edges (pf-canny): 94,543 B raw / 34,863 B gzip, under the precache ceiling.
     feature: 'filters2',
     sourcePath: 'native/filters2-wasm/filters2.wasm',
-    sha256: '2cd3bed69f84e16e825f108c878ff1b6f23d428b1c56fe4a9d62055f3e4077de',
+    sha256: 'a6de83ee8c9537db713a730fcd0cc3c71f5d1eba4699a7db2b1b5267e277f53e',
     rawBudgetBytes: 128 * KB,
     gzipBudgetBytes: 64 * KB,
   },
