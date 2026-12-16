@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c6cbf47bcc285ae71ece3da15546a6e0111369d4",
-  "editorRevision": "c6cbf47bcc285ae71ece3da15546a6e0111369d4",
+  "qualifiedBase": "f4d4bfcdf1bc4c2a062d66f08610611146cd402b",
+  "editorRevision": "f4d4bfcdf1bc4c2a062d66f08610611146cd402b",
   "files": [
     {
       "path": "index.html",
@@ -10901,8 +10901,8 @@
     },
     {
       "path": "src/lib/shell/panelDock.ts",
-      "sha256": "0f25d8cc0c805c3fdbd65e3b4b9bddb38b7939b29b8fd0176fa66db737d12fff",
-      "bytes": 31480
+      "sha256": "d8259ab0893831d7e30bf4dcbf8e7d4e0bb3163c88be86f6d9eaa21c92c9d644",
+      "bytes": 31589
     },
     {
       "path": "src/lib/shell/penDraft.ts",
@@ -16501,8 +16501,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "a53f570ef5527f6ead86d851eaa8f6e287d2da7854a19db9be3eaaeeee3bf29f",
-      "bytes": 92265
+      "sha256": "49d84df802c8c0a4407668cd050ab838b6d151132d9193824aefa6a3179be551",
+      "bytes": 92316
     },
     {
       "path": "src/ui/panels/FontBrowser.tsx",
