@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "13c5ddb47e587c7798d9f5ba08bd0ef96ca61128",
-  "editorRevision": "13c5ddb47e587c7798d9f5ba08bd0ef96ca61128",
+  "qualifiedBase": "64f5ca37fddcf78cacea2bfb47c1fa46246e218d",
+  "editorRevision": "64f5ca37fddcf78cacea2bfb47c1fa46246e218d",
   "files": [
     {
       "path": "index.html",
@@ -3891,8 +3891,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/demonstration/demonstrationSpanClassifier.ts",
-      "sha256": "31ad816c78b61939eb292a2cd63166bb2341ed1ee663874373b573741c95cba6",
-      "bytes": 10108
+      "sha256": "444be68d8adae40e7c125ed212ff93650fa6099c974e1ffa91e53860dbed0eb8",
+      "bytes": 9944
     },
     {
       "path": "src/lib/automation/agent/creativePartner/documentUnits.ts",
@@ -3911,8 +3911,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/existingGraphSnapshot.ts",
-      "sha256": "755751ea47aa7230c5a80ccde885aef6eca1d1b2b8f2eaf0759c4f73a57797b4",
-      "bytes": 4923
+      "sha256": "7b16c2ecc1741b151aa6cd458e9c0496485b2efc30e1f583f5be14b85e232146",
+      "bytes": 5760
     },
     {
       "path": "src/lib/automation/agent/creativePartner/geometryAndNoise.ts",
