@@ -15,13 +15,13 @@ interface TooltipProps {
 
 const ProviderPresent = createContext(false);
 
+/** After one tooltip has shown, its neighbours open with no delay for this long (delay grouping). */
+export const TOOLTIP_GROUP_WINDOW_MS = 600;
+
 /**
  * The app mounts one of these at its root (src/App.tsx). A Tooltip rendered with no provider above it (a test, a
  * lazily mounted surface) wraps itself in a local one rather than throwing, so no caller has to carry its own.
  */
-/** After one tooltip has shown, its neighbours open with no delay for this long (delay grouping). */
-export const TOOLTIP_GROUP_WINDOW_MS = 600;
-
 export function TooltipProvider(props: ComponentProps<typeof TooltipPrimitive.Provider>) {
   return <ProviderPresent.Provider value><TooltipPrimitive.Provider skipDelayDuration={TOOLTIP_GROUP_WINDOW_MS} {...props} /></ProviderPresent.Provider>;
 }
