@@ -75,7 +75,7 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
       return;
     }
     const draft = await page.shootDraft(), racing = /at (\d+)$/u.exec(step), unkept = states[before.depth];
-    if (draft !== null && unkept) { const d = await page.compare(draft, unkept.id); if (!d.size && d.most === 0) await fail('Keep offers no change', asked, 'the draft is the photo, yet Keep is on'); }
+    if (draft !== null && unkept) { const d = await page.compare(draft, unkept.id); if (!d.size && d.most <= 1) await fail('Keep offers no change', asked, 'the draft is the photo, yet Keep is on'); }
     const opacity = racing ? await page.keepWhile(Number(racing[1])) : undefined;
     if (!racing && !(await page.press(/^Keep/u))) { await fail('draft cannot be kept', asked, 'Keep could not be pressed'); return; }
     const look = await settle(step), kept = !look.bar && look.depth > before.depth, was = states[before.depth];

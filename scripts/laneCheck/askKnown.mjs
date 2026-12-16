@@ -32,7 +32,7 @@ export const KNOWN = [
   'plain: sharpen it > crop to square > Keep > sharpen it > undo that > Keep',
   'plain: brighten it > crop to square > Keep > brighten it > Strength 0 > Keep',
   // 2026-12-16: the opposite of a look kept on its own was "nothing to keep".
-  'plain: make it warmer > Keep > make it cooler > Keep',
+  'tilted: make it warmer > Keep > make it cooler > Keep',
   // Keep stayed on for looks taken back in an area of their own, and added a step nobody could see.
   'plain: brighten it and crop to square > Keep > brighten it and make it warmer > undo that > Keep',
   // "Checking…" never ended: the same words sent again at once, and a drag past the strongest the look can go.
