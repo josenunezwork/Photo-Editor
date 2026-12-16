@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { isScrubGesture } from '@/lib/shell/scrub';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
-import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from '../ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '../useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
 export type RadiusGlyphVariant = 'blur' | 'radius' | 'size';
 

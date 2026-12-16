@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
 
-import type { EffectGesture } from '../useEffectDraftGesture';
+import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
 import { RadiusGlyph, type RadiusGlyphProps } from './RadiusGlyph';
 
 function harness(overrides: Partial<RadiusGlyphProps> = {}) {
