@@ -62,11 +62,28 @@ function installReaders(barSelector) {
     const box = { x: crop?.leftPixels ?? 0, y: crop?.topPixels ?? 0, width: doc.width - (crop ? crop.leftPixels + crop.rightPixels : 0), height: doc.height - (crop ? crop.topPixels + crop.bottomPixels : 0) };
     const data = new Uint8Array(box.width * box.height * 4);
     for (let y = 0; y < box.height; y++) data.set(whole.data.subarray(((box.y + y) * doc.width + box.x) * 4, ((box.y + y) * doc.width + box.x + box.width) * 4), y * box.width * 4);
-    shots.push({ w: box.width, h: box.height, data, masks: [] });
+    shots.push({ w: box.width, h: box.height, data, masks: [], whole: !crop });
     return shots.length - 1;
   };
-  lane.compare = (a, b) => {
+  /** The most any pixel became more or less see-through. */
+  lane.alpha = (a, b) => {
     const [x, y] = [shots[a], shots[b]];
+    let most = x.w === y.w && x.h === y.h ? 0 : 255;
+    for (let i = 3; most < 255 && i < x.data.length; i += 4) most = Math.max(most, Math.abs(x.data[i] - y.data[i]));
+    return most;
+  };
+  lane.compare = (a, b) => {
+    let [x, y] = [shots[a], shots[b]];
+    // The draft of a turned photo fills the frame; the kept one is smaller, with the same shape. They are compared at the kept size.
+    // With a crop as well, the draft does not say where the kept frame lies.
+    if (x.whole && x.w > y.w && Math.abs(x.w / x.h - y.w / y.h) < 0.01) {
+      const data = new Uint8Array(y.data.length), at = (column, row, channel) => x.data[(Math.min(x.h - 1, row) * x.w + Math.min(x.w - 1, column)) * 4 + channel];
+      for (let i = 0; i < data.length; i++) {
+        const u = Math.max(0, ((i >> 2) % y.w + 0.5) * x.w / y.w - 0.5), v = Math.max(0, (Math.floor((i >> 2) / y.w) + 0.5) * x.h / y.h - 0.5), c = Math.floor(u), r = Math.floor(v);
+        data[i] = (at(c, r, i & 3) * (1 - u + c) + at(c + 1, r, i & 3) * (u - c)) * (1 - v + r) + (at(c, r + 1, i & 3) * (1 - u + c) + at(c + 1, r + 1, i & 3) * (u - c)) * (v - r);
+      }
+      x = { ...y, data };
+    }
     if (x.w !== y.w || x.h !== y.h) return { size: `${x.w}x${x.h} and ${y.w}x${y.h}`, most: 255, mean: 255, masks: 255 };
     let most = 0, sum = 0, masks = x.masks.length === y.masks.length ? 0 : 255;
     for (let i = 0; i < x.data.length; i++) { const d = Math.abs(x.data[i] - y.data[i]); sum += d; if (d > most) most = d; }
@@ -127,7 +144,7 @@ export class AskPage {
 
   /**
    * A masked layer, as Ask itself makes one (a look on the product only), then a reload so History starts empty.
-   * `Mask add` makes one by hand instead. Ask refuses a photo whose own mask hides part of it, which would leave little to check.
+   * `Mask add` makes one by hand instead. `Mask paint` then hides part of it: Ask drafts looks, crops and turns on that photo and refuses the rest.
    */
   async addMask() {
     await this.send('brighten it');
@@ -144,6 +161,7 @@ export class AskPage {
   shoot() { return this.page.evaluate(() => __laneCheck.shoot()); }
   shootDraft() { return this.page.evaluate(() => (__laneCheck.draft ? __laneCheck.shootDraft() : null)); }
   compare(a, b) { return this.page.evaluate(([x, y]) => __laneCheck.compare(x, y), [a, b]); }
+  alpha(a, b) { return this.page.evaluate(([x, y]) => __laneCheck.alpha(x, y), [a, b]); }
   wait(test, arg, limit = SLACK_MS) { return this.page.waitForFunction(test, arg, { timeout: limit, polling: 30 }).then(() => true, () => false); }
 
   /** Types a request and sends it: 'sent', 'ignored' (not even refused), or 'locked' (Ask takes no request at all). */
@@ -190,11 +208,13 @@ export class AskPage {
     }), [BAR, ms]);
   }
 
-  /** An ordinary edit, through the action its menu item calls. */
+  /** An ordinary edit, through the action its menu item calls. Returns why it cannot be done, or nothing. Mask steps are for the photo's own mask. */
   edit(kind, value) {
     return this.page.evaluate(([what, amount]) => {
       const store = __laneCheck.store.getState(), { width, height, layers } = store.document;
-      const masked = layers.find((layer) => layer.hasMask);
+      const photo = layers[0], masked = photo.hasMask ? photo : layers.find((layer) => layer.hasMask);
+      if (what === 'Mask add' && photo.hasMask) return 'the photo already has a mask; use another mask step, or take this one out';
+      if (what.startsWith('Mask') && what !== 'Mask add' && !masked) return 'nothing here has a mask; put "Mask add" before it';
       if (what === 'Mask add') { store.setActiveLayer(layers[0].id); store.addLayerMask('white'); }
       if (what === 'Mask off') store.toggleLayerMaskEnabled(masked.id);
       if (what === 'Mask invert') store.setLayerMaskProperties(masked.id, { inverted: !masked.maskProperties?.inverted });
@@ -204,6 +224,7 @@ export class AskPage {
       if (what === 'Rotate') store.rotateDocument(true);
       if (what === 'Flip') store.flipDocument('horizontal');
       if (what === 'Crop') store.resourceBridge.executeManualDocumentGeometry({ kind: 'crop', x: Math.round(width * 0.1), y: Math.round(height * 0.05), width: Math.round(width * 0.8), height: Math.round(height * 0.9) });
+      return undefined;
     }, [kind, value]);
   }
 
@@ -211,12 +232,14 @@ export class AskPage {
   async paintMask() {
     const tool = await this.page.evaluate(() => {
       const store = __laneCheck.store.getState(), masked = store.document.layers.find((layer) => layer.hasMask), was = store.activeTool;
+      if (!masked) return null;
       store.setActiveLayer(masked.id);
       store.setActiveEditTarget({ kind: 'mask', layerId: masked.id });
       store.setForegroundColor('#000000');
       store.setActiveTool('brush');
       return was;
     });
+    if (tool === null) return 'nothing here has a mask; put "Mask add" before it';
     const box = await this.page.locator('#canvas-workspace').boundingBox(), depth = (await this.look()).depth;
     const at = (x, y) => this.page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 });
     await at(0.4, 0.45);
@@ -225,7 +248,7 @@ export class AskPage {
     await this.page.mouse.up();
     const painted = await this.wait((before) => __laneCheck.look().depth > before, depth);
     await this.page.evaluate((was) => __laneCheck.store.getState().setActiveTool(was), tool);
-    if (!painted) throw new Error('The brush did not paint the mask.');
+    return painted ? undefined : 'the brush did not paint the mask';
   }
 
   async strength(percent) {

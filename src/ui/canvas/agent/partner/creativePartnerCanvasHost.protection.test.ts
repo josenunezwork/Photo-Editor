@@ -64,7 +64,7 @@ function fixture() {
       : { code: 'refused', reason: 'proof-unavailable' }),
     captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     getSource: () => source, isFrameCurrent: candidate => candidate === frame,
-    getSubjectBackgroundCapability: () => undefined,
+    maskHidesPhoto: false, getSubjectBackgroundCapability: () => undefined,
     adoptLocalSubjectBackground: vi.fn<CreativePartnerCandidateAdapterV1['adoptLocalSubjectBackground']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     adoptRegion: vi.fn<CreativePartnerCandidateAdapterV1['adoptRegion']>(async input => ({ code: 'accepted', region: input.region })),
     releaseRegion: vi.fn(),
