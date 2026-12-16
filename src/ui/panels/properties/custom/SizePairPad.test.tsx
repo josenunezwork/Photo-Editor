@@ -191,4 +191,22 @@ describe('SizePairPad', () => {
     fireEvent.keyDown(x, { key: 'ArrowRight' }); fireEvent.keyUp(x, { key: 'ArrowRight' });
     expect(x.getAttribute('aria-valuenow')).toBe('2');
   });
+
+  it('keeps the top of a wide range steerable: a 4px drag moves 60 of 0..250 by under 15% of the range', () => {
+    const seen: SizePair[] = [];
+    render(<Harness defaultValue={{ x: 1.5, y: 1.5 }} initial={{ x: 60, y: 60 }} max={250} seen={seen} />);
+    const handle = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(screen.getByTestId('size-pair-handle').getAttribute('style') ?? '');
+    const hx = Number(handle?.[1]); const hy = Number(handle?.[2]);
+    const reach = ((hx - 56) - 9) / 39;
+    expect(reach).toBeGreaterThan(0.58);
+    expect(reach).toBeLessThan(0.68);
+    const pad = screen.getByTestId('size-pair-pad');
+    fireEvent.pointerDown(pad, { button: 0, clientX: hx, clientY: hy, pointerId: 1 });
+    fireEvent.pointerMove(pad, { buttons: 1, clientX: hx + 4, clientY: hy, pointerId: 1 });
+    fireEvent.pointerUp(pad, { button: 0, clientX: hx + 4, clientY: hy, pointerId: 1 });
+    expect(seen.length).toBeGreaterThan(0);
+    const moved = seen[seen.length - 1]!.x - 60;
+    expect(moved).toBeGreaterThan(0);
+    expect(moved).toBeLessThan(250 * 0.15);
+  });
 });

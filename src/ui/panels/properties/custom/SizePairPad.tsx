@@ -34,32 +34,24 @@ const CENTER = PAD / 2;
 const HALF_MIN = 9;
 const HALF_MAX = 48;
 const GRAB = 16;
-/** Where the default value sits along the pad's perceptual scale (0 = centre, 1 = edge). */
-const DEFAULT_REACH = 0.15;
+const THRESHOLD = 3;
+/** Where the default value sits along the pad's reach (0 = centre, 1 = edge). */
+const DEFAULT_REACH = 0.3;
 
 /**
- * Pad distance to value is a log curve, so a default that is a sliver of a wide range (a 1.5 radius in 0..250) is
- * still a visible ellipse. The curve's bend is solved from the default, and falls back to a straight line when the
- * default is already far along. Typed and keyboard values never pass through it.
+ * Pad reach to value is a power curve (value fraction = reach^p), so a default that is a sliver of a wide range (a
+ * 1.5 radius in 0..250) is still a visible ellipse while the top of the range stays steerable. p is solved from the
+ * default and held to 1.5..3. Typed and keyboard values never pass through it.
  */
 function perceptualScale(min: number, max: number, defaults: SizePair) {
   const span = max - min;
   const fraction = (v: number) => (span > 0 ? clamp((v - min) / span, 0, 1) : 0);
-  const t = Math.max(fraction(defaults.x), fraction(defaults.y));
-  let bend = 0;
-  if (t < DEFAULT_REACH) {
-    let lo = 1e-3; let hi = 1e6;
-    for (let i = 0; i < 60; i += 1) {
-      const mid = Math.sqrt(lo * hi);
-      if (Math.log1p(mid * Math.max(t, 1e-9)) / Math.log1p(mid) < DEFAULT_REACH) lo = mid; else hi = mid;
-    }
-    bend = lo;
-  }
-  const reach = (v: number) => { const f = fraction(v); return bend > 0 ? Math.log1p(bend * f) / Math.log1p(bend) : f; };
-  const value = (r: number) => { const f = clamp(r, 0, 1); return min + span * (bend > 0 ? Math.expm1(f * Math.log1p(bend)) / bend : f); };
+  const t = clamp(Math.max(fraction(defaults.x), fraction(defaults.y)), 1e-9, 1 - 1e-9);
+  const power = clamp(Math.log(t) / Math.log(DEFAULT_REACH), 1.5, 3);
+  const reach = (v: number) => fraction(v) ** (1 / power);
+  const value = (r: number) => min + span * clamp(r, 0, 1) ** power;
   return { reach, value };
 }
-const THRESHOLD = 3;
 
 const clamp = (value: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, value));
 const round6 = (value: number) => Number(value.toFixed(6));
@@ -77,6 +69,7 @@ function usePrefersReducedMotion(): boolean {
   }, []);
   return reduced;
 }
+
 
 interface DragState {
   pointerId: number;
