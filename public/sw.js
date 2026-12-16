@@ -13,7 +13,7 @@
  */
 // Both declarations are placeholders: the build replaces their values in the emitted worker.
 const CACHE_VERSION = 'gimpshop-dev';
-const BUILD_FILES = { install: {}, onDemand: {}, page: [] };
+const BUILD_FILES = { install: {}, onDemand: {}, page: [], background: [] };
 
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = `gimpshop-shell:${encodeURIComponent(SCOPE)}:`;
@@ -94,10 +94,38 @@ async function keptByOtherBuild(url) {
   return undefined;
 }
 
+/** The `integrity` value of some bytes, as the build lists it. */
+async function integrityOfBytes(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return `sha256-${btoa(String.fromCharCode(...digest))}`;
+}
+
+/**
+ * A deploy changes a few files; the rest keep their names and bytes. Each of this build's files already stored by an
+ * earlier build is copied over once its bytes prove to be this build's, so an update downloads only what changed and
+ * keeps whatever a person had fetched on first use. The page is left out: its own rule decides it.
+ */
+async function carryOver(cache) {
+  const files = Object.entries({ ...BUILD_FILES.install, ...BUILD_FILES.onDemand }).filter(([path]) => path !== './');
+  for (const name of await otherBuildCaches()) {
+    const earlier = await caches.open(name);
+    for (const [path, integrity] of files) {
+      const url = new URL(path, SCOPE).href;
+      const kept = await earlier.match(url, MATCH);
+      if (!kept?.ok || await cache.match(url, MATCH)) continue;
+      const bytes = await kept.arrayBuffer();
+      if (await integrityOfBytes(bytes) !== integrity) continue;
+      await cache.put(url, new Response(bytes, { status: kept.status, statusText: kept.statusText, headers: kept.headers }));
+    }
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
+      // Whatever cannot be copied is downloaded below, as on a first install.
+      await carryOver(cache).catch(() => {});
       const results = await Promise.allSettled(Object.keys(BUILD_FILES.install).map(async (path) => {
         const url = new URL(path, SCOPE).href;
         // Present after a rollback to a build still kept, or an attempt the browser stopped.
@@ -153,6 +181,48 @@ self.addEventListener('message', (event) => {
       event.ports[0].postMessage(false);
     }
   })());
+});
+
+/**
+ * Stores the larger everyday tools (`BUILD_FILES.background`, decided in scripts/offline-plan.ts) one at a time, under
+ * the same digest test as every other file, so a cut-off or wrong download is never kept. A file that fails is tried
+ * again on the next request; a full disk stops the run. The page asks only once it is idle and not saving data.
+ */
+async function storeBackgroundFiles() {
+  const cache = await caches.open(CACHE_NAME);
+  const result = { stored: 0, kept: 0, failed: 0 };
+  for (const path of BUILD_FILES.background ?? []) {
+    const url = new URL(path, SCOPE).href;
+    if (await cache.match(url, MATCH)) {
+      result.kept++;
+      continue;
+    }
+    let response;
+    try {
+      response = await fetchBuildFile(url);
+    } catch {
+      result.failed++;
+      continue;
+    }
+    try {
+      await cache.put(url, response);
+    } catch {
+      result.failed++;
+      break;
+    }
+    result.stored++;
+  }
+  return result;
+}
+
+let storingBackground;
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'GIMPSHOP_WARM') return;
+  storingBackground ??= storeBackgroundFiles().finally(() => { storingBackground = undefined; });
+  event.waitUntil(storingBackground.then(
+    (result) => event.ports[0]?.postMessage(result),
+    () => event.ports[0]?.postMessage(null),
+  ));
 });
 
 /** Stored files served since this worker started. A page that is loading well keeps raising it. */

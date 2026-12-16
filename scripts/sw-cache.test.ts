@@ -25,6 +25,8 @@ function makeBuild(id: string): Build {
     [`assets/dialog-${id}.js`, `dialog("${id}");${' '.repeat(400)}`],
     [`assets/app-${id}.css`, `body{--build:${id}}${' '.repeat(400)}`],
     [`heic-lazy/decoder-${id}.wasm`, `wasm ${id} ${'0'.repeat(4000)}`],
+    // The same in every deploy, as most files are; decided background in scripts/offline-plan.ts, like the decoder.
+    ['lut-lazy/cube.js', `cube();${' '.repeat(400)}`],
   ]);
   const install = ['./', './index.html', `./assets/app-${id}.js`, `./assets/dialog-${id}.js`, `./assets/app-${id}.css`];
   const bytes = new Map([...files].map(([path, text]) => [path, new TextEncoder().encode(text)]));
@@ -62,7 +64,7 @@ type Handler = (event: object) => void;
 /** One browser profile: its Cache Storage, its open windows, the active worker and whether it is online. */
 function makeBrowser() {
   const storage = new Map<string, Map<string, { body: string; init: ResponseInit }>>();
-  let active = null as Map<string, Handler> | null;
+  let active = null as Map<string, Handler[]> | null;
   const browser = {
     storage, online: true, windows: 1, freeEntries: Infinity, storageBroken: false, clockOffset: 0,
     /** Addresses whose copy in the browser's own HTTP cache is wrong, which a `reload` request passes by. */
@@ -103,17 +105,25 @@ function makeBrowser() {
       await run(active!, 'message', { data, ports: [{ postMessage: (value: boolean) => { reply = value; } }] });
       return reply;
     },
+    /** What the page sends once it is idle; resolves with the worker's count once it has finished. */
+    async warm() {
+      let reply = undefined as unknown;
+      await run(active!, 'message', { data: { type: 'GIMPSHOP_WARM' }, ports: [{ postMessage: (value: unknown) => { reply = value; } }] });
+      return reply;
+    },
   };
 
-  async function run(worker: Map<string, Handler>, type: string, event: object) {
+  async function run(worker: Map<string, Handler[]>, type: string, event: object) {
     const pending: Promise<unknown>[] = [];
     let answer = undefined as Promise<unknown> | undefined;
     const respondWith = (event as { respondWith?: (value: Promise<unknown>) => void }).respondWith;
-    worker.get(type)!({
+    const dispatched = {
       ...event,
       waitUntil: (promise: Promise<unknown>) => { pending.push(promise); },
       respondWith: (promise: Promise<unknown>) => { answer = promise; respondWith?.(promise); },
-    });
+    };
+    // A browser calls every listener of the type, in the order they were added.
+    for (const handler of worker.get(type) ?? []) handler(dispatched);
     await answer;
     await Promise.all(pending);
   }
@@ -137,10 +147,10 @@ function makeBrowser() {
   }
 
   function start(source: string) {
-    const handlers = new Map<string, Handler>();
+    const handlers = new Map<string, Handler[]>();
     runInNewContext(source, {
       self: {
-        addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
+        addEventListener: (type: string, handler: Handler) => handlers.set(type, [...(handlers.get(type) ?? []), handler]),
         location: { origin: new URL(scope).origin },
         registration: { scope, update: async () => { browser.log.push('update'); } },
         skipWaiting: async () => { browser.log.push('skipWaiting'); },
@@ -336,6 +346,81 @@ describe('moving between deploys', () => {
     expect(await browser.update()).toBe(true);
     expect(browser.storage.has(older)).toBe(false);
     await expectWholeBuildOffline(browser, 'A');
+  });
+});
+
+describe('the larger everyday tools, stored in the background', () => {
+  const background = ['heic-lazy/decoder-A.wasm', 'lut-lazy/cube.js'];
+
+  it('are stored once the page asks, and then work offline the first time they are used', async () => {
+    const browser = await installed();
+    expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0 });
+    browser.online = false;
+    for (const path of background) expect(await browser.text(path)).toBe(deployed.files.get(path));
+    expect(await browser.preloadable(background)).toBe(true);
+  });
+
+  it('are not part of the install, which stays as small as before', async () => {
+    await installed();
+    expect(requested.filter((path) => background.includes(path))).toEqual([]);
+  });
+
+  it('keep nothing from a cut-off or wrong download, and finish on the next request', async () => {
+    const browser = await installed();
+    intercept = (path, response) => {
+      if (path === 'lut-lazy/cube.js') response.writeHead(200).end('cube();');
+      else if (path === 'heic-lazy/decoder-A.wasm') signIn(path, response);
+      else return false;
+      return true;
+    };
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 0, failed: 2 });
+    intercept = null;
+    expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0 });
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 2, failed: 0 });
+  });
+
+  it('store nothing while offline, and leave the files the person already has', async () => {
+    const browser = await installed();
+    await browser.get('lut-lazy/cube.js');
+    browser.online = false;
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 1, failed: 1 });
+    await expectWholeBuildOffline(browser, 'A');
+  });
+
+  it('stop when the disk is full, without costing the build in use anything', async () => {
+    const browser = await installed();
+    browser.freeEntries = 0;
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 0, failed: 1 });
+    await expectWholeBuildOffline(browser, 'A');
+  });
+});
+
+describe('an update', () => {
+  it('keeps every file the person already had that the new build still ships, and downloads only what changed', async () => {
+    const browser = await installed();
+    await browser.get('lut-lazy/cube.js');
+    deployed = makeBuild('B');
+    requested = [];
+    expect(await browser.update()).toBe(true);
+    expect(requested).not.toContain('lut-lazy/cube.js');
+    browser.windows = 0;
+    deployed = makeBuild('C');
+    expect(await browser.update()).toBe(true);
+    expect(browser.storage.size).toBe(1);
+    browser.online = false;
+    expect(await browser.text('lut-lazy/cube.js')).toBe(deployed.files.get('lut-lazy/cube.js'));
+    await expectWholeBuildOffline(browser, 'C');
+  });
+
+  it('never carries over a stored copy whose bytes are not the new build’s', async () => {
+    const browser = await installed();
+    await browser.get('lut-lazy/cube.js');
+    for (const entries of browser.storage.values()) entries.set(`${scope}lut-lazy/cube.js`, { body: SIGN_IN, init: { status: 200 } });
+    deployed = makeBuild('B');
+    browser.windows = 0;
+    expect(await browser.update()).toBe(true);
+    browser.online = false;
+    expect((await browser.get('lut-lazy/cube.js')).status).toBe(503);
   });
 });
 

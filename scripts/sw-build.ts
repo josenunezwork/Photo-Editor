@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import { isUnservedBuildFile, offlineTier } from './offline-plan';
 
 /*
  * Service-worker build helpers.
@@ -52,17 +53,14 @@ export function deriveCacheVersion(buildSha: string, seed: number = Date.now()):
 
 const BUILD_FILES_DECL = /^const BUILD_FILES = .*;$/m;
 
-/** Emitted files the app never requests through the worker. */
-const isUnservedBuildFile = (path: string) =>
-  path.startsWith('.') || path.endsWith('.map') || !path.slice(path.lastIndexOf('/') + 1).includes('.')
-  || ['_headers', 'sw.js', 'precache-manifest.json'].includes(path);
-
 /** What the build tells its worker. `install` and `onDemand` map each served URL to its `integrity` value. */
 export interface ServiceWorkerBuildFiles {
   readonly install: Readonly<Record<string, string>>;
   readonly onDemand: Readonly<Record<string, string>>;
   /** Every script and style the page names. A host may edit the page, but a page without all of these is another one. */
   readonly page: readonly string[];
+  /** The `onDemand` URLs the worker stores once the page is idle (scripts/offline-plan.ts). Absent before that existed. */
+  readonly background?: readonly string[];
 }
 
 /**
@@ -72,13 +70,15 @@ export interface ServiceWorkerBuildFiles {
 export function describeBuildFiles(files: ReadonlyMap<string, Uint8Array>, installUrls: readonly string[]): ServiceWorkerBuildFiles {
   const page = [...new Set([...new TextDecoder().decode(files.get('index.html')).matchAll(/\b(?:src|href)="\.\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]))];
   if (page.length === 0) throw new Error('describeBuildFiles: index.html names none of the build\'s scripts or styles');
-  const build = { install: {} as Record<string, string>, onDemand: {} as Record<string, string>, page };
+  const build = { install: {} as Record<string, string>, onDemand: {} as Record<string, string>, page, background: [] as string[] };
   // The page is stored once, under the scope root.
   const install = new Set(installUrls.filter((url) => url !== './index.html'));
   for (const [path, bytes] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
     if (isUnservedBuildFile(path)) continue;
     const url = path === 'index.html' ? './' : `./${path}`;
-    build[install.delete(url) ? 'install' : 'onDemand'][url] = integrityOf(bytes);
+    const group = install.delete(url) ? 'install' : 'onDemand';
+    build[group][url] = integrityOf(bytes);
+    if (group === 'onDemand' && offlineTier(path) === 'background') build.background.push(url);
   }
   if (install.size > 0) throw new Error(`describeBuildFiles: install list names files the build did not emit: ${[...install].join(', ')}`);
   return build;
@@ -139,6 +139,9 @@ export function checkStampedServiceWorker(
     }
   }
   if (stamped.page.join() !== actual.page.join()) errors.push('index.html names other scripts or styles than sw.js expects.');
+  if ((stamped.background ?? []).join() !== (actual.background ?? []).join()) {
+    errors.push('sw.js would store other files in the background than scripts/offline-plan.ts decides; something changed the build after the stamp.');
+  }
   return errors;
 }
 
@@ -520,9 +523,12 @@ export function isOnDemandWorkerAssetPath(path: string): boolean {
 /**
  * First Open File needs the decode worker, its shared codec imports, and the exact PNG decoder in image-codecs.
  * The selection fills' worker (9 kB gzip) is here too: both fills must work offline the first time they are used.
+ * So is every other file under an on-demand root that scripts/offline-plan.ts decides to install with the app:
+ * recovery, autosave, export and the everyday tools. The bundle gate reads this one predicate for all of them.
  */
 export function isInstallPrecachedImageDecodeAssetPath(path: string): boolean {
-  return /^(?:worker-lazy\/(?:codec-worker-(?:decode|pack)|selectionFill\.worker)|image-codecs-lazy\/image-codecs)-[\w-]{8}\.js$/u.test(path);
+  return /^(?:worker-lazy\/(?:codec-worker-(?:decode|pack)|selectionFill\.worker)|image-codecs-lazy\/image-codecs)-[\w-]{8}\.js$/u.test(path)
+    || (!isUnservedBuildFile(path) && offlineTier(path) === 'install');
 }
 /**
  * Return a deterministic precache manifest source list for the standalone
