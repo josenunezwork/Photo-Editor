@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b1cb4b6f042011c070efc0c815ef72a3556a724c",
-  "editorRevision": "b1cb4b6f042011c070efc0c815ef72a3556a724c",
+  "qualifiedBase": "44a041cf26dd52c12577bdd35f5ba7d9460da91a",
+  "editorRevision": "44a041cf26dd52c12577bdd35f5ba7d9460da91a",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "5fd667d25e00423292fa0d033a4f05b221edaaa00497e72731583b9d49d3b0b4",
-      "bytes": 211909
+      "sha256": "159fec470bdf3e90a3e6e66a3f675899f47f571146c230cad249d7e7ea9a9a47",
+      "bytes": 212895
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -8686,8 +8686,8 @@
     },
     {
       "path": "src/lib/export/encoding.ts",
-      "sha256": "974b2e57a79bfd7980bd396a1cd6ef5830a2d191441511f08bfc92b81c65bc50",
-      "bytes": 20382
+      "sha256": "2d3160a7f9832e5129a3181788bb9c464134cff8aad32f4f28f586452134ae49",
+      "bytes": 20697
     },
     {
       "path": "src/lib/export/exportCodecCopy.ts",
@@ -8816,8 +8816,8 @@
     },
     {
       "path": "src/lib/export/pngSizePack/process.ts",
-      "sha256": "c87a92598c71ee047434a8d2fdbeea42b059b6c4dbde8f2c000d5cc122b3c08c",
-      "bytes": 3198
+      "sha256": "629f7cec6791350a3ba5873ba02afcf4e0928c8f210aa8c67a7b5da973178ef9",
+      "bytes": 3387
     },
     {
       "path": "src/lib/export/pngSizePack/session.ts",
@@ -8833,6 +8833,11 @@
       "path": "src/lib/export/pngSizePack/workerProtocol.ts",
       "sha256": "4e360804b4120c7d4c3259ecc122f33024c0d48a8605ad6b2ab3fdeccda9bcd4",
       "bytes": 2559
+    },
+    {
+      "path": "src/lib/export/pngWasmEncode.ts",
+      "sha256": "838a4f9ff21254924b9bb41ad6c987801db9954b27c263bcec0a3b9635b543fc",
+      "bytes": 7359
     },
     {
       "path": "src/lib/export/pngWriter.ts",
