@@ -329,7 +329,7 @@ photos and no outside network, and plays known and random sequences of requests,
 edits. A fault found on the branch is tried on the base. `WORSE` (only the branch fails, three times of three) exits 1,
 with the shortest sequence, a `--replay` command and a picture in `.tmp/laneCheck/`. `OLDER` (the base fails too) and
 `UNSTEADY` (did not fail every time) do not. The first build of a commit takes about a minute and is then cached for
-every worktree. Use another `--seed` for other sequences, `--no-random` for the known ones only (under a minute),
+every worktree. Use another `--seed` for other sequences, `--no-random` for the known ones only (about a minute when all is well),
 `--head <commit>` to check a commit instead of this folder, and `--replay "plain: brighten it > Keep > Undo"` to watch
 one sequence step by step. Add the shortened sequence of each real fault to `askKnown.mjs`.
 
