@@ -195,7 +195,7 @@ function outsideOf({ width, height, alpha }: Matte): Uint8Array {
 function markFringe(matte: Matte, backdrop: BackdropSurface, left: number, top: number, released: Uint8Array): void {
   const { width, height, rgba, alpha } = matte;
   const outside = outsideOf(matte);
-  const deepest = Math.max(3, Math.round(matte.span / 170)), margin = deepest + 4;
+  const deepest = Math.max(3, Math.round(matte.span / 170)), margin = deepest + 5;
   for (let y = margin; y < height - margin; y += 1) for (let x = margin; x < width - margin; x += 1) {
     const i = y * width + x;
     if (!outside[i]) continue;
@@ -204,15 +204,16 @@ function markFringe(matte: Matte, backdrop: BackdropSurface, left: number, top: 
       const back = i - d * 3, bx = back % width;
       if ([0, 1, 2].some(c => LINEAR[rgba[back * 4 + c]!]! < LIT * backdrop.at(left + bx, top + (back - bx) / width, c))) continue;
       let deep = 0;
-      while (deep < deepest && apart(rgba, back, i + d * (deep + 1)) <= 14) deep += 1;
-      if (deep === 0 || apart(rgba, back, i + d * (deep + 3)) < 40) continue;
+      while (deep <= deepest && apart(rgba, back, i + d * (deep + 1)) <= 14) deep += 1;
+      // Deeper than a matte's fringe, it is the product's own pale lip.
+      if (deep === 0 || deep > deepest || apart(rgba, back, i + d * (deep + 3)) < 40) continue;
       for (let n = 1; n <= deep; n += 1) if (alpha[i + d * n]! >= 128) released[i + d * n] = 1;
     }
   }
 }
 
 /** {@link findBackdropInMatte} on the part of the photo around the product. */
-function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | null, left: number, top: number): Readonly<{ most: Uint8Array; openings: Uint8Array; lifted: Uint8Array }> | null {
+function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | null, left: number, top: number): Readonly<{ most: Uint8Array; lifted: Uint8Array }> | null {
   const { width, height, rgba, alpha } = whole;
   const released = new Uint8Array(alpha.length);
   if (floorTop !== null) markCastShadow(whole, backdrop, floorTop, left, top, released);
@@ -243,19 +244,20 @@ function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | nul
     }
     if (share < 0.9) most[i] = Math.round(share * 255);
   }
+  // The matte as the shadow is read round it. A gap stays held, so it gets the new background clean.
   const lifted = alpha.slice();
   for (let i = 0; i < lifted.length; i += 1) if (!openings[i]) lifted[i] = Math.min(lifted[i]!, most[i]!);
-  return { most, openings, lifted };
+  return { most, lifted };
 }
 
 /**
  * What a background replacement takes back from the matte, on the matte's grid. `most` is the most of each pixel it may
  * keep as product: 0 where the matte covers backdrop, a share along the new edge, 255 elsewhere; null when the matte
- * covers none. `openings` marks the gaps, which get the new background clean. `shadow` is the light the product takes
+ * covers none. `shadow` is the light the product takes
  * from its floor, or null where it throws none. Null as a whole where the backdrop is not one smooth surface.
  */
 export function findBackdropInMatte(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array):
-  Readonly<{ most: Uint8Array | null; openings: Uint8Array | null; lifted: Uint8Array; shadow: Uint8Array | null }> | null {
+  Readonly<{ most: Uint8Array | null; shadow: Uint8Array | null }> | null {
   if (width < 16 || height < 16 || rgba.length !== width * height * 4 || alpha.length !== width * height) return null;
   // Nothing far from the product matters, and the search costs by the pixel.
   let left = width, right = -1, top = height, bottom = -1;
@@ -283,8 +285,7 @@ export function findBackdropInMatte(width: number, height: number, rgba: Uint8Ar
     for (let y = 0; y < h; y += 1) into.set(plane.subarray(y * w, (y + 1) * w), (top + y) * width + left);
     return into;
   };
-  const openings = found && whole(found.openings, new Uint8Array(alpha.length)), lifted = found ? whole(found.lifted, alpha.slice()) : alpha;
+  const lifted = found ? whole(found.lifted, alpha.slice()) : alpha;
   const shadow = floorTop === null ? null : readFloorShadow(width, height, rgba, lifted, backdrop, floorTop);
-  if (shadow && openings) for (let i = 0; i < shadow.length; i += 1) if (openings[i]) shadow[i] = 0;
-  return { most: found && whole(found.most, new Uint8Array(alpha.length).fill(255)), openings, lifted, shadow };
+  return { most: found && whole(found.most, new Uint8Array(alpha.length).fill(255)), shadow };
 }

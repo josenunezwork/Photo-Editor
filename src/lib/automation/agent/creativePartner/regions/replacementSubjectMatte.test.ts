@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { createSubjectBackgroundPreparation } from './subjectBackgroundPreparation';
+import { fitBackdrop } from './replacementBackdropSurface';
 import { findBackdropInMatte } from './replacementSubjectMatte';
 
 // The preparation Ask uses, over the cut-out step it uses, without the portrait model: none of these has a person.
@@ -12,13 +13,13 @@ const CREAM: RGB = [228, 220, 207];
 const oval = (cx: number, cy: number, rx: number, ry: number): Shape => (x, y) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
 const box = (x0: number, y0: number, x1: number, y1: number): Shape => (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1;
 
-interface Picture { backdrop?: RGB; product: Shape; colour: (x: number, y: number) => RGB; seeThrough?: Shape; clear?: number; shadow?: (x: number, y: number) => number; warmShadow?: (x: number, y: number) => number; mottle?: number; swallows?: boolean }
+interface Picture { backdrop?: RGB; product: Shape; colour: (x: number, y: number) => RGB; seeThrough?: Shape; clear?: number; shadow?: (x: number, y: number) => number; warmShadow?: (x: number, y: number) => number; mottle?: number; swallows?: boolean; grown?: number; blur?: number }
 
 /** How much more of green and blue than of red a shadow beside clay takes away. */
 const WARM: RGB = [1, 1.28, 1.65];
 
-/** Draws with 3x3 samples per pixel, light falling off across the backdrop, and fine noise. */
-function draw({ backdrop = CREAM, product, colour, seeThrough, clear = 1, shadow, warmShadow, mottle = 0 }: Picture, scale = 1) {
+/** Draws with 3x3 samples per pixel, `blur` pixels apart, light falling off across the backdrop, and fine noise. */
+function draw({ backdrop = CREAM, product, colour, seeThrough, clear = 1, shadow, warmShadow, mottle = 0, blur = 1 / 3 }: Picture, scale = 1) {
   const size = SIZE * scale, rgba = new Uint8Array(size * size * 4);
   let seed = 7;
   const noise = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed / 4294967296 - 0.5) * 3; };
@@ -26,7 +27,7 @@ function draw({ backdrop = CREAM, product, colour, seeThrough, clear = 1, shadow
     const shade = (1 - 0.02 * y / size) * (1 + mottle * Math.sin(x / scale / 17) * Math.sin(y / scale / 13)) * (shadow?.(x / scale, y / scale) ?? 1), warm = warmShadow?.(x / scale, y / scale) ?? 1;
     const light = WARM.map(power => shade * warm ** power), sum = [0, 0, 0];
     for (let n = 0; n < 9; n += 1) {
-      const px = (x + (n % 3 + 0.5) / 3) / scale, py = (y + (Math.floor(n / 3) + 0.5) / 3) / scale;
+      const px = (x + 0.5 + (n % 3 - 1) * blur) / scale, py = (y + 0.5 + (Math.floor(n / 3) - 1) * blur) / scale;
       const on = product(px, py) ? colour(px, py) : backdrop.map((value, c) => value * light[c]!);
       const through = seeThrough?.(px, py) === true;
       for (let c = 0; c < 3; c += 1) sum[c]! += through ? backdrop[c]! * light[c]! * clear : on[c]!;
@@ -61,14 +62,15 @@ async function replaced(picture: Picture, shape: Shape, options: { scale?: numbe
   return { draft: share(draft?.alpha, draft?.width ?? 0), keep: share(keep ?? undefined, full.size) };
 }
 
-/** A matte that took for product all that the product rings, and the shadow where it takes more than an eighth of the light. */
-function heldMatte({ product, seeThrough, shadow, swallows }: Picture): Uint8Array {
+/** A matte that took for product all that the product rings, `grown` pixels round it, and the shadow where it takes more than an eighth of the light. */
+function heldMatte({ product, seeThrough, shadow, swallows, grown = 0 }: Picture): Uint8Array {
   const alpha = new Uint8Array(SIZE * SIZE);
   for (let y = 0; y < SIZE; y += 1) for (let x = 0; x < SIZE; x += 1) {
     let on = 0;
     for (let n = 0; n < 9; n += 1) {
       const px = x + (n % 3 + 0.5) / 3, py = y + (Math.floor(n / 3) + 0.5) / 3;
-      if (product(px, py) || seeThrough?.(px, py) || (swallows && shadow!(px, py) < 0.88)) on += 1;
+      const held = product(px, py) || (grown > 0 && (product(px - grown, py) || product(px + grown, py) || product(px, py - grown) || product(px, py + grown)));
+      if (held || seeThrough?.(px, py) || (swallows && shadow!(px, py) < 0.88)) on += 1;
     }
     alpha[y * SIZE + x] = Math.round(on * 255 / 9);
   }
@@ -135,6 +137,8 @@ describe('backdrop the subject matte counts as product', () => {
   it.each([
     ['a bag handle', bag, (x: number, y: number) => oval(256, 215, 56, 85)(x, y) && y < 212],
     ['a handle on a blue backdrop', { ...unshadowedMug, backdrop: [140, 176, 214] }, handleGap],
+    ['a gap half a percent dimmer than a clean backdrop', { ...unshadowedMug, clear: 0.998 }, handleGap],
+    ['a small gap', { product: (x, y) => box(140, 130, 372, 385)(x, y) && !oval(256, 180, 22, 22)(x, y), colour: () => [50, 90, 80], seeThrough: oval(256, 180, 22, 22) }, oval(256, 180, 20, 20)],
   ] as [string, Picture, Shape][])('opens %s', (_name, picture, shape) => {
     expect(released(picture, shape)).toBeGreaterThan(0.97);
   });
@@ -162,6 +166,11 @@ describe('backdrop the subject matte counts as product', () => {
   const filled = (product: Shape, fill: Shape, k: number, before?: Shape): Picture => ({ product, colour: (x, y) => fill(x, y) && !before?.(x, y) ? share(k) : NAVY, shadow: floorLine });
   const ear = oval(352, 170, 36, 40), pad = oval(334, 270, 30, 48), arch = oval(256, 172, 54, 76), mugBody = box(150, 165, 320, 385), bagBody = box(140, 190, 372, 385);
   it.each([
+    ['a label a little darker than an uneven backdrop', { ...printed(round, [223.5, 215.6, 202.9]), mottle: 0.03 }, round],
+    ['a label as light as the backdrop but warmer', printed(round, [228.6, 217.8, 202.2]), round],
+    ['a small stud in exactly the backdrop colour', { product: carton, colour: () => [40, 70, 120], seeThrough: oval(165, 260, 12, 12) }, oval(165, 260, 10, 10)],
+    ['a label in exactly the backdrop colour that runs off the side of its box', { product: carton, colour: () => [40, 70, 120], seeThrough: (x, y) => x < 382 && oval(340, 260, 60, 60)(x, y) }, (x: number, y: number) => x < 378 && oval(340, 260, 57, 57)(x, y)],
+    ['the bright side of a pale ball', { product: oval(256, 250, 125, 125), colour: (x, y) => { const k = 1 - 0.3 * Math.max(0, Math.hypot(x - 215, y - 205) - 40) / 120; return [CREAM[0] * k, CREAM[1] * k, CREAM[2] * k]; }, seeThrough: oval(215, 205, 40, 40) }, oval(215, 205, 37, 37)],
     ['a round label of the backdrop colour', printed(round, [221, 213, 200]), round],
     ['a rectangular label of the backdrop colour', printed(plate, [222, 214, 201]), plate],
     ['a white label on clipped white', printed(round, [255, 255, 255], [255, 255, 255]), round],
@@ -185,6 +194,39 @@ describe('backdrop the subject matte counts as product', () => {
     expect(released(picture, shape)).toBe(0);
   });
 
+  it('trims the lit backdrop a matte holds along its outline, and shares out the edge pixel', () => {
+    const tin: Picture = { product: box(150, 150.5, 350, 380), colour: () => [40, 70, 120], grown: 2 }, { found, alpha, size } = correction(tin), most = found!.most!;
+    expect(meanOver(alpha, size, box(200, 149, 300, 150))).toBe(255);
+    expect(meanOver(most, size, box(200, 149, 300, 150))).toBe(0);
+    // Two of the three samples down the row the top edge runs through are product.
+    expect(meanOver(most, size, box(200, 150, 300, 151))).toBeGreaterThan(145);
+    expect(meanOver(most, size, box(200, 150, 300, 151))).toBeLessThan(195);
+    expect(meanOver(most, size, box(152, 152, 348, 378))).toBe(255);
+  });
+
+  const inner = box(160, 160, 340, 370);
+  it.each([
+    ['a pale lip deeper than a fringe', CREAM, 5, [40, 70, 120]],
+    ['a thin lip a shade darker than the backdrop', [200, 193, 182], 3, [40, 70, 120]],
+    ['the light edge of a pale product', CREAM, 3, [204, 196, 184]],
+  ] as [string, RGB, number, RGB][])('does not trim %s', (_name, lip, deep, body) => {
+    const product = box(160 - deep, 160 - deep, 340 + deep, 370 + deep);
+    expect(released({ product, colour: (x, y) => inner(x, y) ? body : lip }, product)).toBe(0);
+  });
+
+  it('does not trim the rim of a pale product', () => {
+    expect(released({ product: carton, colour: () => [218, 210, 197] }, carton)).toBe(0);
+  });
+
+  it('takes no small hole the matte left inside a product for the backdrop outside it', () => {
+    // A cream dot on a navy box, part of it held: the rest is the box's own print.
+    const dot = oval(256, 260, 24, 24), picture: Picture = { product: carton, colour: (x, y) => dot(x, y) ? CREAM : [40, 70, 120] };
+    const { size, rgba } = draw(picture), alpha = heldMatte(picture);
+    for (let i = 0; i < alpha.length; i += 1) if (oval(256, 260, 21, 21)(i % size + 0.5, Math.floor(i / size) + 0.5)) alpha[i] = 0;
+    const most = findBackdropInMatte(size, size, rgba, alpha)?.most;
+    expect(most ? meanOver(most, size, (x, y) => dot(x, y) && !oval(256, 260, 22, 22)(x, y)) : 255).toBe(255);
+  });
+
   it('keeps a grey rail under a grey box, which is darker than a white floor just as a shadow is', () => {
     const metal: Picture = { backdrop: [254, 254, 254], product: box(130, 120, 380, 388), shadow: pool(250, 392, 140, 10, 0.35),
       colour: (x, y) => y >= 366 ? [168, 169, 170] : y >= 363 ? [60, 60, 61] : [176 - 8 * Math.sin(x * 0.05), 177 - 8 * Math.sin(x * 0.05), 178 - 8 * Math.sin(x * 0.05)] };
@@ -202,7 +244,7 @@ describe('backdrop the subject matte counts as product', () => {
       shadow: (x, y) => 1 - 0.75 * Math.exp(-(((x - 265) / 165) ** 2 + ((y - 385) / 11) ** 2)) };
     expect(released(shoe, box(123, 366, 397, 381))).toBe(0);
     // Thin enough that the colour further in is the upper's, not the sole's.
-    for (const thick of [10, 5]) {
+    for (const thick of [10, 5, 3]) {
       const thin: Picture = { ...shoe, backdrop: CREAM, colour: (_x, y) => y >= 383 - thick ? [60, 56, 55] : [170, 48, 44], warmShadow: pool(265, 385, 165, 11, 0.3) };
       expect(released(thin, box(123, 366, 397, 383))).toBe(0);
     }
@@ -237,16 +279,6 @@ describe('the shadow a product throws, on a new background', () => {
     for (let i = 0; i < size; i += 1) for (const at of [i, (size - 1) * size + i, i * size, i * size + size - 1]) expect(shadow[at]).toBe(0);
   });
 
-  it('lets that much less of the new colour through, in what Ask draws', async () => {
-    const { size, rgba } = draw(mug), source = { identity: {}, width: size, height: size, revision: 1, sourceTier: 'S0' as const };
-    const preparation = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba, cutout: async () => chooseMarketplaceCutout({ width: size, height: size, data: rgba }, null) });
-    const mask = (await preparation.getReplacementBackgroundDraft(new AbortController().signal))!.alpha, spot = box(345, 384, 360, 392);
-    // Of the light lost there, about 60%.
-    expect(255 - meanOver(mask, size, spot)).toBeGreaterThan(0.45 * 255);
-    expect(255 - meanOver(mask, size, spot)).toBeLessThan(0.75 * 255);
-    expect(meanOver(mask, size, box(480, 100, 500, 200))).toBe(255);
-  });
-
   it('makes up none: not under a product without one, not in a gap, not from a dark band across the sweep', () => {
     expect(correction({ ...vase, shadow: undefined, swallows: false }).found?.shadow ?? null).toBeNull();
     const { found, size } = correction({ ...vase, shadow: (x, y) => cast(x, y) * (1 - 0.07 * Math.exp(-(((y - 270) / 26) ** 2))) });
@@ -262,7 +294,133 @@ describe('the shadow a product throws, on a new background', () => {
   });
 
   it('leaves a product cut by the bottom of the frame without one', () => {
-    const { found } = correction({ ...vase, product: box(170, 110, 300, 512) });
+    const { found } = correction({ ...vase, product: box(170, 110, 300, 512), shadow: pool(320, 450, 60, 30, 0.4), swallows: false });
     expect(found?.shadow ?? null).toBeNull();
+  });
+});
+
+describe('a shadow the matte holds, beside a product it cannot be told from', () => {
+  const PALE: RGB = [240, 240, 239], shade = (colour: RGB, k: number): RGB => [colour[0] * k, colour[1] * k, colour[2] * k];
+  const stand = box(170, 130, 320, 385), within = box(174, 134, 316, 381);
+  const held = (picture: Omit<Picture, 'shadow' | 'swallows'>, shadow = pool(320, 388, 120, 22, 0.45)): Picture => ({ backdrop: PALE, shadow, swallows: true, ...picture });
+  it.each([
+    ['a black box, by brightness alone', held({ product: stand, colour: () => [24, 24, 25] }), within],
+    ['a white box whose foot darkens to grey', held({ product: stand, colour: (_x, y) => shade([214, 212, 208], 1 - 0.6 * Math.max(0, (y - 315) / 70) ** 1.5) }), within],
+    ['the grey side of a box with a blue front', held({ product: stand, colour: x => x < 250 ? [40, 70, 120] : shade(PALE, 0.62) }, (x, y) => x >= 250 && x < 440 && y > 200 ? 0.62 + 0.38 * Math.max(0, (x - 320) / 120) : 1), within],
+    ['the white foot of a box with a blue top', held({ product: stand, colour: (_x, y) => y < 300 ? [40, 70, 120] : shade(PALE, 1 - 0.45 * Math.max(0, (y - 340) / 45)) }), within],
+    ['a white shoe upper on a green sole', held({ product: box(120, 250, 395, 385), colour: (x, y) => y >= 366 ? [120, 170, 150] : shade(PALE, 1 - 0.3 * Math.max(0, (395 - x) / 275) - 0.02) }), box(124, 254, 388, 381)],
+    ['a tan boot on a warm floor', held({ backdrop: [206, 176, 140], product: stand, colour: (_x, y) => shade([176, 138, 98], 1 - 0.45 * Math.max(0, (y - 280) / 105)) }), within],
+  ] as [string, Picture, Shape][])('keeps %s', (_name, picture, shape) => {
+    expect(released(picture, shape)).toBe(0);
+  });
+
+  const dark = held({ product: stand, colour: () => [24, 24, 25] });
+  const footed = held({ product: stand, colour: (_x, y) => shade([214, 212, 208], 1 - 0.6 * Math.max(0, (y - 315) / 70) ** 1.5) });
+  it.each([['a black box', dark], ['a white box with a grey foot', footed]])('leaves the shadow itself where only brightness parts it from %s', (_name, picture) => {
+    expect(released(picture, box(324, 378, 400, 392))).toBe(0);
+  });
+
+  it('cuts it loose from a product a little out of focus, and takes none of the product', () => {
+    const blurred: Picture = { ...vase, blur: 1.5 };
+    expect(released(blurred, beside)).toBeGreaterThan(0.99);
+    expect(released(blurred, (x, y) => [-4, 0, 4].every(d => vaseShape(x + d, y) && vaseShape(x, y + d)))).toBe(0);
+  });
+
+  it('still cuts it loose where the contact line is dark and warm', () => {
+    expect(released({ ...vase, warmShadow: pool(236, 392, 70, 6, 0.35) }, beside)).toBeGreaterThan(0.99);
+  });
+});
+
+describe('where a kept shadow begins and ends', () => {
+  const plain: Picture = { ...vase, swallows: false };
+  const near = pool(330, 376, 60, 26, 0.4);
+  const shadowOf = (picture: Picture): Uint8Array => correction(picture).found!.shadow!;
+
+  it('leaves no pale line against the product, however steeply the contact darkens', () => {
+    const picture: Picture = { ...plain, product: box(170, 110, 300, 380.5), shadow: (x, y) => cast(x, y) * pool(235, 381, 90, 3, 0.6)(x, y) }, shadow = shadowOf(picture);
+    for (const y of [381, 382, 383]) expect(meanOver(shadow, SIZE, box(230, y, 240, y + 1)) / 255).toBeGreaterThan(0.9 * (1 - picture.shadow!(235, y + 0.5) ** 2.2));
+    // Under the edge pixel, half product, too.
+    expect(meanOver(shadow, SIZE, box(230, 380, 240, 381)) / 255).toBeGreaterThan(0.5);
+  });
+
+  it('ends one that runs out of the frame before the frame, and one that runs on and on before it is far', () => {
+    const shadow = shadowOf({ ...plain, product: box(60, 110, 160, 390), shadow: (x, y) => 1 - 0.4 * (x > 110 ? 1 : 0) * Math.exp(-(((y - 385) / 24) ** 2)) });
+    for (let y = 0; y < SIZE; y += 1) expect(shadow[y * SIZE + SIZE - 1]).toBe(0);
+    expect(meanOver(shadow, SIZE, box(165, 380, 185, 390))).toBeGreaterThan(90);
+    expect(meanOver(shadow, SIZE, box(270, 380, 420, 390))).toBe(0);
+    const cut = shadowOf({ ...plain, product: box(330, 110, 460, 390), shadow: (x, y) => 1 - 0.4 * Math.exp(-(((y - 385) / 24) ** 2)) });
+    // Two thirds of the light is gone there in the photo; a background that ends dark would show the frame.
+    expect(meanOver(cut, SIZE, box(494, 380, 504, 390))).toBeLessThan(30);
+  });
+
+  it('leaves the unevenness of a clear backdrop out of it', () => {
+    const shadow = shadowOf({ ...plain, shadow: near, mottle: 0.012 });
+    expect(meanOver(shadow, SIZE, box(124, 330, 150, 356))).toBe(0);
+  });
+
+  it('takes neither a mark elsewhere on the floor nor a coloured mat for one', () => {
+    const marked = shadowOf({ ...plain, shadow: (x, y) => near(x, y) * pool(120, 400, 10, 6, 0.4)(x, y) });
+    expect(meanOver(marked, SIZE, box(114, 396, 126, 404))).toBe(0);
+    const mat = box(120, 370, 480, 430), matted = correction({ ...plain, shadow: undefined, product: (x, y) => vaseShape(x, y) || mat(x, y), colour: (x, y) => vaseShape(x, y) ? plain.colour(x, y) : [60, 110, 190] });
+    const bare = findBackdropInMatte(SIZE, SIZE, matted.rgba, heldMatte({ ...plain, shadow: undefined }));
+    expect(bare?.shadow ? meanOver(bare.shadow, SIZE, box(330, 385, 440, 425)) : 0).toBe(0);
+  });
+});
+
+describe('the backdrop as one surface', () => {
+  const fit = (picture: Picture) => fitBackdrop(SIZE, SIZE, draw(picture).rgba, heldMatte(picture));
+  it('is none where the backdrop is dark or busy, or shows in one corner only', () => {
+    expect(fit(unshadowedMug)).not.toBeNull();
+    expect(fit({ ...unshadowedMug, backdrop: [70, 68, 66] })).toBeNull();
+    expect(fit({ ...unshadowedMug, mottle: 0.25 })).toBeNull();
+    expect(fit({ ...unshadowedMug, product: (x, y) => x < 450 || y < 450 })).toBeNull();
+  });
+});
+
+describe('what Ask asks of the correction', () => {
+  const signal = new AbortController().signal;
+  /** Ask's draft on a photo twice the working size. */
+  function preparing(options: { face?: boolean; preview?: () => Uint8Array; revision?: () => number } = {}) {
+    const work = draw(mug), identity = {};
+    return createSubjectBackgroundPreparation({
+      read: () => ({ identity, width: SIZE * 2, height: SIZE * 2, revision: options.revision?.() ?? 1, sourceTier: 'S1' }),
+      capture: () => null,
+      capturePreview: () => ({ width: SIZE, height: SIZE, data: options.preview?.() ?? work.rgba }),
+      cutout: async () => ({ alpha: heldMatte(mug), method: options.face ? 'portrait' : 'plain-background', faceGrid: options.face ? { grid: new Float32Array(256 * 256), portraitEvidence: true,
+        preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: SIZE, sourceHeight: SIZE, resizedWidth: 256, resizedHeight: 256, padLeft: 0, padTop: 0 } } : null }),
+    });
+  }
+
+  it('leaves the matte of a photo with a face alone: an arm rings skin and blur that colour cannot settle', async () => {
+    const plain = await preparing().getReplacementBackgroundDraft(signal), portrait = await preparing({ face: true }).getReplacementBackgroundDraft(signal);
+    expect(meanOver(plain!.alpha, SIZE, handleGap)).toBeGreaterThan(250);
+    expect(meanOver(portrait!.alpha, SIZE, handleGap)).toBe(0);
+  });
+
+  it('lets that much less of the new colour through where the product throws shadow', async () => {
+    const preparation = preparing(), mask = (await preparation.getReplacementBackgroundDraft(signal))!.alpha, spot = box(345, 384, 360, 392);
+    // Of the light lost there, about 60%.
+    expect(255 - meanOver(mask, SIZE, spot)).toBeGreaterThan(0.45 * 255);
+    expect(255 - meanOver(mask, SIZE, spot)).toBeLessThan(0.75 * 255);
+    expect(meanOver(mask, SIZE, box(480, 100, 500, 200))).toBe(255);
+    const full = (await preparation.getReplacementBackground(signal))!, spotAtFull = box(690, 768, 720, 784);
+    expect(Math.abs(meanOver(full, SIZE * 2, spotAtFull) - meanOver(mask, SIZE, spot))).toBeLessThan(4);
+  });
+
+  it('looks once per photo, so a second colour costs no second search', async () => {
+    const { rgba } = draw(mug), { rgba: other } = draw({ ...mug, clear: 0.8 });
+    let pixels = rgba;
+    const preparation = preparing({ preview: () => pixels }), draft = await preparation.getReplacementBackgroundDraft(signal);
+    pixels = other;
+    expect((await preparation.getReplacementBackgroundDraft(signal))!.alpha).toEqual(draft!.alpha);
+  });
+
+  it('drops the draft when the photo changed during the search', async () => {
+    const { rgba } = draw(mug);
+    let revision = 1, drafted = false;
+    const preparation = preparing({ revision: () => revision, preview: () => { if (drafted) queueMicrotask(() => { revision = 2; }); return rgba; } });
+    await preparation.getWorking(signal);
+    drafted = true;
+    expect(await preparation.getReplacementBackgroundDraft(signal)).toBeNull();
   });
 });

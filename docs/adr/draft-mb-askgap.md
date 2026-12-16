@@ -1,4 +1,4 @@
-# Draft — Ask's background replacement takes back backdrop the subject matte holds
+# Draft — What a background change takes back from the subject matte
 
 ## Status
 
@@ -7,33 +7,33 @@ replacement only.
 
 ## Context
 
-The subject matte opens an enclosed gap only when its colour equals the backdrop's average within a few levels. The gap
-in a mug's handle is shaded by the mug, so it stayed product and kept the old colour. The darkest part of the floor
-shadow differs from the backdrop as much as a product does, so it stayed as a ragged dark slab. Beside clay that shadow
-is also warm, so neither a fixed backdrop colour nor a grey shadow describes it.
+The subject matte can hold backdrop: the gap in a mug's handle, or a whole soft shadow beside a vase. A background
+change then leaves the old colour there. Blank labels, a toy's pale ears and grey metal rails look much the same to a
+rule that reads colour, and cutting those damages the product.
 
 ## Decision
 
+Product lost is far worse than old backdrop kept. What the colours do not settle stays product.
+
 The correction runs when Ask replaces a background, after the matte is made. The matte itself does not change, because
-selections, recipes, batch and saved Looks read it too.
+selections, recipes, batch and saved Looks read it too. Photos with a face are left alone.
 
-A gap is found by its own colour: the backdrop just outside the product seeds a patch and the patch grows by its own
-average. It opens only with one of these:
+One smooth surface is fitted to the clear backdrop and carried on behind the product. It answers three questions:
 
-- the backdrop on the far side of a thin part has the same colour, and is not clipped white;
-- the part stands off the product's body, as a handle does, and the colours on its two sides differ only as light and
-  shadow do.
+- **Gap.** A patch ringed by product opens only where its colour equals the surface within the backdrop's own measured
+  noise, and never by more than 1.5 % of its light. Rectangles, patches with marks floating in them, clipped white, the
+  middle of an even rim, what thin clear walls enclose, and patches under 1 % of the product stay.
+- **Shadow held as product.** It is released only where a change of colour, not of brightness, separates it from the
+  product, and where it fades outwards.
+- **Shadow to keep.** The light a product takes from its floor is laid on the new colour as a share, so no grey comes
+  along. It fades to nothing before the frame. A product without a shadow gets none.
 
-A rectangle needs the first and must also have a deep side. A patch with marks floating in it, inside an even rim all
-the way round, or inside thin neutral walls that could be glass, stays product.
-
-Shadow under the product is released where it runs on from the floor beside it without an edge, stays nearer that
-floor's hue than the product's, covers at most 3 % of the product and ends at a clear edge. Untouched backdrop along the
-outline is released a few pixels deep, where the product right behind it is clearly different. Photos with a face are
-left alone.
+Along the outline, a few pixels of lit backdrop are trimmed where the product right behind them is clearly different.
 
 ## Limits
 
-These keep their pixels: a ring with an even rim, a frame on clipped white, a handle whose joints are much thicker than
-its grip, and a gap in a photo where the matte already holds the whole soft shadow, because the handle then no longer
-stands free. Colour cannot separate them from a plate, a label or a window.
+- A patch of exactly the backdrop's colour that is neither rectangular, marked nor evenly rimmed is opened. No evidence
+  in the picture separates it from a gap.
+- A gap shaded by more than the backdrop's noise keeps the old colour, and so does a shadow beside a product of the same
+  hue as its floor.
+- Batch, saved Looks and Ask's several-photo path still use the shared shadow helper.

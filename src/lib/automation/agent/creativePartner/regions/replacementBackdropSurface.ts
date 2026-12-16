@@ -91,7 +91,7 @@ export function fitBackdrop(width: number, height: number, rgba: Uint8Array, alp
   let used = 0, level = 0;
   for (let s = 0; s < count; s += 1) if (weight[s]! > 0.5) { used += 1; level += (logs[s * 3]! + logs[s * 3 + 1]! + logs[s * 3 + 2]!) / 3; }
   // Texture, a busy scene, or a backdrop too dark to tell shadow from.
-  if (used < count * 0.5 || noise > 0.05 || Math.exp(level / used) < 0.1) return null;
+  if (noise > 0.05 || !(Math.exp(level / used) >= 0.1)) return null;
   // The surface is smooth, so it is read from a coarse grid.
   const gw = Math.ceil(width / CELL) + 2, gh = Math.ceil(height / CELL) + 2, grid = new Float32Array(gw * gh * 3);
   for (let gy = 0; gy < gh; gy += 1) for (let gx = 0; gx < gw; gx += 1) {
