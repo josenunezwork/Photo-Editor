@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "796d145c417133fa00ca8ed8dad71a6baaf54e14",
-  "editorRevision": "796d145c417133fa00ca8ed8dad71a6baaf54e14",
+  "qualifiedBase": "0e2920e01d5d076ae55b60cc17436c70c79f7fd1",
+  "editorRevision": "0e2920e01d5d076ae55b60cc17436c70c79f7fd1",
   "files": [
     {
       "path": "index.html",
@@ -3051,8 +3051,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "6864ab825c381c98ca720018f389b9ef20ae1028561fab09f4ac3242101308a3",
-      "bytes": 301186
+      "sha256": "1f8f82f69dcea46a31405aa13dc512cd4fcdf5164db6f37624399ed056164587",
+      "bytes": 305628
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -10271,8 +10271,8 @@
     },
     {
       "path": "src/lib/platform/sessionRecovery.ts",
-      "sha256": "0894d370bb4a0022893835ce304da7d9486ab9b8b064019087f95e6922f0bed1",
-      "bytes": 108782
+      "sha256": "442708ee36b468948f664472068e0bf10044dafb5a63e436931199ca1b419810",
+      "bytes": 130346
     },
     {
       "path": "src/lib/platform/storageFullCopy.ts",
@@ -10306,8 +10306,8 @@
     },
     {
       "path": "src/lib/platform/tileStore.ts",
-      "sha256": "a368a39bc7c5542c90786d29eeaceec14d19f0f086398e29fb32d7faee4add5a",
-      "bytes": 86748
+      "sha256": "110b1b16f187eb6fc6ed2f4d6d147a9ac0477dc2f977fcc463644f029f17ada0",
+      "bytes": 88816
     },
     {
       "path": "src/lib/poisson.ts",
@@ -15066,8 +15066,8 @@
     },
     {
       "path": "src/ui/canvas/recoveryCheckpointWriter.ts",
-      "sha256": "272a6e7168cf1d1768cafe8e59624bac895d1af61ba03c8477db9bf9fcef2b59",
-      "bytes": 4679
+      "sha256": "34198933ce9a295b3a6cc16a46ced2957ba2c81c07dd36576100a96af2468900",
+      "bytes": 4960
     },
     {
       "path": "src/ui/canvas/recoveryProjectLink.ts",

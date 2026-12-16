@@ -198,6 +198,30 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
 const maskGeometryByLayer = new Map<string, { readonly moves: number; readonly h: boolean; readonly v: boolean }>();
 let maskMoves = 0;
 
+interface RecoveryDirtyStep {
+  revisionStart: number;
+  revisionEnd: number;
+  rect: RegionRect | null;
+}
+
+interface RecoveryRegionRun {
+  readonly texturePrefix: string;
+  baseRevision: number;
+  count: number;
+  lastObservedRevision: number;
+  readonly steps: RecoveryDirtyStep[];
+}
+
+const MAX_RECOVERY_DIRTY_STEPS = 64;
+
+function unionRegionRect(a: RegionRect | null, b: RegionRect | null): RegionRect | null {
+  if (!a) return b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null;
+  if (!b) return a;
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
 export class Compositor {
   private readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   private askDraftSourceDocument: Document | null = null;
@@ -396,6 +420,7 @@ export class Compositor {
   private gpuPaintLoading: Promise<boolean> | null = null;
   private readonly lazyLayerBackups = new Map<string, LazyBackupEntry>();
   private readonly residentCheckpoint = new IncrementalResourceCheckpoint();
+  private readonly recoveryRegionRuns = new Map<string, RecoveryRegionRun>();
   /** What the last completed {@link captureResidentResourceSnapshotAsync} read back; null before the first. */
   lastResidentCheckpointStats: IncrementalCheckpointStats | null = null;
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
@@ -1570,11 +1595,7 @@ export class Compositor {
     return created;
   }
 
-  /**
-   * Monotonic token for a layer's pixel backing store so crash recovery can
-   * retain already-persisted tile manifests when only metadata or other layers changed.
-   */
-  getLayerPixelRevisionToken(layerId: string): string | null {
+  private getLayerTextureRevisionPrefix(layerId: string): string | null {
     if (this.disposed || this.isContextLost()) {
       return null;
     }
@@ -1583,7 +1604,67 @@ export class Compositor {
       return null;
     }
     const id = this.getTextureIdentityId(texture);
-    return `${id}:${texture.width}x${texture.height}:${texture.storageMutationGeneration}:${this.getSourceRevision(layerId)}`;
+    return `${id}:${texture.width}x${texture.height}:${texture.storageMutationGeneration}`;
+  }
+
+  /**
+   * Monotonic token for a layer's pixel backing store so crash recovery can
+   * retain already-persisted tile manifests when only metadata or other layers changed.
+   */
+  getLayerPixelRevisionToken(layerId: string): string | null {
+    const prefix = this.getLayerTextureRevisionPrefix(layerId);
+    if (!prefix) {
+      return null;
+    }
+    const revision = this.getSourceRevision(layerId);
+    const run = this.recoveryRegionRuns?.get(layerId);
+    if (run && run.texturePrefix === prefix && run.baseRevision + run.count === revision) {
+      run.lastObservedRevision = revision;
+    }
+    return `${prefix}:${revision}`;
+  }
+
+  /**
+   * Top-down source-pixel dirty-rect union for a raster layer since
+   * `previousRevisionToken`, an empty rect when only non-color edits bumped the
+   * revision, or `null` when a non-regional edit or texture replacement requires
+   * full layer readback.
+   */
+  getLayerDirtyRectSince(
+    layerId: string,
+    previousRevisionToken: string,
+  ): { x: number; y: number; w: number; h: number } | null {
+    const prefix = this.getLayerTextureRevisionPrefix(layerId);
+    if (!prefix) {
+      return null;
+    }
+    const sep = previousRevisionToken.lastIndexOf(':');
+    if (sep <= 0) {
+      return null;
+    }
+    const prevPrefix = previousRevisionToken.slice(0, sep);
+    const prevRev = Number(previousRevisionToken.slice(sep + 1));
+    if (prevPrefix !== prefix || !Number.isInteger(prevRev) || prevRev < 0) {
+      return null;
+    }
+    const currentRev = this.getSourceRevision(layerId);
+    if (prevRev === currentRev) {
+      return { x: 0, y: 0, w: 0, h: 0 };
+    }
+    if (prevRev > currentRev) {
+      return null;
+    }
+    const run = this.recoveryRegionRuns?.get(layerId);
+    if (!run || run.texturePrefix !== prefix || run.baseRevision + run.count !== currentRev || prevRev < run.baseRevision) {
+      return null;
+    }
+    let dirty = null as RegionRect | null;
+    for (const step of run.steps) {
+      if (step.revisionEnd > prevRev) {
+        dirty = unionRegionRect(dirty, step.rect);
+      }
+    }
+    return dirty ?? { x: 0, y: 0, w: 0, h: 0 };
   }
 
   /**
@@ -2665,6 +2746,7 @@ export class Compositor {
     const layerIds = this.resources.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes);
     for (const layerId of layerIds) {
       this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+      this.recoveryRegionRuns?.delete(layerId);
       this.maskMoved(layerId);
       this.ops.invalidateLayer(layerId);
       this.layerStyles?.invalidateLayer(layerId);
@@ -2713,6 +2795,7 @@ export class Compositor {
     this.resources.restoreSnapshot(snapshot, maxBytes);
     this.sourceRevisions.clear();
     this.residentCheckpoint?.clear();
+    this.recoveryRegionRuns?.clear();
     this.ops.invalidateAll();
     this.layerStyles?.invalidateAll();
 
@@ -2839,6 +2922,7 @@ export class Compositor {
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
     this.residentCheckpoint?.forget(layerId);
+    this.recoveryRegionRuns?.delete(layerId);
     this.ops.invalidateLayer(layerId);
     this.layerStyles?.invalidateLayer(layerId);
     if (this.askDraftLayerCache?.has(layerId)) {
@@ -3002,6 +3086,7 @@ export class Compositor {
       this.materializeLazyBackupsForSource(layer.id, 'layer');
       this.sourceRevisions.delete(stageId);
       this.residentCheckpoint?.forget(stageId);
+      this.recoveryRegionRuns?.delete(stageId);
       this.bumpLayerSourceRevision(layer.id);
       if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) return false;
       transferred = true;
@@ -6944,6 +7029,45 @@ export class Compositor {
     return !this.cachedLayers || this.cachedLayers.some((layer) => layer.id === layerId);
   }
 
+  private noteRecoveryRegion(layerId: string, kind: DrawableKind, rect: RegionRect, revisionBefore: number): void {
+    if (!this.recoveryRegionRuns) return;
+    const prefix = this.getLayerTextureRevisionPrefix(layerId);
+    if (!prefix) {
+      this.recoveryRegionRuns.delete(layerId);
+      return;
+    }
+    const layerRect: RegionRect | null = kind === 'layer' ? { x: rect.x, y: rect.y, w: rect.w, h: rect.h } : null;
+    let run = this.recoveryRegionRuns.get(layerId);
+    if (!run || run.texturePrefix !== prefix || run.baseRevision + run.count !== revisionBefore) {
+      run = {
+        texturePrefix: prefix,
+        baseRevision: revisionBefore,
+        count: 0,
+        lastObservedRevision: -1,
+        steps: [],
+      };
+      this.recoveryRegionRuns.set(layerId, run);
+    }
+    run.count += 1;
+    const lastStep = run.steps.length > 0 ? run.steps[run.steps.length - 1] : undefined;
+    if (lastStep && revisionBefore !== run.lastObservedRevision) {
+      lastStep.revisionEnd = revisionBefore + 1;
+      lastStep.rect = unionRegionRect(lastStep.rect, layerRect);
+    } else {
+      run.steps.push({
+        revisionStart: revisionBefore,
+        revisionEnd: revisionBefore + 1,
+        rect: layerRect,
+      });
+      if (run.steps.length > MAX_RECOVERY_DIRTY_STEPS) {
+        run.steps.shift();
+        const oldest = run.steps[0]!;
+        run.baseRevision = oldest.revisionStart;
+        run.count = (revisionBefore + 1) - run.baseRevision;
+      }
+    }
+  }
+
   /**
    * A content edit, not a resource teardown: the revision-bearing effect-cache
    * key already forces a recompute, so the cached framebuffer is marked stale
@@ -6953,6 +7077,7 @@ export class Compositor {
    */
   private bumpLayerSourceRevision(layerId: string): void {
     this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+    this.recoveryRegionRuns?.delete(layerId);
     this.ops.markLayerStale(layerId);
     this.layerStyles?.invalidateLayer(layerId);
     if (this.isRenderedLayerId(layerId)) {
@@ -6972,6 +7097,7 @@ export class Compositor {
     this.creativeCaptures?.revokeAll();
     const revisionBefore = this.sourceRevisions.get(layerId) ?? 0;
     this.residentCheckpoint?.noteRegion(layerId, kind, rect, revisionBefore);
+    this.noteRecoveryRegion(layerId, kind, rect, revisionBefore);
     this.sourceRevisions.set(layerId, revisionBefore + 1);
     this.ops.markLayerStale(layerId);
     this.layerStyles?.invalidateLayer(layerId);

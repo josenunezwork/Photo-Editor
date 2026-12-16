@@ -10,7 +10,14 @@ import { recoveryProjectLinkCopy } from './recoveryProjectLink';
 
 type Pixels = Pick<
   SaveTiledRecoverySessionOptions,
-  'readLayerPixels' | 'readMaskPixels' | 'readLayerPixelRevision' | 'readMaskPixelRevision' | 'readMaskGeometry' | 'transferReadbackBuffers'
+  | 'readLayerPixels'
+  | 'readLayerPixelsRegion'
+  | 'readMaskPixels'
+  | 'readLayerPixelRevision'
+  | 'readLayerDirtyRect'
+  | 'readMaskPixelRevision'
+  | 'readMaskGeometry'
+  | 'transferReadbackBuffers'
 > & {
   readonly masks: LayerMaskStore;
   readonly onLostMasks: (settled: SettledMasks) => void;
@@ -22,8 +29,10 @@ type Pixels = Pick<
 export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMasks'> {
   return {
     readLayerPixels: layer => compositor.readLayerPixelsSrgbAsync(layer),
+    readLayerPixelsRegion: (layer, rect) => compositor.readLayerRegionPixelsSrgbAsync(layer, rect),
     readMaskPixels: layer => compositor.readMaskPixelsSrgbAsync(layer),
     readLayerPixelRevision: layer => compositor.getLayerPixelRevisionToken(layer.id),
+    readLayerDirtyRect: (layer, previousRevision) => compositor.getLayerDirtyRectSince(layer.id, previousRevision),
     readMaskPixelRevision: layer => compositor.getMaskPixelRevisionToken(layer.id),
     readMaskGeometry: layer => compositor.maskGeometryToken(layer.id),
     masks: compositor,
