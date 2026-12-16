@@ -110,6 +110,8 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly liveFrame: () => DisplayedTransientFrameV1 | null;
   readonly markDirty: () => void;
   readonly onRecovery: () => void;
+  /** The photo is unchanged but kept being redrawn while it was read, so the null this returns is not about the photo. */
+  readonly onSourceReadInterrupted?: () => void;
 }
 export interface CreativePartnerComparisonCaptureV1 {
   readonly code: 'captured';
@@ -250,6 +252,10 @@ const same = (left: unknown, right: unknown) => {
 /** Native S0 and whole-photo S2/S3/S4 adapter. The immutable source, live anchor and reviewed region reference have independent lifetimes. */
 // ── 2. Source Admission and Ownership ───────────────────────────────────────
 
+/** How often a photo that keeps being redrawn is read before Ask says the check failed, and the pause that lets a redraw finish. */
+const SOURCE_READ_LIMIT = 6;
+const SOURCE_READ_SETTLE_MS = 50;
+
 export async function createCreativePartnerCandidateAdapterV1(ports: CreativePartnerCandidateAdapterDependenciesV1): Promise<CreativePartnerCandidateAdapterV1 | null> {
   const initial = ports.readEnvironment();
   if (!initial || initial.document !== ports.expectedDocument) return null;
@@ -332,17 +338,32 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // graph, with no full-resolution CPU carrier. Single-layer unmasked cutouts allow valid [0, 1]
   // alpha with visible interior pixels; empty rasters and non-cutout topologies still refuse here.
   const baselineMasksCurrent = () => baselineMasks.every(({ id, mask, generation }) => renderer.resources.getMask(id) === mask && mask.storageMutationGeneration === generation);
-  const streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
-    width: original.width, height: original.height, storage, localPreview: true,
-    allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
-    requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop,
-    isCurrent: () => ports.readEnvironment()?.document === original });
-  if (!streamedSource) return null;
+  /** The live photo, when its document, history, layers, masks and stored pixels are all the ones this session began with. */
+  const unchangedPhoto = (): CreativePartnerNativeEnvironmentV1 | null => {
+    const live = ports.readEnvironment();
+    return live && live.document === original && live.history === initial.history && live.renderer === renderer
+      && live.bridge === initial.bridge && live.documentEpoch === initial.documentEpoch && live.contextGeneration === initial.contextGeneration
+      && creativePartnerDocumentModelV1(original) === sourceModel && witnesses.every(witness => renderer.layerResourceWitnessMatches(witness))
+      && baselineMasksCurrent() && !renderer.isContextLost() ? live : null;
+  };
+  let streamedSource: Awaited<ReturnType<typeof digestCreativePartnerNativeFrameV1>> = null;
+  // A redraw (a preview leaving the photo, a thumbnail being made) takes back the copy being read. That says nothing
+  // about the photo, so a photo proven unchanged is read again once the redraw is over; anything else is refused at once.
+  for (let read = 1; streamedSource === null; read += 1) {
+    let interrupted = false;
+    streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
+      width: original.width, height: original.height, storage, localPreview: true,
+      allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
+      requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop,
+      isCurrent: () => ports.readEnvironment()?.document === original, onCaptureLost: () => { interrupted = true; } });
+    if (streamedSource) break;
+    if (!interrupted || !unchangedPhoto()) return null;
+    if (read >= SOURCE_READ_LIMIT) { ports.onSourceReadInterrupted?.(); return null; }
+    await new Promise<void>(resolve => { setTimeout(resolve, SOURCE_READ_SETTLE_MS); });
+  }
   let sourceDigest = streamedSource.nativeDigest;
-  const stableInitial = ports.readEnvironment();
-  if (!stableInitial || stableInitial.document !== original || stableInitial.history !== initial.history || stableInitial.renderer !== renderer
-    || stableInitial.bridge !== initial.bridge || stableInitial.documentEpoch !== initial.documentEpoch || stableInitial.contextGeneration !== initial.contextGeneration
-    || creativePartnerDocumentModelV1(original) !== sourceModel || !witnesses.every(witness => renderer.layerResourceWitnessMatches(witness)) || !baselineMasksCurrent()) return null;
+  const stableInitial = unchangedPhoto();
+  if (!stableInitial) return null;
   let anchor: CreativePartnerNativeEnvironmentV1 = stableInitial;
   let anchorModel = sourceModel;
   let source: CreativeAssignmentSourceV1 = Object.freeze({ documentId: original.id, revision: original.revision,

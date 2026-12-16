@@ -2232,6 +2232,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       // repeated. Anything else — no preparation, one for another photo or environment, one that
       // failed or went stale — falls through to the ordinary admission below.
       let next: CreativePartnerCandidateAdapterV1 | null = null;
+      let interrupted = false;
       const held = claimPrepared(expectedDocument);
       if (held) {
         const prepared = await held.adapter;
@@ -2250,10 +2251,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (disposed || sequence !== admission) return refused('stale-source');
         await yieldForLargePhotoPaint((expectedDocument?.width ?? 0) * (expectedDocument?.height ?? 0));
         if (disposed || sequence !== admission) return refused('stale-source');
-        next = await createCreativePartnerCandidateAdapterV1(adapterDependencies(expectedDocument, () => { recovering = true; }));
+        next = await createCreativePartnerCandidateAdapterV1({ ...adapterDependencies(expectedDocument, () => { recovering = true; }),
+          onSourceReadInterrupted: () => { interrupted = true; } });
       }
       if (disposed || sequence !== admission) { next?.dispose(); return refused('stale-source'); }
       if (!next) {
+        // The photo never stayed still long enough to read, so nothing was learned about it or the request.
+        if (interrupted) return refused('internal-failure');
         if (translucentSource(expectedDocument)) return { ...refused('unsupported'), source: 'translucent' as const };
         const layered = layeredSource(expectedDocument);
         return layered ? { ...refused('unsupported'), ...layered } : refused('unsupported');

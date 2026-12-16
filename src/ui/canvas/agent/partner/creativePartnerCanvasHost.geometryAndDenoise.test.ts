@@ -116,6 +116,8 @@ function createRealSessionHarness(options: {
   let live: DisplayedTransientFrameV1 | null = null;
   let shownPreviewDocument: Document | null = null;
   const captures = new Set<object>();
+  /** `redraws`: how many of the next photo reads a redraw ends. `intact`: the stored pixels are still the ones first read. */
+  const reading = { redraws: 0, opened: 0, intact: true };
 
   const currentBase = () => layerStore.get('base')!;
   const uploadPixels = (id: string, w: number, h: number, data: Uint8Array) => {
@@ -127,7 +129,7 @@ function createRealSessionHarness(options: {
     resources: { getMask: (id: string) => maskStore.get(id) ?? null, isLayerResourcePaged: () => false },
     deepColorReadbackSupported: () => false,
     captureLayerResourceWitness: () => ({}),
-    layerResourceWitnessMatches: () => true,
+    layerResourceWitnessMatches: () => reading.intact,
     captureLayerHistoryResourceProof: (id: string) => {
       const entry = maskStore.get(id) ?? layerStore.get(id);
       return entry && (() => (maskStore.get(id) ?? layerStore.get(id)) === entry);
@@ -155,6 +157,7 @@ function createRealSessionHarness(options: {
       maskStore.delete(layerId);
     }),
     openCreativeNativeCapture: async (doc: Document) => {
+      reading.opened++;
       const base = layerStore.get(doc.layers[0]?.id ?? 'base') ?? currentBase();
       const raster = base.width !== doc.width || base.height !== doc.height
         ? { width: doc.width, height: doc.height, data: cropTopLeftRgba8(base.data, base.width, base.height, 0, 0, doc.width, doc.height) } : base;
@@ -175,6 +178,7 @@ function createRealSessionHarness(options: {
       req: { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array },
     ) => {
       const ticket = rawTicket as { width: number; glBytes: Uint8Array };
+      if (reading.redraws > 0) { reading.redraws--; captures.delete(ticket); }
       if (!captures.has(ticket) || !(req.target instanceof Uint8Array)) return false;
       for (let row = 0; row < req.tile.height; row++) {
         const from = ((req.tile.glY + row) * ticket.width + req.tile.x) * 4;
@@ -353,6 +357,7 @@ function createRealSessionHarness(options: {
 
   return {
     session,
+    reading,
     layerStore,
     maskStore,
     readMaskPixels: vi.mocked(bridge.readMaskPixels!),
@@ -494,6 +499,36 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       } };
   };
   const exposure = (operation: unknown) => (operation as { exposureMilliEv: number }).exposureMilliEv;
+
+  it('reads the photo again when a redraw ends its first check, and drafts the request', async () => {
+    const h = createRealSessionHarness({ width: 400, height: 300, pixels: createTiltedHorizonPixels(400, 300, 2) });
+    h.reading.redraws = 2;
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    expect(h.reading.opened).toBe(3);
+    const view = () => h.session.client.getView();
+    expect(h.session.client.dispatch({ type: 'submit', text: 'straighten it', context: view().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(view().currentDraft?.graph.operations.map(item => item.kind)).toEqual(['straighten']));
+  });
+
+  it('never reads again once the photo itself has changed', async () => {
+    const h = createRealSessionHarness({ width: 400, height: 300 });
+    h.reading.redraws = 1; h.reading.intact = false;
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toMatchObject({ code: 'refused', reason: 'unsupported' });
+    expect(h.reading.opened).toBe(1);
+  });
+
+  it('still refuses a photo it truly cannot edit, after one read', async () => {
+    const h = createRealSessionHarness({ width: 400, height: 300, pixels: new Uint8Array(400 * 300 * 4) });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toMatchObject({ code: 'refused', reason: 'unsupported' });
+    expect(h.reading.opened).toBe(1);
+  });
+
+  it('says the check failed, not that the change is impossible, when the redraws never stop', async () => {
+    const h = createRealSessionHarness({ width: 400, height: 300 });
+    h.reading.redraws = Infinity;
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'refused', reason: 'internal-failure' });
+    expect(h.reading.opened).toBe(6);
+  });
 
   it('reads "a bit less" and "a bit more" as the look of a mixed draft, and as the crop of a crop alone', async () => {
     const ask = await conversing();

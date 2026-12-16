@@ -35,6 +35,8 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
   allowTranslucent?: boolean;
   requireVisibleAlpha?: boolean;
   storage: 'rgba16f-float32' | 'rgba8'; isCurrent: () => boolean;
+  /** Called when the read ended only because a redraw took back the copy it was reading; null then says nothing of the pixels. */
+  onCaptureLost?: () => void;
 }>): Promise<CreativePartnerStreamedNativeFrameV1 | null> {
   const { renderer, document, width, height, storage } = input;
   const pool = createCreativePartnerProofBufferPoolV1();
@@ -49,6 +51,7 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
   try { live = input.isCurrent(); } catch { live = false; }
   if (!pool || !live) return null;
   const controller = new AbortController();
+  let completed = false;
   let capture: Awaited<ReturnType<Compositor['openCreativeNativeCapture']>> = null;
   try {
     renderer.invalidate();
@@ -67,6 +70,7 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
         allowTranslucent: input.allowTranslucent,
       });
       if (!reduced || !revalidate() || !current()) return null;
+      completed = true;
       return Object.freeze({
         nativeDigest: reduced.nativeDigest,
         examinedBytes: reduced.examinedBytes,
@@ -87,10 +91,12 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
       readTilesInto: (reads, lease) =>
         renderer.readCreativeNativeCaptureTilesInto(ticket, { reads, lease, pool, signal: controller.signal, isCurrent: current, localPreview: input.localPreview }) });
     if (!result || !revalidate() || !current()) return null;
+    completed = true;
     return Object.freeze({ nativeDigest: result.sourceDigest, examinedBytes: result.examinedBytes,
       examinedChannels: result.examinedChannels, tileCount: result.tileCount, reservedWorkingBytes: result.reservedWorkingBytes });
   } catch { return null; }
   finally {
+    if (!completed && capture && live && !renderer.creativeNativeCaptureIsCurrent(capture)) input.onCaptureLost?.();
     controller.abort();
     if (capture) renderer.releaseCreativeNativeCapture(capture);
     pool.dispose();
