@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "df8d28bfd65a24c3f9e113ebc9c0c71c7367d07f",
-  "editorRevision": "df8d28bfd65a24c3f9e113ebc9c0c71c7367d07f",
+  "qualifiedBase": "14e7c490af9453bb57131f70450d24fd4489d3a5",
+  "editorRevision": "14e7c490af9453bb57131f70450d24fd4489d3a5",
   "files": [
     {
       "path": "index.html",
@@ -3051,8 +3051,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "c4d58b5c55a4437a5d390fb2aa5cd765d1e4850f245e073c05bc8a6bc3a5f8ec",
-      "bytes": 286350
+      "sha256": "53a7286e23c47096364e1264ff24144e27825c63f527476d01430d52c89ef17c",
+      "bytes": 287763
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3061,8 +3061,8 @@
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
-      "sha256": "ef9c98391d3b4c687f73490b59f345e3064532936bd02f848e5549d6e5f8adf3",
-      "bytes": 24639
+      "sha256": "4f758f539aa21191002cd9a572438b486030bc307aed9fa3df4048e14b27f787",
+      "bytes": 40350
     },
     {
       "path": "src/engine/ResourceManager.ts",
