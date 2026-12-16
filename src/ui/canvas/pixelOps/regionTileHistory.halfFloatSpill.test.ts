@@ -438,7 +438,10 @@ describe('region tile history — half-float layer tiles through the spill store
     spillMockState.nextWriteResult = 'throw';
     expect(await parts.spill.beginSpill()).toBe(false);
     expect(parts.spill.needsHydration()).toBe(false);
-    expect(parts.spill.residentMemoryBytes()).toBe(parts.memoryBytes);
+    // The tiles stay resident; spill preparation already deflated them, so they count smaller.
+    const compactedBytes = parts.spill.residentMemoryBytes();
+    expect(compactedBytes).toBeGreaterThan(0);
+    expect(compactedBytes).toBeLessThan(parts.memoryBytes);
     expect(records.size).toBe(0);
     parts.undo();
     expect(Array.from(restore.mock.calls[0]![2][0].data)).toEqual(Array.from(beforeData));
@@ -447,7 +450,7 @@ describe('region tile history — half-float layer tiles through the spill store
     spillMockState.nextWriteResult = 'quota';
     expect(await parts.spill.beginSpill()).toBe(false);
     expect(parts.spill.needsHydration()).toBe(false);
-    expect(parts.spill.residentMemoryBytes()).toBe(parts.memoryBytes);
+    expect(parts.spill.residentMemoryBytes()).toBe(compactedBytes);
 
     // Retry succeeds and round-trips bit-identically.
     expect(await parts.spill.beginSpill()).toBe(true);

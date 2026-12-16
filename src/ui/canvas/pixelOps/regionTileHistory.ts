@@ -29,7 +29,7 @@ import {
 } from '@/engine/gl/rawTextureTileSnapshot';
 import type { CommandSpillController } from '@/state/history';
 
-import { loadRegionTileCodec, regionTileCodecIfLoaded } from './regionTileCodec';
+import { loadRegionTileCodec, regionTileCodecIfLoaded, type RegionTileCodec } from './regionTileCodec';
 import { rawTileDataIsUniform, rawTilePixelStrideBytes } from './regionTileUniform';
 import {
   createRegionTileSpillId,
@@ -218,7 +218,80 @@ export type RetainedTileEntry =
       readonly glY: number;
       readonly encoding: 'mask8-deflate' | 'mask8-raw' | 'solid-mask8' | 'rgba8-deflate' | 'rgba8-raw';
       readonly payload: Uint8Array;
+      /** Set once a deflate attempt did not shrink a raw payload, so no later pass retries it. */
+      readonly incompressible?: true;
     };
+
+/** Longest stretch of synchronous deflate work before compaction yields to the event loop. */
+const COMPACT_SLICE_MS = 8;
+/** Quiet time after commit (or hydrate) before resident mask payloads are deflated in the background. */
+const COMPACT_IDLE_DELAY_MS = 500;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, 0); });
+}
+
+function entryIsCompactable(entry: RetainedTileEntry): boolean {
+  return entry.kind === 'compressed-mask'
+    && entry.incompressible !== true
+    && entry.payload.byteLength > 0
+    && (entry.encoding === 'mask8-raw' || entry.encoding === 'rgba8-raw');
+}
+
+/** Deflates one raw mask payload; the replacement decodes to the same pixels. */
+function compactRetainedEntry(entry: RetainedTileEntry, codec: RegionTileCodec): RetainedTileEntry {
+  if (entry.kind !== 'compressed-mask' || !entryIsCompactable(entry)) {
+    return entry;
+  }
+  const compressed = codec.deflateSync(entry.payload, { level: 1 });
+  if (compressed.byteLength >= entry.payload.byteLength) {
+    return { ...entry, incompressible: true };
+  }
+  const owned = compressed.byteOffset === 0 && compressed.byteLength === compressed.buffer.byteLength
+    ? compressed
+    : compressed.slice();
+  return {
+    ...entry,
+    encoding: entry.encoding === 'mask8-raw' ? 'mask8-deflate' : 'rgba8-deflate',
+    payload: owned,
+  };
+}
+
+/**
+ * Replaces raw mask payloads in `lists` with deflated ones in place, in slices of at most
+ * {@link COMPACT_SLICE_MS} with an event-loop yield between them, so neither background
+ * compaction nor spill preparation runs one long main-thread task. Every replacement
+ * decodes to identical pixels, so replay at any point in between stays exact.
+ */
+async function compactRetainedEntriesInSlices(
+  lists: readonly RetainedTileEntry[][],
+  codec: RegionTileCodec,
+  shouldStop: () => boolean,
+  onReplace: (deltaBytes: number) => void,
+): Promise<boolean> {
+  let sliceStart = performance.now();
+  for (const list of lists) {
+    for (let index = 0; index < list.length; index += 1) {
+      if (shouldStop()) {
+        return false;
+      }
+      const entry = list[index]!;
+      if (!entryIsCompactable(entry)) {
+        continue;
+      }
+      const next = compactRetainedEntry(entry, codec);
+      list[index] = next;
+      if (entry.kind === 'compressed-mask' && next.kind === 'compressed-mask') {
+        onReplace(next.payload.byteLength - entry.payload.byteLength);
+      }
+      if (performance.now() - sliceStart >= COMPACT_SLICE_MS) {
+        await yieldToEventLoop();
+        sliceStart = performance.now();
+      }
+    }
+  }
+  return !shouldStop();
+}
 
 function makeMaskEntry(
   tile: RawTextureTileSnapshot,
@@ -426,7 +499,7 @@ function retainedEntriesNeedSpillCodec(
         || rawTileDataIsUniform(entry.tile.data, rawTilePixelStrideBytes(entry.tile.storage))
       );
     }
-    return entry.payload.byteLength > 0 && (entry.encoding === 'mask8-raw' || entry.encoding === 'rgba8-raw');
+    return entryIsCompactable(entry);
   };
   return before.some(needs) || after.some(needs);
 }
@@ -457,6 +530,8 @@ export function createCompatibleRegionTileDiffCommandParts(
     after: adoptRetainedEntries(diff.after, diff.packed?.after),
   };
   const memoryBytes = retainedTileEntriesByteLength(resident.before) + retainedTileEntriesByteLength(resident.after);
+  let residentBytes = memoryBytes;
+  let compactTimer = null as ReturnType<typeof setTimeout> | null;
   let logicalSpilled = false;
   let persistedOnDisk = false;
   let spillId: string | null = null;
@@ -496,9 +571,43 @@ export function createCompatibleRegionTileDiffCommandParts(
     }
   };
 
+  const residentHasCompactable = (target: { before: RetainedTileEntry[]; after: RetainedTileEntry[] }) => (
+    target.before.some(entryIsCompactable) || target.after.some(entryIsCompactable)
+  );
+
+  /** Deflates `target` in slices while it is still the resident pair; replay stays exact throughout. */
+  const compactResident = (
+    target: { before: RetainedTileEntry[]; after: RetainedTileEntry[] },
+    codec: RegionTileCodec,
+  ) => compactRetainedEntriesInSlices(
+    [target.before, target.after],
+    codec,
+    () => disposed || resident !== target,
+    (delta) => { residentBytes += delta; },
+  );
+
+  // Mask payloads stay raw at commit so the edit and an immediate Undo never run zlib; once the
+  // gesture has been quiet for a moment they are deflated in the background, which brings the
+  // resident footprint back to what main-thread deflate at commit used to retain.
+  const scheduleBackgroundCompaction = () => {
+    if (compactTimer !== null || disposed || !resident || !residentHasCompactable(resident)) {
+      return;
+    }
+    compactTimer = setTimeout(() => {
+      compactTimer = null;
+      const target = resident;
+      if (disposed || !target) {
+        return;
+      }
+      void loadRegionTileCodec()
+        .then((codec) => compactResident(target, codec))
+        .catch(() => false);
+    }, COMPACT_IDLE_DELAY_MS);
+  };
+
   const spill: CommandSpillController = {
     canSpill: () => !disposed && !logicalSpilled && resident !== null && memoryBytes > 0 && isRegionTileSpillAvailable(),
-    residentMemoryBytes: () => (disposed || logicalSpilled || resident === null ? 0 : memoryBytes),
+    residentMemoryBytes: () => (disposed || logicalSpilled || resident === null ? 0 : residentBytes),
     needsHydration: () => !disposed && resident === null && persistedOnDisk,
     beginSpill: () => {
       if (disposed) {
@@ -529,11 +638,16 @@ export function createCompatibleRegionTileDiffCommandParts(
       const codecPromise = retainedEntriesNeedSpillCodec(snapshot.before, snapshot.after)
         ? loadRegionTileCodec()
         : Promise.resolve(null);
-      spillPromise = Promise.all([codecPromise, import('./regionTileSpillSerialization')]).then(([codec, { serializeRetainedTilePair }]) => (
-        disposed
+      // Deflate happens in time slices before serialization, so the serializer itself only copies
+      // already-compressed mask payloads and the spill never holds the main thread in one long task.
+      spillPromise = Promise.all([codecPromise, import('./regionTileSpillSerialization')]).then(async ([codec, { serializeRetainedTilePair }]) => {
+        if (codec && !disposed) {
+          await compactResident(snapshot, codec);
+        }
+        return disposed
           ? 'unavailable' as const
-          : writeRegionTileSpillRecord(id, serializeRetainedTilePair(snapshot.before, snapshot.after, codec))
-      )).then(
+          : writeRegionTileSpillRecord(id, serializeRetainedTilePair(snapshot.before, snapshot.after, codec));
+      }).then(
         (backend) => {
           spillPromise = null;
           if (disposed) {
@@ -593,7 +707,9 @@ export function createCompatibleRegionTileDiffCommandParts(
             return false;
           }
           resident = decoded;
+          residentBytes = retainedTileEntriesByteLength(decoded.before) + retainedTileEntriesByteLength(decoded.after);
           logicalSpilled = false;
+          scheduleBackgroundCompaction();
           return true;
         },
       ).then(
@@ -610,6 +726,8 @@ export function createCompatibleRegionTileDiffCommandParts(
     },
   };
 
+  scheduleBackgroundCompaction();
+
   return {
     redo: () => restoreChecked('redo'),
     undo: () => restoreChecked('undo'),
@@ -622,6 +740,10 @@ export function createCompatibleRegionTileDiffCommandParts(
       disposed = true;
       spillEpoch += 1;
       resident = null;
+      if (compactTimer !== null) {
+        clearTimeout(compactTimer);
+        compactTimer = null;
+      }
       logicalSpilled = false;
       if (spillId) {
         const id = spillId;

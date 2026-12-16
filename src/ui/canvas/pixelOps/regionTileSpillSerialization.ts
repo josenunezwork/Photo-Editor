@@ -142,14 +142,14 @@ export function serializeRetainedTilePair(
       encodingCode = 6;
       payload = entry.payload;
     } else if (entry.encoding === 'mask8-raw') {
-      const compressed = codec && entry.payload.byteLength > 0
+      const compressed = codec && entry.payload.byteLength > 0 && entry.incompressible !== true
         ? codec.deflateSync(entry.payload, { level: 1 })
         : null;
       const useCompressed = compressed !== null && compressed.byteLength < entry.payload.byteLength;
       encodingCode = useCompressed ? 2 : 3;
       payload = useCompressed ? compressed : entry.payload;
     } else if (entry.encoding === 'rgba8-raw') {
-      const compressed = codec && entry.payload.byteLength > 0
+      const compressed = codec && entry.payload.byteLength > 0 && entry.incompressible !== true
         ? codec.deflateSync(entry.payload, { level: 1 })
         : null;
       const useCompressed = compressed !== null && compressed.byteLength < entry.payload.byteLength;
