@@ -274,6 +274,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'invalid-input': 'Review your request before sending it.',
   unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
   'mark-removal-not-isolated': 'I couldn’t isolate the mark on a plain background.',
+  'mask-hides-photo': 'The mask on this photo hides part of it, so Ask can only change its look, crop it or turn it. Choose Apply Layer Mask, then ask again.',
   'needs-source': ASK_COPY.noSource,
   'needs-target': 'Choose and review an area for this part of your request.',
   'needs-clarification': 'A detail in your request needs your answer.',
