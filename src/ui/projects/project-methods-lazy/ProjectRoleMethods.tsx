@@ -28,7 +28,7 @@ import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
 import { recordedAutoPickV1 } from './recordedMethodMatch';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
-import { PRIMARY } from './projectMethodsStyles';
+import { PRIMARY as KIT_PRIMARY } from './projectMethodsStyles';
 import type { LocalSegmentationRuntime as PeopleRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 /** One page-thread selfie runtime shared by every project people check. */
@@ -65,6 +65,8 @@ const pixelThumb = ({ width, height, data }: Readonly<{ width: number; height: n
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Progress and results stay in view while the panel scrolls, never below the fold. */
 const STATUS = 'sticky top-0 z-10 rounded bg-control-fill px-2 py-1 text-xs text-secondary';
+/** The kit primary at the same 32 px as the quiet buttons beside it. */
+const PRIMARY = `${KIT_PRIMARY} min-h-8`;
 /** Quiet secondary button: borderless control fill, 32 px tall, 44 px on a coarse pointer. */
 const BUTTON = 'focus-ring inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 /** Lives here so the button needs no lazy chunk; the export module owns the rest of its copy. */
