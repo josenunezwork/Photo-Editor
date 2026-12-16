@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument, type Document } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import {
   matchesCreativePartnerExistingGraphSourceV1, preservesCreativePartnerExistingGraphV1,
@@ -115,6 +115,33 @@ describe('existing graph structural preservation', () => {
       expect(preservesCreativePartnerExistingGraphV1(receipt, extra, noAppend)).toBe(false);
       if (id !== 'fresh-layer') expect(preservesCreativePartnerExistingGraphV1(receipt, extra, { baseEffectIds: [], layerIds: [id] })).toBe(false);
     }
+  });
+
+  const cleared: Array<[string, Partial<Layer>, Partial<Layer>]> = [
+    ['a mask added by hand', { hasMask: true, maskProperties: undefined }, { maskProperties: { density: 0.5 } }],
+    ['a pasted mask', { hasMask: true, maskProperties: { density: 0.5, offset: undefined } }, { maskProperties: { density: 0.5, offset: { x: 1, y: 0 } } }],
+    ['rasterized text and shapes, or an opened project', { text: undefined, vector: undefined }, { text: createTextContent(5, 3) }],
+  ];
+  it.each(cleared)('reads a field cleared by %s as absent, and still rejects one that is set or lost', (_, unset, set) => {
+    const original = source();
+    original.layers[0] = { ...original.layers[0], ...unset };
+    const receipt = snapshot(original);
+    const candidate = structuredClone(original);
+    expect(preservesCreativePartnerExistingGraphV1(receipt, candidate, noAppend)).toBe(true);
+    const absent = structuredClone(original);
+    absent.layers[0] = JSON.parse(JSON.stringify(original.layers[0])) as Layer;
+    expect(preservesCreativePartnerExistingGraphV1(receipt, absent, noAppend)).toBe(true);
+    candidate.layers[0] = { ...candidate.layers[0], ...set };
+    expect(preservesCreativePartnerExistingGraphV1(receipt, candidate, noAppend)).toBe(false);
+    expect(preservesCreativePartnerExistingGraphV1(snapshot(candidate), original, noAppend)).toBe(false);
+  });
+
+  it.each([NaN, null, Infinity])('does not take a mask density of %s for one left out', value => {
+    const original = source();
+    original.layers[0] = { ...original.layers[0], hasMask: true, maskProperties: {} };
+    const receipt = snapshot(original);
+    original.layers[0].maskProperties = { density: value as number };
+    expect(preservesCreativePartnerExistingGraphV1(receipt, original, noAppend)).toBe(false);
   });
 
   it('tracks source revision independently from structural baseline preservation', () => {
