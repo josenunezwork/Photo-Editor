@@ -1,6 +1,12 @@
 import type { CreativeAssignmentOperationV1 } from './assignmentTypes';
-import { CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 } from './assignmentValidation';
 
-/** Canonical operation order. Kept apart from the request interpreter, so the workers that only sort a draft do not load it. */
-export const CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 =
-  Object.freeze(Object.keys(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1)) as readonly CreativeAssignmentOperationV1['kind'][];
+/**
+ * Canonical operation order, the same as the validation table's. Written out because reading it from
+ * `assignmentValidation` pulls the Ask download into `lightBackground`, which the installed editor uses.
+ */
+export const CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1: readonly CreativeAssignmentOperationV1['kind'][] = Object.freeze([
+  'exposure', 'curves', 'brightness-contrast', 'temperature', 'vibrance', 'clarity', 'gaussian-blur', 'sharpen',
+  'vignette', 'film-grain', 'sepia', 'glow', 'invert', 'shadows-highlights', 'color-range', 'recolor', 'split-tone',
+  'crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow', 'color-fill', 'mark-removal', 'pixelate',
+  'layer-from-area',
+]);
