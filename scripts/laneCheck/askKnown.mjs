@@ -17,6 +17,8 @@ export const KNOWN = [
   'plain: brighten it > reduce noise > Keep while opacity at 30',
   // Redo all the way forward stopped at the last of several kept crops over a look.
   'plain: brighten it > crop tighter > crop tighter > Keep > crop tighter > Keep',
+  // Redo after two plain edits. Only a photo under one megapixel shows it.
+  'transparent: Rotate > Rotate > Undo > Undo > Redo > Redo',
   // Ask took no more requests after the photo was edited during Keep.
   'plain: cinematic > crop to 4:5 > Keep while opacity at 30 > brighten it',
   'tilted: straighten it > brighten it > Strength 0 > Keep',
