@@ -16,6 +16,7 @@
 
 import { create } from 'zustand';
 
+import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { describeError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import {
@@ -939,6 +940,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       ...(options?.folderSource ? { folderSource: { ...options.folderSource } } : {}),
     }, nameReservation);
     set((state) => ({ projects: upsertProject(state.projects, project) }));
+    askToKeepProjectsAfterSave();
     return project;
   },
 
@@ -971,6 +973,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }, now);
     if (!duplicate) return null;
     set((state) => ({ projects: upsertProject(state.projects, duplicate) }));
+    askToKeepProjectsAfterSave();
     return duplicate;
   },
 
@@ -993,6 +996,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     let cached = true;
     try { set(state => ({ projects: upsertProject(state.projects, project) })); }
     catch { cached = false; }
+    askToKeepProjectsAfterSave();
     return { status: 'created', id: project.id, name: project.name.slice(0, 256), count: project.documents.length, cached, recovered };
   },
 
@@ -1020,6 +1024,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       });
     }
     catch { cached = false; }
+    askToKeepProjectsAfterSave();
     return { status: 'added', id: project.id, incarnation, createdAt: project.createdAt,
       name: project.name.slice(0, 256), count: insertedIds.length, insertedIds, cached, recovered: result.recovered };
   },
@@ -1138,6 +1143,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     // Resolving would tell the caller a photo was added that was not: the
     // project is gone, or in Recently deleted.
     if (result.status !== 'changed') throw new LibraryProjectMissingError();
+    askToKeepProjectsAfterSave();
   },
 
   addDocumentsToProject: async (projectId, refs) => {
@@ -1145,6 +1151,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const result = await appendProjectDocuments(projectId, refs, Date.now());
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     if (result.status !== 'changed') throw new LibraryProjectMissingError();
+    askToKeepProjectsAfterSave();
   },
 
   removeDocumentFromProject: async (projectId, documentId, guard) => {
@@ -1264,6 +1271,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const versionId = createId('library-doc-version');
     const result = await pushProjectDocumentVersion(projectId, refId, next, versionId, now, options);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    if (result.status === 'changed') askToKeepProjectsAfterSave();
     return result;
   },
 
@@ -1304,6 +1312,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       set((state) => ({
         projects: applyProjectMutation(state.projects, projectId, result, true),
       }));
+      askToKeepProjectsAfterSave();
     }
     return result;
   },

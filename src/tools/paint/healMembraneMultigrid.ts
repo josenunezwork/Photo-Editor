@@ -363,6 +363,9 @@ function byteCycle(levels: ByteLevel[], depth: number): number {
  * starting guess on entry and the solution on exit. Unlike the linear-light
  * solve above, edge pixels are not forced to be boundary, so a stroke that
  * reaches the layer edge keeps the plain solve's behaviour there.
+ *
+ * `source` (interleaved RGB, in `n·u − Σ neighbours` units) bends the membrane
+ * inside the mask. Omitted, the solve is the harmonic one above, byte for byte.
  */
 export function solveByteHealMembrane(
   membrane: Float64Array,
@@ -370,6 +373,7 @@ export function solveByteHealMembrane(
   width: number,
   height: number,
   stats?: HealMembraneSolveStats,
+  source?: ArrayLike<number>,
 ): void {
   byteHealMembraneCalls.count += 1;
   if (stats) stats.cycles = 0;
@@ -379,6 +383,7 @@ export function solveByteHealMembrane(
   if (!any) return;
   const top = byteLevel(free, width, height);
   top.u = membrane;
+  if (source) top.b.set(source);
   const levels: ByteLevel[] = [top];
   let levelWidth = width;
   let levelHeight = height;

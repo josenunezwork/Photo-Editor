@@ -124,6 +124,7 @@ src/
     document/        # document presets, stats, tabs, and byte admission
     effect/          # effect metadata, comparison, and solo-preview helpers
     export/          # raster encoding and Export-for-Web helpers
+    fill/            # full-size texture and smooth fills behind the selection fill commands
     referenceImages/ # device-local generated-reference records and database
     history/         # history bookmarks, summaries, and visuals
     hosted/          # optional hosted control-plane and Cloud-backup clients

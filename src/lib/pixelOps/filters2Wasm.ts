@@ -1,6 +1,6 @@
 /**
  * Lazy WASM-SIMD fast path for the second filter crate (native/filters2-wasm: image pyramid,
- * focus stack, exposure fusion, dehaze, canny).
+ * focus stack, exposure fusion, dehaze, canny, photo noise reduction).
  *
  * The JS kernels stay the reference and keep their synchronous signatures. Each caller asks here
  * first: if the module is compiled and instantiated, the call runs in WASM; otherwise the first
@@ -19,7 +19,7 @@
  */
 
 /** sha256 of native/filters2-wasm/filters2.wasm as built by native/filters2-wasm/build.sh. */
-export const FILTERS2_WASM_SHA256 = 'a6de83ee8c9537db713a730fcd0cc3c71f5d1eba4699a7db2b1b5267e277f53e';
+export const FILTERS2_WASM_SHA256 = 'bf2a45de2e2720b0c3177a10999ada760d5ce5c348d17eca764266e21c3ff524';
 
 /** Larger single-channel planes run in JS so 1-2 Float32 planes stay comfortably inside wasm32 linear memory. */
 export const FILTERS2_WASM_MAX_PIXELS = 40_000_000;
@@ -62,6 +62,10 @@ interface Filters2Exports {
     highP: number,
     lowRatio: number,
   ): number;
+  photo_denoise_rgba(
+    src: number, w: number, h: number, keepFrom: number, keepRows: number, dst: number,
+    patchRadius: number, searchRadius: number, table: number,
+  ): number;
 }
 
 const REQUIRED_EXPORTS = [
@@ -75,6 +79,7 @@ const REQUIRED_EXPORTS = [
   'pyramid_accum_band_f32',
   'dehaze_rgba',
   'canny_rgba',
+  'photo_denoise_rgba',
 ] as const;
 
 type ModuleSource = () => Promise<BufferSource>;
@@ -89,7 +94,7 @@ let expectedSha256 = FILTERS2_WASM_SHA256 as string | null;
 let calls = 0;
 
 /** Ops within a tolerance of JS (not bit-identical): their path, fixed at their first call of the session. */
-type LatchedOp = 'pyramid' | 'dehaze';
+type LatchedOp = 'pyramid' | 'dehaze' | 'photoDenoise';
 let latched = {} as Partial<Record<LatchedOp, boolean>>;
 
 const moduleUrl = () => new URL('../../../native/filters2-wasm/filters2.wasm', import.meta.url);
@@ -520,6 +525,30 @@ export function cannyRgbaWasm(
     new Float64Array(ex.memory.buffer, kPtr, kernel.length).set(kernel);
     const code = ex.canny_rgba(buf, width, height, kPtr, kernel.length, highP, lowRatio);
     const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(buf, buf + len)) : null;
+    freeAll(ex, ptrs, lengths);
+    return out;
+  });
+}
+
+/**
+ * WASM `denoiseStrip` body (src/lib/pixelOps/photoDenoise.ts): cleans the kept rows of one RGBA strip. Returns those
+ * rows' bytes, or null to run the JS reference path.
+ */
+export function photoDenoiseWasm(
+  strip: Uint8ClampedArray, width: number, height: number, keepFrom: number, keepRows: number,
+  patchRadius: number, searchRadius: number, table: Float32Array,
+): Uint8ClampedArray | null {
+  if (!withinCap(width, height) || strip.length !== width * height * 4) return null;
+  const outBytes = width * keepRows * 4;
+  return run('photoDenoise', (ex) => {
+    const lengths = [strip.length, outBytes, table.byteLength];
+    const ptrs = allocAll(ex, lengths);
+    if (!ptrs) return null;
+    const [src, dst, tablePtr] = ptrs as [number, number, number];
+    new Uint8Array(ex.memory.buffer, src, strip.length).set(strip);
+    new Float32Array(ex.memory.buffer, tablePtr, table.length).set(table);
+    const code = ex.photo_denoise_rgba(src, width, height, keepFrom, keepRows, dst, patchRadius, searchRadius, tablePtr);
+    const out = code === 0 ? new Uint8ClampedArray(ex.memory.buffer.slice(dst, dst + outBytes)) : null;
     freeAll(ex, ptrs, lengths);
     return out;
   });
