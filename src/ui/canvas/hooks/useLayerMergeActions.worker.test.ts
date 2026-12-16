@@ -25,6 +25,10 @@ const HOST_SOURCE = readFileSync(
   resolve(import.meta.dirname, '../pixelOps/multiLayerMergeWorkerHost.ts'),
   'utf8',
 );
+const FACTORY_SOURCE = readFileSync(
+  resolve(import.meta.dirname, '../pixelOps/multiLayerMergeWorkerFactory.ts'),
+  'utf8',
+);
 const WORKER_SOURCE = readFileSync(
   resolve(import.meta.dirname, '../pixelOps/multiLayerMerge.worker.ts'),
   'utf8',
@@ -401,6 +405,13 @@ describe('multi-layer merge worker boundary contracts', () => {
     expect(HOOK_SOURCE).not.toMatch(/multiLayerMerge\.worker/);
     expect(HOOK_SOURCE).toMatch(/import type \{ MultiLayerMergeWorkerHost \} from '@\/ui\/canvas\/pixelOps\/multiLayerMergeWorkerHost'/);
     expect(HOOK_SOURCE).toContain("await import('@/ui/canvas/pixelOps/multiLayerMergeWorkerHost')");
+  });
+
+  it('loads the worker constructor through a factory file, so the shipped chunk has a source to audit', () => {
+    // Vite's `?worker` wrapper has no source. Imported with `import()` it ships alone, with an empty sourcemap.
+    expect(HOST_SOURCE).not.toMatch(/import\(\s*['"][^'"]*\?worker['"]/);
+    expect(HOST_SOURCE).toContain("await import('./multiLayerMergeWorkerFactory')");
+    expect(FACTORY_SOURCE).toMatch(/^import MultiLayerMergeWorker from '\.\/multiLayerMerge\.worker\?worker';/m);
   });
 
   it('leaves wholeLayerFilter worker files untouched and unimported by the dedicated merge worker', () => {

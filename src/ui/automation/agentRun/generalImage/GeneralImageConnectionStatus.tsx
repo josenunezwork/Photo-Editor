@@ -6,7 +6,7 @@ import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/ask
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import {
   ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, ENGINE_RECHECK_DEBOUNCE_MS, ENGINE_RECHECK_PHASES,
-  engineConnectionState, engineHostMismatch, engineImageServiceOff, engineProviderStateSentence, type EngineConnectionState,
+  engineConnectionState, engineHostMismatch, engineImageServiceOff, engineNewerModelSentence, engineProviderStateSentence, type EngineConnectionState,
 } from './generalImageConnectionCopy';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine, type DesktopEngineView } from './desktopEngineStart';
@@ -100,8 +100,9 @@ export function GeneralImageConnectionStatus({
   const info = ENGINE_CONNECTION_STATES[phase];
   // A ready engine whose provider reported a limit (quota, busy) says so; gating stays with the phase.
   const providerSentence = phase === 'provider-limited' || phase === 'connected' || phase === 'working' ? engineProviderStateSentence(state.worker) : null;
+  const newerModelSentence = phase === 'connected' ? engineNewerModelSentence(state.worker) : null;
   const sentence = unavailable ? COPY.methodUnavailable
-    : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : providerSentence ?? info.sentence;
+    : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : providerSentence ?? newerModelSentence ?? info.sentence;
   const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
   // A desktop shell that supervises the engine offers Start instead of Terminal commands when it is unreachable.
   const desktopAbsent = desktopEngine !== null && phase === 'absent' && !compact;
