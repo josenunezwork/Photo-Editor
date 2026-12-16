@@ -52,8 +52,13 @@ import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
   blitRgbaTiles,
+  extractRgbaTiles,
+  tilesForRect,
+  type PixelRect,
+  type RasterTile,
   type RecoveryResourceDocumentSnapshot,
   type RecoveryResourceReadSpec,
+  type RecoveryResourceTileReadSpec,
   type StoredRecoveryResourceRecord,
   type TileDocumentRecord,
   type TileDocumentSnapshot,
@@ -167,6 +172,21 @@ export function migrateRecoveryDocumentMetadata(document: RecoveryDocumentMetada
   };
 }
 
+/** Tile edge used for content-addressed tiled recovery of large raster layers (>= 4 MP). */
+export const RECOVERY_CAS_TILE_SIZE = 512;
+/** Minimum raster layer pixel count (width × height) to store recovery pixels as a 512×512 CAS tile grid. */
+export const RECOVERY_TILED_CAS_MIN_PIXELS = 4_000_000;
+const MAX_DIRECT_REGION_TILE_READS = 16;
+
+export interface RecoveryCasTileEntry {
+  readonly column: number;
+  readonly row: number;
+  readonly width: number;
+  readonly height: number;
+  readonly contentHash: string;
+  readonly byteLength?: number;
+}
+
 export interface RecoveryTileReference {
   height: number;
   resourceId: string;
@@ -175,6 +195,8 @@ export interface RecoveryTileReference {
   contentHash?: string;
   format?: RecoveryPixelResourceFormat;
   byteLength?: number;
+  /** Content-addressed tile grid for large raster layers (>= 4 MP); each tile lives in `RESOURCE_STORE`. */
+  tiles?: readonly RecoveryCasTileEntry[];
 }
 
 export interface RecoveryLayerTileReferences {
@@ -265,9 +287,16 @@ export interface SaveTiledRecoverySessionOptions {
   /** Revalidate both document and saved-selection array identity before capture/readback. */
   isCurrent?: () => boolean;
   readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
+  /** Optional regional RGBA8 readback for dirty 512×512 tiles of large layers (>= 4 MP). */
+  readLayerPixelsRegion?: (
+    layer: Layer,
+    rect: PixelRect,
+  ) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   /** Optional revision tokens letting unchanged GPU resources retain their stored tile manifests without readback. */
   readLayerPixelRevision?: (layer: Layer) => string | null;
+  /** Optional top-down dirty-rect union since the previously committed revision token; null forces full readback. */
+  readLayerDirtyRect?: (layer: Layer, previousRevision: string) => PixelRect | null;
   readMaskPixelRevision?: (layer: Layer) => string | null;
   /** What to write when it differs from `document`, which stays the identity the checkpoint answers for. */
   storedDocument?: Document;
@@ -703,8 +732,10 @@ async function runTiledRecoverySave({
   savedSelections = EMPTY_SAVED_SELECTIONS,
   isCurrent,
   readLayerPixels,
+  readLayerPixelsRegion,
   readMaskPixels,
   readLayerPixelRevision,
+  readLayerDirtyRect,
   readMaskPixelRevision,
   transferReadbackBuffers = false,
   projectLink,
@@ -847,8 +878,10 @@ async function runTiledRecoverySave({
         savedAt,
         isCurrent,
         readLayerPixels,
+        readLayerPixelsRegion,
         readMaskPixels,
         readLayerPixelRevision,
+        readLayerDirtyRect,
         readMaskPixelRevision,
         transferReadbackBuffers,
         committedState,
@@ -1229,6 +1262,54 @@ type AdmittedSnapshotReferences =
   | { readonly mode: 'resource-records'; readonly specs: readonly RecoveryResourceReadSpec[] }
   | { readonly mode: 'legacy-tiles'; readonly specs: readonly TileResourceReadSpec[] };
 
+function isTiledCasReference(
+  reference: RecoveryTileReference | null | undefined,
+): reference is RecoveryTileReference & { tiles: readonly RecoveryCasTileEntry[]; format: RecoveryPixelResourceFormat } {
+  return Boolean(
+    reference
+    && Array.isArray(reference.tiles)
+    && reference.tiles.length > 0
+    && reference.contentHash === undefined
+    && (reference.format === 'rgba8' || reference.format === 'mask8'),
+  );
+}
+
+function hasValidTiledCasGrid(
+  width: number,
+  height: number,
+  tileSize: number,
+  tiles: readonly RecoveryCasTileEntry[],
+): boolean {
+  if (!validDimension(width) || !validDimension(height) || !validDimension(tileSize) || tileSize > 4096) {
+    return false;
+  }
+  const expected = tilesForRect(width, height, { x: 0, y: 0, w: width, h: height }, tileSize);
+  if (tiles.length !== expected.length) {
+    return false;
+  }
+  for (let index = 0; index < expected.length; index += 1) {
+    const addr = expected[index]!;
+    const entry = tiles[index];
+    if (!entry || typeof entry !== 'object') return false;
+    const expectedWidth = Math.min(tileSize, width - addr.column * tileSize);
+    const expectedHeight = Math.min(tileSize, height - addr.row * tileSize);
+    if (
+      entry.column !== addr.column
+      || entry.row !== addr.row
+      || entry.width !== expectedWidth
+      || entry.height !== expectedHeight
+      || typeof entry.contentHash !== 'string'
+      || entry.contentHash.length === 0
+    ) {
+      return false;
+    }
+    if (entry.byteLength !== undefined && (!Number.isSafeInteger(entry.byteLength) || entry.byteLength <= 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function recoverySnapshotReferences(session: StoredTiledSession): AdmittedSnapshotReferences | null {
   const layers = session.document.layers;
   if (session.width !== session.document.width || session.height !== session.document.height
@@ -1239,8 +1320,16 @@ function recoverySnapshotReferences(session: StoredTiledSession): AdmittedSnapsh
   const collected: RecoveryTileReference[] = [];
   const sameReference = (actual: RecoveryTileReference | null, wanted: RecoveryTileReference | null) => {
     if (!actual || !wanted) return actual === wanted;
-    if (actual.resourceId !== wanted.resourceId || actual.width !== wanted.width
-      || actual.height !== wanted.height || actual.tileSize !== wanted.tileSize) return false;
+    if (actual.resourceId !== wanted.resourceId || actual.width !== wanted.width || actual.height !== wanted.height) {
+      return false;
+    }
+    if (actual.tiles !== undefined) {
+      if (!isTiledCasReference(actual) || !hasValidTiledCasGrid(actual.width, actual.height, actual.tileSize, actual.tiles)) {
+        return false;
+      }
+    } else if (actual.tileSize !== wanted.tileSize) {
+      return false;
+    }
     collected.push(actual);
     return true;
   };
@@ -1259,22 +1348,45 @@ function recoverySnapshotReferences(session: StoredTiledSession): AdmittedSnapsh
   if (collected.length === 0) {
     return { mode: 'empty' };
   }
-  const withHashes = collected.filter((ref) => typeof ref.contentHash === 'string' && ref.contentHash.length > 0);
-  if (withHashes.length === collected.length) {
+  const casCount = collected.filter((ref) => (
+    (typeof ref.contentHash === 'string' && ref.contentHash.length > 0 && ref.tiles === undefined)
+    || isTiledCasReference(ref)
+  )).length;
+  const legacyCount = collected.filter((ref) => ref.contentHash === undefined && ref.tiles === undefined).length;
+  if (casCount === collected.length) {
     const specs: RecoveryResourceReadSpec[] = [];
     for (const ref of collected) {
-      if (!ref.contentHash || (ref.format !== 'rgba8' && ref.format !== 'mask8')) return null;
-      specs.push({
-        resourceId: ref.resourceId,
-        contentHash: ref.contentHash,
-        format: ref.format,
-        width: ref.width,
-        height: ref.height,
-      });
+      if (ref.format !== 'rgba8' && ref.format !== 'mask8') return null;
+      if (isTiledCasReference(ref)) {
+        specs.push({
+          resourceId: ref.resourceId,
+          tiles: ref.tiles.map((tile) => ({
+            column: tile.column,
+            row: tile.row,
+            width: tile.width,
+            height: tile.height,
+            contentHash: tile.contentHash,
+          })),
+          tileSize: ref.tileSize,
+          format: ref.format,
+          width: ref.width,
+          height: ref.height,
+        });
+      } else if (ref.contentHash) {
+        specs.push({
+          resourceId: ref.resourceId,
+          contentHash: ref.contentHash,
+          format: ref.format,
+          width: ref.width,
+          height: ref.height,
+        });
+      } else {
+        return null;
+      }
     }
     return { mode: 'resource-records', specs };
   }
-  if (withHashes.length === 0) {
+  if (legacyCount === collected.length) {
     return {
       mode: 'legacy-tiles',
       specs: collected.map((ref) => ({
@@ -1432,11 +1544,20 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
     const specsByResourceId = new Map<string, RecoveryResourceReadSpec>();
     const refCountByHash = new Map<string, number>();
     const initialRefCountByHash = new Map<string, number>();
+    const addHashOccurrence = (hash: string) => {
+      const nextCount = (refCountByHash.get(hash) ?? 0) + 1;
+      refCountByHash.set(hash, nextCount);
+      initialRefCountByHash.set(hash, nextCount);
+    };
     for (const spec of capturedResources.specs) {
       specsByResourceId.set(spec.resourceId, spec);
-      const nextCount = (refCountByHash.get(spec.contentHash) ?? 0) + 1;
-      refCountByHash.set(spec.contentHash, nextCount);
-      initialRefCountByHash.set(spec.contentHash, nextCount);
+      if (spec.contentHash !== undefined) {
+        addHashOccurrence(spec.contentHash);
+      } else if (spec.tiles !== undefined) {
+        for (const tile of spec.tiles) {
+          addHashOccurrence(tile.contentHash);
+        }
+      }
     }
 
     const resourcesByHash = capturedResources.resourcesByHash;
@@ -1469,36 +1590,72 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
       resourcesByHash.clear();
     }
 
-    const matchSpec = (reference: RecoveryTileReference): { spec: RecoveryResourceReadSpec; remainingAfter: number } | null => {
+    const decrementHashCount = (hash: string, count = 1): number => {
+      const nextCount = (refCountByHash.get(hash) ?? count) - count;
+      if (nextCount <= 0) {
+        refCountByHash.delete(hash);
+        return 0;
+      }
+      refCountByHash.set(hash, nextCount);
+      return nextCount;
+    };
+
+    const matchSpec = (reference: RecoveryTileReference): RecoveryResourceReadSpec | null => {
       const spec = specsByResourceId.get(reference.resourceId);
-      if (!spec || reference.width !== spec.width || reference.height !== spec.height
+      if (!spec || reference.width !== spec.width || reference.height !== spec.height) {
+        return null;
+      }
+      if (spec.tiles !== undefined) {
+        if (
+          reference.contentHash !== undefined
+          || !Array.isArray(reference.tiles)
+          || reference.tileSize !== spec.tileSize
+          || reference.tiles.length !== spec.tiles.length
+        ) {
+          return null;
+        }
+        for (let index = 0; index < spec.tiles.length; index += 1) {
+          const wanted = spec.tiles[index]!;
+          const actual = reference.tiles[index]!;
+          if (
+            actual.column !== wanted.column
+            || actual.row !== wanted.row
+            || actual.width !== wanted.width
+            || actual.height !== wanted.height
+            || actual.contentHash !== wanted.contentHash
+          ) {
+            return null;
+          }
+        }
+      } else if (
+        reference.tiles !== undefined
         || reference.tileSize !== DEFAULT_TILE_SIZE
-        || (reference.contentHash !== undefined && reference.contentHash !== spec.contentHash)) {
+        || (reference.contentHash !== undefined && reference.contentHash !== spec.contentHash)
+      ) {
         return null;
       }
       specsByResourceId.delete(reference.resourceId);
-      const nextCount = (refCountByHash.get(spec.contentHash) ?? 1) - 1;
-      if (nextCount <= 0) refCountByHash.delete(spec.contentHash);
-      else refCountByHash.set(spec.contentHash, nextCount);
-      return { spec, remainingAfter: Math.max(0, nextCount) };
+      return spec;
     };
 
-    const takeRawSync = (reference: RecoveryTileReference): { format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array } | null => {
-      const matched = matchSpec(reference);
-      if (!matched) return null;
-      const { spec, remainingAfter } = matched;
-      const eager = eagerDecodedByHash.get(spec.contentHash);
+    const takeHashSync = (
+      hash: string,
+      occurrences: number,
+      cloneShared: boolean,
+    ): { format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array } | null => {
+      const remainingAfter = decrementHashCount(hash, occurrences);
+      const eager = eagerDecodedByHash.get(hash);
       if (eager) {
         if (remainingAfter === 0) {
-          eagerDecodedByHash.delete(spec.contentHash);
+          eagerDecodedByHash.delete(hash);
           return eager;
         }
-        return { ...eager, data: eager.data.slice() };
+        return cloneShared ? { ...eager, data: eager.data.slice() } : eager;
       }
-      const stored = resourcesByHash.get(spec.contentHash);
+      const stored = resourcesByHash.get(hash);
       if (!stored || !codec) return null;
       if (remainingAfter === 0) {
-        resourcesByHash.delete(spec.contentHash);
+        resourcesByHash.delete(hash);
       }
       return codec.decodeRecoveryPixelResource({
         contentHash: stored.contentHash,
@@ -1512,26 +1669,28 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
       });
     };
 
-    const takeRawAsync = async (reference: RecoveryTileReference): Promise<{ format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array } | null> => {
-      const matched = matchSpec(reference);
-      if (!matched) return null;
-      const { spec, remainingAfter } = matched;
-      const eager = eagerDecodedByHash.get(spec.contentHash);
+    const takeHashAsync = async (
+      hash: string,
+      occurrences: number,
+      cloneShared: boolean,
+    ): Promise<{ format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array } | null> => {
+      const remainingAfter = decrementHashCount(hash, occurrences);
+      const eager = eagerDecodedByHash.get(hash);
       if (eager) {
         if (remainingAfter === 0) {
-          eagerDecodedByHash.delete(spec.contentHash);
+          eagerDecodedByHash.delete(hash);
           return eager;
         }
-        return { ...eager, data: eager.data.slice() };
+        return cloneShared ? { ...eager, data: eager.data.slice() } : eager;
       }
-      const stored = resourcesByHash.get(spec.contentHash);
+      const stored = resourcesByHash.get(hash);
       if (!stored) return null;
       if (remainingAfter === 0) {
-        resourcesByHash.delete(spec.contentHash);
+        resourcesByHash.delete(hash);
       }
-      // Only transfer ownership when this hash has a single reference in the snapshot:
+      // Only transfer ownership when no sibling spec in the snapshot shares this hash:
       // concurrent decodes of shared hashes must never detach a sibling's backing buffer.
-      const singleReference = (initialRefCountByHash.get(spec.contentHash) ?? 0) === 1;
+      const soleOwner = (initialRefCountByHash.get(hash) ?? 0) === occurrences;
       return decodeRecoveryPixelResourceAsync({
         contentHash: stored.contentHash,
         format: stored.format,
@@ -1541,8 +1700,91 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
         compression: stored.compression,
         compressedChecksum: stored.compressedChecksum,
         compressed: stored.compressed,
-        transferInput: remainingAfter === 0 && singleReference,
+        transferInput: remainingAfter === 0 && soleOwner,
       });
+    };
+
+    const groupTilesByHash = (
+      tiles: readonly RecoveryResourceTileReadSpec[],
+    ): Array<{ hash: string; tiles: RecoveryResourceTileReadSpec[] }> => {
+      const byHash = new Map<string, RecoveryResourceTileReadSpec[]>();
+      for (const tile of tiles) {
+        let group = byHash.get(tile.contentHash);
+        if (!group) {
+          group = [];
+          byHash.set(tile.contentHash, group);
+        }
+        group.push(tile);
+      }
+      return [...byHash.entries()].map(([hash, groupedTiles]) => ({ hash, tiles: groupedTiles }));
+    };
+
+    const takeRawSync = (reference: RecoveryTileReference): { format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array } | null => {
+      const spec = matchSpec(reference);
+      if (!spec) return null;
+      if (spec.contentHash !== undefined) {
+        return takeHashSync(spec.contentHash, 1, true);
+      }
+      if (!spec.tiles || !spec.tileSize || spec.format !== 'rgba8') return null;
+      const target = new Uint8Array(spec.width * spec.height * 4);
+      const groups = groupTilesByHash(spec.tiles);
+      for (const group of groups) {
+        const decoded = takeHashSync(group.hash, group.tiles.length, false);
+        if (!decoded || decoded.format !== 'rgba8') return null;
+        for (const tile of group.tiles) {
+          if (decoded.width !== tile.width || decoded.height !== tile.height) return null;
+          blitRgbaTiles(
+            [{ column: tile.column, row: tile.row, width: tile.width, height: tile.height, data: decoded.data }],
+            spec.width,
+            spec.height,
+            spec.tileSize,
+            target,
+          );
+        }
+      }
+      return { format: 'rgba8', width: spec.width, height: spec.height, data: target };
+    };
+
+    const takeRawAsync = async (reference: RecoveryTileReference): Promise<{ format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array } | null> => {
+      const spec = matchSpec(reference);
+      if (!spec) return null;
+      if (spec.contentHash !== undefined) {
+        return takeHashAsync(spec.contentHash, 1, true);
+      }
+      if (!spec.tiles || !spec.tileSize || spec.format !== 'rgba8') return null;
+      const target = new Uint8Array(spec.width * spec.height * 4);
+      const groups = groupTilesByHash(spec.tiles);
+      const concurrency = Math.min(getRecoveryResourcePoolSize(), groups.length);
+      let nextIndex = 0;
+      let failed = false;
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (!failed && nextIndex < groups.length) {
+            const group = groups[nextIndex]!;
+            nextIndex += 1;
+            const decoded = await takeHashAsync(group.hash, group.tiles.length, false);
+            if (!decoded || decoded.format !== 'rgba8') {
+              failed = true;
+              return;
+            }
+            for (const tile of group.tiles) {
+              if (decoded.width !== tile.width || decoded.height !== tile.height) {
+                failed = true;
+                return;
+              }
+              blitRgbaTiles(
+                [{ column: tile.column, row: tile.row, width: tile.width, height: tile.height, data: decoded.data }],
+                spec.width,
+                spec.height,
+                spec.tileSize!,
+                target,
+              );
+            }
+          }
+        }),
+      );
+      if (failed) return null;
+      return { format: 'rgba8', width: spec.width, height: spec.height, data: target };
     };
 
     return Object.freeze({
@@ -2041,18 +2283,28 @@ function createTileReference(
   };
 }
 
+function cloneRetainedReference(reference: RecoveryTileReference): RecoveryTileReference {
+  return reference.tiles
+    ? { ...reference, tiles: reference.tiles.map((tile) => ({ ...tile })) }
+    : { ...reference };
+}
+
 function hasRetainableCommittedResource(
   reference: RecoveryTileReference | null | undefined,
   resourceId: string,
   width: number,
   height: number,
   knownHashes: ReadonlySet<string>,
-): reference is RecoveryTileReference & { contentHash: string; format: RecoveryPixelResourceFormat } {
+): reference is RecoveryTileReference & { format: RecoveryPixelResourceFormat } {
+  if (!reference || reference.resourceId !== resourceId || reference.width !== width || reference.height !== height) {
+    return false;
+  }
+  if (isTiledCasReference(reference)) {
+    return hasValidTiledCasGrid(width, height, reference.tileSize, reference.tiles)
+      && reference.tiles.every((tile) => knownHashes.has(tile.contentHash));
+  }
   return Boolean(
-    reference
-    && reference.resourceId === resourceId
-    && reference.width === width
-    && reference.height === height
+    reference.tiles === undefined
     && reference.tileSize === DEFAULT_TILE_SIZE
     && typeof reference.contentHash === 'string'
     && reference.contentHash.length > 0
@@ -2079,15 +2331,23 @@ function documentDimensionsHoldable(document: Document): boolean {
   return true;
 }
 
+function addReferenceHashes(reference: RecoveryTileReference | null | undefined, hashes: Set<string>): void {
+  if (!reference) return;
+  if (reference.contentHash) hashes.add(reference.contentHash);
+  if (reference.tiles) {
+    for (const tile of reference.tiles) {
+      if (tile.contentHash) hashes.add(tile.contentHash);
+    }
+  }
+}
+
 function collectSessionResourceHashes(session: StoredTiledSession): string[] {
   const hashes = new Set<string>();
   for (const entry of session.layerResources) {
-    if (entry.source?.contentHash) hashes.add(entry.source.contentHash);
-    if (entry.mask?.contentHash) hashes.add(entry.mask.contentHash);
+    addReferenceHashes(entry.source, hashes);
+    addReferenceHashes(entry.mask, hashes);
   }
-  if (session.selectionResource?.contentHash) {
-    hashes.add(session.selectionResource.contentHash);
-  }
+  addReferenceHashes(session.selectionResource, hashes);
   return [...hashes];
 }
 
@@ -2096,8 +2356,10 @@ async function captureContentAddressedResources({
   savedAt,
   isCurrent,
   readLayerPixels,
+  readLayerPixelsRegion,
   readMaskPixels,
   readLayerPixelRevision,
+  readLayerDirtyRect,
   readMaskPixelRevision,
   transferReadbackBuffers,
   committedState,
@@ -2107,8 +2369,13 @@ async function captureContentAddressedResources({
   savedAt: number;
   isCurrent?: () => boolean;
   readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
+  readLayerPixelsRegion?: (
+    layer: Layer,
+    rect: PixelRect,
+  ) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   readLayerPixelRevision?: (layer: Layer) => string | null;
+  readLayerDirtyRect?: (layer: Layer, previousRevision: string) => PixelRect | null;
   readMaskPixelRevision?: (layer: Layer) => string | null;
   transferReadbackBuffers: boolean;
   committedState: { previousSession: StoredTiledSession; state: SavedTabResourceState } | null;
@@ -2135,6 +2402,18 @@ async function captureContentAddressedResources({
       ? committedState.previousSession.layerResources.map((refs) => [refs.layerId, refs])
       : [],
   );
+  const previousTileByteLengths = new Map<string, number>();
+  if (committedState) {
+    for (const refs of committedState.previousSession.layerResources) {
+      if (refs.source?.tiles) {
+        for (const tile of refs.source.tiles) {
+          if (tile.byteLength !== undefined) {
+            previousTileByteLengths.set(tile.contentHash, tile.byteLength);
+          }
+        }
+      }
+    }
+  }
 
   const aborted = () => ({
     superseded: true,
@@ -2147,21 +2426,16 @@ async function captureContentAddressedResources({
     layerMaskRevisions: new Map<string, string>(),
   });
 
-  const recordEncodedResource = (
-    resourceId: string,
+  const storeEncodedBlob = (
     width: number,
     height: number,
     encoded: Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>,
-  ): RecoveryTileReference => {
-    resourceIds.push(resourceId);
+  ): { reused: boolean; byteLength?: number } => {
     if (encoded.alreadyStored || pendingWrites.has(encoded.contentHash)) {
       reusedResources += 1;
       const existingPending = pendingWrites.get(encoded.contentHash);
-      return createTileReference(resourceId, width, height, {
-        contentHash: encoded.contentHash,
-        format: encoded.format,
-        ...(existingPending ? { byteLength: existingPending.byteLength } : {}),
-      });
+      const byteLength = existingPending?.byteLength ?? previousTileByteLengths.get(encoded.contentHash);
+      return byteLength !== undefined ? { reused: true, byteLength } : { reused: true };
     }
     const compressedBytes = encoded.compressed!;
     const blob = new Blob([
@@ -2180,10 +2454,21 @@ async function captureContentAddressedResources({
       savedAt,
     });
     knownHashes.add(encoded.contentHash);
+    return { reused: false, byteLength: encoded.byteLength };
+  };
+
+  const recordEncodedResource = (
+    resourceId: string,
+    width: number,
+    height: number,
+    encoded: Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>,
+  ): RecoveryTileReference => {
+    resourceIds.push(resourceId);
+    const { byteLength } = storeEncodedBlob(width, height, encoded);
     return createTileReference(resourceId, width, height, {
       contentHash: encoded.contentHash,
       format: encoded.format,
-      byteLength: encoded.byteLength,
+      ...(byteLength !== undefined ? { byteLength } : {}),
     });
   };
 
@@ -2201,13 +2486,28 @@ async function captureContentAddressedResources({
         readonly height: number;
         readonly promise: Promise<Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>>;
         readonly apply: (ref: RecoveryTileReference) => void;
+      }
+    | {
+        readonly kind: 'tile-encode';
+        readonly column: number;
+        readonly row: number;
+        readonly width: number;
+        readonly height: number;
+        readonly promise: Promise<Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>>;
+        readonly apply: (entry: RecoveryCasTileEntry) => void;
+      }
+    | {
+        readonly kind: 'finalize-tiled';
+        readonly resourceId: string;
+        readonly unchangedTileCount: number;
+        readonly apply: () => void;
       };
   const pendingSlots: PendingCaptureSlot[] = [];
   let uncommittedEncodes = 0;
 
   const silencePendingSlots = (): void => {
     for (const slot of pendingSlots) {
-      if (slot.kind === 'encode') {
+      if (slot.kind === 'encode' || slot.kind === 'tile-encode') {
         void slot.promise.catch(() => undefined);
       }
     }
@@ -2227,8 +2527,26 @@ async function captureContentAddressedResources({
       slot.apply();
       return;
     }
+    if (slot.kind === 'finalize-tiled') {
+      resourceIds.push(slot.resourceId);
+      reusedResources += slot.unchangedTileCount;
+      slot.apply();
+      return;
+    }
     uncommittedEncodes -= 1;
     const encoded = await slot.promise;
+    if (slot.kind === 'tile-encode') {
+      const { byteLength } = storeEncodedBlob(slot.width, slot.height, encoded);
+      slot.apply({
+        column: slot.column,
+        row: slot.row,
+        width: slot.width,
+        height: slot.height,
+        contentHash: encoded.contentHash,
+        ...(byteLength !== undefined ? { byteLength } : {}),
+      });
+      return;
+    }
     slot.apply(recordEncodedResource(slot.resourceId, slot.width, slot.height, encoded));
   };
 
@@ -2236,7 +2554,7 @@ async function captureContentAddressedResources({
     while (pendingSlots.length > 0) {
       const slot = pendingSlots.shift()!;
       await commitSlot(slot);
-      if (slot.kind === 'encode') return;
+      if (slot.kind === 'encode' || slot.kind === 'tile-encode') return;
     }
   };
 
@@ -2245,6 +2563,33 @@ async function captureContentAddressedResources({
       const slot = pendingSlots.shift()!;
       await commitSlot(slot);
     }
+  };
+
+  const buildTiledSourceReference = (
+    resourceId: string,
+    width: number,
+    height: number,
+    tileSize: number,
+    tiles: readonly RecoveryCasTileEntry[],
+  ): RecoveryTileReference => {
+    let totalBytes = 0;
+    let allKnown = true;
+    for (const tile of tiles) {
+      if (tile.byteLength === undefined) {
+        allKnown = false;
+        break;
+      }
+      totalBytes += tile.byteLength;
+    }
+    return {
+      height,
+      resourceId,
+      tileSize,
+      width,
+      format: 'rgba8',
+      tiles,
+      ...(allKnown && totalBytes > 0 ? { byteLength: totalBytes } : {}),
+    };
   };
 
   let selectionResource: RecoveryTileReference | null = null;
@@ -2262,18 +2607,194 @@ async function captureContentAddressedResources({
       if (layer.type === 'raster') {
         const resourceId = layerSourceResourceId(layer.id);
         const sourceRevision = readLayerPixelRevision?.(layer) ?? null;
+        const previousSourceRevision = committedState?.state.layerSourceRevisions.get(layer.id);
+        const previousSource = previousRefs?.source;
         if (
           sourceRevision !== null
-          && committedState?.state.layerSourceRevisions.get(layer.id) === sourceRevision
-          && hasRetainableCommittedResource(previousRefs?.source, resourceId, sourceSize.w, sourceSize.h, knownHashes)
+          && previousSourceRevision === sourceRevision
+          && hasRetainableCommittedResource(previousSource, resourceId, sourceSize.w, sourceSize.h, knownHashes)
         ) {
           layerSourceRevisions.set(layer.id, sourceRevision);
-          const retained = { ...previousRefs!.source! };
+          const retained = cloneRetainedReference(previousSource);
           pendingSlots.push({
             kind: 'reused',
             resourceId,
             apply: () => { layerEntry.source = retained; },
           });
+        } else if (sourceSize.w * sourceSize.h >= RECOVERY_TILED_CAS_MIN_PIXELS) {
+          const tileSize = RECOVERY_CAS_TILE_SIZE;
+          const allAddresses = tilesForRect(sourceSize.w, sourceSize.h, { x: 0, y: 0, w: sourceSize.w, h: sourceSize.h }, tileSize);
+          const gridColumns = Math.ceil(sourceSize.w / tileSize);
+          const canReuseTiledGrid = Boolean(
+            previousSource
+            && isTiledCasReference(previousSource)
+            && previousSource.format === 'rgba8'
+            && previousSource.tileSize === tileSize
+            && hasRetainableCommittedResource(previousSource, resourceId, sourceSize.w, sourceSize.h, knownHashes),
+          );
+          const dirtyRect = canReuseTiledGrid && previousSourceRevision && readLayerDirtyRect
+            ? readLayerDirtyRect(layer, previousSourceRevision)
+            : null;
+
+          if (canReuseTiledGrid && dirtyRect !== null) {
+            const dirtyAddresses = tilesForRect(sourceSize.w, sourceSize.h, dirtyRect, tileSize);
+            if (dirtyAddresses.length === 0) {
+              if (sourceRevision !== null) layerSourceRevisions.set(layer.id, sourceRevision);
+              const retained = cloneRetainedReference(previousSource!);
+              pendingSlots.push({
+                kind: 'reused',
+                resourceId,
+                apply: () => { layerEntry.source = retained; },
+              });
+            } else {
+              const nextTiles: RecoveryCasTileEntry[] = previousSource!.tiles!.map((tile) => ({ ...tile }));
+              let dirtyRasterTiles = null as RasterTile[] | null;
+              let transferTileInput = false;
+
+              if (
+                readLayerPixelsRegion
+                && dirtyAddresses.length <= Math.min(MAX_DIRECT_REGION_TILE_READS, Math.floor(allAddresses.length / 2))
+              ) {
+                const readTiles: RasterTile[] = [];
+                let regionOk = true;
+                for (const address of dirtyAddresses) {
+                  if (isCurrent && !isCurrent()) return abortCapture();
+                  const originX = address.column * tileSize;
+                  const originY = address.row * tileSize;
+                  const tileWidth = Math.min(tileSize, sourceSize.w - originX);
+                  const tileHeight = Math.min(tileSize, sourceSize.h - originY);
+                  const regionPixels = await readLayerPixelsRegion(layer, {
+                    x: originX,
+                    y: originY,
+                    w: tileWidth,
+                    h: tileHeight,
+                  });
+                  if (isCurrent && !isCurrent()) return abortCapture();
+                  if (
+                    !regionPixels
+                    || regionPixels.width !== tileWidth
+                    || regionPixels.height !== tileHeight
+                    || regionPixels.data.byteLength !== tileWidth * tileHeight * 4
+                  ) {
+                    regionOk = false;
+                    break;
+                  }
+                  readTiles.push({
+                    column: address.column,
+                    row: address.row,
+                    width: tileWidth,
+                    height: tileHeight,
+                    data: regionPixels.data,
+                  });
+                }
+                if (regionOk) {
+                  dirtyRasterTiles = readTiles;
+                  transferTileInput = transferReadbackBuffers;
+                }
+              }
+
+              if (dirtyRasterTiles === null) {
+                while (uncommittedEncodes >= maxInFlight) {
+                  await drainOneEncodeSlot();
+                  if (isCurrent && !isCurrent()) return abortCapture();
+                }
+                if (isCurrent && !isCurrent()) return abortCapture();
+                const fullPixels = await readLayerPixels(layer);
+                if (isCurrent && !isCurrent()) return abortCapture();
+                assertReadbackMatches(fullPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
+                dirtyRasterTiles = extractRgbaTiles(fullPixels.data, sourceSize.w, sourceSize.h, dirtyAddresses, tileSize);
+                transferTileInput = true;
+              }
+
+              if (sourceRevision !== null) {
+                layerSourceRevisions.set(layer.id, sourceRevision);
+              }
+              for (const tile of dirtyRasterTiles) {
+                while (uncommittedEncodes >= maxInFlight) {
+                  await drainOneEncodeSlot();
+                  if (isCurrent && !isCurrent()) return abortCapture();
+                }
+                if (isCurrent && !isCurrent()) return abortCapture();
+                const gridIndex = tile.row * gridColumns + tile.column;
+                const promise = encodeRecoveryPixelResourceAsync({
+                  kind: 'rgba8',
+                  width: tile.width,
+                  height: tile.height,
+                  pixels: tile.data,
+                  knownHashes,
+                  transferInput: transferTileInput,
+                });
+                promise.catch(() => undefined);
+                uncommittedEncodes += 1;
+                pendingSlots.push({
+                  kind: 'tile-encode',
+                  column: tile.column,
+                  row: tile.row,
+                  width: tile.width,
+                  height: tile.height,
+                  promise,
+                  apply: (entry) => { nextTiles[gridIndex] = entry; },
+                });
+              }
+              pendingSlots.push({
+                kind: 'finalize-tiled',
+                resourceId,
+                unchangedTileCount: allAddresses.length - dirtyAddresses.length,
+                apply: () => {
+                  layerEntry.source = buildTiledSourceReference(resourceId, sourceSize.w, sourceSize.h, tileSize, nextTiles);
+                },
+              });
+            }
+          } else {
+            while (uncommittedEncodes >= maxInFlight) {
+              await drainOneEncodeSlot();
+              if (isCurrent && !isCurrent()) return abortCapture();
+            }
+            if (isCurrent && !isCurrent()) return abortCapture();
+            const fullPixels = await readLayerPixels(layer);
+            if (isCurrent && !isCurrent()) return abortCapture();
+            assertReadbackMatches(fullPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
+            if (sourceRevision !== null) {
+              layerSourceRevisions.set(layer.id, sourceRevision);
+            }
+            const extractedTiles = extractRgbaTiles(fullPixels.data, sourceSize.w, sourceSize.h, allAddresses, tileSize);
+            const nextTiles = new Array<RecoveryCasTileEntry>(extractedTiles.length);
+            for (let tileIndex = 0; tileIndex < extractedTiles.length; tileIndex += 1) {
+              const tile = extractedTiles[tileIndex]!;
+              while (uncommittedEncodes >= maxInFlight) {
+                await drainOneEncodeSlot();
+                if (isCurrent && !isCurrent()) return abortCapture();
+              }
+              if (isCurrent && !isCurrent()) return abortCapture();
+              const promise = encodeRecoveryPixelResourceAsync({
+                kind: 'rgba8',
+                width: tile.width,
+                height: tile.height,
+                pixels: tile.data,
+                knownHashes,
+                transferInput: true,
+              });
+              promise.catch(() => undefined);
+              uncommittedEncodes += 1;
+              pendingSlots.push({
+                kind: 'tile-encode',
+                column: tile.column,
+                row: tile.row,
+                width: tile.width,
+                height: tile.height,
+                promise,
+                apply: (entry) => { nextTiles[tileIndex] = entry; },
+              });
+            }
+            pendingSlots.push({
+              kind: 'finalize-tiled',
+              resourceId,
+              unchangedTileCount: 0,
+              apply: () => {
+                layerEntry.source = buildTiledSourceReference(resourceId, sourceSize.w, sourceSize.h, tileSize, nextTiles);
+              },
+            });
+          }
         } else {
           while (uncommittedEncodes >= maxInFlight) {
             await drainOneEncodeSlot();
@@ -2448,6 +2969,18 @@ export function estimateTiledSessionBytes(session: StoredTiledSession): number {
     if (!validRecoveryResourceDimensions(reference.width, reference.height)) {
       return Number.POSITIVE_INFINITY;
     }
+    if (isTiledCasReference(reference)) {
+      let bytes = 0;
+      const bytesPerPixel = reference.format === 'mask8' || options.singleChannel || options.sparseProcedural ? 1 : 4;
+      for (const tile of reference.tiles) {
+        if (countedHashes.has(tile.contentHash)) continue;
+        countedHashes.add(tile.contentHash);
+        bytes += tile.byteLength !== undefined
+          ? tile.byteLength
+          : tile.width * tile.height * bytesPerPixel;
+      }
+      return Number.isSafeInteger(bytes) ? bytes : Number.POSITIVE_INFINITY;
+    }
     if (reference.contentHash !== undefined) {
       if (countedHashes.has(reference.contentHash)) {
         return 0;
@@ -2601,8 +3134,20 @@ function isTileReference(value: unknown): value is RecoveryTileReference {
     || reference.resourceId.length === 0
     || !validDimension(reference.width)
     || !validDimension(reference.height)
-    || reference.tileSize !== DEFAULT_TILE_SIZE
   ) {
+    return false;
+  }
+  if (reference.tiles !== undefined) {
+    if (reference.contentHash !== undefined) return false;
+    if (reference.format !== 'rgba8' && reference.format !== 'mask8') return false;
+    if (reference.byteLength !== undefined && (!Number.isSafeInteger(reference.byteLength) || reference.byteLength <= 0)) {
+      return false;
+    }
+    return Array.isArray(reference.tiles)
+      && validDimension(reference.tileSize)
+      && hasValidTiledCasGrid(reference.width, reference.height, reference.tileSize, reference.tiles);
+  }
+  if (reference.tileSize !== DEFAULT_TILE_SIZE) {
     return false;
   }
   if (reference.contentHash !== undefined) {

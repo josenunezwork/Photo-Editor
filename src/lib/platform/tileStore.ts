@@ -91,9 +91,19 @@ export interface LoadedRecoveryResourceRecord {
   readonly compressed: Uint8Array;
 }
 
+export interface RecoveryResourceTileReadSpec {
+  readonly column: number;
+  readonly row: number;
+  readonly width: number;
+  readonly height: number;
+  readonly contentHash: string;
+}
+
 export interface RecoveryResourceReadSpec {
   readonly resourceId: string;
-  readonly contentHash: string;
+  readonly contentHash?: string;
+  readonly tiles?: readonly RecoveryResourceTileReadSpec[];
+  readonly tileSize?: number;
   readonly format: RecoveryPixelResourceFormat;
   readonly width: number;
   readonly height: number;
@@ -554,6 +564,23 @@ function inFlightMapForDatabase(databaseName: string): Map<string, number> {
   return map;
 }
 
+function collectReferenceHashes(ref: unknown, referenced: Set<string>): void {
+  if (!ref || typeof ref !== 'object') return;
+  const candidate = ref as { contentHash?: unknown; tiles?: unknown };
+  if (typeof candidate.contentHash === 'string' && candidate.contentHash.length > 0) {
+    referenced.add(candidate.contentHash);
+  }
+  if (Array.isArray(candidate.tiles)) {
+    for (const tile of candidate.tiles) {
+      if (!tile || typeof tile !== 'object') continue;
+      const hash = (tile as { contentHash?: unknown }).contentHash;
+      if (typeof hash === 'string' && hash.length > 0) {
+        referenced.add(hash);
+      }
+    }
+  }
+}
+
 function collectReferencedResourceHashes(
   documents: readonly TileDocumentRecord<unknown>[],
   databaseName: string,
@@ -576,29 +603,19 @@ function collectReferencedResourceHashes(
       };
       // Masks a checkpoint could not read: nothing else names their bytes, so dropping this deletes them.
       if (Array.isArray(candidate.unreadMasks)) {
-        for (const entry of candidate.unreadMasks as Array<{ mask?: { contentHash?: unknown } } | null>) {
-          const hash = entry?.mask?.contentHash;
-          if (typeof hash === 'string' && hash.length > 0) referenced.add(hash);
+        for (const entry of candidate.unreadMasks as Array<{ mask?: unknown } | null>) {
+          collectReferenceHashes(entry?.mask, referenced);
         }
       }
       if (Array.isArray(candidate.layerResources)) {
         for (const entry of candidate.layerResources) {
           if (!entry || typeof entry !== 'object') continue;
-          const refs = entry as { source?: { contentHash?: unknown } | null; mask?: { contentHash?: unknown } | null };
-          if (typeof refs.source?.contentHash === 'string' && refs.source.contentHash.length > 0) {
-            referenced.add(refs.source.contentHash);
-          }
-          if (typeof refs.mask?.contentHash === 'string' && refs.mask.contentHash.length > 0) {
-            referenced.add(refs.mask.contentHash);
-          }
+          const refs = entry as { source?: unknown; mask?: unknown };
+          collectReferenceHashes(refs.source, referenced);
+          collectReferenceHashes(refs.mask, referenced);
         }
       }
-      if (candidate.selectionResource && typeof candidate.selectionResource === 'object') {
-        const selRef = candidate.selectionResource as { contentHash?: unknown };
-        if (typeof selRef.contentHash === 'string' && selRef.contentHash.length > 0) {
-          referenced.add(selRef.contentHash);
-        }
-      }
+      collectReferenceHashes(candidate.selectionResource, referenced);
     }
   }
   const inFlight = inFlightResourcesByDb.get(databaseName);
@@ -717,8 +734,18 @@ export function extractRgbaTiles(
   });
 }
 
-export function blitRgbaTiles(tiles: readonly RasterTile[], width: number, height: number, tileSize = DEFAULT_TILE_SIZE): Uint8Array {
-  const pixels = new Uint8Array(width * height * 4);
+export function blitRgbaTiles(
+  tiles: readonly RasterTile[],
+  width: number,
+  height: number,
+  tileSize = DEFAULT_TILE_SIZE,
+  target?: Uint8Array,
+): Uint8Array {
+  const expectedLength = width * height * 4;
+  if (target !== undefined && target.length !== expectedLength) {
+    throw new Error('Target RGBA buffer has an invalid byte length.');
+  }
+  const pixels = target ?? new Uint8Array(expectedLength);
   const safeTileSize = Math.max(1, Math.floor(tileSize));
 
   for (const tile of tiles) {
@@ -1685,8 +1712,6 @@ export class IndexedDbTileStore {
             || record.resourceIds.length !== specs.length
             || specs.some((spec) => (
               !record.resourceIds.includes(spec.resourceId)
-              || typeof spec.contentHash !== 'string'
-              || spec.contentHash.length === 0
               || (spec.format !== 'rgba8' && spec.format !== 'mask8')
               || !validRecoveryResourceDimensions(spec.width, spec.height)
             ))
@@ -1695,14 +1720,48 @@ export class IndexedDbTileStore {
             return;
           }
 
-          const uniqueSpecsByHash = new Map<string, RecoveryResourceReadSpec>();
+          const uniqueSpecsByHash = new Map<string, { format: RecoveryPixelResourceFormat; width: number; height: number }>();
+          const registerHashSpec = (hash: string, format: RecoveryPixelResourceFormat, width: number, height: number): boolean => {
+            if (typeof hash !== 'string' || hash.length === 0 || !validRecoveryResourceDimensions(width, height)) {
+              return false;
+            }
+            const prior = uniqueSpecsByHash.get(hash);
+            if (prior && (prior.format !== format || prior.width !== width || prior.height !== height)) {
+              return false;
+            }
+            uniqueSpecsByHash.set(hash, { format, width, height });
+            return true;
+          };
+
           for (const spec of specs) {
-            const prior = uniqueSpecsByHash.get(spec.contentHash);
-            if (prior && (prior.format !== spec.format || prior.width !== spec.width || prior.height !== spec.height)) {
+            const hasHash = typeof spec.contentHash === 'string' && spec.contentHash.length > 0;
+            const hasTiles = Array.isArray(spec.tiles) && spec.tiles.length > 0;
+            if (hasHash === hasTiles) {
               refuse();
               return;
             }
-            uniqueSpecsByHash.set(spec.contentHash, spec);
+            if (hasHash) {
+              if (spec.tiles !== undefined || !registerHashSpec(spec.contentHash!, spec.format, spec.width, spec.height)) {
+                refuse();
+                return;
+              }
+            } else {
+              if (
+                spec.contentHash !== undefined
+                || typeof spec.tileSize !== 'number'
+                || !Number.isInteger(spec.tileSize)
+                || spec.tileSize <= 0
+              ) {
+                refuse();
+                return;
+              }
+              for (const tile of spec.tiles!) {
+                if (!registerHashSpec(tile.contentHash, spec.format, tile.width, tile.height)) {
+                  refuse();
+                  return;
+                }
+              }
+            }
           }
 
           if (record.resourceHashes !== undefined) {
@@ -1757,11 +1816,16 @@ export class IndexedDbTileStore {
       return null;
     }
 
-    const resourcesByHash = new Map<string, LoadedRecoveryResourceRecord>();
-    for (const [hash, stored] of capturedRecordAndBlobs.storedByHash) {
-      const compressed = stored.data instanceof Uint8Array
+    const entries = [...capturedRecordAndBlobs.storedByHash.entries()];
+    const loadedBytes = await Promise.all(entries.map(async ([_hash, stored]) => (
+      stored.data instanceof Uint8Array
         ? stored.data.slice()
-        : new Uint8Array(await stored.data.arrayBuffer());
+        : new Uint8Array(await stored.data.arrayBuffer())
+    )));
+    const resourcesByHash = new Map<string, LoadedRecoveryResourceRecord>();
+    for (let index = 0; index < entries.length; index += 1) {
+      const [hash, stored] = entries[index]!;
+      const compressed = loadedBytes[index]!;
       // No byte-wise checksum on the main thread: decode verifies contentHash over the raw bytes once, in the worker.
       if (compressed.byteLength !== stored.byteLength) {
         resourcesByHash.clear();
