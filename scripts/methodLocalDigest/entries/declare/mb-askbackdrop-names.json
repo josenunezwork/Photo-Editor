@@ -1,0 +1,8 @@
+{
+  "lane": "mb-askbackdrop-names",
+  "files": [
+    "src/lib/selection/subjectBackgroundColours.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the words Ask says changed: nearestBackgroundColourLabel names shades, and is read by Ask's reply text alone. resolveBackgroundColourName, the one function saved Looks call, returns the same colour, label and kind for every word; its shade arithmetic moved into a helper with the same expression, and backgroundReplacement.test.ts checks it for every accepted word and shade."
+}
