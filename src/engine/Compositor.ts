@@ -205,6 +205,11 @@ export class Compositor {
   private askDraftScale = 1;
   private askDraftWindow: AskDraftPreviewWindow | null = null;
   private askDraftRenderer: Compositor | null = null;
+  /** True only while `renderDraftPreview` owns the screen; false once full-res `render`/`renderComparison` settles. */
+  private askDraftActive = false;
+  private askDraftUseCount = 0;
+  private askDraftIdleSinceMs: number | null = null;
+  private askDraftIdleSinceUses = 0;
   private thumbnailSamplerChild: Compositor | null = null;
   private thumbnailSamplerInUse = false;
   private readonly askDraftLayerCache = new Map<string, {
@@ -213,6 +218,7 @@ export class Compositor {
     sourceRevision: number;
     maskHandle: WebGLTexture | null;
     maskGeneration: number;
+    maskLifecycle: number;
     rectKey: string;
   }>();
   private readonly askDraftSelectionCache: { current: AskDraftSelectionCache | null } = { current: null };
@@ -261,6 +267,8 @@ export class Compositor {
   private readonly ops: OpExecutor;
   private static readonly PREFIX_COMPOSITE_MAX_PIXELS = 24_000_000;
   private static readonly PREFIX_COMPOSITE_IDLE_RETIREMENT_MS = 15_000;
+  private static readonly ASK_DRAFT_IDLE_RETIREMENT_MS = 15_000;
+  private static readonly ASK_DRAFT_MAX_RETAINED_BYTES = 128 * 1024 * 1024;
   private accumulatorA: Framebuffer | null = null;
   private accumulatorB: Framebuffer | null = null;
   private cachedComposite: Framebuffer | null = null;
@@ -400,12 +408,14 @@ export class Compositor {
     this.caps = context.caps;
     this.formats = context.formats;
     this.pool = new FboPool(this.gl, this.formats);
-    // Piggyback on the pool's idle rAF drive so the detached prefix checkpoint
-    // retires after 15 s of quiet without adding a second hook in CanvasView.
+    // Piggyback on the pool's idle rAF drive so detached checkpoints and settled
+    // draft-preview caches retire after 15 s of quiet without adding extra hooks
+    // in CanvasView.
     const poolRetireIdle = this.pool.retireIdle.bind(this.pool);
     this.pool.retireIdle = (nowMs: number): void => {
       poolRetireIdle(nowMs);
       this.retireIdlePrefixComposite(nowMs);
+      this.retireIdleDraftResources(nowMs);
     };
     this.resources = new ResourceManager(this.gl, this.formats);
     this.quad = new FullscreenQuad(this.gl);
@@ -1001,7 +1011,7 @@ export class Compositor {
 
   render(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
     const start = performance.now();
-    if (this.askDraftDocument) this.releaseAskDraftResources();
+    this.deactivateOrReleaseAskDraft(document);
     this.releaseComparisonSnapshot();
     this.syncSelection(document);
     const compositeDocument = this.maskView?.documentId === document.id && this.maskView?.mode === 'overlay'
@@ -1022,11 +1032,15 @@ export class Compositor {
 
   /** True when the visible viewport region is meaningfully smaller than full document resolution. */
   shouldUseViewportPreview(document: Document, viewport: Viewport, canvasSize: CanvasSize): boolean {
-    return shouldPreviewAtViewport(document, viewport, canvasSize, this.caps.maxTextureSize, this.askDraftWindow);
+    const previousWindow = this.askDraftSourceDocument?.id === document.id ? this.askDraftWindow : null;
+    return shouldPreviewAtViewport(document, viewport, canvasSize, this.caps.maxTextureSize, previousWindow);
   }
 
   /** Render an isolated, screen-sized draft without changing document-owned resources. */
   renderDraftPreview(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
+    if (this.askDraftDocument && this.askDraftSourceDocument?.id !== document.id) {
+      this.releaseAskDraftResources();
+    }
     const scale = askDraftPreviewScale(document, viewport, canvasSize, this.caps.maxTextureSize);
     const window = resolveAskDraftPreviewWindow(document, scale, viewport, canvasSize, this.askDraftWindow);
     const preview = this.askDraftModelCache?.source === document && this.askDraftModelCache.window === window
@@ -1104,6 +1118,7 @@ export class Compositor {
       const sourceRevision = this.getSourceRevision(layer.id);
       const maskHandle = mask?.handle ?? null;
       const maskGeneration = mask?.storageMutationGeneration ?? -1;
+      const maskLifecycle = this.resources.getMaskGeneration(layer.id);
       const cached = this.askDraftLayerCache.get(layer.id);
       if (
         cached
@@ -1112,6 +1127,7 @@ export class Compositor {
         && cached.sourceRevision === sourceRevision
         && cached.maskHandle === maskHandle
         && cached.maskGeneration === maskGeneration
+        && cached.maskLifecycle === maskLifecycle
         && cached.rectKey === rectKey
       ) {
         continue;
@@ -1152,6 +1168,7 @@ export class Compositor {
         sourceRevision,
         maskHandle,
         maskGeneration,
+        maskLifecycle,
         rectKey,
       });
     }
@@ -1170,10 +1187,66 @@ export class Compositor {
     this.askDraftDocument = preview;
     this.askDraftScale = scale;
     this.askDraftWindow = window;
+    this.askDraftActive = true;
+    this.askDraftUseCount += 1;
+    this.askDraftIdleSinceMs = null;
     if (documentChanged) {
       this.programWarmup?.enqueue(document.layers.flatMap(layer => layer.effects), document.width, document.height);
     }
     this.startIdleProgramsAfterFrame();
+  }
+
+  private retainedAskDraftBytes(): number {
+    const child = this.askDraftRenderer;
+    if (!child || !this.askDraftDocument) return 0;
+    return child.creativeNativeAllocationStats().estimatedMainTextureBytes;
+  }
+
+  /**
+   * Transitions a rendered draft preview to warm-idle when full-resolution
+   * rendering takes over, or releases it immediately on document switch or
+   * when retained draft VRAM exceeds the 128 MiB cap.
+   */
+  private deactivateOrReleaseAskDraft(document: Document): void {
+    if (!this.askDraftDocument) return;
+    if (
+      this.askDraftSourceDocument?.id !== document.id
+      || this.retainedAskDraftBytes() > Compositor.ASK_DRAFT_MAX_RETAINED_BYTES
+    ) {
+      this.releaseAskDraftResources();
+      return;
+    }
+    if (this.askDraftActive) {
+      this.askDraftActive = false;
+      // Arm on the next idle rAF tick so the 15 s countdown uses the caller's clock.
+      this.askDraftIdleSinceMs = null;
+    }
+  }
+
+  retireIdleDraftResources(nowMs: number): void {
+    if (this.disposed || !this.askDraftDocument || this.askDraftActive) {
+      this.askDraftIdleSinceMs = null;
+      return;
+    }
+    if (this.retainedAskDraftBytes() > Compositor.ASK_DRAFT_MAX_RETAINED_BYTES) {
+      this.releaseAskDraftResources();
+      return;
+    }
+    if (!Number.isFinite(nowMs)) {
+      return;
+    }
+    if (
+      this.askDraftIdleSinceMs === null
+      || this.askDraftIdleSinceUses !== this.askDraftUseCount
+    ) {
+      this.askDraftIdleSinceMs = nowMs;
+      this.askDraftIdleSinceUses = this.askDraftUseCount;
+      return;
+    }
+    if (nowMs - this.askDraftIdleSinceMs < Compositor.ASK_DRAFT_IDLE_RETIREMENT_MS) {
+      return;
+    }
+    this.releaseAskDraftResources();
   }
 
   private releaseAskDraftResources(): void {
@@ -1182,12 +1255,17 @@ export class Compositor {
       child.releaseBorrowedDocument();
       child.pendingSelectionSync = null;
     }
-    this.askDraftLayerCache.clear();
-    this.askDraftSelectionCache.current = null;
+    this.askDraftLayerCache?.clear();
+    if (this.askDraftSelectionCache) {
+      this.askDraftSelectionCache.current = null;
+    }
     this.askDraftModelCache = null;
     this.askDraftWindow = null;
     this.askDraftDocument = null;
     this.askDraftSourceDocument = null;
+    this.askDraftActive = false;
+    this.askDraftIdleSinceMs = null;
+    this.askDraftIdleSinceUses = this.askDraftUseCount;
   }
 
   /**
@@ -1197,6 +1275,9 @@ export class Compositor {
    */
   private releaseBorrowedDocument(): void {
     this.ops.setDocumentCoordFrame(null);
+    this.layerStyles?.invalidateAll();
+    for (const cached of this.processedMasks.values()) this.pool.release(cached.result);
+    this.processedMasks.clear();
     this.resources.disposeAll();
     this.ops.releaseDocumentResources();
     this.pool.releaseIdle();
@@ -1345,7 +1426,10 @@ export class Compositor {
   captureMatchingDraftPreviewSample(document: Document, maxEdge = 256): ReadbackPixels | null {
     const draft = this.askDraftDocument;
     const child = this.askDraftRenderer;
-    if (!draft || !child || this.askDraftSourceDocument !== document || this.askDraftWindow?.cropped) {
+    // Gate on `askDraftActive !== false` so a warm-idle draft kept after full-res
+    // `render()` is never returned as a fresh sample; checking `=== false` rather
+    // than `!` preserves prototype-only unit harnesses that omit the field.
+    if (!draft || !child || this.askDraftActive === false || this.askDraftSourceDocument !== document || this.askDraftWindow?.cropped) {
       return null;
     }
     const draftEdge = Math.max(draft.width, draft.height);
@@ -1358,7 +1442,7 @@ export class Compositor {
 
   captureDraftPreviewSample(maxEdge: number, rect?: Readonly<{ x: number; y: number; width: number; height: number }>): ReadbackPixels {
     const document = this.askDraftDocument, child = this.askDraftRenderer, window = this.askDraftWindow;
-    if (!document || !child) throw new Error('No draft is displayed.');
+    if (!document || !child || this.askDraftActive === false) throw new Error('No draft is displayed.');
     if (!rect) {
       if (window?.cropped && this.askDraftSourceDocument) {
         const sampler = this.createDraftThumbnailSampler(this.askDraftSourceDocument, maxEdge);
@@ -1693,6 +1777,7 @@ export class Compositor {
    */
   renderComparison(document: Document, viewport: Viewport, canvasSize: CanvasSize, split: number): void {
     const start = performance.now();
+    this.deactivateOrReleaseAskDraft(document);
     const safeSplit = Number.isFinite(split) ? Math.min(1, Math.max(0, split)) : 0.5;
     const pixelWidth = Math.max(1, this.gl.drawingBufferWidth);
     const pixelHeight = Math.max(1, this.gl.drawingBufferHeight);
@@ -2343,6 +2428,7 @@ export class Compositor {
       }
     }
     if (releaseAllTransient) {
+      this.releaseAskDraftResources();
       this.layerStyles?.invalidateAll();
       this.releaseStrokeStagingTextures();
       this.destroyCompositeTargets();
@@ -2370,6 +2456,15 @@ export class Compositor {
     }
     if (this.prefixCompositeScopeKey?.startsWith(`doc:${documentId}:`)) {
       this.destroyPrefixComposite();
+    }
+    if (
+      this.askDraftDocument
+      && (
+        this.askDraftSourceDocument?.id === documentId
+        || [...owned].some((id) => this.askDraftLayerCache?.has(id))
+      )
+    ) {
+      this.releaseAskDraftResources();
     }
     this.gpuPaint?.releaseCloneMergedSourceFor(documentId);
   }
@@ -2401,6 +2496,7 @@ export class Compositor {
     // released buffer costs one texImage2D, not a frame of correctness.
     this.releaseStrokeStagingTextures();
     this.destroyPrefixComposite();
+    this.releaseAskDraftResources();
     this.layerStyles?.invalidateAll();
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
@@ -2745,6 +2841,13 @@ export class Compositor {
     this.residentCheckpoint?.forget(layerId);
     this.ops.invalidateLayer(layerId);
     this.layerStyles?.invalidateLayer(layerId);
+    if (this.askDraftLayerCache?.has(layerId)) {
+      this.askDraftRenderer?.resources.dispose(layerId);
+      this.askDraftRenderer?.ops.invalidateLayer(layerId);
+      this.askDraftRenderer?.layerStyles?.invalidateLayer(layerId);
+      this.askDraftRenderer?.invalidate();
+      this.askDraftLayerCache.delete(layerId);
+    }
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
     }
@@ -3281,12 +3384,13 @@ export class Compositor {
     for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB, this.prefixComposite])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
     const effectCacheBytes = this.ops.layerCacheRetainedBytes() + this.ops.prefixCacheRetainedBytes();
     const styleCacheBytes = this.layerStyles?.retainedBytes() ?? 0;
+    const draftCacheBytes = this.retainedAskDraftBytes();
     // Per-gesture staging is a main pixel allocation like any other: the
     // coverage buffer is drawable-sized, so omitting it under-reported the
     // renderer by tens of MiB for the whole life of a stroke.
     const stagingBytes = this.strokeStagingBytes();
-    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, styleCacheBytes, stagingBytes,
-      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + styleCacheBytes + stagingBytes });
+    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, styleCacheBytes, draftCacheBytes, stagingBytes,
+      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + styleCacheBytes + draftCacheBytes + stagingBytes });
   }
 
   /** Captures identity only; the opaque proof cannot read or mutate the texture. */
