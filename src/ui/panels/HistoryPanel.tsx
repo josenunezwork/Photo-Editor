@@ -287,10 +287,15 @@ export type HistoryRowAnnotationSourceV1 = (command: Command) => HistoryRowAnnot
 const historyCommandSeenAt = new WeakMap<Command, number>();
 
 /** Idempotent: a command keeps the first stamp it was given. */
-export function stampHistoryCommands(entries: readonly { command: Command | null }[], now: number): void {
+export function stampHistoryCommands(entries: readonly { command: Command | null }[], now: number): boolean {
+  let stamped = false;
   for (const entry of entries) {
-    if (entry.command && !historyCommandSeenAt.has(entry.command)) historyCommandSeenAt.set(entry.command, now);
+    if (entry.command && !historyCommandSeenAt.has(entry.command)) {
+      historyCommandSeenAt.set(entry.command, now);
+      stamped = true;
+    }
   }
+  return stamped;
 }
 
 /** The clock reading shown for a step, or null when the step was never stamped (the opening state). */
@@ -445,16 +450,18 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   // The panel re-renders on every document revision — including every coalesced
   // drag-preview frame — so the timeline walks below are memoized on the state
   // they actually read rather than rebuilt per render.
-  const entries = useMemo(() => {
-    const next = hasDocument ? historyTimelineEntries(history) : [];
-    stampHistoryCommands(next, Date.now());
-    return next;
-  }, [
+  const entries = useMemo(() => (hasDocument ? historyTimelineEntries(history) : []), [
     // Timeline content reads only document presence plus history; using the
     // boolean keeps same-document revision objects from reminting the array.
     hasDocument,
     history,
   ]);
+  // Stamping is a side effect, so it runs after commit, never while rendering; a bump re-renders the rows
+  // once so they pick up the label of the step that was just stamped.
+  const [, setStampTick] = useState(0);
+  useEffect(() => {
+    if (stampHistoryCommands(entries, Date.now())) setStampTick((tick) => tick + 1);
+  }, [entries]);
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const clearHistoryWorkflow = useHistoryClearWorkflow();
@@ -2194,7 +2201,7 @@ interface HistoryRowProps {
   thumbnailKey: string;
   thumbnailStatus: HistoryThumbnailStatus;
   /** When the step first showed up in this session; null for the opening state. */
-  timeLabel: string | null;
+  timeLabel?: string | null;
 }
 
 function HistoryRowBase({
@@ -2213,7 +2220,7 @@ function HistoryRowBase({
   thumbnail,
   thumbnailKey,
   thumbnailStatus,
-  timeLabel,
+  timeLabel = null,
 }: HistoryRowProps) {
   const Icon = iconComponentForHistoryIcon(historyIconForCommand(command));
   const phase = historyEntryPhase(index, currentIndex);
@@ -2331,7 +2338,7 @@ export function historyRowPropsAreEqual(previous: HistoryRowProps, next: History
     && previous.thumbnail === next.thumbnail
     && previous.thumbnailKey === next.thumbnailKey
     && previous.thumbnailStatus === next.thumbnailStatus
-    && previous.timeLabel === next.timeLabel
+    && (previous.timeLabel ?? null) === (next.timeLabel ?? null)
     && previous.onJump === next.onJump
     && previous.onFocus === next.onFocus
     && previous.onKeyDown === next.onKeyDown

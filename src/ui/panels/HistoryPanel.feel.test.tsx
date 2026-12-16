@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -58,11 +61,23 @@ describe('History row feel', () => {
     vi.setSystemTime(new Date(2026, 11, 15, 14, 5, 9));
     stampHistoryCommands([{ command }, { command: null }], Date.now());
     const first = historyStepTimeLabel(command);
-    expect(first).toMatch(/2:05:09/);
+    expect(first).toBe(
+      new Date(2026, 11, 15, 14, 5, 9).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }),
+    );
+    expect(first).toMatch(/5:09/);
     vi.setSystemTime(new Date(2026, 11, 15, 16, 0, 0));
     stampHistoryCommands([{ command }], Date.now());
     expect(historyStepTimeLabel(command)).toBe(first);
     expect(historyStepTimeLabel(null)).toBeNull();
+  });
+
+  it('keeps the entries memo pure and the row time label optional for existing callers', () => {
+    const source = readFileSync(resolve(__dirname, 'HistoryPanel.tsx'), 'utf8');
+    expect(source).toContain(
+      'const entries = useMemo(() => (hasDocument ? historyTimelineEntries(history) : []), [',
+    );
+    expect(source).toMatch(/timeLabel\?: string \| null;/);
+    expect(source).toContain('stampHistoryCommands(entries, Date.now())');
   });
 
   it('shows the step time in the row tooltip on hover', async () => {
