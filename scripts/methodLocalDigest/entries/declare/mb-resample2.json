@@ -1,9 +1,0 @@
-{
-  "lane": "mb-resample2",
-  "files": [
-    "src/lib/marketplace/resample.ts",
-    "src/lib/selection/subjectBackgroundFill.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Clamped linear-light Lanczos-3 applies only to resampleComposite and default resampleSourceOpaque (Prepare Image Sizes, Graphics Pack, Marketplace export); saved-Look paths (resampleAxisWeights, resampleFramingRgba, and frameSubjectOnBackground calling resampleSourceOpaque with 'tent') remain byte-identical."
-}
