@@ -241,6 +241,7 @@ async function buildRequest(scenario: DryRunScenario, scene: Scene, imageService
     if (req.alpha[from]) maskRgba.fill(req.alpha[from]!, to, to + 4);
     if (req.softZone?.core[from]) softRgba[to] = 255;
     if (req.softZone?.protect[from]) softRgba[to + 1] = 255;
+    else if (req.softZone?.paste?.[from]) softRgba[to + 2] = 255;
   }
   const wire = JSON.parse(JSON.stringify({
     version: GENERAL_IMAGE_PROTOCOL, taskId: `dry-run-${scenario.name}`, intentEpoch: 0, prompt: req.prompt,

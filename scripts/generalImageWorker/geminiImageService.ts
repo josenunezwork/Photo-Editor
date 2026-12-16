@@ -17,7 +17,7 @@ import {
   type PreparedGeminiSelectedReference,
 } from './geminiSelectedReferenceContext';
 import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, focusWindowFrameCutSides, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, geminiPlaneComponentBoxes, GEMINI_AVOID_BISECT_MIN_PIXELS, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiPixelRect, type GeminiFrameMapping } from './geminiFrameMapping';
-import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions, type GenerativeSoftZone } from './composePaidCarrierResult';
+import { capPaidCarrierMeasurements, composePaidCarrierResult, pasteBackArea, softZonePastePlane, type GeminiTaskRegions, type GenerativeSoftZone } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from './paidPatchPrompt';
 import { geminiEditInput, geminiMaskBox, geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalMaskImageNeeded, geminiRegionalMaskTarget, geminiRegionalPromptBytes, geminiRegionalSourceJpeg, geminiThinkingLevelForPatchKind } from './geminiEditInput';
@@ -520,7 +520,8 @@ export function focusWindowHasEnoughExteriorAnchors(
 }
 
 /**
- * The request's soft zone as target-grid planes: red nonzero = core, green nonzero = protected; cropped to the focus
+ * The request's soft zone as target-grid planes: red nonzero = core, green nonzero = protected, blue nonzero = where the
+ * reply may be written (read only after the reply: nothing that is sent may depend on it); cropped to the focus
  * window when there is one. A soft zone that does not match the source grid is refused before anything is sent.
  */
 function decodeGeminiSoftZone(pixels: GeneralImagePixels, width: number, height: number): Uint8Array {
@@ -535,9 +536,10 @@ function geminiSoftZonePlanes(rgba: Uint8Array, focus: GeminiFocusWindow | null)
     if (window[i * 4]) core[i] = 255;
     if (window[i * 4 + 1]) protectedPixels[i] = 255;
   }
+  const paste = softZonePastePlane(window);
   if (window !== rgba) window.fill(0);
   rgba.fill(0);
-  return { core, protectedPixels };
+  return { core, protectedPixels, ...(paste ? { paste } : {}) };
 }
 
 /**
@@ -1646,6 +1648,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             if (target.mask !== null && transportResampled) {
               registrationReference = mapGeminiFullFrame(preparedSource, mapping);
             }
+            const paste = pasteBackArea({ mask, target, focus, width }, softZone?.paste);
             const carrierRegistration = target.mask !== null
               ? registerGeminiCarrierFrame({
                   candidate: decoded,
@@ -1679,7 +1682,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             let composed: ReturnType<typeof composePaidCarrierResult>;
             try {
               composed = composePaidCarrierResult({
-              frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), driftMode: options.driftMode, regionalPatch,
+              frame, source, mask: paste.mask, width, height, target: paste.target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), driftMode: options.driftMode, regionalPatch,
               registrationReference,
               carrierRegistration,
               checkpoint: () => { if (signal.aborted) throw stoppedFailure(); if (!stillBound()) throw bindingFailure(); },
