@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "482620fa193f040350714a3b952483c79eb69070",
-  "editorRevision": "482620fa193f040350714a3b952483c79eb69070",
+  "qualifiedBase": "fb91d6bfe5fd8e059b693f5f9752d36477b1714d",
+  "editorRevision": "fb91d6bfe5fd8e059b693f5f9752d36477b1714d",
   "files": [
     {
       "path": "index.html",
@@ -3056,8 +3056,8 @@
     },
     {
       "path": "src/engine/CompositorReadback.ts",
-      "sha256": "ac3d6340f79244ccfbb95715426235ade658f64cebfb9ca52360e0a1eca500a6",
-      "bytes": 44257
+      "sha256": "9990793b985d811536b48e197b65b31ea15bf957a352e544d9d55d36ce8f3e41",
+      "bytes": 48453
     },
     {
       "path": "src/engine/LayerStyleRenderer.ts",
@@ -13936,8 +13936,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "6a5e8a6bb241c828c98a59a759bfbd2cfb10c338e75a4f8d9ef16f0268d008a6",
-      "bytes": 572143
+      "sha256": "4d8648a9329ac928677915d868824d22bd966e0bf5c569af05c42dd66e1ee5d9",
+      "bytes": 573313
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14761,8 +14761,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/cloneCursorPreview.ts",
-      "sha256": "519a105594164779954a6265ed6c00f0ead3ecfc9793c4376368726cc2327940",
-      "bytes": 1178
+      "sha256": "ed2790e8837051e64c58990f5faec4535dcb81bc9bd0f05bfb33df29c84a8efb",
+      "bytes": 7785
     },
     {
       "path": "src/ui/canvas/overlay/cropActionStripCopy.ts",
