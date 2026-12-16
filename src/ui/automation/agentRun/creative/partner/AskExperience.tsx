@@ -1059,9 +1059,10 @@ export function AskExperience(props: AskExperienceProps) {
   // While a draft is open, Discard is how to take it back; "Undo that" beside it named the same thing twice.
   const followUpChips = activeCropDraft
     ? ASK_CROP_FOLLOW_UPS.filter(chip => chip.id !== 'undo')
-    // While the strength slider shows, it is the way to say more or less; the two chips would repeat it.
+    // While the strength slider scales the newest request, the two chips would repeat it. When it scales an earlier
+    // look, they act on the newest request instead, so they stay.
     : ASK_FOLLOW_UPS.filter(chip => chip.id !== 'undo' && !newLayerDraft
-      && !(draftOnPhoto && !pureStraightenDraft && view.strength && (chip.id === 'more' || chip.id === 'less')));
+      && !(draftOnPhoto && view.strength && !view.strength.earlierLook && (chip.id === 'more' || chip.id === 'less')));
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
   const followUps = unkeptDraft ? <>
     {squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={sendWords} /> : null}
@@ -1544,9 +1545,11 @@ export function AskExperience(props: AskExperienceProps) {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }} />
       {draftOnPhoto ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl}
-        strength={pureStraightenDraft
-          ? <AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} />
-          : view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense> : null}
+        strengthLook={view.strength?.earlierLook ?? null}
+        strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
+          : pureStraightenDraft
+            ? <AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} />
+            : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
         discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef} seamLoupeRef={seamLoupeRef}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} spotlight={spotlight} /> : null}

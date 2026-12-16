@@ -521,9 +521,9 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     await ask.say('straighten it');
     const level = ask.operation('straighten');
     expect(level).toBeDefined();
-    expect(ask.view().strength).toEqual({ percent: 100 });
+    expect(ask.view().strength).toMatchObject({ percent: 100 });
     await ask.strength(50);
-    expect(ask.view().strength).toEqual({ percent: 50 });
+    expect(ask.view().strength).toMatchObject({ percent: 50 });
     expect(exposure(ask.operation('exposure'))).toBe(asked / 2);
     expect(ask.operation('straighten')).toEqual(level);
     expect(ask.view().reply?.text).not.toMatch(/straighten/i);
@@ -540,8 +540,28 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       expect(Math.sign(angle() - level)).toBe(way);
       expect(ask.operation('exposure')).toEqual(look);
       // Strength still looks back to the newest look.
-      expect(ask.view().strength).toEqual({ percent: 100 });
+      expect(ask.view().strength).toMatchObject({ percent: 100 });
     });
+
+  it('says which look the strength scales only while a later request has none', async () => {
+    const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));
+    await ask.say('brighten it');
+    expect(ask.view().strength).toEqual({ percent: 100 });
+    await ask.strength(50);
+    await ask.say('straighten it');
+    const bright = ask.operation('exposure'), turned = ask.operation('straighten');
+    expect(ask.view().strength).toEqual({ percent: 50, earlierLook: expect.stringMatching(/^Brighter/u) });
+    await ask.say('A bit more');
+    expect(ask.operation('straighten')).not.toEqual(turned);
+    expect(ask.operation('exposure')).toEqual(bright);
+    expect(ask.view().strength).toMatchObject({ percent: 50, earlierLook: expect.any(String) });
+    await ask.say('make it warmer');
+    expect(ask.view().strength).toEqual({ percent: 100 });
+
+    const mixed = await conversing();
+    await mixed.say('Crop to square and brighten it');
+    expect(mixed.view().strength).toEqual({ percent: 100 });
+  });
 
   it('steps back over a straighten to the look at the strength it was given', async () => {
     const ask = await conversing(createTiltedHorizonPixels(400, 300, 2));

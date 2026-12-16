@@ -299,7 +299,14 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     }
     return -1;
   };
-  const strengthView = () => { const step = steps[lookStepIndex()]; return step ? Object.freeze({ percent: step.percent }) : null; };
+  const strengthView = (): CreativeAssignmentViewV1['strength'] => {
+    const index = lookStepIndex(), step = steps[index];
+    if (!step) return null;
+    if (index === steps.length - 1) return Object.freeze({ percent: step.percent });
+    const described = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: writeCreativeAssignmentGraphV1(step.before),
+      after: writeCreativeAssignmentGraphV1(step.reference), targetForRegion: options.targetForSubjectBackgroundRegion });
+    return Object.freeze({ percent: step.percent, earlierLook: described?.text ?? step.text });
+  };
   function conversation(): CreativeAssignmentConversationV1 {
     const last = steps[steps.length - 1], unkept = unkeptStep();
     const first = steps.length > keptDepth ? steps[keptDepth]! : null;

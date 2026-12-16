@@ -20,8 +20,8 @@ describe('bar width steps', () => {
   });
 
   it('stacks only a bar too narrow for one row and gives the full 640 px bar every control', () => {
-    expect(askDraftBarLayout(400)).toEqual({ stacked: true, percent: false, slider: 88 });
-    expect(askDraftBarLayout(640)).toEqual({ stacked: false, percent: true, slider: 112 });
+    expect(askDraftBarLayout(400)).toEqual({ stacked: true, percent: false, lookBeside: false, slider: 88 });
+    expect(askDraftBarLayout(640)).toEqual({ stacked: false, percent: true, lookBeside: true, slider: 112 });
   });
 });
 
@@ -49,6 +49,17 @@ function mountBar(width = 640) {
     act(() => { currentWidth = next; observers.forEach(callback => callback([], {} as ResizeObserver)); });
   } };
 }
+
+it('shows which look the strength scales beside the slider, and nothing when it scales the draft the bar names', () => {
+  const { bar, rendered, props, resize } = mountBar();
+  const look = () => bar.querySelector('[data-ask-strength-look]')?.textContent ?? null;
+  expect(look()).toBeNull();
+  rendered.rerender(<AskDraftBar {...props} name="Straightened" strengthLook="Brighter, +20 %." />);
+  expect(look()).toBe('Brighter');
+  // Too narrow for it beside the slider: it joins the draft's name on the row above.
+  resize(400);
+  expect(look()).toBe('Strength: Brighter');
+});
 
 it('floats in the bottom-centre seat as one 40 px row with Keep the only filled control', () => {
   const { bar, resize } = mountBar();
