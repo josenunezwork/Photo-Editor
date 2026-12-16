@@ -9,7 +9,8 @@ export const KNOWN = [
   'plain: brighten it > Keep > Crop > Undo > Undo > Redo > Redo',
   // The old look stayed under the new one.
   'plain: brighten it > Keep > crop to square and brighten it > Keep',
-  // A draft was shown that Keep always refused.
+  // Once the crop left only the product in the frame, a draft was shown that Keep always refused.
+  'plain: brighten it > crop tighter > crop tighter > crop tighter > Keep',
   'plain: brighten it > Keep > crop tighter > Keep > crop tighter > Keep > crop tighter > Keep',
   'masked: make it warmer > Keep > Rotate > Reload > brighten it > Keep > Reopen',
   'textured: brighten it > Keep while opacity at 0',

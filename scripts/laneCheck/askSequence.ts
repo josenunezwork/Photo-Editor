@@ -45,7 +45,11 @@ export function randomSequence(seed: number, number: number): Sequence {
   const rounds = 2 + Math.floor(random() * 3);
   for (let round = 0; round < rounds; round++) {
     const asks = random() < 0.65 ? 1 : 2;
-    for (let ask = 0; ask < asks; ask++) steps.push(request());
+    for (let ask = 0; ask < asks; ask++) {
+      const words = request();
+      // People ask for the same thing again until it is enough; some faults only show then.
+      for (let again = random() < 0.15 ? 3 : 1; again > 0; again--) steps.push(words);
+    }
     if (random() < 0.15) steps.push(`Strength ${pick([0, 50, 150])}`);
     const end = random();
     steps.push(end < 0.76 ? 'Keep' : end < 0.84 ? `Keep while opacity at ${pick([0, 30, 120])}` : end < 0.9 ? 'Discard' : end < 0.95 ? 'Escape' : `Stop ${request()}`);
