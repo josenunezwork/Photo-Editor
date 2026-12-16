@@ -111,7 +111,7 @@ describe('Creative Partner private history resource leases', () => {
 });
 
 
-function maskHarness(reference?: RawTextureSnapshot) {
+function maskHarness(reference?: RawTextureSnapshot, retainAcrossPaging = false) {
   const fixture = creativeAssignmentRegionFixtureV1();
   const alpha8 = Uint8Array.from({ length: 45 }, (_, i) => [0, 255, 32, 170, 0, 85, 255][i % 7]!);
   const region = { ...fixture, maskDigest: reviewedSelectionAlpha8DigestV1(9, 5, alpha8)! };
@@ -120,7 +120,9 @@ function maskHarness(reference?: RawTextureSnapshot) {
   let current = true; const faults = { create: false, corrupt: false, disposal: false, restore: false, asyncReject: false };
   const restored: RawTextureSnapshot[] = [];
   const witnesses = new WeakMap<object, number>(); const recovery = vi.fn();
-  const renderer = { layerResourceAbsent: () => !present, deepColorReadbackSupported: () => false,
+  const renderer = { resources: { isLayerResourcePaged: () => false },
+    captureLayerHistoryResourceProof: () => { const seen = generation; return () => present && seen === generation; },
+    layerResourceAbsent: () => !present, deepColorReadbackSupported: () => false,
     restoreLayerResourceSnapshotChecked: (snapshot: LayerResourceSnapshot) => { present = true; generation++; if (faults.restore) throw new Error('restore-failed'); restored.push(structuredClone(snapshot.source)); },
     captureLayerResourceWitness: () => { const witness = {}; witnesses.set(witness, generation); return witness; },
     layerResourceWitnessMatches: (witness: object) => present && witnesses.get(witness) === generation,
@@ -139,9 +141,9 @@ function maskHarness(reference?: RawTextureSnapshot) {
     readMaskPixels: () => ({ width: 9, height: 5, data: Uint8Array.from({ length: 180 }, (_, i) => i % 4 === 3 ? 255 : faults.corrupt ? 0 : Math.round(uploaded![(4 - Math.floor(i / 36)) * 9 + Math.floor(i / 4) % 9]! * 255)) }),
     disposeLayer: vi.fn(() => { if (faults.disposal) throw new Error('disposal'); present = false; uploaded = null; asyncAlpha8 = null; generation++; }),
   } as unknown as LayerResourceBridge;
-  const input = { layer, mask: { region, alpha8 }, renderer, bridge, sourceIsCurrent: () => current, bridgeIsCurrent: () => current, onRecovery: recovery };
+  const input = { layer, mask: { region, alpha8 }, renderer, bridge, sourceIsCurrent: () => current, bridgeIsCurrent: () => current, onRecovery: recovery, retainAcrossPaging };
   const owner = (reference ? createCreativePartnerFrozenReferenceResourceOwnerV1({ ...input, reference }) : createCreativePartnerAdjustmentMaskResourceOwnerV1(input))!;
-  return { owner, alpha8, bridge, faults, recovery, restored, present: () => present, changeSource: () => { current = false; }, uploaded: () => uploaded?.slice(), asyncUploaded: () => asyncAlpha8?.slice() };
+  return { owner, alpha8, bridge, faults, rebuild: () => { generation++; }, recovery, restored, present: () => present, changeSource: () => { current = false; }, uploaded: () => uploaded?.slice(), asyncUploaded: () => asyncAlpha8?.slice() };
 }
 describe('Creative Partner mask-only native adjustment owner', () => {
   it('copies exact canonical masks, owns the dummy source, and restores both through native history', () => {
@@ -153,6 +155,14 @@ describe('Creative Partner mask-only native adjustment owner', () => {
     h.owner.undo(); expect(h.present()).toBe(false); h.owner.redo(); expect(h.uploaded()).toEqual(upload);
     expect(h.owner.verifyInstalled()).toBe(true); expect(h.recovery).not.toHaveBeenCalled();
     h.owner.disposeRetainedData(); expect(h.owner.verifyInstalled()).toBe(false); expect(h.present()).toBe(true);
+  });
+  it('undoes a mask that a later edit and its own Undo put back, and refuses one with other pixels', () => {
+    const h = maskHarness(undefined, true); expect(h.owner.prepare()).toBe(true);
+    h.rebuild(); expect(h.owner.verifyInstalled()).toBe(true);
+    h.owner.undo(); expect(h.present()).toBe(false); expect(h.recovery).not.toHaveBeenCalled();
+    h.owner.redo(); h.rebuild(); h.faults.corrupt = true;
+    expect(h.owner.verifyInstalled()).toBe(false); expect(() => h.owner.undo()).toThrow('cp-mask-undo-unavailable');
+    expect(h.present()).toBe(true);
   });
   it.each(['create', 'corrupt'] as const)('cleans the entire newly allocated mask/dummy resource after %s failure', fault => {
     const h = maskHarness(); h.faults[fault] = true;

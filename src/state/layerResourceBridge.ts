@@ -96,6 +96,7 @@ export interface LayerResourceBridge {
   /** Checked copy/restore used by transactional raster mutations. */
   copyLayerChecked?: (sourceId: string, targetId: string) => boolean;
   restoreLayerChecked?: (sourceId: string, targetId: string) => boolean;
+  /** Also takes a new size. The layer's mask is dropped unless the size stays the same. */
   replaceLayer: (sourceId: string, targetId: string) => void;
   copyMask: (layerId: string, targetId: string) => void;
   restoreMask: (sourceId: string, layerId: string) => void;
@@ -152,6 +153,8 @@ export interface LayerResourceBridge {
     coverage: Uint8Array | null,
     color: readonly [number, number, number, number],
     erase: boolean,
+    /** Scales the coverage; 1 when omitted. */
+    opacity?: number,
   ) => boolean;
   beginSelectionEditDifference?: (
     layerId: string,

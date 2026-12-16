@@ -59,6 +59,9 @@ it('shows which look the strength scales beside the slider, and nothing when it 
   // Too narrow for it beside the slider: it joins the draft's name on the row above.
   resize(400);
   expect(look()).toBe('Strength: Brighter');
+  // It takes only the room the draft's own name leaves.
+  expect(bar.querySelector('[data-ask-strength-look]')!.className).toContain('flex-1');
+  expect(bar.querySelector('[data-ask-draft-name]')!.className).not.toContain('flex-1');
 });
 
 it('floats in the bottom-centre seat as one 40 px row with Keep the only filled control', () => {

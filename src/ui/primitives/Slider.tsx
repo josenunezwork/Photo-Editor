@@ -53,8 +53,8 @@ const THUMB_BOX_CLASS = 'group/thumb relative grid h-6 w-6 place-items-center ro
 // cannot change the 24px coarse dot. A keyboard-focused thumb gets a two-ring halo (panel gap, then accent) around the dot.
 const THUMB_DOT_CLASS = 'pointer-events-none block h-4 w-4 rounded-full bg-white [box-shadow:var(--thumb-shadow)] transition-[scale,box-shadow] duration-[120ms] ease-pro motion-reduce:transition-none [--slider-dot-shift:8px] [@media(pointer:fine)]:group-hover:[scale:1.15] [@media(pointer:fine)]:group-active:[scale:1.15] [@media(pointer:fine)]:group-hover:[box-shadow:0_0_0_6px_var(--accent-veil),var(--thumb-shadow)] group-focus-visible/thumb:[box-shadow:0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent-hover),var(--thumb-shadow)] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
 // The value bubble: the kit tooltip's surface (raised panel, border, 11px text) sitting above the dot while a drag or a key
-// step is in progress. It is paint only (aria-hidden, no pointer events); the accessible value stays on the thumb.
-const BUBBLE_CLASS = 'pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 whitespace-nowrap rounded-floating border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 transition-opacity duration-[120ms] motion-reduce:transition-none [--slider-dot-shift:8px] [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
+// step is in progress, and mounted only then (at rest it would duplicate the readout's text). It is paint only (aria-hidden, no pointer events); the accessible value stays on the thumb.
+const BUBBLE_CLASS = 'pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 whitespace-nowrap rounded-floating border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 [--slider-dot-shift:8px] [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
 // 4px track, no border, the new translucent track token; the fill is the accent.
 const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-control-track';
 const FILL_CLASS = 'absolute h-full rounded-full bg-accent';
@@ -299,15 +299,16 @@ export function Slider({
         onDoubleClick={refused ? undefined : onThumbDoubleClick}
       >
         <span aria-hidden="true" className={THUMB_DOT_CLASS} style={thumbDotShiftStyle(shownValue, trackMin, trackMax)} />
-        <span
-          aria-hidden="true"
-          className={BUBBLE_CLASS + (bubbleOpen && !refused ? ' opacity-100' : ' opacity-0')}
-          data-slider-bubble=""
-          data-visible={bubbleOpen && !refused ? 'true' : 'false'}
-          style={bubbleStyle(shownValue, trackMin, trackMax)}
-        >
-          {displayValue}
-        </span>
+        {bubbleOpen && !refused ? (
+          <span
+            aria-hidden="true"
+            className={BUBBLE_CLASS}
+            data-slider-bubble=""
+            style={bubbleStyle(shownValue, trackMin, trackMax)}
+          >
+            {displayValue}
+          </span>
+        ) : null}
       </SliderPrimitive.Thumb>
     </SliderPrimitive.Root>
   );

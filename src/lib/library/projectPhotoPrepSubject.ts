@@ -100,7 +100,8 @@ export function assessProjectSampleSubject(
     }
   }
   const classical = (workingSource === source ? rawClassical : undefined) ?? deriveClassicalSubject(workingSource, anchorClipped);
-  if (localObjectModelMayAnswer(classical)) return UNASSESSED_PROJECT_SAMPLE;
+  // Whether given-back plates are enough depends on the Look's background, which the picker does not know.
+  if (localObjectModelMayAnswer(classical) || classical.evidence.platesGivenBack) return UNASSESSED_PROJECT_SAMPLE;
   const initial = classical.evidence;
   // The run rechecks admitted mattes after mapping them back to its working grid.
   const subject = original && initial.alpha ? deriveLocalSubjectEvidence(workingSource, initial, anchorClipped) : initial;

@@ -66,7 +66,7 @@ type CatalogueRunner = { run: ReturnType<typeof createCatalogueWorker>['run']; c
 
 export function defaultCataloguePoolSize() {
   const cores = typeof navigator === 'undefined' ? 2 : navigator.hardwareConcurrency || 2;
-  return Math.min(4, Math.max(1, Math.floor(cores / 2)));
+  return Math.min(12, Math.max(2, Math.floor(cores / 2)));
 }
 
 /** Independent workers, each with its own queue and timeout; a request goes to the least loaded one. */
@@ -82,11 +82,12 @@ export function createCatalogueWorkerPool(size = defaultCataloguePoolSize()) {
 }
 
 export async function checkCatalogue(project: LibraryProject, signal: AbortSignal,
-  progress: CheckProgress, worker: CatalogueRunner = createCatalogueWorkerPool()) {
+  progress: CheckProgress, worker: CatalogueRunner = createCatalogueWorkerPool(Math.max(1, Math.min(defaultCataloguePoolSize(), project.documents.length)))) {
   const photos = [];
   const documents = project.documents;
   const updateInterval = Math.max(FINDINGS_UPDATE_INTERVAL, Math.ceil(documents.length / 32));
-  const window = Math.max(1, worker.size ?? 1);
+  // Twice the workers, so idle workers stay fed past one slow photo at the head of the line.
+  const window = worker.size ? worker.size * 2 : 1;
   const inflight = new Map<string, Promise<CatalogueMeasurement | null>>();
 
   // Never rejects: an unreadable or aborted photo is a null measurement.

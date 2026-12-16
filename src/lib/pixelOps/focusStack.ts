@@ -61,14 +61,17 @@ export function focusStackWeights(images: readonly RgbaImage[]): Float32Array[] 
   const contested = new Float32Array(pixelCount);
   let anyForced = false;
 
-  for (let p = 0; p < pixelCount; p += 1) {
+  const datas = images.map((image) => image.data);
+  const count = images.length;
+
+  for (let p = 0, iAlpha = 3; p < pixelCount; p += 1, iAlpha += 4) {
     let winner = -1;
     let best = -Infinity;
     let candidates = 0;
 
-    for (let k = 0; k < images.length; k += 1) {
+    for (let k = 0; k < count; k += 1) {
       // A transparent pixel has no detail to contribute and cannot win the argmax.
-      if (images[k].data[p * 4 + 3] === 0) {
+      if (datas[k][iAlpha] === 0) {
         continue;
       }
 

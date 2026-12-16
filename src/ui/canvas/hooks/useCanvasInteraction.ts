@@ -153,14 +153,15 @@ import { loadWandSelectionMath, wandSelectionMathIfLoaded } from '@/tools/select
 import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
+  LivewireWorkerHost,
   buildCostMap,
-  computeLivewireField,
+  computeLivewireLinkField,
   decimatePath,
   livewireRegion,
   regionContainsPoint,
   regionExceedsBudget,
   traceLivewirePath,
-  type LivewireField,
+  type LivewireLinkField,
   type LivewireRegion,
 } from '@/tools/select/livewire';
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
@@ -193,7 +194,7 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
-import { bucketFillCoverage, bucketFillCoverageToFullBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
+import { applyBucketFillToLayer, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
 import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 import {
   eraseCoverageForTarget,
@@ -510,6 +511,35 @@ function rasterFrameFlush(
   };
 }
 
+function scheduleRasterFrame(
+  flush: RasterFrameFlush | null | undefined,
+  layerId: string,
+  forceSync: boolean,
+  run: () => void,
+): boolean {
+  if (!flush || forceSync || !flush.flushedOnce || !flush.scheduleFrameFlush) return false;
+  if (!flush.pendingFrameFlush) {
+    flush.pendingFrameFlush = true;
+    const queuedIn = useEditorStore.getState().document;
+    flush.scheduleFrameFlush(() => {
+      flush.pendingFrameFlush = false;
+      if (!flush.isActive() || drawableBecameHidden(queuedIn, layerId)) return;
+      run();
+    });
+  }
+  return true;
+}
+
+function completeRasterFrameFlush(
+  flush: RasterFrameFlush | null | undefined,
+  wasFlushedOnce: boolean,
+  presentAfter: boolean,
+): void {
+  if (!flush) return;
+  flush.flushedOnce = true;
+  if (presentAfter && wasFlushedOnce) flush.presentNow?.();
+}
+
 const coalescedDocSamples = new WeakMap<PointerEvent<HTMLElement>, readonly CoalescedDocSample[]>();
 const GPU_CLONE_VISIBLE_SENTINEL = new Uint8Array([0, 0, 0, 255]);
 const GPU_CLONE_EMPTY_SENTINEL = new Uint8Array(4);
@@ -638,6 +668,7 @@ function tryGpuCloneFrame(session: CloneSession, target: DrawableTarget, opacity
   if (!session.gpuClone) return false;
   if (flushGpuCloneSession(session, target, opacity, forceSync)) return true;
   session.gpuClone = null;
+  session.needsCumulativeFlush = true;
   return false;
 }
 
@@ -1248,44 +1279,57 @@ type ApplyImageRegionPort = (
 ) => boolean;
 
 /**
- * One Clone frame, scoped to the stroke's dirty rect when the seam allows it.
- * The rect MUST be `strokeDirtyRect` (cumulative), never the pending one:
- * coverage grows monotonically, so a dab overlapping an earlier one raises that
- * pixel's coverage and every covered pixel has to be re-composited against the
- * backup each frame — a pending-only rect would leave the overlap stale and too
- * light for the rest of the gesture. See {@link applyImageRegion} for why one
- * scissored pass stands in for both the restore and the whole-drawable upload,
- * and for why the scoped and unscoped paths agree byte for byte.
- *
- * The fallback is today's exact path and recomputes the whole-drawable buffer,
- * because the scoped one is rect-packed. Heal never takes the scoped path: its
- * membrane solve indexes the result with the full `stroke.width` stride.
+ * One Clone frame, scoped to `strokePendingDirtyRect` when the seam allows it.
+ * Pixels inside the pending rect are recomposited with their full accumulated
+ * coverage over pristine `session.backupId`, while pixels outside it had
+ * unchanged coverage and already hold the exact earlier composite over the
+ * backup — so pending-only flushes stay byte-identical to cumulative ones.
+ * Cumulative `strokeDirtyRect` is used only on mid-gesture GPU retirement or
+ * opacity change; whole-drawable fallback still recomputes the entire stroke
+ * when the region seam refuses.
  */
 export function applyCloneFrame(
   ports: Pick<CloneContinuePorts, 'applyImage' | 'applyImageRegion' | 'restoreTarget' | 'toolOptions'>,
   session: CloneSession,
   target: DrawableTarget,
+  forceSync = false,
+  presentAfter = forceSync,
 ): void {
   const opacity = ports.toolOptions.brushOpacity / 100;
-  if (tryGpuCloneFrame(session, target, opacity)) return;
-  const rect = session.mode === 'heal' ? null : strokeDirtyRect(session.stroke);
-  // A Clone stroke with no coverage yet (every dab so far clipped away by the selection) has
-  // nothing to paint, and coverage only grows, so no earlier frame painted either: the drawable
-  // still equals the backup. The whole-drawable fallback below would read the entire source
-  // back from the GPU and re-upload a transparent image every pointer sample to prove it.
-  // `planFinish` discards a stroke whose output never gained visible alpha.
-  if (session.mode === 'clone' && !rect) return;
+  if (tryGpuCloneFrame(session, target, opacity, forceSync)) return;
+  const flush = session.mode === 'clone' ? session.frameFlush : null;
+  if (scheduleRasterFrame(flush, session.layerId, forceSync, () => applyCloneFrame(ports, session, target, true, false))) return;
+  if (flush) flush.pendingFrameFlush = false;
+  const wasFlushedOnce = flush?.flushedOnce ?? false;
+  const needCumulative = Boolean(session.needsCumulativeFlush)
+    || (session.lastAppliedOpacity !== undefined && session.lastAppliedOpacity !== opacity);
+  const rect = session.mode === 'heal'
+    ? null
+    : needCumulative ? strokeDirtyRect(session.stroke) : strokePendingDirtyRect(session.stroke);
+  if (session.mode === 'clone') {
+    clearPendingStrokeBounds([session.stroke]);
+    if (!rect) {
+      if (presentAfter && wasFlushedOnce) flush?.presentNow?.();
+      return;
+    }
+  }
 
-  if (rect) {
+  if (rect && !session.wholeDrawableRewrite) {
     const scoped = cloneFramePixels(session, rect);
 
     if (ports.applyImageRegion(target, session.backupId, rect, scoped, opacity)) {
       session.outputPixels = scoped;
+      session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(scoped);
+      session.needsCumulativeFlush = false;
+      session.lastAppliedOpacity = opacity;
+      completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
       return;
     }
   }
 
   session.wholeDrawableRewrite = true;
+  session.needsCumulativeFlush = false;
+  session.lastAppliedOpacity = opacity;
   if (session.sourceSnapshot) {
     const source = session.sourceSnapshot.readRegion({ x: 0, y: 0, w: session.sourceSnapshot.width, h: session.sourceSnapshot.height });
     if (!source) throw new Error('Could not read the Clone source.');
@@ -1294,8 +1338,10 @@ export function applyCloneFrame(
   session.outputPixels = session.mode === 'heal' && session.destPixels
     ? healPixelsFromStroke(session.stroke, session.sourcePixels, session.destPixels, session.sampleOffset, session.sampleSpace, session.layerGeometry)
     : clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset, session.sampleSpace, session.layerGeometry);
+  session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(session.outputPixels);
   ports.restoreTarget(target, session.backupId);
   ports.applyImage(target, session.outputPixels, opacity);
+  completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
 }
 
 interface CloneBeginPorts {
@@ -1471,6 +1517,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       smoother: createSmoother(initialSample),
       lastRaw: initialSample,
       gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged: ports.toolOptions.cloneSampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
+      frameFlush: rasterFrameFlush(ports.paintFrameFlushPortRef, () => _sessionRef.current === session),
     };
     return {
       kind: 'session',
@@ -1493,9 +1540,9 @@ const cloneSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
-    if (session.gpuClone && !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true)) applyCloneFrame(ports, session, target);
+    if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode === 'clone') applyCloneFrame(ports, session, target, true);
     session.sourceSnapshot?.dispose();
-    if (ports.toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) return { kind: 'discard' };
+    if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
     const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
     if (session.gpuClone && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
@@ -1928,16 +1975,20 @@ export { useCanvasInteractionState, type CanvasInteractionState };
  * — see GIMP_ALGORITHMS.md §5.9.4.
  */
 interface MagneticLivewireSession {
-  /** Document revision + sampling options the cached pixels belong to. */
+  /** Document revision + sampling + contrast options the cached wavefront belongs to. */
   readonly key: string;
+  /** Document revision + sampling options for the worker's uploaded pixel buffer (excludes contrast). */
+  readonly pixelSourceKey: string;
   readonly pixels: ExportPixelBuffer;
   readonly space: 'document' | 'layer';
   readonly layer: Layer | null;
   anchor: LocalPoint | null;
   region: LivewireRegion | null;
-  field: LivewireField | null;
+  field: LivewireLinkField | null;
   /** Set when the last region exceeded the solver budget. */
   overBudget: boolean;
+  /** Bumped on every field write or anchor change so late async replies cannot overwrite newer state. */
+  solveToken: number;
 }
 
 interface MagneticPathRequest extends WandPreviewRequest {
@@ -3866,18 +3917,35 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const backupId = createId('bucket-backup');
       copyTarget(target, backupId);
-      // A layer composites only the filled rectangle from the backup. A mask
-      // keeps the whole-drawable pass: its region pass skips one rounding step
-      // and would not give the same mask bytes.
+      // A layer composites only the filled rectangle from the backup, sampling
+      // one coverage byte per pixel. A mask keeps the whole-drawable pass: its
+      // region pass skips one rounding step and would not give the same mask bytes.
+      let appliedAsRegion = false;
       if (target.kind === 'layer') {
-        applyCoverageRegion(target, backupId, coverage.rect, coverage.bytes, false, 'normal', toolOptions.fillOpacity / 100);
+        appliedAsRegion = applyBucketFillToLayer(
+          useEditorStore.getState().resourceBridge, target, backupId, coverage,
+          rgbaToLinearTuple(hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
+        );
+        if (appliedAsRegion) dirtyRef.current = true;
+        else applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
       } else {
         applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
       }
       // The coverage composite is a float pass over the live RGBA16F drawable,
       // so texels the fill did not cover keep their exact values and the filled
       // region's tile pair fully describes the edit.
-      const plan = planTileHistory(target, backupId, regionTileRects(coverage.dirtyRect, target.width, target.height));
+      const tileRects = regionTileRects(coverage.dirtyRect, target.width, target.height);
+      // A large layer captures its tile pair off the main thread.
+      if (
+        target.kind === 'layer'
+        && tryScheduleAsyncLayerTileCommit(
+          pendingAsyncCommitRef, target, backupId, tileRects, 'Bucket fill', commitRegionTileCommand,
+          { consumesFreshCanvas: true }, true,
+        )
+      ) {
+        return;
+      }
+      const plan = planTileHistory(target, backupId, tileRects);
 
       if (plan.status === 'no-op') {
         useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
@@ -3902,7 +3970,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, applyCoverageRegion, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, planTileHistory, restoreTarget, toolOptions.fillOpacity],
+    [applyCoverage, applyCoverageRegion, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, foregroundColor, pendingAsyncCommitRef, planTileHistory, restoreTarget, toolOptions.fillOpacity],
   );
 
   // One fill at a time, in click order: a click made while an earlier fill is
@@ -4650,23 +4718,42 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const magneticSessionRef = useRef<MagneticLivewireSession | null>(null);
   const magneticSchedulerRef = useRef<WandPreviewScheduler<MagneticPathRequest> | null>(null);
-  const magneticSourceKey = useMemo(() => [
+  const magneticWorkerHostRef = useRef<LivewireWorkerHost | null>(null);
+  const magneticPixelSourceKey = useMemo(() => [
     document?.id ?? 'no-document',
     document?.revision ?? -1,
     document?.activeLayerId ?? 'no-layer',
     toolOptions.magneticSampleMerged,
-    toolOptions.magneticContrast,
   ].join(':'), [
     document?.activeLayerId,
     document?.id,
     document?.revision,
-    toolOptions.magneticContrast,
     toolOptions.magneticSampleMerged,
   ]);
+  const magneticSourceKey = useMemo(
+    () => `${magneticPixelSourceKey}:${String(toolOptions.magneticContrast)}`,
+    [magneticPixelSourceKey, toolOptions.magneticContrast],
+  );
+
+  const getMagneticWorkerHost = useCallback((): LivewireWorkerHost | null => {
+    if (typeof Worker !== 'function') {
+      return null;
+    }
+    let host = magneticWorkerHostRef.current;
+    if (!host) {
+      host = new LivewireWorkerHost(
+        () => new Worker(new URL('../../../tools/select/livewire.worker.ts', import.meta.url), { type: 'module' }),
+      );
+      magneticWorkerHostRef.current = host;
+    }
+    return host;
+  }, []);
 
   const releaseMagneticSession = useCallback(() => {
     magneticSessionRef.current = null;
     magneticSchedulerRef.current?.clear();
+    magneticWorkerHostRef.current?.dispose();
+    magneticWorkerHostRef.current = null;
   }, []);
 
   /**
@@ -4702,8 +4789,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         key: magneticSourceKey,
         layer: null,
         overBudget: false,
+        pixelSourceKey: magneticPixelSourceKey,
         pixels,
         region: null,
+        solveToken: 0,
         space: 'document',
       };
       magneticSessionRef.current = session;
@@ -4723,19 +4812,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       key: magneticSourceKey,
       layer,
       overBudget: false,
+      pixelSourceKey: magneticPixelSourceKey,
       pixels,
       region: null,
+      solveToken: 0,
       space: 'layer',
     };
     magneticSessionRef.current = session;
     return session;
-  }, [activeRasterLayer, compositorRef, getSelectionSourceCache, magneticSourceKey, toolOptions.magneticSampleMerged]);
+  }, [activeRasterLayer, compositorRef, getSelectionSourceCache, magneticPixelSourceKey, magneticSourceKey, toolOptions.magneticSampleMerged]);
 
   /**
-   * Least-cost boundary from `anchor` to `target`, both in document space.
-   * Returns `null` when no magnetic path is available (no pixel source, the
-   * region exceeds the solver budget, or the wavefront never reached the
-   * cursor); the caller then draws a straight segment.
+   * Synchronous least-cost boundary from `anchor` to `target`, both in document
+   * space. Used when committing/clicking a segment whose preview is not yet
+   * ready and as the fallback when `Worker` is unavailable.
    */
   const solveMagneticPath = useCallback((anchor: LocalPoint, target: LocalPoint): PointShape[] | null => {
     const session = magneticSession();
@@ -4766,6 +4856,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (anchorMoved || outsideRegion || (!session.field && !session.overBudget)) {
       const region = livewireRegion(seedSource, targetSource, bounds);
+      session.solveToken += 1;
       session.anchor = anchor;
       session.region = region;
 
@@ -4776,7 +4867,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       session.overBudget = false;
-      session.field = computeLivewireField(
+      session.field = computeLivewireLinkField(
         buildCostMap(session.pixels, region, { contrast: toolOptions.magneticContrast }),
         seedSource,
       );
@@ -4792,21 +4883,142 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const solveMagneticPathRef = useRef(solveMagneticPath);
   solveMagneticPathRef.current = solveMagneticPath;
 
+  /**
+   * Off-main-thread livewire solve for pointer-move previews: traces
+   * synchronously (< 0.1 ms) whenever the cached link field already covers the
+   * cursor, and offloads `buildCostMap` + `computeLivewireLinkField` to
+   * `livewire.worker.ts` (falling back synchronously when `Worker` is absent or
+   * fails) whenever a new region or anchor is needed.
+   */
+  const solveMagneticPathAsync = useCallback(async (
+    anchor: LocalPoint,
+    target: LocalPoint,
+  ): Promise<{ readonly cancelled: boolean; readonly path: PointShape[] | null }> => {
+    const session = magneticSession();
+
+    if (!session) {
+      return { cancelled: false, path: null };
+    }
+
+    const bounds = { height: session.pixels.height, width: session.pixels.width };
+    const toSource = (point: LocalPoint): LocalPoint => (
+      session.space === 'layer' && session.layer ? documentToSourcePoint(session.layer, point) : point
+    );
+    const toDocument = (point: PointShape): PointShape => (
+      session.space === 'layer' && session.layer ? sourceToDocumentPoint(session.layer, point) : point
+    );
+    const seedSource = toSource(anchor);
+    const targetSource = toSource(target);
+    const insideSource = (point: LocalPoint) => (
+      point.x >= 0 && point.y >= 0 && point.x < bounds.width && point.y < bounds.height
+    );
+
+    if (!insideSource(seedSource) || !insideSource(targetSource)) {
+      return { cancelled: false, path: null };
+    }
+
+    const traceField = (field: LivewireLinkField): PointShape[] | null => {
+      const traced = traceLivewirePath(field, targetSource);
+      return traced.length > 0 ? traced.map(toDocument) : null;
+    };
+
+    const anchorMoved = !session.anchor || session.anchor.x !== anchor.x || session.anchor.y !== anchor.y;
+    const outsideRegion = !session.region || !regionContainsPoint(session.region, targetSource);
+
+    if (!anchorMoved && !outsideRegion && (session.field || session.overBudget)) {
+      return { cancelled: false, path: session.field ? traceField(session.field) : null };
+    }
+
+    const region = livewireRegion(seedSource, targetSource, bounds);
+    if (regionExceedsBudget(region)) {
+      session.solveToken += 1;
+      session.anchor = anchor;
+      session.region = region;
+      session.field = null;
+      session.overBudget = true;
+      return { cancelled: false, path: null };
+    }
+
+    const host = getMagneticWorkerHost();
+    if (!host) {
+      session.solveToken += 1;
+      session.anchor = anchor;
+      session.region = region;
+      session.overBudget = false;
+      session.field = computeLivewireLinkField(
+        buildCostMap(session.pixels, region, { contrast: toolOptions.magneticContrast }),
+        seedSource,
+      );
+      return { cancelled: false, path: traceField(session.field) };
+    }
+
+    const token = session.solveToken + 1;
+    session.solveToken = token;
+    const contrast = toolOptions.magneticContrast;
+    const outcome = await host.run({
+      sourceKey: session.pixelSourceKey,
+      sourcePixels: session.pixels,
+      anchor: seedSource,
+      region,
+      contrast,
+    });
+
+    if (
+      outcome.kind === 'cancelled'
+      || magneticSessionRef.current !== session
+      || session.solveToken !== token
+    ) {
+      return { cancelled: true, path: null };
+    }
+
+    if (outcome.kind === 'failed') {
+      session.anchor = anchor;
+      session.region = region;
+      session.overBudget = false;
+      session.field = computeLivewireLinkField(
+        buildCostMap(session.pixels, region, { contrast }),
+        seedSource,
+      );
+      return { cancelled: false, path: traceField(session.field) };
+    }
+
+    session.anchor = anchor;
+    session.region = region;
+    session.overBudget = false;
+    session.field = outcome.field;
+    return { cancelled: false, path: traceField(outcome.field) };
+  }, [getMagneticWorkerHost, magneticSession, toolOptions.magneticContrast]);
+  const solveMagneticPathAsyncRef = useRef(solveMagneticPathAsync);
+  solveMagneticPathAsyncRef.current = solveMagneticPathAsync;
+
   useEffect(() => {
-    const scheduler = createWandPreviewScheduler<MagneticPathRequest, MagneticPathResult>({
+    const scheduler = createWandPreviewScheduler<MagneticPathRequest, MagneticPathResult | null>({
       cancelFrame: (frame) => window.cancelAnimationFrame(frame),
-      compute: (request) => {
-        const path = solveMagneticPathRef.current(request.anchor, request.point);
+      compute: async (request) => {
+        const result = await solveMagneticPathAsyncRef.current(request.anchor, request.point);
+        if (result.cancelled) {
+          return null;
+        }
         return {
           cursor: request.point,
-          fallback: path === null,
-          path: path ?? [request.anchor, request.point],
+          fallback: result.path === null,
+          path: result.path ?? [request.anchor, request.point],
         };
       },
-      publish: (result) => {
-        setInteraction((current) => current?.type === 'magneticLasso'
-          ? { ...current, cursor: result.cursor, livePath: result.path, livePathFallback: result.fallback }
-          : current);
+      publish: (result, request) => {
+        if (!result) {
+          return;
+        }
+        setInteraction((current) => {
+          if (current?.type !== 'magneticLasso') {
+            return current;
+          }
+          const currentAnchor = current.anchors[current.anchors.length - 1];
+          if (!currentAnchor || currentAnchor.x !== request.anchor.x || currentAnchor.y !== request.anchor.y) {
+            return current;
+          }
+          return { ...current, cursor: result.cursor, livePath: result.path, livePathFallback: result.fallback };
+        });
       },
       requestFrame: (callback) => window.requestAnimationFrame(callback),
     });
@@ -4814,6 +5026,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     return () => {
       scheduler.dispose();
+      magneticWorkerHostRef.current?.dispose();
+      magneticWorkerHostRef.current = null;
       if (magneticSchedulerRef.current === scheduler) {
         magneticSchedulerRef.current = null;
       }
@@ -4972,6 +5186,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       releaseMagneticSession();
     }
 
+    magneticSchedulerRef.current?.clear();
+    if (magneticSessionRef.current) {
+      magneticSessionRef.current.solveToken += 1;
+    }
     const anchors = [...(magneticDraft?.anchors ?? []), anchor];
     setInteraction({ type: 'magneticLasso', anchors, cursor: anchor, segments, livePath: [], livePathFallback: false });
     lassoTraceClickRef.current = { document: live.document, mode: press.mode, vertices: anchors };
@@ -7821,6 +8039,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             setInteraction(null);
             releaseMagneticSession();
           } else {
+            magneticSchedulerRef.current?.clear();
+            if (magneticSessionRef.current) {
+              magneticSessionRef.current.solveToken += 1;
+            }
             setInteraction({
               ...liveInteraction,
               anchors: liveInteraction.anchors.slice(0, -1),

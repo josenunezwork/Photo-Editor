@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Layer } from '@/model/Layer';
@@ -75,7 +75,7 @@ afterEach(() => {
 });
 
 describe('Blend If thumb geometry and keyboard endpoints', () => {
-  it('keeps the measured thumb at 8 by 16 while assigning vertical coarse halves to coincident stops', () => {
+  it('keeps the measured thumb at 10 by 20 while assigning vertical coarse halves to coincident stops', () => {
     renderWidget();
 
     const stops = [0, 1, 2, 3].map((index) => globalThis.document.querySelector(
@@ -85,8 +85,8 @@ describe('Blend If thumb geometry and keyboard endpoints', () => {
     for (const stop of stops) {
       expect(stop).toBeInstanceOf(HTMLElement);
       const classes = (stop as HTMLElement).classList;
-      expect(classes.contains('h-4')).toBe(true);
-      expect(classes.contains('w-2')).toBe(true);
+      expect(classes.contains('h-5')).toBe(true);
+      expect(classes.contains('w-2.5')).toBe(true);
       expect(classes.contains('[@media(pointer:coarse)]:before:h-11')).toBe(true);
       expect(classes.contains('[@media(pointer:coarse)]:before:w-11')).toBe(true);
     }
@@ -237,5 +237,41 @@ describe('Blend If drag history', () => {
     // Only the post-edit part of the drag is undone; the interleaved edit is kept.
     expect(activeLayerOpacity()).toBe(editedOpacity);
     expect(activeBlendStops()).toEqual([15, 20, 200, 240]);
+  });
+});
+
+describe('Blend If handle affordances', () => {
+  it('grows on hover and press, and drops the transition under reduced motion', () => {
+    renderWidget();
+    const classes = (globalThis.document.querySelector('[data-blend-if-stop="1"]') as HTMLElement).classList;
+    for (const name of ['hover:scale-110', 'active:scale-110', 'duration-150', 'motion-reduce:transition-none', 'ring-2']) {
+      expect(classes.contains(name), name).toBe(true);
+    }
+  });
+
+  it('shows the dragged stop value in a bubble only while the pointer is held', () => {
+    renderWidget();
+    const { track, blackStart } = stubDragTrack();
+    expect(globalThis.document.querySelector('[data-blend-if-bubble]')).toBeNull();
+
+    fireEvent.pointerDown(blackStart, { button: 0, clientX: 20, pointerId: 7 });
+    fireEvent.pointerMove(track, { clientX: 30, pointerId: 7 });
+    const bubble = globalThis.document.querySelector('[data-blend-if-bubble]') as HTMLElement;
+    expect(bubble.textContent).toBe('20');
+    expect(bubble.getAttribute('aria-hidden')).toBe('true');
+    expect(bubble.getAttribute('data-blend-if-bubble')).toBe('0');
+
+    fireEvent.pointerUp(track, { clientX: 30, pointerId: 7 });
+    expect(globalThis.document.querySelector('[data-blend-if-bubble]')).toBeNull();
+  });
+
+  it('shows the bubble for a keyboard nudge and hides it on blur', () => {
+    renderWidget();
+    const thumb = screen.getByRole('slider', { name: 'This Layer black start' });
+    act(() => { thumb.focus(); });
+    fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+    expect((globalThis.document.querySelector('[data-blend-if-bubble]') as HTMLElement).textContent).toBe('11');
+    act(() => { thumb.blur(); });
+    expect(globalThis.document.querySelector('[data-blend-if-bubble]')).toBeNull();
   });
 });

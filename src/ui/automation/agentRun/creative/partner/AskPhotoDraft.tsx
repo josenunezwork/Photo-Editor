@@ -389,10 +389,10 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
     event.preventDefault(); release();
   };
   const status = keep.pending ? ASK_DRAFT_BAR_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
-    : keep.samePhoto ? ASK_COPY.samePhoto : keep.failure ? ASK_DRAFT_BAR_COPY.keepFailed : ASK_DRAFT_BAR_COPY.draft;
+    : keep.samePhoto ? ASK_COPY.samePhoto : keep.unchecked ? ASK_DRAFT_BAR_COPY.unchecked : keep.failure ? ASK_DRAFT_BAR_COPY.keepFailed : ASK_DRAFT_BAR_COPY.draft;
   // A refused Keep is said where it was pressed, in place of the plain "Draft" it would otherwise fall back to.
   const statusKind = keep.pending ? 'keeping' : keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo'
-    : keep.failure ? 'keep-failed' : 'draft';
+    : keep.unchecked ? 'unchecked' : keep.failure ? 'keep-failed' : 'draft';
   const strengthWidth = layout.slider + 56 + (layout.percent ? 40 : 0);
   // Ask's own chrome over the photo, so the editor's keymap leaves its keys to Ask (H is not the Hand tool here).
   return createPortal(<section ref={sectionRef} tabIndex={-1} aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" data-automation-workspace-host="true"
@@ -410,8 +410,9 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
         {nameOverflow ? <span className="sr-only">{displayName}</span> : null}
       </p>
       <p id={statusId} className="shrink-0 whitespace-nowrap text-[11px] leading-4 text-secondary" data-ask-draft-status={statusKind}>{status}</p>
+      {/* The look's name has only the room left over: any shrinking shared with the draft's name, even a fraction of a pixel, cuts that short. */}
       {look && !layout.lookBeside ? <p aria-hidden="true" data-ask-strength-look="true" title={ASK_COPY.strengthOf(look)}
-        className="min-w-0 truncate text-[11px] leading-4 text-secondary">{ASK_COPY.strengthOf(look)}</p> : null}
+        className="min-w-0 flex-1 truncate text-[11px] leading-4 text-secondary">{ASK_COPY.strengthOf(look)}</p> : null}
       {/* While a Keep settles there is nothing to inspect at 1:1; its room goes to the draft's name. */}
       {spotlight && !keep.pending ? <div className="ml-auto shrink-0">
         <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} />

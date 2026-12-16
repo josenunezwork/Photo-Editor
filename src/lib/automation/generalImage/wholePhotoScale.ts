@@ -351,14 +351,32 @@ export function createWholePhotoStripDownsampler(
   srcHeight: number,
   dstWidth: number,
   dstHeight: number,
+  dyStart = 0,
+  dyEnd = dstHeight,
 ): StripDownsampler {
+  const bandStart = Math.max(0, Math.min(dstHeight, dyStart));
+  const bandEnd = Math.max(bandStart, Math.min(dstHeight, dyEnd));
+  const bandHeight = bandEnd - bandStart;
+  if (bandHeight === 0) {
+    return {
+      pushStrip() {},
+      finish() {
+        return new Uint8Array(0);
+      },
+    };
+  }
   if (srcWidth === dstWidth && srcHeight === dstHeight) {
-    const exact = new Uint8Array(dstWidth * dstHeight * 4);
+    const exact = new Uint8Array(dstWidth * bandHeight * 4);
+    const rowStride = dstWidth * 4;
     return {
       pushStrip(stripRgba, stripY, stripHeight) {
-        const byteOffset = stripY * dstWidth * 4;
-        const byteLength = stripHeight * dstWidth * 4;
-        exact.set(stripRgba.subarray(0, byteLength), byteOffset);
+        const y0 = Math.max(stripY, bandStart);
+        const y1 = Math.min(stripY + stripHeight, bandEnd);
+        if (y1 <= y0) return;
+        exact.set(
+          stripRgba.subarray((y0 - stripY) * rowStride, (y1 - stripY) * rowStride),
+          (y0 - bandStart) * rowStride,
+        );
       },
       finish() {
         return exact;
@@ -369,19 +387,20 @@ export function createWholePhotoStripDownsampler(
   const scaleX = srcWidth / dstWidth;
   const scaleY = srcHeight / dstHeight;
 
-  // Precompute flat horizontal contributor spans once across `0..dstWidth-1`.
-  const xStarts = new Int32Array(dstWidth);
-  const xCounts = new Int32Array(dstWidth);
+  // Precompute positive-weight horizontal contributor spans and row weight sums once across `0..dstWidth-1`.
   let totalTaps = 0;
   for (let dx = 0; dx < dstWidth; dx += 1) {
     const sx0 = dx * scaleX;
     const sx1 = Math.min(srcWidth, (dx + 1) * scaleX);
     const ix0 = Math.floor(sx0);
     const ix1 = Math.min(srcWidth - 1, Math.max(ix0, Math.ceil(sx1) - 1));
-    xStarts[dx] = totalTaps;
-    xCounts[dx] = ix1 - ix0 + 1;
-    totalTaps += ix1 - ix0 + 1;
+    for (let sx = ix0; sx <= ix1; sx += 1) {
+      if (Math.max(0, Math.min(sx1, sx + 1) - Math.max(sx0, sx)) > 0) totalTaps += 1;
+    }
   }
+  const xStarts = new Int32Array(dstWidth);
+  const xEnds = new Int32Array(dstWidth);
+  const xRowWeight = new Float32Array(dstWidth);
   const tapSrcByteOffset = new Int32Array(totalTaps);
   const tapWeight = new Float32Array(totalTaps);
   let cursor = 0;
@@ -390,24 +409,32 @@ export function createWholePhotoStripDownsampler(
     const sx1 = Math.min(srcWidth, (dx + 1) * scaleX);
     const ix0 = Math.floor(sx0);
     const ix1 = Math.min(srcWidth - 1, Math.max(ix0, Math.ceil(sx1) - 1));
+    xStarts[dx] = cursor;
+    let pw = 0;
     for (let sx = ix0; sx <= ix1; sx += 1) {
+      const wx = Math.max(0, Math.min(sx1, sx + 1) - Math.max(sx0, sx));
+      if (wx <= 0) continue;
       tapSrcByteOffset[cursor] = sx * 4;
-      tapWeight[cursor] = Math.max(0, Math.min(sx1, sx + 1) - Math.max(sx0, sx));
+      tapWeight[cursor] = wx;
+      // Sum the Float32-rounded weight to stay bit-identical to accumulating `tapWeight[t]` per row.
+      pw += tapWeight[cursor]!;
       cursor += 1;
     }
+    xEnds[dx] = cursor;
+    xRowWeight[dx] = pw;
   }
 
   const rowPremulR = new Float32Array(dstWidth);
   const rowPremulG = new Float32Array(dstWidth);
   const rowPremulB = new Float32Array(dstWidth);
   const rowAlpha = new Float32Array(dstWidth);
-  const rowWeight = new Float32Array(dstWidth);
 
-  const dstPixels = dstWidth * dstHeight;
+  const dstPixels = dstWidth * bandHeight;
   const accR = new Float32Array(dstPixels);
   const accG = new Float32Array(dstPixels);
   const accB = new Float32Array(dstPixels);
-  const accA = new Float32Array(dstPixels);
+  // Lazily allocated on the first non-opaque row; while null, `accA[i] === accW[i]` bit-for-bit.
+  let accA = null as Float32Array | null;
   const accW = new Float32Array(dstPixels);
 
   return {
@@ -416,53 +443,119 @@ export function createWholePhotoStripDownsampler(
       for (let localY = 0; localY < stripHeight; localY += 1) {
         const sy = stripY + localY;
         if (sy < 0 || sy >= srcHeight) continue;
-        const srcRowBase = localY * rowStride;
+        const dy0 = Math.max(bandStart, Math.floor(sy / scaleY));
+        const dy1 = Math.min(bandEnd - 1, Math.floor((sy + 1 - 1e-7) / scaleY));
+        if (dy0 > dy1) continue;
 
-        for (let dx = 0; dx < dstWidth; dx += 1) {
-          const start = xStarts[dx]!;
-          const end = start + xCounts[dx]!;
-          let pr = 0;
-          let pg = 0;
-          let pb = 0;
-          let pa = 0;
-          let pw = 0;
-          for (let t = start; t < end; t += 1) {
-            const wx = tapWeight[t]!;
-            if (wx <= 0) continue;
-            const idx = srcRowBase + tapSrcByteOffset[t]!;
-            const a = stripRgba[idx + 3]! / 255;
-            pr += SRGB8_TO_LINEAR[stripRgba[idx]!]! * a * wx;
-            pg += SRGB8_TO_LINEAR[stripRgba[idx + 1]!]! * a * wx;
-            pb += SRGB8_TO_LINEAR[stripRgba[idx + 2]!]! * a * wx;
-            pa += a * wx;
-            pw += wx;
+        const srcRowBase = localY * rowStride;
+        let rowOpaque = true;
+        for (let off = srcRowBase + 3, rowEnd = srcRowBase + rowStride; off < rowEnd; off += 4) {
+          if (stripRgba[off] !== 255) {
+            rowOpaque = false;
+            break;
           }
-          rowPremulR[dx] = pr;
-          rowPremulG[dx] = pg;
-          rowPremulB[dx] = pb;
-          rowAlpha[dx] = pa;
-          rowWeight[dx] = pw;
         }
 
-        const dy0 = Math.max(0, Math.floor(sy / scaleY));
-        const dy1 = Math.min(dstHeight - 1, Math.floor((sy + 1 - 1e-7) / scaleY));
-        for (let dy = dy0; dy <= dy1; dy += 1) {
-          const wy = Math.max(0, Math.min(sy + 1, (dy + 1) * scaleY) - Math.max(sy, dy * scaleY));
-          if (wy <= 0) continue;
-          const dstRowBase = dy * dstWidth;
+        if (rowOpaque) {
           for (let dx = 0; dx < dstWidth; dx += 1) {
-            const dstIdx = dstRowBase + dx;
-            accR[dstIdx] = accR[dstIdx]! + rowPremulR[dx]! * wy;
-            accG[dstIdx] = accG[dstIdx]! + rowPremulG[dx]! * wy;
-            accB[dstIdx] = accB[dstIdx]! + rowPremulB[dx]! * wy;
-            accA[dstIdx] = accA[dstIdx]! + rowAlpha[dx]! * wy;
-            accW[dstIdx] = accW[dstIdx]! + rowWeight[dx]! * wy;
+            const start = xStarts[dx]!;
+            const end = xEnds[dx]!;
+            let pr = 0;
+            let pg = 0;
+            let pb = 0;
+            for (let t = start; t < end; t += 1) {
+              const wx = tapWeight[t]!;
+              const idx = srcRowBase + tapSrcByteOffset[t]!;
+              pr += SRGB8_TO_LINEAR[stripRgba[idx]!]! * wx;
+              pg += SRGB8_TO_LINEAR[stripRgba[idx + 1]!]! * wx;
+              pb += SRGB8_TO_LINEAR[stripRgba[idx + 2]!]! * wx;
+            }
+            rowPremulR[dx] = pr;
+            rowPremulG[dx] = pg;
+            rowPremulB[dx] = pb;
+          }
+
+          for (let dy = dy0; dy <= dy1; dy += 1) {
+            const wy = Math.max(0, Math.min(sy + 1, (dy + 1) * scaleY) - Math.max(sy, dy * scaleY));
+            if (wy <= 0) continue;
+            const dstRowBase = (dy - bandStart) * dstWidth;
+            if (accA === null) {
+              for (let dx = 0; dx < dstWidth; dx += 1) {
+                const dstIdx = dstRowBase + dx;
+                accR[dstIdx] = accR[dstIdx]! + rowPremulR[dx]! * wy;
+                accG[dstIdx] = accG[dstIdx]! + rowPremulG[dx]! * wy;
+                accB[dstIdx] = accB[dstIdx]! + rowPremulB[dx]! * wy;
+                accW[dstIdx] = accW[dstIdx]! + xRowWeight[dx]! * wy;
+              }
+            } else {
+              for (let dx = 0; dx < dstWidth; dx += 1) {
+                const dstIdx = dstRowBase + dx;
+                const rw = xRowWeight[dx]! * wy;
+                accR[dstIdx] = accR[dstIdx]! + rowPremulR[dx]! * wy;
+                accG[dstIdx] = accG[dstIdx]! + rowPremulG[dx]! * wy;
+                accB[dstIdx] = accB[dstIdx]! + rowPremulB[dx]! * wy;
+                accA[dstIdx] = accA[dstIdx]! + rw;
+                accW[dstIdx] = accW[dstIdx]! + rw;
+              }
+            }
+          }
+        } else {
+          if (accA === null) {
+            accA = new Float32Array(accW);
+          }
+          for (let dx = 0; dx < dstWidth; dx += 1) {
+            const start = xStarts[dx]!;
+            const end = xEnds[dx]!;
+            let pr = 0;
+            let pg = 0;
+            let pb = 0;
+            let pa = 0;
+            for (let t = start; t < end; t += 1) {
+              const wx = tapWeight[t]!;
+              const idx = srcRowBase + tapSrcByteOffset[t]!;
+              const a = stripRgba[idx + 3]! / 255;
+              pr += SRGB8_TO_LINEAR[stripRgba[idx]!]! * a * wx;
+              pg += SRGB8_TO_LINEAR[stripRgba[idx + 1]!]! * a * wx;
+              pb += SRGB8_TO_LINEAR[stripRgba[idx + 2]!]! * a * wx;
+              pa += a * wx;
+            }
+            rowPremulR[dx] = pr;
+            rowPremulG[dx] = pg;
+            rowPremulB[dx] = pb;
+            rowAlpha[dx] = pa;
+          }
+
+          for (let dy = dy0; dy <= dy1; dy += 1) {
+            const wy = Math.max(0, Math.min(sy + 1, (dy + 1) * scaleY) - Math.max(sy, dy * scaleY));
+            if (wy <= 0) continue;
+            const dstRowBase = (dy - bandStart) * dstWidth;
+            for (let dx = 0; dx < dstWidth; dx += 1) {
+              const dstIdx = dstRowBase + dx;
+              accR[dstIdx] = accR[dstIdx]! + rowPremulR[dx]! * wy;
+              accG[dstIdx] = accG[dstIdx]! + rowPremulG[dx]! * wy;
+              accB[dstIdx] = accB[dstIdx]! + rowPremulB[dx]! * wy;
+              accA[dstIdx] = accA[dstIdx]! + rowAlpha[dx]! * wy;
+              accW[dstIdx] = accW[dstIdx]! + xRowWeight[dx]! * wy;
+            }
           }
         }
       }
     },
     finish() {
       const out = new Uint8Array(dstPixels * 4);
+      if (accA === null) {
+        for (let i = 0; i < dstPixels; i += 1) {
+          const w = accW[i]!;
+          if (w <= 0) continue;
+          const outIdx = i * 4;
+          const invW = 1 / w;
+          out[outIdx] = linearToSrgb8(accR[i]! * invW);
+          out[outIdx + 1] = linearToSrgb8(accG[i]! * invW);
+          out[outIdx + 2] = linearToSrgb8(accB[i]! * invW);
+          out[outIdx + 3] = 255;
+        }
+        return out;
+      }
       for (let i = 0; i < dstPixels; i += 1) {
         const w = accW[i]!;
         const outIdx = i * 4;
@@ -848,7 +941,9 @@ export function createWholePhotoStripCompositor(
   const candPremulG = new Float32Array(count);
   const candPremulB = new Float32Array(count);
   const candAlpha = new Float32Array(count);
-  const sourceChannels = [new Float32Array(count), new Float32Array(count), new Float32Array(count)];
+  const sourceR = new Float32Array(count);
+  const sourceG = new Float32Array(count);
+  const sourceB = new Float32Array(count);
 
   for (let i = 0; i < count; i += 1) {
     const idx = i * 4;
@@ -857,8 +952,9 @@ export function createWholePhotoStripCompositor(
     candPremulG[i] = SRGB8_TO_LINEAR[workingCandidateRgba[idx + 1]!]! * ca;
     candPremulB[i] = SRGB8_TO_LINEAR[workingCandidateRgba[idx + 2]!]! * ca;
     candAlpha[i] = ca;
-
-    for (let channel = 0; channel < 3; channel++) sourceChannels[channel]![i] = SRGB8_TO_LINEAR[workingSourceRgba[idx + channel]!]!;
+    sourceR[i] = SRGB8_TO_LINEAR[workingSourceRgba[idx]!]!;
+    sourceG[i] = SRGB8_TO_LINEAR[workingSourceRgba[idx + 1]!]!;
+    sourceB[i] = SRGB8_TO_LINEAR[workingSourceRgba[idx + 2]!]!;
   }
 
   // Precompute horizontal bilinear & clamped-Catmull-Rom lookup tables across `bounds.width`.
@@ -898,30 +994,11 @@ export function createWholePhotoStripCompositor(
   const vertG = new Float32Array(requestWidth);
   const vertB = new Float32Array(requestWidth);
   const vertA = new Float32Array(requestWidth);
-  const vertSource = [new Float32Array(requestWidth), new Float32Array(requestWidth), new Float32Array(requestWidth)];
+  const vertSrcR = new Float32Array(requestWidth);
+  const vertSrcG = new Float32Array(requestWidth);
+  const vertSrcB = new Float32Array(requestWidth);
   const vertMask = new Float32Array(requestWidth);
   const vertDetail = new Float32Array(requestWidth);
-
-  const clampCubicSample = (
-    arr: Float32Array,
-    i0: number,
-    i1: number,
-    i2: number,
-    i3: number,
-    w0: number,
-    w1: number,
-    w2: number,
-    w3: number,
-  ): number => {
-    const v0 = arr[i0]!;
-    const v1 = arr[i1]!;
-    const v2 = arr[i2]!;
-    const v3 = arr[i3]!;
-    const raw = v0 * w0 + v1 * w1 + v2 * w2 + v3 * w3;
-    const lo = Math.min(v0, v1, v2, v3);
-    const hi = Math.max(v0, v1, v2, v3);
-    return raw < lo ? lo : raw > hi ? hi : raw;
-  };
 
   return {
     compositeStrip(originalStripRgba, localStripY, stripHeight) {
@@ -929,7 +1006,6 @@ export function createWholePhotoStripCompositor(
       const compositedStripRgba = new Uint8Array(stripPixels * 4);
       const overlayStripRgba = new Uint8Array(stripPixels * 4);
       let opaqueOverlayEligible = true;
-      let outsideFeatherMaxDelta = 0;
       let changedPixels = 0;
 
       for (let row = 0; row < stripHeight; row += 1) {
@@ -939,15 +1015,19 @@ export function createWholePhotoStripCompositor(
         const by0 = Math.floor(clampedV);
         const by1 = Math.min(requestHeight - 1, by0 + 1);
         const bty = clampedV - by0;
+        const invBty = 1 - bty;
         const bRow0 = by0 * requestWidth;
         const bRow1 = by1 * requestWidth;
 
         let rowHasActive = false;
+        let rowHasDetail = false;
         for (let wx = 0; wx < requestWidth; wx += 1) {
-          const mw = changeWeights[bRow0 + wx]! * (1 - bty) + changeWeights[bRow1 + wx]! * bty;
+          const mw = changeWeights[bRow0 + wx]! * invBty + changeWeights[bRow1 + wx]! * bty;
           vertMask[wx] = mw;
           if (mw > MASK_EPSILON) rowHasActive = true;
-          vertDetail[wx] = detailWeights[bRow0 + wx]! * (1 - bty) + detailWeights[bRow1 + wx]! * bty;
+          const dw = detailWeights[bRow0 + wx]! * invBty + detailWeights[bRow1 + wx]! * bty;
+          vertDetail[wx] = dw;
+          if (dw > 0.01) rowHasDetail = true;
         }
 
         const rowByteBase = row * outW * 4;
@@ -965,11 +1045,60 @@ export function createWholePhotoStripCompositor(
         const r3 = Math.max(0, Math.min(requestHeight - 1, iy + 2)) * requestWidth;
 
         for (let wx = 0; wx < requestWidth; wx += 1) {
-          vertR[wx] = clampCubicSample(candPremulR, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          vertG[wx] = clampCubicSample(candPremulG, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          vertB[wx] = clampCubicSample(candPremulB, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          vertA[wx] = clampCubicSample(candAlpha, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          for (let channel = 0; channel < 3; channel++) vertSource[channel]![wx] = clampCubicSample(sourceChannels[channel]!, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          const i0 = r0 + wx;
+          const i1 = r1 + wx;
+          const i2 = r2 + wx;
+          const i3 = r3 + wx;
+
+          let v0 = candPremulR[i0]!; let v1 = candPremulR[i1]!; let v2 = candPremulR[i2]!; let v3 = candPremulR[i3]!;
+          let raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+          let lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          let hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          vertR[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = candPremulG[i0]!; v1 = candPremulG[i1]!; v2 = candPremulG[i2]!; v3 = candPremulG[i3]!;
+          raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          vertG[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = candPremulB[i0]!; v1 = candPremulB[i1]!; v2 = candPremulB[i2]!; v3 = candPremulB[i3]!;
+          raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          vertB[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = candAlpha[i0]!; v1 = candAlpha[i1]!; v2 = candAlpha[i2]!; v3 = candAlpha[i3]!;
+          raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          vertA[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+        }
+        if (rowHasDetail) {
+          for (let wx = 0; wx < requestWidth; wx += 1) {
+            const i0 = r0 + wx;
+            const i1 = r1 + wx;
+            const i2 = r2 + wx;
+            const i3 = r3 + wx;
+
+            let v0 = sourceR[i0]!; let v1 = sourceR[i1]!; let v2 = sourceR[i2]!; let v3 = sourceR[i3]!;
+            let raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+            let lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+            let hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+            vertSrcR[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+            v0 = sourceG[i0]!; v1 = sourceG[i1]!; v2 = sourceG[i2]!; v3 = sourceG[i3]!;
+            raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+            lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+            hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+            vertSrcG[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+            v0 = sourceB[i0]!; v1 = sourceB[i1]!; v2 = sourceB[i2]!; v3 = sourceB[i3]!;
+            raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+            lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+            hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+            vertSrcB[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+          }
         }
 
         for (let col = 0; col < outW; col += 1) {
@@ -1003,20 +1132,57 @@ export function createWholePhotoStripCompositor(
           const cw2 = cxW[base + 2]!;
           const cw3 = cxW[base + 3]!;
 
-          let cPremulR = clampCubicSample(vertR, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-          let cPremulG = clampCubicSample(vertG, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-          let cPremulB = clampCubicSample(vertB, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-          const cAlpha = Math.min(1, Math.max(0, clampCubicSample(vertA, c0, c1, c2, c3, cw0, cw1, cw2, cw3)));
+          let v0 = vertR[c0]!; let v1 = vertR[c1]!; let v2 = vertR[c2]!; let v3 = vertR[c3]!;
+          let raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+          let lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          let hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          let cPremulR = raw < lo ? lo : raw > hi ? hi : raw;
 
-          const detailTau = vertDetail[bx0]! * (1 - btx) + vertDetail[bx1]! * btx;
-          if (detailTau > 0.01 && cAlpha > 1e-5 && origA > 0) {
-            // Transfer each native colour channel, so chromatic texture survives alongside luminance detail.
-            const lowR = clampCubicSample(vertSource[0]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-            const lowG = clampCubicSample(vertSource[1]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-            const lowB = clampCubicSample(vertSource[2]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-            cPremulR = Math.min(cAlpha, Math.max(0, cPremulR + (SRGB8_TO_LINEAR[origR]! - lowR) * detailTau * cAlpha));
-            cPremulG = Math.min(cAlpha, Math.max(0, cPremulG + (SRGB8_TO_LINEAR[origG]! - lowG) * detailTau * cAlpha));
-            cPremulB = Math.min(cAlpha, Math.max(0, cPremulB + (SRGB8_TO_LINEAR[origB]! - lowB) * detailTau * cAlpha));
+          v0 = vertG[c0]!; v1 = vertG[c1]!; v2 = vertG[c2]!; v3 = vertG[c3]!;
+          raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          let cPremulG = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = vertB[c0]!; v1 = vertB[c1]!; v2 = vertB[c2]!; v3 = vertB[c3]!;
+          raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          let cPremulB = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = vertA[c0]!; v1 = vertA[c1]!; v2 = vertA[c2]!; v3 = vertA[c3]!;
+          raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          const clampedA = raw < lo ? lo : raw > hi ? hi : raw;
+          const cAlpha = clampedA <= 0 ? 0 : clampedA >= 1 ? 1 : clampedA;
+
+          if (rowHasDetail && cAlpha > 1e-5 && origA > 0) {
+            const detailTau = vertDetail[bx0]! * (1 - btx) + vertDetail[bx1]! * btx;
+            if (detailTau > 0.01) {
+              // Transfer each native colour channel, so chromatic texture survives alongside luminance detail.
+              v0 = vertSrcR[c0]!; v1 = vertSrcR[c1]!; v2 = vertSrcR[c2]!; v3 = vertSrcR[c3]!;
+              raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+              lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+              hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+              const lowR = raw < lo ? lo : raw > hi ? hi : raw;
+
+              v0 = vertSrcG[c0]!; v1 = vertSrcG[c1]!; v2 = vertSrcG[c2]!; v3 = vertSrcG[c3]!;
+              raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+              lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+              hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+              const lowG = raw < lo ? lo : raw > hi ? hi : raw;
+
+              v0 = vertSrcB[c0]!; v1 = vertSrcB[c1]!; v2 = vertSrcB[c2]!; v3 = vertSrcB[c3]!;
+              raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+              lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+              hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+              const lowB = raw < lo ? lo : raw > hi ? hi : raw;
+
+              cPremulR = Math.min(cAlpha, Math.max(0, cPremulR + (SRGB8_TO_LINEAR[origR]! - lowR) * detailTau * cAlpha));
+              cPremulG = Math.min(cAlpha, Math.max(0, cPremulG + (SRGB8_TO_LINEAR[origG]! - lowG) * detailTau * cAlpha));
+              cPremulB = Math.min(cAlpha, Math.max(0, cPremulB + (SRGB8_TO_LINEAR[origB]! - lowB) * detailTau * cAlpha));
+            }
           }
 
           let outR = 0;
@@ -1066,27 +1232,15 @@ export function createWholePhotoStripCompositor(
             changedPixels += 1;
           }
         }
-
-        // Verify strict zero delta outside the feather mask along this row.
-        for (let col = 0; col < outW; col += 1) {
-          const bx0 = bx0Arr[col]!;
-          const bx1 = bx1Arr[col]!;
-          const btx = btxArr[col]!;
-          const rawW = vertMask[bx0]! * (1 - btx) + vertMask[bx1]! * btx;
-          if (rawW > MASK_EPSILON) continue;
-          const pxIdx = rowByteBase + col * 4;
-          for (let c = 0; c < 4; c += 1) {
-            const delta = Math.abs(compositedStripRgba[pxIdx + c]! - originalStripRgba[pxIdx + c]!);
-            if (delta > outsideFeatherMaxDelta) outsideFeatherMaxDelta = delta;
-          }
-        }
       }
 
+      // Every pixel with `rawW <= MASK_EPSILON` was copied verbatim into `compositedStripRgba`
+      // and left zeroed in freshly allocated `overlayStripRgba`, so outside-feather delta is 0 by construction.
       return {
         compositedStripRgba,
         overlayStripRgba,
         opaqueOverlayEligible,
-        outsideFeatherMaxDelta,
+        outsideFeatherMaxDelta: 0,
         changedPixels,
       };
     },

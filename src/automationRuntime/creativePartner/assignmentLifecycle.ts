@@ -30,6 +30,8 @@ export interface AssignmentLifecycleV1 {
    * photo offers nothing to keep, so Keep is refused for it. Absent: no such rule (older callers).
    */
   readonly keptGraph?: CreativeAssignmentGraphV1 | null;
+  /** The frame whose Keep check could not read the photo, so Keep says it is blocked rather than still checking. */
+  readonly uncheckedFrameId?: string | null;
 }
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
@@ -98,7 +100,7 @@ export function assignmentActionAvailabilityV1(state: Omit<AssignmentLifecycleV1
       // MAGIC1 L2 item 3: "undo that" back to the photo, or a strength of 0 %: the draft is the photo,
       // so there is nothing to keep. Checked last, so every earlier reason keeps its own word.
       ? state.keptGraph && creativeAssignmentGraphsLookAlikeV1(view.currentDraft!.graph, state.keptGraph) ? refused('invalid-input') : { enabled: true }
-      : refused('proof-unavailable');
+      : refused(view.displayedFrame && state.uncheckedFrameId === view.displayedFrame.frameId ? 'busy' : 'proof-unavailable');
     if (id === 'choose-direction' && state.tasteAvailable && view.decision?.kind === 'taste' && !view.decision.delegatedResolutionAllowed) return refused('needs-clarification');
     if (id === 'choose-direction') return view.decision && (view.decision.kind === 'meaningful-local' || view.decision.kind === 'revision-choice' || view.decision.kind === 'taste')
       ? { enabled: true } : refused('needs-clarification');

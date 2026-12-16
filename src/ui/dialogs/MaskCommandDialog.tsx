@@ -332,15 +332,16 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
                     className="selection:bg-action selection:text-white"
                     inputRef={fieldRef}
                     label=""
+                    math
                     max={max}
                     min={0}
                     onClamp={(typed, committed) => setNotice(clampNoticeText(displayLabel, typed, committed, unit))}
                     onCommit={next => { setNotice(null); setValue(next); }}
                     step={1}
+                    unit={unit}
                     value={value}
                     variant="inline"
                   />
-                  <span className="text-[12px] tabular-nums text-secondary">{unit}</span>
                 </div>
               </div>
               <Slider

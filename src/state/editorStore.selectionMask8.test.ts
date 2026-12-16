@@ -17,6 +17,10 @@ import { createHistoryState } from './history';
 const WIDTH = 6000;
 const HEIGHT = 4000;
 const MASK_BYTES = WIDTH * HEIGHT * 4;
+/** The cropped snapshot length: the bounds window when it covers under 3/4 of the raster, else the full mask. */
+function croppedBytes(bounds: { w: number; h: number } | null): number {
+  return bounds && bounds.w * bounds.h < WIDTH * HEIGHT * 0.75 ? bounds.w * bounds.h : WIDTH * HEIGHT;
+}
 const MB = 1024 * 1024;
 
 function forceGc(): () => void {
@@ -75,7 +79,7 @@ describe('selection history keeps older masks as 8-bit snapshots', () => {
     useEditorStore.getState().invertSelection();
     await collect();
     const history = useEditorStore.getState().history;
-    const snapshotBytes = WIDTH * HEIGHT;
+    const snapshotBytes = croppedBytes(pinned!.bounds);
     const controlRetained = process.memoryUsage().arrayBuffers - snapshotBytes;
     expect(pinned!.data.byteLength).toBe(MASK_BYTES);
     pinned = null;
@@ -153,7 +157,7 @@ describe('selection history keeps older masks as 8-bit snapshots', () => {
     useEditorStore.getState().invertSelection();
     expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Ellipse select', 'Invert selection']);
     expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
-    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES + WIDTH * HEIGHT);
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES + croppedBytes(ellipse().bounds));
   });
 
   it('applies to marquee-style applySelection steps too', async () => {
@@ -164,7 +168,7 @@ describe('selection history keeps older masks as 8-bit snapshots', () => {
       rasterizeEllipse({ x: 0, y: 0, w: 1200, h: 800 }, { width: WIDTH, height: HEIGHT, antialias: true }), 'add', 'Ellipse select');
     await collect();
     expect(first.deref() === undefined).toBe(true);
-    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES + WIDTH * HEIGHT);
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(MASK_BYTES + croppedBytes(ellipse().bounds));
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
     expect(useEditorStore.getState().document!.selection!.data[2000 * WIDTH + 3000]).toBe(1);

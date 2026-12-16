@@ -286,3 +286,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0277 | [Draft ADR: the desktop Accounts dialog](0277-draft-adr-the-desktop-accounts-dialog.md) |
 | 0278 | [Draft ADR: Enter applies in Create Shape Selection and Edit Anchor](0278-draft-adr-enter-applies-in-create-shape-selection-and-edit.md) |
 | 0279 | [Draft ADR: a new request starts after Stop without Continue](0279-draft-adr-a-new-request-starts-after-stop-without-continue.md) |
+| 0280 | [Draft — What a background change takes back from the subject matte](0280-draft-what-a-background-change-takes-back-from-the-subject.md) |

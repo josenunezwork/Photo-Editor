@@ -133,6 +133,45 @@ describe('encodePdf', () => {
     assertClassicXref(bytes, 6);
   });
 
+  it('default compressor writes PNG-Up predictor streams that decode to the exact RGB and alpha', async () => {
+    const width = 5;
+    const height = 4;
+    const values: number[] = [];
+    for (let pixel = 0; pixel < width * height; pixel += 1) {
+      values.push((pixel * 37) & 255, (pixel * 91 + 5) & 255, (255 - pixel * 13) & 255, pixel % 3 === 0 ? 100 + pixel : 255);
+    }
+    const bytes = await encodePdf({ kind: 'rgba', pixels: pixels(width, height, values) });
+    const image = objectStream(bytes, 5);
+    const alpha = objectStream(bytes, 6);
+
+    expect(image.dictionary).toContain('/Filter /FlateDecode');
+    expect(image.dictionary).toContain('/DecodeParms << /Predictor 12 /Colors 3 /BitsPerComponent 8 /Columns 5 >>');
+    expect(alpha.dictionary).toContain('/DecodeParms << /Predictor 12 /Colors 1 /BitsPerComponent 8 /Columns 5 >>');
+
+    const unfilter = (stream: Uint8Array, rowBytes: number): number[] => {
+      const raw = inflateSync(stream);
+      expect(raw.byteLength).toBe((rowBytes + 1) * height);
+      const out = new Uint8Array(rowBytes * height);
+      for (let row = 0; row < height; row += 1) {
+        expect(raw[row * (rowBytes + 1)]).toBe(2);
+        for (let index = 0; index < rowBytes; index += 1) {
+          const prev = row === 0 ? 0 : out[(row - 1) * rowBytes + index]!;
+          out[row * rowBytes + index] = (raw[row * (rowBytes + 1) + 1 + index]! + prev) & 255;
+        }
+      }
+      return Array.from(out);
+    };
+
+    const expectedRgb: number[] = [];
+    const expectedAlpha: number[] = [];
+    for (let pixel = 0; pixel < width * height; pixel += 1) {
+      expectedRgb.push(values[pixel * 4]!, values[pixel * 4 + 1]!, values[pixel * 4 + 2]!);
+      expectedAlpha.push(values[pixel * 4 + 3]!);
+    }
+    expect(unfilter(image.stream, width * 3)).toEqual(expectedRgb);
+    expect(unfilter(alpha.stream, width)).toEqual(expectedAlpha);
+  });
+
   it('falls back to valid raw RGB and alpha streams when deflate is unavailable', async () => {
     const bytes = await encodePdf({
       kind: 'rgba',

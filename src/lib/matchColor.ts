@@ -233,16 +233,18 @@ export function matchColor(
   maxStatsScratchBytes: number = MAX_STATS_SCRATCH_BYTES,
 ): ColorImage {
   const { width, height, data } = target;
-  const outData = new Uint8ClampedArray(data);
-  const out: ColorImage = { width, height, data: outData };
-  if (width < 1 || height < 1) return out;
+  if (width < 1 || height < 1) return { width, height, data: new Uint8ClampedArray(data) };
 
-  // WASM path (the same statistics and transfer, libm log10/pow, so within 1/255; see slicMatch.wasm.test.ts) when
-  // loaded and the scratch bound is the default; latched per session. The LUT export below stays on JS.
+  // WASM path (the same statistics and transfer, f32x4 log10/pow with f64 stats, within 1/255; see
+  // slicMatch.wasm.test.ts) when loaded and the scratch bound is the default; latched per session. The LUT export
+  // below stays on JS.
   if (maxStatsScratchBytes === MAX_STATS_SCRATCH_BYTES) {
     const fast = matchColorWasm(data, width, height, reference.data, reference.width, reference.height);
     if (fast) return { width, height, data: fast };
   }
+
+  const outData = new Uint8ClampedArray(data);
+  const out: ColorImage = { width, height, data: outData };
 
   const src = labStats(data, width, height, maxStatsScratchBytes);
   const ref = labStats(reference.data, reference.width, reference.height, maxStatsScratchBytes);

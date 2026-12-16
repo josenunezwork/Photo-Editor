@@ -138,20 +138,25 @@ describe('Slider', () => {
     expect(onChange).toHaveBeenLastCalledWith(5.95);
   });
   describe('value bubble', () => {
-    const bubbleOf = (container: HTMLElement) => container.querySelector('[data-slider-bubble]') as HTMLElement;
+    const bubbleOf = (container: HTMLElement) => container.querySelector('[data-slider-bubble]') as HTMLElement | null;
 
-    it('is hidden at rest, aria-hidden, and leaves the accessible value on the slider', () => {
+    it('is not rendered at rest, so it cannot duplicate the readout text', () => {
       const { container } = render(<Slider label="Hue" max={180} min={-180} onChange={() => {}} origin={0} value={24} valueText="+24 deg" />);
-      const bubble = bubbleOf(container);
 
-      expect(bubble.getAttribute('aria-hidden')).toBe('true');
-      expect(bubble.getAttribute('data-visible')).toBe('false');
-      expect(bubble.textContent).toBe('+24 deg');
-      expect(bubble.className).toContain('opacity-0');
-      expect(bubble.className).toContain('pointer-events-none');
+      expect(container.querySelector('[data-slider-bubble]')).toBeNull();
       const thumb = screen.getByRole('slider', { name: 'Hue' });
       expect(thumb.getAttribute('aria-valuetext')).toBe('+24 deg');
-      expect(screen.queryByText('+24 deg', { ignore: '[aria-hidden]' })).toBeNull();
+      expect(screen.queryByText('+24 deg')).toBeNull();
+    });
+
+    it('is aria-hidden and pointer-transparent while shown', () => {
+      const { container } = render(<Slider label="Hue" max={180} min={-180} onChange={() => {}} origin={0} value={24} valueText="+24 deg" />);
+      fireEvent.keyDown(screen.getByRole('slider', { name: 'Hue' }), { key: 'ArrowRight' });
+      const bubble = bubbleOf(container) as HTMLElement;
+
+      expect(bubble.getAttribute('aria-hidden')).toBe('true');
+      expect(bubble.textContent).toBe('+24 deg');
+      expect(bubble.className).toContain('pointer-events-none');
     });
 
     it('shows during a pointer drag and hides on release, without changing commit timing', () => {
@@ -162,11 +167,11 @@ describe('Slider', () => {
       vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, x: 0, y: 0, toJSON: () => ({}) });
 
       fireEvent.pointerDown(root, { button: 0, clientX: 100, clientY: 10, pointerId: 1 });
-      expect(bubbleOf(container).getAttribute('data-visible')).toBe('true');
+      expect(bubbleOf(container)).not.toBeNull();
       expect(onCommit).not.toHaveBeenCalled();
 
       fireEvent.pointerUp(root, { button: 0, clientX: 100, clientY: 10, pointerId: 1 });
-      expect(bubbleOf(container).getAttribute('data-visible')).toBe('false');
+      expect(bubbleOf(container)).toBeNull();
     });
 
     it('shows while keyboard-stepping and lingers briefly after the key is released', () => {
@@ -177,38 +182,39 @@ describe('Slider', () => {
       const thumb = screen.getByRole('slider', { name: 'Hue' });
 
       fireEvent.keyDown(thumb, { key: 'ArrowRight' });
-      expect(bubbleOf(container).getAttribute('data-visible')).toBe('true');
+      expect(bubbleOf(container)).not.toBeNull();
       expect(onChange).toHaveBeenLastCalledWith(51);
 
       fireEvent.keyUp(thumb, { key: 'ArrowRight' });
       // Commit is immediate, as before; only the paint lingers, and its timer commits nothing.
       const commitsAtKeyUp = onCommit.mock.calls.length;
       expect(commitsAtKeyUp).toBeGreaterThan(0);
-      expect(bubbleOf(container).getAttribute('data-visible')).toBe('true');
+      expect(bubbleOf(container)).not.toBeNull();
       act(() => { vi.advanceTimersByTime(800); });
       expect(onCommit).toHaveBeenCalledTimes(commitsAtKeyUp);
-      expect(bubbleOf(container).getAttribute('data-visible')).toBe('false');
+      expect(bubbleOf(container)).toBeNull();
     });
 
     it('stays hidden on a refused slider and hides on blur', () => {
       const { container, unmount } = render(<Slider label="Hue" onChange={() => {}} value={50} />);
       const thumb = screen.getByRole('slider', { name: 'Hue' });
       fireEvent.keyDown(thumb, { key: 'ArrowRight' });
-      expect(bubbleOf(container).getAttribute('data-visible')).toBe('true');
+      expect(bubbleOf(container)).not.toBeNull();
       fireEvent.blur(thumb);
-      expect(bubbleOf(container).getAttribute('data-visible')).toBe('false');
+      expect(bubbleOf(container)).toBeNull();
       unmount();
 
       const refused = render(
         <TooltipProvider><Slider disabled disabledTooltip="Select a layer." label="Hue" value={50} /></TooltipProvider>,
       );
       fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
-      expect(bubbleOf(refused.container).getAttribute('data-visible')).toBe('false');
+      expect(bubbleOf(refused.container)).toBeNull();
     });
 
     it('sits over the dot: shifted by the same fraction the dot is', () => {
       const { container } = render(<Slider label="Hue" max={100} min={0} onChange={() => {}} value={100} />);
-      expect(bubbleOf(container).getAttribute('style')).toContain('translateX(calc(-50% + var(--slider-dot-shift) * 0.5000))');
+      fireEvent.keyDown(screen.getByRole('slider', { name: 'Hue' }), { key: 'ArrowLeft' });
+      expect(bubbleOf(container)?.getAttribute('style')).toContain('translateX(calc(-50% + var(--slider-dot-shift) * 0.5000))');
     });
   });
 

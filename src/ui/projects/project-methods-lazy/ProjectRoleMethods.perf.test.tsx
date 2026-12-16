@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Profiler } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 
@@ -69,6 +69,7 @@ vi.mock('@/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer', () => ({
 vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({ LocalSegmentationRuntime: class {} }));
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   localStorage.clear();
   batchHook.rows = [];
@@ -78,6 +79,31 @@ afterEach(() => {
   state.peopleCalls = 0;
   delete (globalThis as { indexedDB?: unknown }).indexedDB;
 });
+
+/**
+ * The progress throttle (`throttledUpdate`, 150 ms) reads performance.now and setTimeout, so under machine load a
+ * wall-clock run commits ~wall/150 times. These tests run the click-to-finish part on a simulated clock instead: only
+ * setTimeout/clearTimeout/performance are faked (React's scheduler and microtasks stay real), and time moves in fixed
+ * steps, so the commit count depends on simulated duration / 150 ms and not on how busy the machine is.
+ */
+const THROTTLE_MS = 150;
+const STEP_MS = 10;
+function useSimulatedClock() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+}
+/** Advances simulated time in STEP_MS steps until `done()`; returns the simulated ms that passed. */
+async function pumpUntil(done: () => boolean, maxMs = 120_000) {
+  let elapsed = 0;
+  while (!done()) {
+    if (elapsed >= maxMs) throw new Error(`not finished after ${maxMs} simulated ms`);
+    await act(async () => { await vi.advanceTimersByTimeAsync(STEP_MS); });
+    elapsed += STEP_MS;
+  }
+  return elapsed;
+}
+async function pumpFor(ms: number) {
+  for (let t = 0; t < ms; t += STEP_MS) await act(async () => { await vi.advanceTimersByTimeAsync(STEP_MS); });
+}
 
 function syntheticPhoto(size: number) {
   const rgba = new Uint8Array(size * size * 4);
@@ -187,20 +213,19 @@ describe('recorded run commits', () => {
 
     const runBtn = await screen.findByRole('button', { name: RUN_COPY.recipeRun });
     countingRun = true;
-    const t0 = performance.now();
+    useSimulatedClock();
     fireEvent.click(runBtn);
 
-    await waitFor(() => {
-      expect(screen.getByText(/200 ready · 100 held/i)).toBeTruthy();
-    }, { timeout: 20_000 });
-    const wallMs = performance.now() - t0;
+    const simulatedMs = await pumpUntil(() => screen.queryByText(/200 ready · 100 held/i) !== null);
 
     console.log(
-      `[perf] N=${N} recorded batch (0ms image work): runCommits=${runCommits} (totalCommits=${commitCount}), reactActualDuration=${runActualMs.toFixed(1)}ms, wallMs=${wallMs.toFixed(1)}ms`,
+      `[perf] N=${N} recorded batch (0ms image work): runCommits=${runCommits} (totalCommits=${commitCount}), reactActualDuration=${runActualMs.toFixed(1)}ms, simulatedMs=${simulatedMs}`,
     );
 
     // Updating UI once per photo causes 300+ full commits and >1s of pure React/DOM churn (O(N^3) photos.find + O(N^2) selectedIds.includes).
     // Progress updates during a 300-photo run should be throttled/batched (e.g. <= 30 commits).
+    // On the simulated clock the run takes ~simulatedMs, so the throttle allows ~simulatedMs / 150 flushes; 30 stays the cap.
+    expect(simulatedMs).toBeGreaterThanOrEqual(THROTTLE_MS);
     expect(runCommits).toBeLessThanOrEqual(30);
   }, 30_000);
 });
@@ -304,17 +329,20 @@ describe('progress is flushed in batches and at the end', () => {
     batchHook.delayMs = 15;
     batchHook.rows = documents.map((d): RecordedProjectRunRowV1 => ({ photoId: d.id, holds: [{ stepId: 't1', reason: 'text-does-not-fit' }], output: null }));
     render(<ProjectRoleMethods project={project} selectedIds={[]} recipeAutomationId="cap-300" readSource={() => Promise.reject(new Error('unused'))} onOpenInEditor={() => undefined} />);
-    fireEvent.click(await screen.findByRole('button', { name: RUN_COPY.recipeRun }));
-    await screen.findByText(/^Checking photo [1-9]\d* of 300/);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    const runButton = await screen.findByRole('button', { name: RUN_COPY.recipeRun });
+    useSimulatedClock();
+    fireEvent.click(runButton);
+    await pumpUntil(() => screen.queryByText(/^Checking photo [1-9]\d* of 300/) !== null);
+    await pumpFor(500);
     fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeCancel }));
-    const stopped = await screen.findByText(/^Stopped after \d+ of 300 photos\./);
+    await pumpUntil(() => screen.queryByText(/^Stopped after \d+ of 300 photos\./) !== null);
+    const stopped = screen.getByText(/^Stopped after \d+ of 300 photos\./);
     const done = Number(/after (\d+) of/.exec(stopped.textContent ?? '')?.[1]);
     expect(done).toBeGreaterThan(0);
     expect(done).toBeLessThan(300);
     // The held rows on screen are exactly the ones counted: nothing finished was left in a pending flush.
-    await waitFor(() => expect(screen.getByText(new RegExp(`^0 ready · ${done} held for review`))).toBeTruthy());
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await pumpUntil(() => screen.queryByText(new RegExp(`^0 ready · ${done} held for review`)) !== null, 1000);
+    await pumpFor(400);
     expect(screen.getByText(/^Stopped after \d+ of 300 photos\./).textContent).toBe(stopped.textContent);
   }, 30_000);
 
@@ -336,9 +364,12 @@ describe('progress is flushed in batches and at the end', () => {
     chooseSelectOption(await screen.findByRole('combobox'), state.method!.program.name);
     const run = await screen.findByRole('button', { name: COPY.run });
     counting = true;
+    useSimulatedClock();
     fireEvent.click(run);
-    await waitFor(() => expect(screen.getByText(/^0 ready · 300 held for review/)).toBeTruthy(), { timeout: 20_000 });
-    console.log(`[perf] role run N=300 commits=${commits}`);
+    const simulatedMs = await pumpUntil(() => screen.queryByText(/^0 ready · 300 held for review/) !== null);
+    console.log(`[perf] role run N=300 commits=${commits} simulatedMs=${simulatedMs}`);
+    // ~simulatedMs / 150 progress flushes plus the start and end commits; 30 stays the cap.
+    expect(simulatedMs).toBeGreaterThanOrEqual(THROTTLE_MS);
     expect(commits).toBeLessThanOrEqual(30);
   }, 30_000);
 });

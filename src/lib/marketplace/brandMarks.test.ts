@@ -473,6 +473,25 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     expect(islands!.inkPixels).toBeGreaterThanOrEqual(6);
   });
 
+  it('finds a stray mark the outline kept although the new background nearly matches its colour', () => {
+    const background = [200, 200, 200] as const;
+    const picture = canvas(320, 320, [...background]);
+    const alpha = new Float32Array(320 * 320);
+    const draw = (x: number, y: number, w: number, h: number, tone: number, cover: number) => {
+      const shown = Math.round(tone * cover + 200 * (1 - cover));
+      paintRect(picture, x, y, w, h, [shown, shown, shown]);
+      for (let v = y; v < y + h; v++) for (let u = x; u < x + w; u++) alpha[v * 320 + u] = cover;
+    };
+    const find = (old?: readonly [number, number, number]) =>
+      findRenderedDetachedIslands(picture.rgba, alpha, 320, 320, background, 1, old);
+    draw(82, 24, 154, 240, 120, 1);
+    draw(96, 290, 24, 2, 252, 0.1);
+    expect(find([255, 255, 255])).toBeNull();
+    draw(140, 290, 24, 2, 208, 0.6);
+    expect(find()).toBeNull();
+    expect(find([255, 255, 255])?.islandCount).toBe(1);
+  });
+
   it('rejects a hand-made all-alpha or all-covered template and erases nothing when a screw sits in the logo box', () => {
     function paintGapped(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number) {
       paintRect(image, x0, y0, w, Math.round(h * 0.48), [28, 64, 124]);
