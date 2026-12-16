@@ -307,7 +307,7 @@ function halfPackerGl(width: number, height: number, bits: Uint16Array, options:
   };
   /** Handles from before a simulated context restore; deleting one raises INVALID_OPERATION. */
   const deadHandles = new Set<object>();
-  const deleteChecked = (h: object | null): boolean => {
+  const deleteChecked = <T extends object>(h: T | null): h is T => {
     if (!h) return false;
     if (deadHandles.has(h)) {
       state.pendingError = PACKER_C.INVALID_OPERATION;
