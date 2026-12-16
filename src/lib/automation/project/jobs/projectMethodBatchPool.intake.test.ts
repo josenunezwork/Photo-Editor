@@ -44,7 +44,7 @@ beforeEach(() => {
         const source = 'source' in task ? task.source as { id: string } : { id: '?' };
         const result = task.kind === 'witness' ? { kind: 'witness' as const, witness: { id: source.id } as never }
           : { kind: 'brand-summary' as const, summary: { id: source.id } as never };
-        this.onmessage?.({ data: { kind: 'result', id, result } } as MessageEvent<ProjectMethodWorkerResponse>);
+        this.onmessage?.({ data: { kind: 'result', id, result } } as unknown as MessageEvent<ProjectMethodWorkerResponse>);
       }, 5);
     }
     terminate() { /* nothing to free */ }
