@@ -162,7 +162,44 @@ describe('HEIC colour described by an nclx box only', () => {
 });
 
 describe('HEIC colour for callers outside the open path', () => {
-  it('converts a profiled HEIC through the tagged PNG and returns the browser\'s sRGB pixels', async () => {
+  it('converts a profiled HEIC in place via icc_transform.wasm without encoding a stand-in PNG', async () => {
+    const { loadColourWasm } = await import('../../../scripts/marketplaceBatch/colourWasm');
+    const { COLOUR_WASM_SHA256 } = await import('../../../scripts/marketplaceBatch/decode');
+    const { decodeForeignImageToSrgbPixels } = await import('./foreignImageDecode');
+    const { iccTransformWasmCalls, setIccTransformWasmSourceForTests } = await import('./iccTransformWasm');
+    const refWasm = loadColourWasm(COLOUR_WASM_SHA256)!;
+    setIccTransformWasmSourceForTests(null);
+
+    const createImageBitmapSpy = vi.fn();
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('createImageBitmap', createImageBitmapSpy);
+    try {
+      for (const bytes of [fixture('heic-display-p3.heic'), heicWithNclx(12, 13)]) {
+        const raw = await decodeHeic(bytes);
+        const expected = new Uint8Array(raw.data);
+        expect(refWasm.transformRgba8(raw.iccProfile!, expected)).toBe(true);
+        const callsBefore = iccTransformWasmCalls();
+        const pixels = await decodeForeignImageToSrgbPixels(new File([bytes as Uint8Array<ArrayBuffer>], 'a.heic'));
+        expect(iccTransformWasmCalls()).toBe(callsBefore + 1);
+        expect(pixels.data).toEqual(expected);
+        expect(pixels.data).not.toEqual(raw.data);
+      }
+      expect(createImageBitmapSpy).not.toHaveBeenCalled();
+
+      // No profile: nothing to convert, so neither WASM ICC nor the browser is asked.
+      const callsBeforePlain = iccTransformWasmCalls();
+      const plain = await decodeForeignImageToSrgbPixels(new File([fixture('heic.heic') as Uint8Array<ArrayBuffer>], 'a.heic'));
+      expect(plain.data).toEqual((await decodeHeic(fixture('heic.heic'))).data);
+      expect(iccTransformWasmCalls()).toBe(callsBeforePlain);
+      expect(createImageBitmapSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('falls back to the tagged PNG and browser decode when icc_transform.wasm is unavailable', async () => {
+    const { setIccTransformWasmSourceForTests } = await import('./iccTransformWasm');
+    setIccTransformWasmSourceForTests(async () => { throw new Error('offline'); });
     const seen: Uint8Array[] = [];
     const converted = { width: 64, height: 48, data: new Uint8Array(64 * 48 * 4).fill(7) };
     vi.stubGlobal('document', {});
@@ -178,20 +215,23 @@ describe('HEIC colour for callers outside the open path', () => {
         expect(await decodeForeignImageToSrgbPixels(new File([bytes as Uint8Array<ArrayBuffer>], 'a.heic'))).toBe(converted);
       }
       expect(seen.map(png => extractColorProfileFromBytes(png).summary.name)).toEqual(['Display P3', 'Display P3']);
-      // No profile: nothing to convert, so the browser is not asked.
-      const plain = await decodeForeignImageToSrgbPixels(new File([fixture('heic.heic') as Uint8Array<ArrayBuffer>], 'a.heic'));
-      expect(plain.data).toEqual((await decodeHeic(fixture('heic.heic'))).data);
-      expect(seen).toHaveLength(2);
     } finally {
+      setIccTransformWasmSourceForTests(null);
       vi.doUnmock('@/engine/readExportBitmapPixels');
       vi.unstubAllGlobals();
     }
   });
 
-  it('still returns the decoded pixels where the browser cannot convert', async () => {
-    const { decodeForeignImageToSrgbPixels } = await import('./foreignImageDecode');
-    const pixels = await decodeForeignImageToSrgbPixels(new File([fixture('heic-display-p3.heic') as Uint8Array<ArrayBuffer>], 'a.heic'));
-    expect(pixels.data).toEqual((await decodeHeic(fixture('heic-display-p3.heic'))).data);
+  it('still returns the decoded pixels when neither WASM ICC nor the browser can convert', async () => {
+    const { setIccTransformWasmSourceForTests } = await import('./iccTransformWasm');
+    setIccTransformWasmSourceForTests(async () => { throw new Error('offline'); });
+    try {
+      const { decodeForeignImageToSrgbPixels } = await import('./foreignImageDecode');
+      const pixels = await decodeForeignImageToSrgbPixels(new File([fixture('heic-display-p3.heic') as Uint8Array<ArrayBuffer>], 'a.heic'));
+      expect(pixels.data).toEqual((await decodeHeic(fixture('heic-display-p3.heic'))).data);
+    } finally {
+      setIccTransformWasmSourceForTests(null);
+    }
   });
 });
 

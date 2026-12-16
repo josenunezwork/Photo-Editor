@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { loadColourWasm } from '../../../scripts/marketplaceBatch/colourWasm';
+import { COLOUR_WASM_SHA256 } from '../../../scripts/marketplaceBatch/decode';
 import { extractColorProfileFromBytes } from './colorProfile';
 import { FOREIGN_BITMAP_WORKER_GRACE_MS, type ImageDecodeRequest } from './decodeWorkerClient';
 import { extractImageDensityFromBytes } from './density';
@@ -25,8 +27,9 @@ const heic = (name: string) => new File([new Uint8Array(readFileSync(resolve(imp
 const bytesOf = async (file: File) => new Uint8Array(await file.arrayBuffer());
 const standInPng = async (name: string) => bytesOf(await decodeForeignImageToPngFile(heic(name), 'heic'));
 
-afterEach(() => {
+afterEach(async () => {
   surfaceRequests.length = 0;
+  (await import('./iccTransformWasm')).setIccTransformWasmSourceForTests(null);
   vi.unstubAllGlobals();
   vi.resetModules();
 });
@@ -40,7 +43,31 @@ describe('the decode worker HEIC job', () => {
     expect(surfaceRequests).toHaveLength(0);
   });
 
-  it('converts a profiled photo through the same tagged PNG and decode step', async () => {
+  it('converts a profiled photo in place via icc_transform.wasm without encoding a stand-in PNG', async () => {
+    const { iccTransformWasmCalls } = await import('./iccTransformWasm');
+    const raw = await decodeHeic(await bytesOf(heic('heic-display-p3.heic')));
+    const expected = new Uint8Array(raw.data);
+    expect(loadColourWasm(COLOUR_WASM_SHA256)!.transformRgba8(raw.iccProfile!, expected)).toBe(true);
+    const png = await standInPng('heic-display-p3.heic');
+    const callsBefore = iccTransformWasmCalls();
+
+    const reply = await decodeForeignImageForOpen({ foreign: 'surface', file: heic('heic-display-p3.heic') });
+    if (!('pixels' in reply)) throw new Error('expected pixels');
+    expect(iccTransformWasmCalls()).toBe(callsBefore + 1);
+    expect(reply.pixels).toEqual({ width: 64, height: 48, data: expected });
+    expect(reply.foreign.iccProfile).toEqual(extractColorProfileFromBytes(png).data);
+    expect(surfaceRequests).toHaveLength(0);
+
+    // `foreign: 'pixels'` also converts in place via WASM rather than returning a PNG.
+    const pxReply = await decodeForeignImageForOpen({ foreign: 'pixels', file: heic('heic-display-p3.heic') });
+    if (!('pixels' in pxReply)) throw new Error('expected pixels');
+    expect(pxReply.pixels).toEqual({ width: 64, height: 48, data: expected });
+    expect(surfaceRequests).toHaveLength(0);
+  });
+
+  it('falls back to the tagged PNG and decode step when icc_transform.wasm is unavailable', async () => {
+    const { setIccTransformWasmSourceForTests } = await import('./iccTransformWasm');
+    setIccTransformWasmSourceForTests(async () => { throw new Error('offline'); });
     const png = await standInPng('heic-display-p3.heic');
     const reply = await decodeForeignImageForOpen({ foreign: 'surface', file: heic('heic-display-p3.heic') });
     expect(reply).toMatchObject({ bitmap: { converted: true }, foreign: { width: 64, height: 48 } });
@@ -50,13 +77,18 @@ describe('the decode worker HEIC job', () => {
     expect(bytes).toEqual(png);
     expect(await bytesOf(request.file)).toEqual(png);
     expect(request).toMatchObject({ width: 64, height: 48, resized: false, preview: false });
+
+    const pxFallback = await decodeForeignImageForOpen({ foreign: 'pixels', file: heic('heic-display-p3.heic') });
+    if (!('png' in pxFallback)) throw new Error('expected the PNG fallback');
+    expect(await bytesOf(pxFallback.png)).toEqual(png);
   });
 
-  it('answers with the stand-in PNG when asked for it, when the photo exceeds the texture limit, and for profiled pixels', async () => {
+  it('answers with the stand-in PNG when asked for it or when the photo exceeds the texture limit', async () => {
     for (const [name, request] of [
       ['heic.heic', { foreign: 'png' }],
+      ['heic-display-p3.heic', { foreign: 'png' }],
       ['heic.heic', { foreign: 'surface', maxTextureSize: 48 }],
-      ['heic-display-p3.heic', { foreign: 'pixels' }],
+      ['heic-display-p3.heic', { foreign: 'surface', maxTextureSize: 48 }],
     ] as const) {
       const reply = await decodeForeignImageForOpen({ ...request, file: heic(name) });
       if (!('png' in reply)) throw new Error('expected the PNG');
@@ -104,10 +136,8 @@ describe('opening a HEIC on the page', () => {
       const opened = await openImageFile(file);
       expect(posted).toEqual([{ foreign: 'surface', file }]);
       expect(decoderLoadedOnPage).not.toHaveBeenCalled();
-      // A bitmap made in the worker dies with it, so that worker is kept until the caller has had time to upload.
-      expect(terminated).toHaveBeenCalledTimes(name === 'heic.heic' ? 1 : 0);
-      vi.advanceTimersByTime(FOREIGN_BITMAP_WORKER_GRACE_MS);
-      expect(terminated).toHaveBeenCalledOnce();
+      // Both unprofiled and WASM-converted profiled HEICs return transferred pixels, so the worker exits immediately.
+      expect(terminated).toHaveBeenCalledTimes(1);
       const profile = extractColorProfileFromBytes(png);
       expect(opened).toMatchObject({
         width: 64, height: 48, originalWidth: 64, originalHeight: 48, name: name.replace('.heic', ''), resized: false,
@@ -118,11 +148,43 @@ describe('opening a HEIC on the page', () => {
         expect(opened.pixels).toEqual(await decodePngPixels(png));
         expect(opened.bitmap).toBeInstanceOf(FakeImageData);
       } else {
-        expect(opened.pixels).toBeUndefined();
-        expect(opened.bitmap).toEqual({ converted: true });
+        const raw = await decodeHeic(await bytesOf(file));
+        const expected = new Uint8Array(raw.data);
+        expect(loadColourWasm(COLOUR_WASM_SHA256)!.transformRgba8(raw.iccProfile!, expected)).toBe(true);
+        expect(opened.pixels).toEqual({ width: 64, height: 48, data: expected });
+        expect(opened.bitmap).toBeInstanceOf(FakeImageData);
       }
     } finally {
       vi.doUnmock('libheif-js/libheif-wasm/libheif.js');
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the worker alive for the grace period when a profiled HEIC falls back to a worker bitmap', async () => {
+    const { setIccTransformWasmSourceForTests } = await import('./iccTransformWasm');
+    setIccTransformWasmSourceForTests(async () => { throw new Error('offline'); });
+    const file = heic('heic-display-p3.heic');
+    const reply = await decodeForeignImageForOpen({ foreign: 'surface', file });
+    const terminated = vi.fn();
+    class DecodeWorker {
+      onmessage?: (event: { data: unknown }) => void;
+      terminate = terminated;
+      postMessage() { queueMicrotask(() => this.onmessage?.({ data: reply })); }
+    }
+    vi.stubGlobal('Worker', DecodeWorker);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('document', {});
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.resetModules();
+    try {
+      const { openImageFile } = await import('./open');
+      const opened = await openImageFile(file);
+      expect(terminated).toHaveBeenCalledTimes(0);
+      vi.advanceTimersByTime(FOREIGN_BITMAP_WORKER_GRACE_MS);
+      expect(terminated).toHaveBeenCalledOnce();
+      expect(opened.pixels).toBeUndefined();
+      expect(opened.bitmap).toEqual({ converted: true });
+    } finally {
       vi.useRealTimers();
     }
   });
