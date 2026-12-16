@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e0f6cf77a057993b982eb7d5381ed9d3c184153b",
-  "editorRevision": "e0f6cf77a057993b982eb7d5381ed9d3c184153b",
+  "qualifiedBase": "16f2632a33eb18f164ad40742670d51e183dbb8c",
+  "editorRevision": "16f2632a33eb18f164ad40742670d51e183dbb8c",
   "files": [
     {
       "path": "index.html",
@@ -731,8 +731,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "3bf6a2a7853265f525189008c7aa9fc9b9188d2356c4caa2cf431f3f0031555a",
-      "bytes": 16424
+      "sha256": "b92552d0802705255d6556c5b66b557fc754cebe101316a077e1675e5a9bbc6e",
+      "bytes": 16420
     },
     {
       "path": "scripts/check-ui-contract.ts",
@@ -3896,8 +3896,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/demonstration/demonstrationSpanClassifier.ts",
-      "sha256": "31ad816c78b61939eb292a2cd63166bb2341ed1ee663874373b573741c95cba6",
-      "bytes": 10108
+      "sha256": "444be68d8adae40e7c125ed212ff93650fa6099c974e1ffa91e53860dbed0eb8",
+      "bytes": 9944
     },
     {
       "path": "src/lib/automation/agent/creativePartner/documentUnits.ts",
@@ -3916,8 +3916,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/existingGraphSnapshot.ts",
-      "sha256": "755751ea47aa7230c5a80ccde885aef6eca1d1b2b8f2eaf0759c4f73a57797b4",
-      "bytes": 4923
+      "sha256": "7b16c2ecc1741b151aa6cd458e9c0496485b2efc30e1f583f5be14b85e232146",
+      "bytes": 5760
     },
     {
       "path": "src/lib/automation/agent/creativePartner/geometryAndNoise.ts",
@@ -17281,8 +17281,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "916f1f31cf43a9e6d169eb53b4c0d058619196354dadadee66be685848b0b4fa",
-      "bytes": 18541
+      "sha256": "b4f5719e41fbf65f73943b35b30bd91599218119aacd973e0a98a6ebcb56d98d",
+      "bytes": 18639
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
