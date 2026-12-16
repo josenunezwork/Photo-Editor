@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2a960ff00e5dc29069ba9c83ddd48821872f1332",
-  "editorRevision": "2a960ff00e5dc29069ba9c83ddd48821872f1332",
+  "qualifiedBase": "cc2aad497c095dfd9d1b4a8aee464db504e935f9",
+  "editorRevision": "cc2aad497c095dfd9d1b4a8aee464db504e935f9",
   "files": [
     {
       "path": "index.html",
@@ -15616,8 +15616,8 @@
     },
     {
       "path": "src/ui/dialogs/PhotoActionDialog.tsx",
-      "sha256": "4499892a06987faa851a975476d746e39c4079a21aa06114fc6339b473fac473",
-      "bytes": 12080
+      "sha256": "945590a9c95ee39d8826adde37cb3c0a43303677fc0247a4c17dd427593ae2c8",
+      "bytes": 17837
     },
     {
       "path": "src/ui/dialogs/PhotoActionPreviewHost.tsx",
