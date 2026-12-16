@@ -7,8 +7,9 @@
  * download all fail that one test, whatever status or type they arrive with. The page alone is checked by the files
  * it names, because some hosts add a script of their own to it.
  *
- * A stored file is therefore never refreshed, except a page that is not exactly this build's. A new deploy ships a different worker, which fills its own cache
- * completely or does not install; until then the old worker keeps serving the old build whole.
+ * A stored file is therefore never refreshed, except a page that is not exactly this build's. A new deploy ships a
+ * different worker, which fills its own cache completely or does not install; until then the old worker keeps serving
+ * the old build whole.
  */
 // Both declarations are placeholders: the build replaces their values in the emitted worker.
 const CACHE_VERSION = 'gimpshop-dev';
@@ -154,6 +155,24 @@ self.addEventListener('message', (event) => {
   })());
 });
 
+/** Stored files served since this worker started. A page that is loading well keeps raising it. */
+let served = 0;
+
+/**
+ * Chromium stops this worker the moment a waiting one may replace it and no event is in hand. A loading page leaves such
+ * moments between its requests, and those then on their way fail: reload several tabs for an update and they stay blank.
+ * The page's own event therefore lasts until half a second passes with no file served. A worker that fails to serve
+ * files gets no such hold, so it is replaced as soon as before. Twenty seconds limits this hold, not the whole wait: a
+ * slow or hung request that began during it is an event of its own, and keeps the old worker until it ends.
+ */
+async function untilLoaded() {
+  let seen;
+  for (let turn = 0; turn < 40 && seen !== served; turn++) {
+    seen = served;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 const offline = () => new Response('Offline', { status: 503, statusText: 'Offline' });
 
 /**
@@ -175,7 +194,11 @@ async function serveBuildFile(event, url) {
   const cache = await caches.open(CACHE_NAME).catch(() => undefined);
   const kept = await (url === SCOPE ? storedPage() : cache?.match(url, MATCH))?.catch(() => undefined);
   if (kept) {
-    if (cache && url === SCOPE && event.request.mode === 'navigate') event.waitUntil(restorePage(cache).catch(() => {}));
+    served++;
+    if (url === SCOPE && event.request.mode === 'navigate') {
+      event.waitUntil(untilLoaded());
+      if (cache) event.waitUntil(restorePage(cache).catch(() => {}));
+    }
     return kept;
   }
   try {
@@ -195,7 +218,10 @@ async function serveBuildFile(event, url) {
 async function serveOther(request, url) {
   const navigating = request.mode === 'navigate';
   const kept = navigating ? undefined : await keptByOtherBuild(url).catch(() => undefined);
-  if (kept) return kept;
+  if (kept) {
+    served++;
+    return kept;
+  }
   try {
     return await fetch(request);
   } catch {
@@ -213,8 +239,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Authentication callbacks carry one-time PKCE codes in the query string. Leave them to the browser.
-  if (url.search) return;
+  // Authentication callbacks carry one-time PKCE codes in the query string. Leave them to the browser. The page that
+  // comes back still gets its files here.
+  if (url.search) {
+    if (request.mode === 'navigate') event.waitUntil(untilLoaded());
+    return;
+  }
 
   url.hash = '';
   const file = url.href === `${SCOPE}index.html` ? SCOPE : url.href;
