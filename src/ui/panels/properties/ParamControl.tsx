@@ -220,7 +220,8 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-[10px] text-muted">
-        <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label} value={entry} />
+        <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label}
+          scrub={{ min, max, step }} value={entry} />
         <ScrubValue
           createGesture={entryGesture}
           defaultValue={entryDefault}
