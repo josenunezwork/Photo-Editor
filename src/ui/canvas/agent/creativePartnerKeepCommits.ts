@@ -29,6 +29,7 @@ import {
   resolveBackdropRgbForSubjectFrame,
   SUBJECT_FRAME_PREVIEW_MAX_EDGE,
   buildGeometryKeepOperationV1,
+  framedLayersWithLookV1,
   installOrderedFrameEffectsV1,
   type DenoiseKernelRunnerV1,
   type FloorShadowOperationValueV1,
@@ -604,20 +605,8 @@ export async function commitDestructiveKeepV1(input: Readonly<{
     const frameEffectLayerId = input.frameEffectLayerId;
     const afterTransform = frameEffectLayerId ? (after: Document) => installOrderedFrameEffectsV1(
       after, input.builtDocument, input.graph, input.globalEffectIds, frameEffectLayerId,
-    ) : hasModelAdjustments ? (after: Document): Document => {
-      const extraLayers = input.builtDocument.layers.slice(input.anchorDocument.layers.length).map(layer => ({
-        ...layer,
-        size: { w: after.width, h: after.height },
-      }));
-      const baseEffects = input.builtDocument.layers[0]?.effects ?? after.layers[0]?.effects ?? [];
-      return {
-        ...after,
-        layers: [
-          ...after.layers.map((layer, index) => (index === 0 ? { ...layer, effects: structuredClone(baseEffects) } : layer)),
-          ...structuredClone(extraLayers),
-        ],
-      };
-    } : undefined;
+    ) : hasModelAdjustments ? (after: Document): Document => ({ ...after, layers: framedLayersWithLookV1(after, input.builtDocument) })
+      : undefined;
     const witness = await input.commitDocumentGeometry(geomOp, afterTransform, false, creativeAssignmentHistoryLabelV1(input.graph));
     const post = useEditorStore.getState();
     if (!witness || !post.document || post.document === input.anchorDocument) {

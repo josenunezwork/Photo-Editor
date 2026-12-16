@@ -1278,6 +1278,29 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
   });
 
+  it.each(['crop to square', 'crop to square and brighten it', 'crop to square and make it cinematic', 'reduce noise'])('undoes and redoes "brighten it" and then "%s", both kept', async second => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [244, 244, 244, 255], (y * 400 + x) * 4);
+    }
+    const ask = await conversing(pixels);
+    const before = useEditorStore.getState().document!;
+    for (const request of ['brighten it', second]) {
+      await ask.say(request);
+      expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    }
+    const after = useEditorStore.getState().document!;
+    const kinds = after.layers.flatMap(layer => layer.effects).map(effect => effect.type);
+    expect(kinds).toContain('brightness-contrast');
+    expect(kinds).toHaveLength(new Set(kinds).size);
+    for (let round = 0; round < 2; round++) {
+      useEditorStore.getState().undo(); useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document!.layers).toEqual(before.layers);
+      useEditorStore.getState().redo(); useEditorStore.getState().redo();
+      expect(useEditorStore.getState().document!.layers).toEqual(after.layers);
+    }
+  });
+
   it.each(['add a soft floor shadow', 'centre the product with an even margin'])('keeps a whole-photo look with "%s"', async framing => {
     const pixels = new Uint8Array(100 * 100 * 4), alpha = new Uint8Array(100 * 100);
     for (let y = 0; y < 100; y++) for (let x = 0; x < 100; x++) {
