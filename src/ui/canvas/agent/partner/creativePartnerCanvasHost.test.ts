@@ -1543,7 +1543,7 @@ it('computes a 24 MP subject cutout once during idle starter thumbnails and reus
   }
 
   let activeMask: Float32Array | null = null;
-  const captureCompositeSample = vi.fn(() => ({ width: previewW, height: previewH, data: previewRgba }));
+  const captureCompositeSample = vi.fn((_document: unknown, _longEdge: number) => ({ width: previewW, height: previewH, data: previewRgba }));
   f.environment.renderer = {
     captureCompositeSample,
     deepColorReadbackSupported: () => false,
@@ -1646,7 +1646,7 @@ it('computes a 24 MP subject cutout once during idle starter thumbnails and reus
     ).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
-    expect(captureCompositeSample).toHaveBeenCalledTimes(1);
+    expect(captureCompositeSample.mock.calls.filter(([, longEdge]) => longEdge === 1500)).toHaveLength(1);
   } finally {
     if (!origCreateElement) {
       vi.unstubAllGlobals();
