@@ -3924,6 +3924,7 @@ export class Compositor {
     coverage: Uint8Array | null,
     color: readonly [number, number, number, number],
     erase: boolean,
+    opacity = 1,
   ): boolean {
     if (kind === 'layer') this.materializeLayerPreviewTexture(layerId);
     const destination = this.drawableTexture(layerId, kind);
@@ -3970,7 +3971,7 @@ export class Compositor {
         program.setUniform('uCoverageOrigin', [rect.x, rect.y]);
         program.setUniform('uSolidCoverage', { kind: 'int', value: coverage ? 0 : 1 });
         program.setUniform('uColor', color);
-        program.setUniform('uOpacity', 1);
+        program.setUniform('uOpacity', opacity);
         this.setPaintCoverageUniforms(kind, erase);
         program.setUniform('uBlendMode', { kind: 'int', value: 0 });
         this.quad.drawFullscreen(program);
