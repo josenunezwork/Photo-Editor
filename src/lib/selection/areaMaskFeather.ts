@@ -12,43 +12,76 @@ export function defaultAreaFeatherRadiusPx(width: number, height: number): numbe
   return Math.max(3, Math.min(18, Math.round(shortEdge * 0.004)));
 }
 
-function boxBlurMaskOnce(input: Float32Array, width: number, height: number, radius: number): Float32Array {
-  if (radius <= 0 || width <= 0 || height <= 0) return new Float32Array(input);
-  const horizontal = new Float32Array(width * height);
-  const output = new Float32Array(width * height);
+/** One horizontal box blur of a row (edge-clamped), `src` to `dst`, both `width` long. */
+function boxBlurRow(src: Float32Array, dst: Float32Array, width: number, radius: number, invSpan: number): void {
+  let sum = 0;
+  for (let k = -radius; k <= radius; k += 1) {
+    sum += src[k < 0 ? 0 : k >= width ? width - 1 : k]!;
+  }
+  for (let x = 0; x < width; x += 1) {
+    dst[x] = sum * invSpan;
+    const removeX = x - radius < 0 ? 0 : x - radius;
+    const addX = x + radius + 1 >= width ? width - 1 : x + radius + 1;
+    sum += src[addX]! - src[removeX]!;
+  }
+}
+
+/**
+ * One vertical box blur in place, row-major: column sums in a Float64Array, and a ring of `radius + 1` saved input
+ * rows stands in for the rows already overwritten. `snap` folds the MASK_EPSILON snap into the output write.
+ */
+function boxBlurColumnsInPlace(plane: Float32Array, width: number, height: number, radius: number, snap: boolean): void {
   const span = 2 * radius + 1;
   const invSpan = 1 / span;
-
+  const ringSize = radius + 1;
+  const ring = new Float32Array(ringSize * width);
+  const sums = new Float64Array(width);
+  for (let k = -radius; k <= radius; k += 1) {
+    const row = (k < 0 ? 0 : k >= height ? height - 1 : k) * width;
+    for (let x = 0; x < width; x += 1) sums[x]! += plane[row + x]!;
+  }
   for (let y = 0; y < height; y += 1) {
-    const row = y * width;
-    let sum = 0;
-    for (let k = -radius; k <= radius; k += 1) {
-      const x = k < 0 ? 0 : k >= width ? width - 1 : k;
-      sum += input[row + x]!;
-    }
+    const rowStart = y * width;
+    const slot = (y % ringSize) * width;
+    ring.set(plane.subarray(rowStart, rowStart + width), slot);
     for (let x = 0; x < width; x += 1) {
-      horizontal[row + x] = sum * invSpan;
-      const removeX = x - radius < 0 ? 0 : x - radius;
-      const addX = x + radius + 1 >= width ? width - 1 : x + radius + 1;
-      sum += input[row + addX]! - input[row + removeX]!;
+      const v = sums[x]! * invSpan;
+      plane[rowStart + x] = snap ? (v <= MASK_EPSILON ? 0 : v >= 1 - MASK_EPSILON ? 1 : v) : v;
+    }
+    const removeY = y - radius < 0 ? 0 : y - radius;
+    const addY = y + radius + 1 >= height ? height - 1 : y + radius + 1;
+    const removeBase = (removeY % ringSize) * width;
+    const addInRing = addY <= y;
+    const addBase = addInRing ? (addY % ringSize) * width : addY * width;
+    const addSrc = addInRing ? ring : plane;
+    for (let x = 0; x < width; x += 1) {
+      sums[x]! += addSrc[addBase + x]! - ring[removeBase + x]!;
     }
   }
+}
 
-  for (let x = 0; x < width; x += 1) {
-    let sum = 0;
-    for (let k = -radius; k <= radius; k += 1) {
-      const y = k < 0 ? 0 : k >= height ? height - 1 : k;
-      sum += horizontal[y * width + x]!;
+/**
+ * Two box passes (each separable) over a snapped plane, in place: both horizontal passes per row through L1 scratch
+ * rows (uniform 0 and 1 rows are skipped), then both vertical passes row-major with the snap fused into the last.
+ */
+function boxBlurMaskTwiceInPlace(plane: Float32Array, width: number, height: number, radius: number): void {
+  const invSpan = 1 / (2 * radius + 1);
+  const scratchA = new Float32Array(width);
+  for (let y = 0; y < height; y += 1) {
+    const row = plane.subarray(y * width, (y + 1) * width);
+    const first = row[0]!;
+    if (first === 0 || first === 1) {
+      let uniform = true;
+      for (let x = 1; x < width; x += 1) {
+        if (row[x] !== first) { uniform = false; break; }
+      }
+      if (uniform) continue;
     }
-    for (let y = 0; y < height; y += 1) {
-      output[y * width + x] = sum * invSpan;
-      const removeY = y - radius < 0 ? 0 : y - radius;
-      const addY = y + radius + 1 >= height ? height - 1 : y + radius + 1;
-      sum += horizontal[addY * width + x]! - horizontal[removeY * width + x]!;
-    }
+    boxBlurRow(row, scratchA, width, radius, invSpan);
+    boxBlurRow(scratchA, row, width, radius, invSpan);
   }
-
-  return output;
+  boxBlurColumnsInPlace(plane, width, height, radius, false);
+  boxBlurColumnsInPlace(plane, width, height, radius, true);
 }
 
 /**
@@ -77,12 +110,8 @@ export function ensureFeatheredAreaMask(
   const radius = options.featherRadiusPx ?? defaultAreaFeatherRadiusPx(width, height);
   if (radius <= 0) return clamped;
   const passRadius = Math.max(1, Math.round(radius / 2));
-  const blurred = boxBlurMaskOnce(boxBlurMaskOnce(clamped, width, height, passRadius), width, height, passRadius);
-  for (let i = 0; i < expected; i += 1) {
-    const v = blurred[i]!;
-    blurred[i] = v <= MASK_EPSILON ? 0 : v >= 1 - MASK_EPSILON ? 1 : v;
-  }
-  return blurred;
+  boxBlurMaskTwiceInPlace(clamped, width, height, passRadius);
+  return clamped;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Shapes } from 'lucide-react';
@@ -38,12 +38,14 @@ const cardTone = (selected: boolean) => selected
 function ShapeDiagram({ kind }: { kind: 'rectangle' | 'ellipse' | ShapeSelectionDraft['mode'] }) {
   const neu = 'var(--accent)';
   const old = 'var(--text-muted)';
-  if (kind === 'rectangle') return <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28"><rect fill={neu} height="20" rx="2" width="30" x="5" y="4" /></svg>;
-  if (kind === 'ellipse') return <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28"><ellipse cx="20" cy="14" fill={neu} rx="15" ry="10" /></svg>;
-  return <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28">
-    <rect fill={kind === 'replace' ? 'none' : old} height="18" opacity={kind === 'replace' ? 1 : .7} rx="2" stroke={old} strokeDasharray={kind === 'replace' ? '2 2' : undefined} strokeWidth="1.2" width="22" x="4" y="5" />
-    <rect fill={kind === 'subtract' ? 'var(--bg-elevated)' : kind === 'intersect' ? 'none' : neu} height="18" opacity={kind === 'add' || kind === 'replace' ? .85 : 1} rx="2" stroke={neu} strokeWidth="1.5" width="22" x="14" y="7" />
-  </svg>;
+  const line = { strokeLinejoin: 'round', strokeWidth: 1, vectorEffect: 'non-scaling-stroke' } as const;
+  const svg = (children: ReactNode) => <svg aria-hidden="true" className="h-7 w-10 shrink-0" viewBox="0 0 40 28">{children}</svg>;
+  if (kind === 'rectangle') return svg(<rect {...line} fill={neu} fillOpacity=".22" height="20" rx="2" stroke={neu} width="32" x="4" y="4" />);
+  if (kind === 'ellipse') return svg(<ellipse {...line} cx="20" cy="14" fill={neu} fillOpacity=".22" rx="16" ry="10" stroke={neu} />);
+  return svg(<>
+    <rect {...line} fill={kind === 'replace' ? 'none' : old} fillOpacity={kind === 'replace' ? undefined : .22} height="16" rx="2" stroke={old} strokeDasharray={kind === 'replace' ? '2 2' : undefined} width="20" x="5" y="5" />
+    <rect {...line} fill={kind === 'subtract' ? 'var(--bg-elevated)' : kind === 'intersect' ? 'none' : neu} fillOpacity={kind === 'add' || kind === 'replace' ? .3 : undefined} height="16" rx="2" stroke={neu} width="20" x="15" y="7" />
+  </>);
 }
 const NUMERIC_FIELDS = ['x', 'y', 'w', 'h', 'feather'] as const;
 type NumericField = typeof NUMERIC_FIELDS[number];

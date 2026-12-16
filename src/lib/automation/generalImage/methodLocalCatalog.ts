@@ -169,6 +169,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/image/rawImageDecode.ts',
   'src/lib/selection/subjectMask.ts',
   'src/lib/selection/subjectMattePreparation.ts',
+  'src/lib/selection/contactShadowRoi.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
   'src/lib/selection/groundedContactShadow.ts',
   'src/tools/select/fuzzy.ts',
@@ -248,7 +249,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/measuredVerificationGeometry.ts',
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'd5a3ced9780db521e6aa6d1a18df5d518c508a1ae39e25c295cf9b412737df7b';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '38f9150f5d366279ee8106ab22221e57feafab393b2ab8fe414ec08e2baa16a4';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

@@ -116,20 +116,20 @@ function recordedHoldGroups(rows: readonly RecordedProjectRunRowV1[], textStepId
   }
   return [...groups].map(([sentence, { reason, photoIds }]) => ({ key: sentence, reason, photoIds, textStep: onText.has(sentence), sentence }));
 }
-/** Three sample slots, one filled (24 grid, stroke 2, currentColor). */
+/** Three sample slots, one filled (lucide grid: 24, stroke 1.75, round, currentColor). */
 const SamplesGlyph = () => <svg data-glyph="samples" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
-  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mr-1 inline-block shrink-0 align-[-2px]">
-  <rect x="2" y="7" width="5.5" height="10" rx="1" fill="currentColor" /><rect x="9.25" y="7" width="5.5" height="10" rx="1" /><rect x="16.5" y="7" width="5.5" height="10" rx="1" />
+  strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="mr-1 inline-block shrink-0 align-[-2px]">
+  <rect x="3" y="6" width="5" height="12" rx="1.5" fill="currentColor" /><rect x="9.5" y="6" width="5" height="12" rx="1.5" /><rect x="16" y="6" width="5" height="12" rx="1.5" />
 </svg>;
-/** Photo stack with a record dot, for the empty state. */
+/** Photo with a second photo behind it, for the empty state. */
 const EmptyGlyph = () => <svg data-glyph="empty" aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor"
-  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-secondary">
-  <path d="M6 4h12" /><rect x="3" y="7" width="15" height="13" rx="2" /><path d="m3 17 4-4 3 3 2-2 6 6" /><circle cx="19.5" cy="6.5" r="2.5" fill="currentColor" />
+  strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-secondary">
+  <path d="M7 4h11a3 3 0 0 1 3 3v10" /><rect x="3" y="8" width="14" height="12" rx="2" /><path d="m3 17 4-4 3 3 3-3 4 4" /><circle cx="8.5" cy="11.5" r="0.75" fill="currentColor" />
 </svg>;
 
 const RUN_RAIL_ICONS: Readonly<Record<ProjectRunRailKeyV1, LucideIcon>> = { samples: GalleryThumbnails, check: ScanSearch, review: CirclePause, export: FolderDown };
 /** An image-off glyph (one path, so a 300-row held list stays cheap to build) with the words for screen readers. */
-const NO_RESULT_TILE = <><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.4 5H19a2 2 0 0 1 2 2v8.6M19 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 1.2-1.8M3 16l5-5 3 3" /></svg><span className="sr-only">{COPY.noResult}</span></>;
+const NO_RESULT_TILE = <><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.4 5H19a2 2 0 0 1 2 2v8.6M19 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 1.2-1.8M3 16l5-5 3 3" /></svg><span className="sr-only">{COPY.noResult}</span></>;
 const CHIP = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums';
 const CHIP_TONE = { plain: 'bg-control-fill text-secondary' } as const;
 /**

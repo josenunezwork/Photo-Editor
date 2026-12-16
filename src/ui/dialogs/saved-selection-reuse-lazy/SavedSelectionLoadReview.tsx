@@ -188,14 +188,16 @@ function SelectionPreviewThumb({
       >
         <svg aria-label={alt} className="block h-full w-full" role="img" viewBox="0 0 72 54">
           {invert ? (
-            <path d={invertedPath} fill="var(--accent)" fillOpacity={0.5} fillRule="evenodd" stroke="var(--accent)" strokeWidth={1} />
+            <path d={invertedPath} fill="var(--accent)" fillOpacity={0.5} fillRule="evenodd" stroke="var(--accent)" strokeLinejoin="round" strokeWidth={1} vectorEffect="non-scaling-stroke" />
           ) : (
             <rect
               fill="var(--accent)"
               fillOpacity={0.5}
               height={sh}
               stroke="var(--accent)"
+              strokeLinejoin="round"
               strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
               width={sw}
               x={sx}
               y={sy}

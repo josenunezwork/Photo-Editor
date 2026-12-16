@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 61,
+  "epoch": 62,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -710,7 +710,7 @@
     {
       "file": "scripts/catalogue/roleProgramCatalogue.ts",
       "row": "e4538d6b5b680423bba514636146deb5ae7d9ca59e6cf5012a041cbce362484b",
-      "accepted": "e4538d6b5b680423bba514636146deb5ae7d9ca59e6cf5012a041cbce362484b"
+      "accepted": "c08f10c8934a9be96c0097191867cb4d9674cbeb28472cf0df7864218b42cd35"
     },
     {
       "file": "scripts/generalImageWorker/sam31Runner.ts",
@@ -759,8 +759,8 @@
     },
     {
       "file": "src/lib/image/rawImageDecode.ts",
-      "row": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff",
-      "accepted": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff"
+      "row": "e5e0d7b6862b9c80f4c9717e888d63b58813e38a47960ecdfeaa57ac5e0a6157",
+      "accepted": "e5e0d7b6862b9c80f4c9717e888d63b58813e38a47960ecdfeaa57ac5e0a6157"
     },
     {
       "file": "src/lib/selection/subjectMask.ts",
@@ -770,7 +770,7 @@
     {
       "file": "src/lib/selection/subjectMattePreparation.ts",
       "row": "3ff74ed92aab76cb1a15d38fcb2fb871ea9c74f00c30057f2df18d655cd7288a",
-      "accepted": "3ff74ed92aab76cb1a15d38fcb2fb871ea9c74f00c30057f2df18d655cd7288a"
+      "accepted": "19580d6e3a0648e8114bcdc7fb0c7e1b034369a5ea999c3a1bb6ec29a915eaa9"
     },
     {
       "file": "src/lib/selection/subjectBackgroundFill.ts",
@@ -1039,8 +1039,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/recolorPhysics.ts",
-      "row": "4b8ffc29062c8beb34e1c5b0169890bba9aeaf5b21cf95376976e27d27f49fa7",
-      "accepted": "4b8ffc29062c8beb34e1c5b0169890bba9aeaf5b21cf95376976e27d27f49fa7"
+      "row": "93d35e5fba0a42a03e0ca12de6b3f42dec831fc2d3c2f3fc780a30344540f8cc",
+      "accepted": "93d35e5fba0a42a03e0ca12de6b3f42dec831fc2d3c2f3fc780a30344540f8cc"
     },
     {
       "file": "src/lib/automation/generalImage/targetColorResolver.ts",
@@ -1134,8 +1134,8 @@
     },
     {
       "file": "src/lib/selection/areaMaskFeather.ts",
-      "row": "ddb4c050f6fba13dd11b886603e2cc4e456706ffe0b51281e7ba02b70fb3f7bd",
-      "accepted": "ddb4c050f6fba13dd11b886603e2cc4e456706ffe0b51281e7ba02b70fb3f7bd"
+      "row": "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec",
+      "accepted": "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec"
     },
     {
       "file": "src/engine/ops/curveMath.ts",
@@ -1156,6 +1156,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "src/lib/selection/contactShadowRoi.ts",
+      "accepted": "88f33465b16058f42e41790f47317029e66f6417de3d706d0396d9327a2988f7"
     }
   ]
 }

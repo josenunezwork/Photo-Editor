@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d513e1382467667e41221a094621047bf189cd93",
-  "editorRevision": "d513e1382467667e41221a094621047bf189cd93",
+  "qualifiedBase": "853863d775a98aa9a9e4dfa7f1fe9bf52c6255b8",
+  "editorRevision": "853863d775a98aa9a9e4dfa7f1fe9bf52c6255b8",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "9638c69eb603ecf5f3dde5d91bd699d10e784118b3a7eae840c0da2b738d821e",
-      "bytes": 210560
+      "sha256": "950031bb80d871f4a9003dc4f299224da309fb084a6bc00b36a9d4aed09ed7cd",
+      "bytes": 210605
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -731,8 +731,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "978cce453dfd7b507bacfd57963aca64b95f1664822fa4a61f36689ef255dc62",
-      "bytes": 16381
+      "sha256": "3bf6a2a7853265f525189008c7aa9fc9b9188d2356c4caa2cf431f3f0031555a",
+      "bytes": 16424
     },
     {
       "path": "scripts/check-ui-contract.ts",
@@ -5376,8 +5376,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/collection/collectionSourceRegistry.ts",
-      "sha256": "3f4751b8cb13fda7d203b29725635714cb39b3588f6ce9493cc0c63d599cb0ed",
-      "bytes": 15145
+      "sha256": "63e0fbf8dd5aa5f108ef29131a6f5b994e4c861a23c5c617086a290be3bd41d4",
+      "bytes": 16851
     },
     {
       "path": "src/lib/automation/generalImage/collection/collectionStore.ts",
@@ -5956,8 +5956,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "b191b1a6491871942d2dce499a6646d6fd8f015e40b1ac9c4ec87c4d654bcf37",
-      "bytes": 19899
+      "sha256": "67f794b6d52b88132c3d6e4e2f8ad719b9609eb684836c8a84907e93a89e5c69",
+      "bytes": 19942
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -6361,13 +6361,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/pixelPreparation.worker.ts",
-      "sha256": "58b93e22a7976bf6a20017ef2fe5d6405f01570c74eccee7ff85d8d2a68430b1",
-      "bytes": 329
+      "sha256": "48e52871abd4a0d0e60f1615a15aea1898d53c5081ae1983545cf5d102c843e5",
+      "bytes": 948
     },
     {
       "path": "src/lib/automation/generalImage/pixelPreparationClient.ts",
-      "sha256": "01c332036876c9412d625f9cd7d904a2e5fca4040752acec9f0f4bb495def568",
-      "bytes": 3518
+      "sha256": "db0cc4a2cca55b4d73b93e177e91b25c81e09cca7e357c8e27645468d0ce9c76",
+      "bytes": 4198
     },
     {
       "path": "src/lib/automation/generalImage/pixelStringCache.ts",
@@ -6476,8 +6476,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/recolorPhysics.ts",
-      "sha256": "4b8ffc29062c8beb34e1c5b0169890bba9aeaf5b21cf95376976e27d27f49fa7",
-      "bytes": 8493
+      "sha256": "93d35e5fba0a42a03e0ca12de6b3f42dec831fc2d3c2f3fc780a30344540f8cc",
+      "bytes": 9815
     },
     {
       "path": "src/lib/automation/generalImage/recolorResidue.ts",
@@ -8661,8 +8661,8 @@
     },
     {
       "path": "src/lib/export/encoding.ts",
-      "sha256": "7e9169f6dea5f5f0ab3aeab3c39760029ef7cc4f55106ca56bed0928c247f3c1",
-      "bytes": 20070
+      "sha256": "974b2e57a79bfd7980bd396a1cd6ef5830a2d191441511f08bfc92b81c65bc50",
+      "bytes": 20382
     },
     {
       "path": "src/lib/export/exportCodecCopy.ts",
@@ -8686,8 +8686,8 @@
     },
     {
       "path": "src/lib/export/exportEncode.worker.ts",
-      "sha256": "d6d2d3b767d5dc91cf047f29b5bb2117362f46a212fb548ba6d4343b728b7403",
-      "bytes": 3120
+      "sha256": "044d2cfbf26b5a86b25d4b5f2489c0668f412c851c1644bae69a957e82781e52",
+      "bytes": 3362
     },
     {
       "path": "src/lib/export/exportEncodeOptions.ts",
@@ -8826,8 +8826,8 @@
     },
     {
       "path": "src/lib/export/resize.ts",
-      "sha256": "43f9f52c87429fbfa498fa4d3ffab812165f2c18a93e34588da1348c4411c9f9",
-      "bytes": 9482
+      "sha256": "6c8db96212b804f4b584a0b1e92b462613e5e8ab872c2f698e34ec4e2cb5021c",
+      "bytes": 10084
     },
     {
       "path": "src/lib/export/resolution.ts",
@@ -8846,13 +8846,13 @@
     },
     {
       "path": "src/lib/export/tiff.ts",
-      "sha256": "12556e42aa85f82a14c35856312440cb4b94eb70aa32475e3cb589b369e4183f",
-      "bytes": 11656
+      "sha256": "7039d01a5a770c2d24bc08484198221289860ac77dce793428add9a372a4bd86",
+      "bytes": 12728
     },
     {
       "path": "src/lib/export/tiff16.ts",
-      "sha256": "a4c7931acbb395a17c1c7f74259869295e4bfcaa15b7842890cd3ef4e8716949",
-      "bytes": 7845
+      "sha256": "9e9ff3db9b00bad57049d17e7117fdd35d33e1c5c6861cee069b773827aa285a",
+      "bytes": 8082
     },
     {
       "path": "src/lib/export/webpLossless.ts",
@@ -9066,8 +9066,8 @@
     },
     {
       "path": "src/lib/image/rawImageDecode.ts",
-      "sha256": "bad6ea143714e700ede4b6d99a48c004f3ec3fa5e745b9308a35f486468e07ff",
-      "bytes": 8087
+      "sha256": "e5e0d7b6862b9c80f4c9717e888d63b58813e38a47960ecdfeaa57ac5e0a6157",
+      "bytes": 8210
     },
     {
       "path": "src/lib/image/sample.ts",
@@ -9871,8 +9871,8 @@
     },
     {
       "path": "src/lib/medianCut.ts",
-      "sha256": "aee355e53999b2f7a42917a0bed2785060e0b2349b7a16414e17fec1b72d2ec9",
-      "bytes": 5955
+      "sha256": "5e43e8194fe64839a1bc30ba3f1dd34423f7e21b5b080dd0576987f6debab1b0",
+      "bytes": 7054
     },
     {
       "path": "src/lib/multiLayerMerge.ts",
@@ -9931,13 +9931,13 @@
     },
     {
       "path": "src/lib/pixelOps/filtersWasm.ts",
-      "sha256": "b88d862f5e17c27fd9234d4c528419b91a628c7a45a409429bbd6419072615fc",
-      "bytes": 26639
+      "sha256": "16b7a2e3a57a4b2035e2ef78341da9399fff621df8740c2626b01e4b00740d7b",
+      "bytes": 32152
     },
     {
       "path": "src/lib/pixelOps/floydSteinberg.ts",
-      "sha256": "50f5792626ce2502309d88691b3554ac922c0249740d659e8bdecc5b61cea5db",
-      "bytes": 9011
+      "sha256": "ab350a8a4df96b2b57e36c03846c8b3f76e84a77143c9c11c32b02cd866cab33",
+      "bytes": 9017
     },
     {
       "path": "src/lib/pixelOps/focusStack.ts",
@@ -10001,8 +10001,8 @@
     },
     {
       "path": "src/lib/pixelOps/pixelSort.ts",
-      "sha256": "911eaf4a0d47c5dd71c495875392097e0563b84687f70ba77801c9a35c16e3ec",
-      "bytes": 3617
+      "sha256": "6eb734832600650eee9c2c61794e25339925395bd759f24c3f6a96d1ca8e76fc",
+      "bytes": 6612
     },
     {
       "path": "src/lib/pixelOps/retinex.ts",
@@ -10501,8 +10501,8 @@
     },
     {
       "path": "src/lib/selection/areaMaskFeather.ts",
-      "sha256": "ddb4c050f6fba13dd11b886603e2cc4e456706ffe0b51281e7ba02b70fb3f7bd",
-      "bytes": 7668
+      "sha256": "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec",
+      "bytes": 9176
     },
     {
       "path": "src/lib/selection/areaMaskOffMain.ts",
@@ -10513,6 +10513,11 @@
       "path": "src/lib/selection/backgroundReplacementCopy.ts",
       "sha256": "0f244e2821c9b38fe67599bee9ec79b3b5d9227adde0aca08104725c2da2beed",
       "bytes": 727
+    },
+    {
+      "path": "src/lib/selection/contactShadowRoi.ts",
+      "sha256": "88f33465b16058f42e41790f47317029e66f6417de3d706d0396d9327a2988f7",
+      "bytes": 16598
     },
     {
       "path": "src/lib/selection/featherSelectionFast.ts",
@@ -10591,8 +10596,8 @@
     },
     {
       "path": "src/lib/selection/subjectMattePreparation.ts",
-      "sha256": "3ff74ed92aab76cb1a15d38fcb2fb871ea9c74f00c30057f2df18d655cd7288a",
-      "bytes": 15853
+      "sha256": "19580d6e3a0648e8114bcdc7fb0c7e1b034369a5ea999c3a1bb6ec29a915eaa9",
+      "bytes": 8631
     },
     {
       "path": "src/lib/selection/subjectPhotoKey.ts",
@@ -11526,8 +11531,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "c9a51b75d14ec74f14cd64da94056cc98b4f5867857aea1d70d31d45771ff255",
-      "bytes": 54952
+      "sha256": "4041a284fc62375dce7fa3da11c734f0733b7bd68f0fc19d34ee10e97b9f8760",
+      "bytes": 57154
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -11546,8 +11551,8 @@
     },
     {
       "path": "src/tools/paint/gradient.ts",
-      "sha256": "f2f55681d953b8cb6333beb3b12f604d8a80378f26dc355845a970ad7136db6e",
-      "bytes": 8625
+      "sha256": "7b230beded88e6c951d821007041bc7d44a5fdda0bcaa3996413d43f65ee37c4",
+      "bytes": 12384
     },
     {
       "path": "src/tools/paint/gradientRamp.ts",
@@ -11571,8 +11576,8 @@
     },
     {
       "path": "src/tools/paint/quickMaskStroke.ts",
-      "sha256": "5f547fb7439bb180600384f002cb1445db32b592b85b98de7bcc8062e629a988",
-      "bytes": 4632
+      "sha256": "89abdf65fb4f94288d4ddebee7625822e17684dd3a95d2516638b44834556c28",
+      "bytes": 6627
     },
     {
       "path": "src/tools/paint/redEye.ts",
@@ -11611,8 +11616,13 @@
     },
     {
       "path": "src/tools/select/livewire.ts",
-      "sha256": "eb96373dc920ba325ba6f328d475f9b67007d33a55c639ea04f650418cb609b1",
-      "bytes": 19045
+      "sha256": "110d1e36ec7beb97521dd4f16d0e67af7b17fd6a5f12279afe23a70c30fa572b",
+      "bytes": 33171
+    },
+    {
+      "path": "src/tools/select/livewire.worker.ts",
+      "sha256": "078557dd194ca380aff35aec132b206b9e1f53f2e9ed3eee7cd9da8765625802",
+      "bytes": 4706
     },
     {
       "path": "src/tools/select/selectionSourceCache.ts",
@@ -13886,8 +13896,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "b8ca0ee8166c1ab3c81deb2ca7bf50a3ccbbc814e28f37cc23b80a23b858d56e",
-      "bytes": 569587
+      "sha256": "881a4c43f0de241224aeed7d0974476d517263300cda22099ba59db9b69e0cf4",
+      "bytes": 570005
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -14461,8 +14471,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "955dac4bdd926efe34bb67549dd72b05a521cd7c75d24b9772a76a76185ea217",
-      "bytes": 342149
+      "sha256": "81fbf94ca1b9bd1717fe31a57937b46a6b97329cbaf79af51dee351b73cdc069",
+      "bytes": 348198
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -14766,8 +14776,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/selectionOutline.ts",
-      "sha256": "e9ace83526088e04978d714d49bf52775e1a466cddc84b2edfb612fd1147767c",
-      "bytes": 50126
+      "sha256": "9e202027b36c3c600041fa241160764dddb85cc46a7ae358bdba01152caf1b8d",
+      "bytes": 53769
     },
     {
       "path": "src/ui/canvas/overlay/straightPaintCopy.ts",
@@ -14906,8 +14916,8 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts",
-      "sha256": "be22e7a26656c2e86f4a059b60ec1d9805d3f5e42f5f2dbb85da5e3e75e2c671",
-      "bytes": 9352
+      "sha256": "5976b0be97b098046d65bbc67619705c3cef6dd023e80c079d00bac9c42016e5",
+      "bytes": 16460
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilterActions.ts",
@@ -14946,13 +14956,13 @@
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilterWorkerHost.ts",
-      "sha256": "625696fd13b4c667fd469ed252b813f140c23147e4f51a13e770ab20ddd08b5b",
-      "bytes": 14178
+      "sha256": "e8e0007a63fe3777237bd9585fbb602a21478d17c8994e27ac2d4447cf53fdf5",
+      "bytes": 33331
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol.ts",
-      "sha256": "2fae807417d824a9b9db2a5e8559f55e6ba456f8507d9cd367a37a814db8e138",
-      "bytes": 3817
+      "sha256": "8bbb401595fc8e94741e9cee5c36c5bffdca9dbbbcc3df15821f82c10626cbbc",
+      "bytes": 5830
     },
     {
       "path": "src/ui/canvas/pixelOps/wholeLayerPixelOpTransaction.ts",
@@ -15341,8 +15351,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "00aa673d009fbd8069d171760496524aa8668facf9323f82267364e1c4fc50fc",
-      "bytes": 138038
+      "sha256": "f75e03d9cb1cd7bfa886f2bf13bf026b39f8eae55c371ca64f85a0216b7fadaa",
+      "bytes": 138053
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -15366,8 +15376,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportQueuePanel.tsx",
-      "sha256": "7908e429fa8c16e603b6966a392752ef5b9a82f7a1fc8f2bf9fd1711d45c54f0",
-      "bytes": 23722
+      "sha256": "64bba48fd5ee7f5eb1b56d3598bb9a44e3428db43fa5b1e4f1ab85c17c1625e7",
+      "bytes": 23777
     },
     {
       "path": "src/ui/dialogs/ExportRunManifest.tsx",
@@ -15511,8 +15521,8 @@
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
-      "sha256": "73dacce1b75684e265ed44437d4463461e95c1039a4abdde6e4a77fc32e96d78",
-      "bytes": 18956
+      "sha256": "7f5685c742e74e3ff79bca5adb1566b59ddb909a5368ce18082c79f05c0228dc",
+      "bytes": 19214
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
@@ -15521,8 +15531,8 @@
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.tsx",
-      "sha256": "ea41f2a3fd804483456af10e8c72806ced2bab6d51914e6a520dc2699b68931a",
-      "bytes": 19142
+      "sha256": "a2a4979a96d6f4bc9e1e144f2b9a0b634aa85a5c46a19ef949a691f54a6d285c",
+      "bytes": 18548
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
@@ -15836,8 +15846,8 @@
     },
     {
       "path": "src/ui/dialogs/saved-selection-reuse-lazy/SavedSelectionLoadReview.tsx",
-      "sha256": "bb45f63901eb1a91f059e5edc44b7817d87ef28ca8d1875e87f6e6ad9d211e8a",
-      "bytes": 15605
+      "sha256": "3b6f033e062792dea0fbbfd589b2e09e6781b0c1c112c3e118887beedf460546",
+      "bytes": 15747
     },
     {
       "path": "src/ui/dialogs/saved-selection-reuse-lazy/savedSelectionLoadReviewCopy.ts",
@@ -16406,8 +16416,8 @@
     },
     {
       "path": "src/ui/layout/shape-selection-lazy/ShapeSelectionDialog.tsx",
-      "sha256": "0ded7290f0bb715c03b47be7c9535f7109127ce0377ccce16c61e3334c162188",
-      "bytes": 12519
+      "sha256": "8f174e090e954ddbecbc0c126f07ac9e2b77b705e4cb4f9cb681198a47ae60cd",
+      "bytes": 12641
     },
     {
       "path": "src/ui/layout/shape-selection-lazy/shapeSelectionModel.ts",
@@ -16481,8 +16491,8 @@
     },
     {
       "path": "src/ui/layout/vector-anchor-geometry-lazy/VectorAnchorGeometryDialog.tsx",
-      "sha256": "e2d96b3c6fc8969c014acf8479c3845d7ebb144ed2fa40c0905c67447c64e7a4",
-      "bytes": 12957
+      "sha256": "1e0a0ab406e4ea1763af24ae23e572cdd2098646946ca3de107492614699b284",
+      "bytes": 13430
     },
     {
       "path": "src/ui/layout/vector-anchor-geometry-lazy/vectorAnchorGeometryModel.ts",
@@ -16546,8 +16556,8 @@
     },
     {
       "path": "src/ui/panels/LayerMoveDialog.tsx",
-      "sha256": "5762bbc5576898151263c5557ead47af82025ba1fc9f9cbdbcf0ce99b0948873",
-      "bytes": 14960
+      "sha256": "4babae48964c39454433e3917b8c3329843c99dea8d6d39ad1ff6bc6efdcb471",
+      "bytes": 14832
     },
     {
       "path": "src/ui/panels/LayerOpacityControl.tsx",
@@ -16871,8 +16881,8 @@
     },
     {
       "path": "src/ui/panels/layer-alignment-lazy/LayerAlignmentWorkspace.tsx",
-      "sha256": "e9989978a3b885f04f15f591dc9f9142c73510b3064466d54ba66500bcdc87c5",
-      "bytes": 12621
+      "sha256": "2691c95548d9b64aa89a49229da83ad028dfd4aa2574d2c2b45a7cbc031f6284",
+      "bytes": 12766
     },
     {
       "path": "src/ui/panels/layer-alignment-lazy/layerAlignmentReviewCopy.ts",
@@ -18721,8 +18731,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
-      "sha256": "1a1264282eb518dec3d110006f0034d887644eff2e30b42f0728358afc6bfe36",
-      "bytes": 51368
+      "sha256": "caed3a3811beca28e639ffb237c87e15c2c503de253804153973c5cd65fbffe4",
+      "bytes": 51416
     },
     {
       "path": "src/ui/projects/project-methods-lazy/RgbaView.tsx",
@@ -19826,8 +19836,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "23b60ab6013c307f76425751883f6bd3d04554ed9574644f600ec17f16330634",
-      "bytes": 178002
+      "sha256": "8b4a480421d8cef08b0fdad7457a4e1be475a049e475708ea53b7c4781fab9c9",
+      "bytes": 178106
     }
   ]
 }
