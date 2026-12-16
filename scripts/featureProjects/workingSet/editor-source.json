@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "75bd5d8af1c21f330467b615c74d18d668ae2132",
-  "editorRevision": "75bd5d8af1c21f330467b615c74d18d668ae2132",
+  "qualifiedBase": "00041b13735dd5b41be51d3281cf6e3bdc38c60a",
+  "editorRevision": "00041b13735dd5b41be51d3281cf6e3bdc38c60a",
   "files": [
     {
       "path": "index.html",
@@ -16221,8 +16221,8 @@
     },
     {
       "path": "src/ui/layout/FullResolutionEditControls.tsx",
-      "sha256": "200e5e114b4ce04fc1f48329493ded524841bf34ef1d269f207f0e8fac6d9feb",
-      "bytes": 1745
+      "sha256": "f2d10f65054271b9a550ffd9c01d2c9a8821058d17a684e3ef76a41d4df3f586",
+      "bytes": 1779
     },
     {
       "path": "src/ui/layout/LayerTransformFields.tsx",
@@ -17186,8 +17186,8 @@
     },
     {
       "path": "src/ui/panels/properties/TextMetricField.tsx",
-      "sha256": "c45a69801ec82d663827fd23a404e0a47130686917700fdcad736861ca69eede",
-      "bytes": 3266
+      "sha256": "a29943a0aa7b7bbb1f958a5a36c69f68a44986dd67d0d6a65b1413386151c4d5",
+      "bytes": 4332
     },
     {
       "path": "src/ui/panels/properties/TextStylePresetWorkspace.tsx",
@@ -17706,8 +17706,8 @@
     },
     {
       "path": "src/ui/primitives/ToggleGroup.tsx",
-      "sha256": "e21ca4b69045ee17cdb2ccb80385719726caa1a20258d80e74e18fa6f1b5282b",
-      "bytes": 4871
+      "sha256": "eaf6a67ac4bfffa25b309af5692420df88d0159f6cb5d045d40ad609f181cb92",
+      "bytes": 7798
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
