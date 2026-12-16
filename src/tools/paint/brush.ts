@@ -10,6 +10,21 @@ import { prepareSourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/la
 import { followDirectionAngle, type BrushTip } from './brushTip';
 import { dabRectTouchesSelection, forEachClippedDabTexel, selectionClipTexelShift, type StrokeSelectionClip } from './strokeSelectionClip';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Sparse Coverage Backing           — Tile and lookup constants, the dab record and the per-stroke tiles that stand in for a flat coverage buffer.
+//   2. Stroke Types and Creation         — Tool, option, sample and stroke shapes; beginBrushStroke and the symmetry sibling forkBrushStroke.
+//   3. Coverage Reading                  — strokeHasCoverage, strokeCoverageAt and the sparse readers that walk only allocated tiles.
+//   4. Stroke Extension and Dab Spacing  — extendBrushStroke, pen pressure, dab pitch and walkDabPositions along a segment.
+//   5. Dirty Rectangles and Pending Dabs — Whole-buffer bytes, stroke and sibling footprints, and the dabs a GPU flush consumes.
+//   6. History Tile Rectangles           — Tight and grid-snapped tile rectangles built from per-subtile dab bounds.
+//   7. Region Upload and Readback        — Coverage bytes and float coverage for one sub-rectangle of the stroke.
+//   8. Dab Rasterization into Tiles      — Falloff tables, subtile bounds, deferred GPU dabs and the tiled CPU rasterizers.
+//   9. Dab Stamping                      — stampDab with tip, transform and selection handling, the falloff curve and bounds growth.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Sparse Coverage Backing ──────────────────────────────────────────────
+
 const OFF_QUAD_COORDINATE = -1e9;
 
 export { selectionClipTexelShift, type StrokeSelectionClip };
@@ -267,6 +282,8 @@ function backingRectCoverageBounds(
   return maxX < minX ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
+// ── 2. Stroke Types and Creation ────────────────────────────────────────────
+
 export type PaintToolKind = 'brush' | 'pencil' | 'eraser';
 
 export interface BrushOptions {
@@ -386,6 +403,8 @@ export function forkBrushStroke(
   return stroke;
 }
 
+// ── 3. Coverage Reading ─────────────────────────────────────────────────────
+
 export function strokeHasCoverage(stroke: BrushStroke): boolean {
   const backing = strokeCoverageBackings.get(stroke);
   if (!backing) {
@@ -479,6 +498,8 @@ export function strokeCoverageSource(stroke: BrushStroke): Float32Array | Stroke
   }
   return stroke.coverage;
 }
+
+// ── 4. Stroke Extension and Dab Spacing ─────────────────────────────────────
 
 export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
   const dx = sample.x - stroke.last.x;
@@ -577,6 +598,8 @@ export function walkDabPositions(
   }
   return since + (distance - position);
 }
+
+// ── 5. Dirty Rectangles and Pending Dabs ────────────────────────────────────
 
 export function coverageToTextureBytes(coverage: Float32Array): Uint8Array {
   const pixels = new Uint8Array(coverage.length * 4);
@@ -719,6 +742,8 @@ export function allStrokeDabs(strokes: readonly BrushStroke[]): readonly BrushDa
   return backing.allDabs;
 }
 
+// ── 6. History Tile Rectangles ──────────────────────────────────────────────
+
 /**
  * Build tight, merged history tile rectangles directly from per-subtile dab geometry
  * without materializing or scanning CPU coverage pixels. Returns `null` when custom tips,
@@ -798,6 +823,8 @@ export function combinedStrokeCoveredGridTileRects(
   }
   return mergeContiguousTileRects(rects, maxMergedHeight);
 }
+
+// ── 7. Region Upload and Readback ───────────────────────────────────────────
 
 /**
  * Encode only the `rect` sub-region of `coverage` (row-major, `width` wide) into a tightly
@@ -947,6 +974,8 @@ export function readStrokeCoverageRegion(stroke: BrushStroke, rect: StrokeDirtyR
   }
   return out;
 }
+
+// ── 8. Dab Rasterization into Tiles ─────────────────────────────────────────
 
 function getRadialBrushLut(hardness: number, exponent: number): Float32Array {
   const key = Math.round(hardness * 1e6);
@@ -1334,6 +1363,8 @@ function rasterizeClippedDabToBacking(backing: StrokeCoverageBacking, dab: Brush
     if ((target[index] ?? 0) > 0) backing.hasNonZero = true;
   });
 }
+
+// ── 9. Dab Stamping ─────────────────────────────────────────────────────────
 
 function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
   const pressure = dabPressure(sample.pressure);
