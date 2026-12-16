@@ -1,0 +1,6 @@
+{
+  "lane": "mb-deploychecks",
+  "files": ["src/lib/automation/generalImage/matteEdge.ts"],
+  "kind": "equivalent",
+  "reason": "Only the ADR 0068 section map and its banner comments were added: esbuild output without comments is byte-identical before and after, so no saved Look can change."
+}
