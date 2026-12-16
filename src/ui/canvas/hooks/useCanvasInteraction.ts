@@ -132,7 +132,8 @@ import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles
 import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
-import { blendHealChannel, healRegion } from '@/tools/paint/heal';
+import { blendHealChannel, healRegion, preloadHealWasm } from '@/tools/paint/heal';
+import { useHealWasmPreload } from './useHealWasmPreload';
 import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
@@ -3495,6 +3496,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const healEdgeReadoutRef = useRef<HTMLDivElement | null>(null);
   const healHoverPointRef = useRef<LocalPoint | null>(null);
+  useHealWasmPreload(activeTool);
   const healPausedForQuickMask = useEditorStore((state) => activeTool === 'heal' && state.quickMaskActive);
   const queueHealRefusal = useCallback((message: string, action?: ToastAction) => {
     const session = healStrokeRef.current;
@@ -3790,6 +3792,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const beginClone = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => {
       if (mode === 'heal') {
+        void preloadHealWasm(); // idempotent: covers a stroke that starts before the tool-activation load finished
         const current = useEditorStore.getState();
         const target = getDrawableTarget();
         if (!current.document || !current.resourceBridge || !target) return false;

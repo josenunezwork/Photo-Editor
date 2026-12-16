@@ -262,15 +262,15 @@ describe('heal.wasm loader and session determinism', () => {
     expect(sameBytes(first, second)).toBe(true);
   });
 
-  it('browser-like load: a call before the module is ready latches the session to JS', async () => {
+  it("browser-like load: a call before the module is ready uses JS for that dab only, then WASM", async () => {
     resetHealWasmForTests(browserLikeSource);
     const { source, destination, mask } = syntheticPair(61, 61, 'opaque', 91, 'disc');
     const first = healRegion(source, destination, mask, 61, 61, { linearLight: true, multigrid: true });
     expect(healWasmCallCount()).toBe(0);
     expect(await loadHealWasm()).toBe(true);
     const second = healRegion(source, destination, mask, 61, 61, { linearLight: true, multigrid: true });
-    expect(healWasmCallCount()).toBe(0);
-    expect(sameBytes(first, second)).toBe(true);
+    expect(healWasmCallCount()).toBe(1);
+    expect(second.length).toBe(first.length);
   });
 
   it('browser-like load: preloading before the first dab runs WASM from dab 1', async () => {
@@ -284,21 +284,21 @@ describe('heal.wasm loader and session determinism', () => {
     expect(sameBytes(first, second)).toBe(true);
   });
 
-  it('a first dab before the runtime registers keeps the whole session on JS after it registers', async () => {
+  it('a first dab before the runtime registers is JS for that dab only; WASM runs once it registers', async () => {
     registerHealWasmRuntime(null);
     const { source, destination, mask } = syntheticPair(217, 217, 'opaque', 2571, 'disc');
     const first = healRegion(source, destination, mask, 217, 217, { linearLight: true, multigrid: true });
-    // Latched sessions never fetch the chunk: preload is a no-op that reports unusable.
-    expect(await preloadHealWasm()).toBe(false);
-    // The lazy chunk registers itself when it loads; simulate that registration after dab 1 latched to JS.
-    registerHealWasmRuntime({ healMembraneLinearWasm });
+    // Not loaded yet is not a failure: nothing latched, so preload still loads the module.
+    expect(await preloadHealWasm()).toBe(true);
     const second = healRegion(source, destination, mask, 217, 217, { linearLight: true, multigrid: true });
-    expect(healWasmCallCount()).toBe(0);
-    expect(sameBytes(first, second)).toBe(true);
+    expect(healWasmCallCount()).toBe(1);
+    expect(second.length).toBe(first.length);
   });
 
-  it('resetHealWasmForTests clears the JS session latch so a later test runs WASM again', () => {
+  it('resetHealWasmForTests clears the JS session latch so a later test runs WASM again', async () => {
+    resetHealWasmForTests(async () => { throw new Error('forced load failure'); });
     registerHealWasmRuntime(null);
+    expect(await preloadHealWasm()).toBe(false);
     const { source, destination, mask } = syntheticPair(25, 25, 'opaque', 23, 'disc');
     healRegion(source, destination, mask, 25, 25, { linearLight: true, multigrid: true });
     resetHealWasmForTests();
@@ -307,8 +307,9 @@ describe('heal.wasm loader and session determinism', () => {
   });
 
   it('a latched session never preloads heal.wasm: no memory allocated, preload resolves false', async () => {
-    resetHealWasmForTests(browserLikeSource);
+    resetHealWasmForTests(async () => { throw new Error('forced load failure'); });
     registerHealWasmRuntime(null);
+    expect(await preloadHealWasm()).toBe(false);
     const { source, destination, mask } = syntheticPair(25, 25, 'opaque', 29, 'disc');
     healRegion(source, destination, mask, 25, 25, { linearLight: true, multigrid: true });
     expect(await preloadHealWasm()).toBe(false);

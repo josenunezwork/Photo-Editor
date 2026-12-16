@@ -319,8 +319,17 @@ export function preloadHealWasm(): Promise<boolean> {
   // Once the session is latched to JS the WASM bytes can never be used, so fetching and compiling heal.wasm is waste.
   if (wasmUnloadedLatch) return Promise.resolve(false);
   wasmChunkPromise ??= import('@/lib/pixelOps/healWasm')
-    .then((mod) => mod.loadHealWasm())
-    .catch(() => false);
+    .then(async (mod) => {
+      registerHealWasmRuntime({ healMembraneLinearWasm: mod.healMembraneLinearWasm });
+      const ok = await mod.loadHealWasm();
+      // Fetch/compile/validate/instantiate failure: the bytes can never be used, so JS for the whole session.
+      if (!ok) wasmUnloadedLatch = true;
+      return ok;
+    })
+    .catch(() => {
+      wasmUnloadedLatch = true;
+      return false;
+    });
   return wasmChunkPromise;
 }
 
@@ -340,13 +349,11 @@ export function blendHealChannel(before: number, healed: number, weight: number)
  */
 function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<number>, mask: Uint8Array, width: number, height: number, multigrid: boolean): Uint8ClampedArray {
   if (multigrid) {
+    // "Not loaded yet" (no runtime, or the module still loading) is not a failure: this dab runs JS and no latch is
+    // set, so later dabs use WASM once loading finishes (within 1/255 of JS). Only a real load failure latches JS.
     if (wasmRuntime && !wasmUnloadedLatch) {
       const fast = wasmRuntime.healMembraneLinearWasm(source, destination, mask, width, height, healWasmTables());
       if (fast) return fast;
-    } else if (!wasmRuntime) {
-      // Latch this session to JS if the first call arrived before `preloadHealWasm()` resolved
-      // (same input, same bytes all session — ADR 0011). No chunk load: this session can never use it.
-      wasmUnloadedLatch = true;
     }
   }
   const total = width * height;

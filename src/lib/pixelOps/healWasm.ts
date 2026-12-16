@@ -8,10 +8,10 @@
  * missing file, size cap, allocation failure, trap) returns null so the JS path
  * runs instead.
  *
- * Same input, same bytes, all session: `heal_membrane_linear_rgba` packs RGB in
+ * Within 1/255 of JS: `heal_membrane_linear_rgba` packs RGB in
  * `f32x4` lanes and is within 1/255 of the JS `Float32Array` solver (which widens
- * intermediate sums to `f64`), so the path latches at the first call of the
- * session (WASM if ready then, else JS for the rest of the session). Under Node
+ * intermediate sums to `f64`), so the path is chosen per dab (WASM once ready; a dab that finds the module still loading runs JS for that dab only; a failed load
+ * or a trap latches JS for the rest of the session). Under Node
  * (CLI, vitest) the module is read and instantiated synchronously at the first
  * call; a browser host that wants the fast path awaits `loadHealWasm()` (or
  * `preloadHealWasm()`) before the first dab. Linear memory buffers (`tables`,
@@ -272,8 +272,10 @@ export function healMembraneLinearWasm(
   if (source.length !== rgbaLen || destination.length !== rgbaLen || mask.length !== total) return null;
 
   const ex = readyExports();
-  latched ??= ex !== null;
-  if (!latched || !ex) return null;
+  // Still loading (ex null, state not failed): JS for this dab only, no latch. Only a failed load or a trap latches.
+  if (state === 'unavailable') latched = false;
+  if (latched === false || !ex) return null;
+  latched = true;
 
   let result = null as Uint8ClampedArray | null;
   let failed = false;
