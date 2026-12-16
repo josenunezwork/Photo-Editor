@@ -74,7 +74,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { reportLostMasks, settleMissingMasks } from '../missingLayerMasks';
+import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
 import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,

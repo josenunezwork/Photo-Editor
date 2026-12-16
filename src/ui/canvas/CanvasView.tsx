@@ -8708,7 +8708,7 @@ export function CanvasView() {
         return;
       }
     })();
-  }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
+  }, [activeDocumentTabIdRef, renderPrecision, showToast, sourceDocumentEditIsActive]);
   manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
     operation, undefined, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'),
   );

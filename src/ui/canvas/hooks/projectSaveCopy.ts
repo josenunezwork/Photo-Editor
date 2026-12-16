@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 
 /**
@@ -54,7 +55,7 @@ export const SNAPSHOT_CAPACITY_COPY = {
 };
 
 const lostMasks = (names: readonly string[]): string => names.length === 1
-  ? `The mask on “${names[0]!}” was lost` : `The masks on ${names.length.toString()} layers were lost`;
+  ? `The mask on “${names[0]!}” was lost` : `The masks on ${countNoun(names.length, 'layer')} were lost`;
 
 export const MISSING_MASK_COPY = {
   /** Autosave wrote no file, and Undo can still restore the mask at this point. */

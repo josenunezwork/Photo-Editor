@@ -24,10 +24,10 @@ describe('a layer whose mask is gone', () => {
 
   it('gets a recovered mask back, on a carrier texture when it has no pixels of its own', () => {
     const calls: string[] = [];
-    const compositor = Object.assign(engine({}), {
+    const compositor = Object.assign(engine({}) as object, {
       materializeLazyBackupsForSource: vi.fn(), invalidate: () => calls.push('draw'), bumpLayerSourceRevision: (id: string) => calls.push(`changed ${id}`),
       resources: { ensureLayerSourceTexture: ({ id }: { id: string }) => calls.push(`carrier ${id}`), uploadMaskDataTopDown: (id: string) => calls.push(`mask ${id}`) },
-    });
+    }) as unknown as Compositor;
     compositor.reinstallMask(layer, 2, 1, new Float32Array(2));
     compositor.reinstallMask(createAdjustmentLayer({ id: 'tone', name: 'Tone', width: 2, height: 1, effects: [] }), 2, 1, new Float32Array(2));
     expect(calls).toEqual(['mask photo', 'changed photo', 'draw', 'carrier tone', 'mask tone', 'changed tone', 'draw']);
