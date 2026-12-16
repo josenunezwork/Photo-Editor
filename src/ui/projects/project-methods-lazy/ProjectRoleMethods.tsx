@@ -126,8 +126,10 @@ const EmptyGlyph = () => <svg data-glyph="empty" aria-hidden="true" viewBox="0 0
 </svg>;
 
 const RUN_RAIL_ICONS: Readonly<Record<ProjectRunRailKeyV1, LucideIcon>> = { samples: GalleryThumbnails, check: ScanSearch, review: CirclePause, export: FolderDown };
-const CHIP = 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums';
-const CHIP_TONE = { plain: 'border-border text-secondary', ready: 'border-success text-success', held: 'border-warn text-warn' } as const;
+/** An image-off glyph (one path, so a 300-row held list stays cheap to build) with the words for screen readers. */
+const NO_RESULT_TILE = <><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.4 5H19a2 2 0 0 1 2 2v8.6M19 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 1.2-1.8M3 16l5-5 3 3" /></svg><span className="sr-only">{COPY.noResult}</span></>;
+const CHIP = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums';
+const CHIP_TONE = { plain: 'bg-control-fill text-secondary' } as const;
 /**
  * A short visible label whose full sentence stays in the page: as screen-reader text and as the tooltip. Tests and
  * screen readers find the sentence; the eye reads the label.
@@ -135,14 +137,9 @@ const CHIP_TONE = { plain: 'border-border text-secondary', ready: 'border-succes
 function Short({ full, children, className = '' }: { full: string; children: ReactNode; className?: string }) {
   return <span className={className} title={full}><span aria-hidden="true" className="contents">{children}</span><span className="sr-only">{full}</span></span>;
 }
-/** The run's counts as two chips; the sentence ("8 ready · 2 held for review") is the screen-reader text and tooltip. */
-function SummaryChips({ ready, held, full }: { ready: number; held: number; full: string }) {
-  return <p className="flex flex-wrap items-center gap-1.5" data-run-summary="">
-    <Short full={full} className="inline-flex flex-wrap items-center gap-1.5">
-      <span className={`${CHIP} ${CHIP_TONE.ready}`}><CircleCheck {...GLYPH} />{SHORT.ready(ready)}</span>
-      {held ? <span className={`${CHIP} ${CHIP_TONE.held}`}><CirclePause {...GLYPH} />{SHORT.held(held)}</span> : null}
-    </Short>
-  </p>;
+/** The run's counts, for screen readers only: the visible Ready and Held headings carry the same numbers and the actions. */
+function SummaryChips({ full }: { full: string }) {
+  return <p className="sr-only" data-run-summary="">{full}</p>;
 }
 /** Icon-only row action: the old label is its accessible name and tooltip. */
 const ICON_BUTTON = 'focus-ring inline-grid h-8 w-8 shrink-0 place-items-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
@@ -437,8 +434,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     const name = title(photoId);
     const cell = (src: string | null | undefined, label: string) => src
       ? <img alt={label} className="h-10 w-10 shrink-0 rounded-sm object-contain" src={src} />
-      : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-sm bg-control-fill text-[10px] text-secondary"
-        aria-busy={!pair}>{pair ? COPY.noResult : ''}</span>;
+      : <span role="img" aria-label={label} className="grid h-10 w-10 shrink-0 place-items-center rounded-sm bg-control-fill text-secondary"
+        aria-busy={!pair} title={pair ? COPY.noResult : undefined}>{pair ? NO_RESULT_TILE : ''}</span>;
     return <span className="flex gap-1">{cell(pair?.before, COPY.rowBefore(name))}{cell(pair?.after, COPY.rowAfter(name))}</span>;
   };
 
@@ -514,7 +511,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         {/* No photos is a reason, so it stays on screen; otherwise the count is a chip and the sentence its tooltip. */}
         {total ? <Short full={scope} className={`${CHIP} ${CHIP_TONE.plain}`}><Images {...GLYPH} />{SHORT.photos(total)}</Short>
           : <p className="text-xs text-secondary">{scope}</p>}
-        {recipeRows.length && !running ? <SummaryChips full={COPY.summary(recipeReady.length, recipeHeld.length)} held={recipeHeld.length} ready={recipeReady.length} /> : null}
+        {recipeRows.length && !running ? <SummaryChips full={COPY.summary(recipeReady.length, recipeHeld.length)} /> : null}
         {/* Stays mounted (aria-disabled) while it exports, so keyboard focus stays on it. */}
         {recipeReady.length && !running ? <button className={`${BUTTON} ml-auto`} type="button" aria-disabled={busy || undefined}
           onClick={() => { if (!busy) void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded)); }}><FolderDown {...GLYPH} className={`${GLYPH.className} mr-1`} />{EXPORT_ALL_READY}</button> : null}
@@ -688,7 +685,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <button className={BUTTON} type="button" disabled={busy} onClick={() => saveTextFile(`${filename(method.program.name)}.role-method.json`, JSON.stringify(method))}>{COPY.exportMethod}</button>
       </div>
       {targets.length > MAX_ROLE_METHOD_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
-      {rows.length ? <SummaryChips full={COPY.summary(ready.length, held.length)} held={held.length} ready={ready.length} /> : null}
+      {rows.length ? <SummaryChips full={COPY.summary(ready.length, held.length)} /> : null}
       {ready.length ? <details className="text-xs">
         <summary className="focus-ring cursor-pointer"><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${ready.length})`}>{SHORT.readyTitle} · {ready.length}</Short></summary>
         <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">{ready.map(row => <li key={row.photoId} className="grid gap-1 rounded bg-control-fill p-1.5">
