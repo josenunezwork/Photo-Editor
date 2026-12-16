@@ -208,11 +208,12 @@ describe('selection clipping is opt-in', () => {
   it('refuses clipping for every filter whose output depends on global statistics', () => {
     // Clipping these computes the transform from the whole layer and applies it to part of it,
     // which seams at the selection boundary — a worse defect than the one IMP32 fixes.
-    const globalStatistics = [
+    const wholeLayerOnly = [
       'adaptiveEqualize', 'equalizeImage', 'retinexImage', 'dehazeImage',
       'quantizeColors', 'ditherImage', 'pixelArtImage', 'cannyEdges', 'stippleImage',
+      'pixelSortImage',
     ] as const;
-    for (const method of globalStatistics) {
+    for (const method of wholeLayerOnly) {
       expect(WHOLE_LAYER_FILTER_PARAMS[method].selectionClippable, method).toBe(false);
     }
   });

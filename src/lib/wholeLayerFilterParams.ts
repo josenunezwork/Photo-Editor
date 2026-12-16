@@ -102,6 +102,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('radius', 1, 6, true), num('rangeSigma', 1, 100, false)]),
     defaults: Object.freeze({ radius: 4, rangeSigma: 30 }),
     selectionClippable: true, // Purely local; a clipped edge is the selection's own feather.
+    clipsToSelection: true,
   },
   pixelSortImage: {
     params: Object.freeze([
@@ -111,7 +112,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
       bool('ascending'),
     ]),
     defaults: Object.freeze({ direction: 'horizontal', low: 60, high: 200, ascending: true }),
-    selectionClippable: true, // Sorts within spans; a clipped span is still a span.
+    selectionClippable: false, // Sorts across full-row/column spans; clipping whole-layer output drags outside pixels into the selection.
   },
   quantizeColors: {
     // Median cut is O(N log colors); 256 is the 8-bit palette ceiling and costs nothing extra.
@@ -129,6 +130,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('regionSize', 8, 64, true), num('compactness', 1, 40, false), num('iterations', 1, 20, true)]),
     defaults: Object.freeze({ regionSize: 28, compactness: 12, iterations: 10 }),
     selectionClippable: true, // Regions are local; boundary regions simply clip.
+    clipsToSelection: true,
   },
   lowPolyImage: {
     // Triangle count scales as 1/cellSize^2, so the *small* end is the expensive one: cellSize 8
@@ -136,6 +138,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('cellSize', 8, 120, true), num('jitter', 0, 1, false), num('edgePoints', 0, 4, true), num('seed', 0, 10000, true)]),
     defaults: Object.freeze({ cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 }),
     selectionClippable: true,
+    clipsToSelection: true,
   },
   inkSketch: {
     params: Object.freeze([
@@ -147,6 +150,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     ]),
     defaults: Object.freeze({ sigma: 1.2, k: 1.6, sharpen: 18, epsilon: 0.5, phi: 12 }),
     selectionClippable: true, // Difference-of-Gaussians is local.
+    clipsToSelection: true,
   },
   denoiseImage: {
     // THE MOST EXPENSIVE FILTER IN THE SET: (2s+1)^2 displacements per pixel, at the photo's full size.
@@ -172,6 +176,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('iterations', 1, 30, true), num('kappa', 1, 100, false), num('lambda', 0.05, 0.25, false)]),
     defaults: Object.freeze({ iterations: 15, kappa: 20, lambda: 0.2 }),
     selectionClippable: true, // Diffusion is local.
+    clipsToSelection: true,
   },
   stippleImage: {
     // The internal 360 px working edge stays fixed — it is this filter's own bound, not a taste
@@ -188,6 +193,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('radius', 1, 8, true), num('tensorRadius', 1, 6, true), num('anisotropy', 0.5, 6, false)]),
     defaults: Object.freeze({ radius: 6, tensorRadius: 2, anisotropy: 2 }),
     selectionClippable: true,
+    clipsToSelection: true,
   },
   halftoneImage: {
     // See the registry comment: this is a print LOOK in RGB, not a colour separation.
@@ -195,6 +201,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('cellSize', 2, 30, true)]),
     defaults: Object.freeze({ cellSize: 6 }),
     selectionClippable: true, // The screen is positional; a clipped region keeps its registration.
+    clipsToSelection: true,
   },
   cannyEdges: {
     params: Object.freeze([num('sigma', 0.3, 5, false), num('highPercentile', 0.5, 0.99, false), num('lowRatio', 0.1, 0.9, false)]),
@@ -205,17 +212,20 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('strength', 0.1, 10, false)]),
     defaults: Object.freeze({ strength: 2 }),
     selectionClippable: true, // Sobel is local.
+    clipsToSelection: true,
   },
   tvDenoise: {
     // Chambolle iterations multiply the ~2.5e8 at the cap. 80 is 2.0x exactly.
     params: Object.freeze([num('lambda', 1, 50, false), num('iterations', 5, 80, true)]),
     defaults: Object.freeze({ lambda: 14, iterations: 40 }),
     selectionClippable: true,
+    clipsToSelection: true,
   },
   crosshatchImage: {
     params: Object.freeze([num('spacing', 2, 20, true), num('lineWidth', 0.5, 4, false)]),
     defaults: Object.freeze({ spacing: 5, lineWidth: 1.2 }),
     selectionClippable: true, // Hatching is positional.
+    clipsToSelection: true,
   },
   medianDenoise: {
     // A rank filter sorts (2r+1)^2 values per pixel per channel and this filter declares NO
@@ -225,6 +235,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('radius', 1, 2, true)]),
     defaults: Object.freeze({ radius: 1 }),
     selectionClippable: true,
+    clipsToSelection: true,
   },
   pixelArtImage: {
     params: Object.freeze([num('targetSize', 32, 256, true), num('colors', 2, 64, true)]),

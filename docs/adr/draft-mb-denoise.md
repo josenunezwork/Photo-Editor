@@ -28,7 +28,15 @@ The same whole-layer runner ignored the active selection, while the dialog said 
    same window and its own noise measurement; at 896 px it smoothed texture that Keep leaves. The old kernel stays for saved recipes only.
 7. **Selections.** `clipsToSelection` in `wholeLayerFilterParams.ts` is one switch per filter. Where it is set, the
    filter still reads the whole layer and only the selected part is written, blended by the selection's own softness.
-   Noise reduction is the first to set it.
+   - `mb-denoise` added the switch and enabled it for `denoiseImage`.
+   - `mb-filterselect` (2026-12-16) enabled it for the remaining 9 local/positional filters (`surfaceBlur`,
+     `anisotropicSmooth`, `tvDenoise`, `medianDenoise`, `inkSketch`, `oilPaintImage`, `halftoneImage`,
+     `crosshatchImage`, `generateNormalMap`) plus `superpixelMosaic` and `lowPolyImage`, whose regions/triangles are
+     local and clip cleanly at hard and feathered selection edges.
+   - `pixelSortImage` was changed to `selectionClippable: false` ("Runs on full layer"): it sorts contiguous luminance
+     spans across the entire row or column, so clipping the whole-layer output drags unrelated pixels from far outside
+     the selection into it.
+   - Every filter's dialog claim (`selectionClippable`) now matches its actual clipping behaviour (`clipsToSelection`).
 
 ## Consequences
 
@@ -38,4 +46,8 @@ The same whole-layer runner ignored the active selection, while the dialog said 
   averaged most of the noise away there, so the preview shows less of the benefit than the full-size result.
 - Fine lightness noise on strong texture (leather, weave) is kept rather than risk the texture.
 - `filters2.wasm` grows from 94.5 to 108.7 kB (40.6 kB gzip). No limit was raised.
-- Editor commands that pass Denoise parameters while a selection is active now change only the selection.
+- Saved recipes and agent `apply-photo-action` steps with no active selection (including CLI/batch runs) produce the
+  exact same pixels as before. When run through the editor while a selection is active, `denoise` keeps the old
+  whole-layer behaviour via `savedDefaults.savedKernel`, whereas the 11 newly enabled filters clip to that selection
+  (or refuse with "The selection does not overlap the active layer." when the selection misses the active layer).
+- Editor commands that pass parameters for any clipped filter while a selection is active change only the selection.
