@@ -19,9 +19,15 @@ describe('askNextWords', () => {
     }
   });
 
-  it('offers two or three steps after every known kind and never a kind already in the graph', () => {
+  it('returns no new-edit chips while an unkept draft is on the photo', () => {
     for (const kind of KINDS) {
-      const next = askNextWords({ graph: graphOf(kind), kept: false });
+      expect(askNextWords({ graph: graphOf(kind), kept: false }), kind).toEqual([]);
+    }
+  });
+
+  it('offers two or three steps after Keep for every known kind and never a kind already in the graph', () => {
+    for (const kind of KINDS) {
+      const next = askNextWords({ graph: graphOf(kind), kept: true });
       expect(next.length, kind).toBeGreaterThanOrEqual(2);
       expect(next.length, kind).toBeLessThanOrEqual(3);
       for (const step of next) {
@@ -30,16 +36,20 @@ describe('askNextWords', () => {
     }
   });
 
-  it('maps a warmer draft to contrast, vibrance and a vignette, the same kept or not', () => {
-    const draft = askNextWords({ graph: graphOf('temperature'), kept: false });
-    expect(draft.map(step => step.label)).toEqual(['More Contrast', 'More Vibrant', 'Vignette']);
-    expect(askNextWords({ graph: graphOf('temperature'), kept: true })).toEqual(draft);
+  it('maps a kept warmer step to contrast, vibrance and a vignette, and filters out stack history after Keep or Discard', () => {
+    expect(askNextWords({ graph: graphOf('temperature'), kept: true }).map(step => step.label))
+      .toEqual(['More Contrast', 'More Vibrant', 'Vignette']);
+    const stack = { keptKinds: ['temperature'] as const, discarded: ['Increase contrast'], refused: ['vignette'] };
+    expect(askNextWords({ graph: graphOf('temperature'), kept: true, stack }).map(step => step.id))
+      .toEqual(['vibrant']);
+    expect(askNextWords({ graph: graphOf('temperature'), kept: false, discarded: true, stack }).map(step => step.id))
+      .toEqual(['vibrant']);
   });
 
   it('leaves out every kind in a multi-step graph and stops at three', () => {
-    const next = askNextWords({ graph: graphOf('exposure', 'temperature', 'brightness-contrast'), kept: false });
+    const next = askNextWords({ graph: graphOf('exposure', 'temperature', 'brightness-contrast'), kept: true });
     expect(next.map(step => step.id)).toEqual(['vibrant', 'vignette', 'sharper']);
-    expect(askNextWords({ graph: graphOf('exposure', 'temperature', 'vibrance', 'brightness-contrast', 'sharpen', 'vignette'), kept: false }).length).toBeLessThanOrEqual(3);
+    expect(askNextWords({ graph: graphOf('exposure', 'temperature', 'vibrance', 'brightness-contrast', 'sharpen', 'vignette'), kept: true }).length).toBeLessThanOrEqual(3);
   });
 
   it('returns nothing for an unknown kind or no graph', () => {
