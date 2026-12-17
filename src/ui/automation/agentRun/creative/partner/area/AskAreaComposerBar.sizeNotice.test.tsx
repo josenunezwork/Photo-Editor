@@ -5,8 +5,10 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
-import { rebindAskMarkedAreaAfterKeep, resetAskAreaState, resetMarkedAskAreaMemory, setAskMarkedArea } from './askAreaState';
+import { rebindAskMarkedAreaAfterKeep, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } from './askAreaState';
+import { TooltipProvider } from '@/ui/primitives';
 import { setAskAreaPickWarning } from './askAreaSegmentation';
+import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 beforeEach(() => {
@@ -47,5 +49,52 @@ describe('AskAreaComposerBar after a Point pick whose model could not start', ()
     render(<AskAreaComposerBar />);
     expect(screen.getByText(MODEL_START_COPY.message)).toBeTruthy();
     act(() => setAskAreaPickWarning(null));
+  });
+});
+
+describe('AskAreaComposerBar Point and Brush glyphs', () => {
+  it('draws its own glyph on each tool and before the armed tool\'s hint', () => {
+    const doc = createBlankDocument(16, 8, 'Product');
+    act(() => useEditorStore.getState().setDocument(doc));
+    render(<TooltipProvider><AskAreaComposerBar includeTools /></TooltipProvider>);
+    expect(document.querySelector('[data-ask-area-tool="point"] [data-ask-area-glyph="point"]')).toBeTruthy();
+    expect(document.querySelector('[data-ask-area-tool="brush"] [data-ask-area-glyph="brush"]')).toBeTruthy();
+    expect(document.querySelector('[data-ask-area-bar] svg.lucide')).toBeNull();
+    expect(document.querySelector('[data-ask-area-hint]')).toBeNull();
+
+    act(() => setAskAreaToolMode('point'));
+    const hint = screen.getByText(ASK_AREA_COPY.pointHint);
+    expect(hint.getAttribute('data-ask-area-hint')).toBe('true');
+    expect(hint.querySelector('[data-ask-area-hint-lead="point"] [data-ask-area-glyph="point"]')?.getAttribute('width')).toBe('12');
+
+    act(() => setAskAreaToolMode('brush'));
+    expect(screen.getByText(ASK_AREA_COPY.brushHint).querySelector('[data-ask-area-hint-lead="brush"] [data-ask-area-glyph="brush"]')).toBeTruthy();
+  });
+});
+
+describe('AskAreaComposerBar while Point prepares', () => {
+  it('fills a hairline under the hint with the download, beside the progressbar for assistive technology', () => {
+    const doc = createBlankDocument(16, 8, 'Product');
+    act(() => useEditorStore.getState().setDocument(doc));
+    act(() => setAskAreaToolMode('point'));
+    const token = {};
+    act(() => noteAskAreaSelectorProgress(token, { loaded: 0, total: 200 }, () => undefined));
+    render(<AskAreaComposerBar />);
+    const fill = () => document.querySelector<HTMLElement>('[data-ask-area-selector-hairline] [data-ask-area-selector-hairline-fill]');
+    expect(screen.getByText(ASK_AREA_COPY.selectorDownload(0)).querySelector('[data-ask-area-hint-lead="busy"] [data-busy-mark]')).toBeTruthy();
+    expect(fill()?.style.transform).toBe('scaleX(0)');
+    // Nothing counted yet: the sheen says the line is alive.
+    expect(document.querySelector('[data-ask-area-selector-hairline] [data-skeleton-sheen]')).toBeTruthy();
+    expect(document.querySelector('[data-ask-area-selector-hairline]')?.getAttribute('aria-hidden')).toBe('true');
+
+    act(() => noteAskAreaSelectorProgress(token, { loaded: 50, total: 200 }, () => undefined));
+    expect(fill()?.style.transform).toBe('scaleX(0.25)');
+    expect(fill()?.style.transition).toBe('transform 240ms linear');
+    expect(document.querySelector('[data-ask-area-selector-hairline] [data-skeleton-sheen]')).toBeNull();
+    expect(document.querySelector('[data-ask-area-selector-progress]')?.getAttribute('aria-valuenow')).toBe('50');
+
+    act(() => endAskAreaSelectorDownload(token));
+    expect(document.querySelector('[data-ask-area-selector-hairline]')).toBeNull();
+    expect(screen.getByText(ASK_AREA_COPY.pointHint)).toBeTruthy();
   });
 });

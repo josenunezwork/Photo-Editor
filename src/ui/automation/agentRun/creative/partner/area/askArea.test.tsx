@@ -233,7 +233,8 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
 
     // Editor selection surfaces "This area" chip and marks it with light: inside keeps its own colour under a faint
     // lift (no coral paint), outside is dimmed.
-    expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy();
+    // The photo tag carries the same words and Clear, so these read the composer chip.
+    expect(document.querySelector('[data-ask-area-chip]')?.textContent).toBe(ASK_AREA_COPY.thisArea);
     expect(workspace.querySelector('[data-ask-area-wash="true"]')).not.toBeNull();
     expect(putImageData).toHaveBeenCalled();
     const firstPainted = putImageData.mock.calls[0]![0] as { data: Uint8ClampedArray; width: number };
@@ -245,7 +246,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect([...firstPainted.data.slice(paintedOutsideIdx, paintedOutsideIdx + 4)]).toEqual([0, 0, 0, 64]); // a 25 % dim
 
     // Removing the chip detaches the selection from Ask without writing History
-    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
+    fireEvent.click(document.querySelector('[data-ask-area-chip] button')!);
     expect(screen.queryByText(ASK_AREA_COPY.thisArea)).toBeNull();
     expect(resolveActiveAskArea(useEditorStore.getState().document).ignoredDocumentSelection).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
@@ -256,7 +257,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(pointSurface).not.toBeNull();
     fireEvent(pointSurface, new MouseEvent('pointerdown', { button: 0, clientX: 80, clientY: 32, bubbles: true }));
 
-    await waitFor(() => expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-ask-area-chip]')?.textContent).toBe(ASK_AREA_COPY.thisArea));
     expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('ask');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
