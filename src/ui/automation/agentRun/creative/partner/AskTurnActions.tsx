@@ -1,11 +1,8 @@
 import type { ReactNode } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_TURN_ACTIONS_COPY } from './askTurnActionsCopy';
+import { MOTION_EASE, MOTION_MS, MOTION_SCALE } from '@/ui/primitives/motion';
 
-/** Motion tokens this file uses; a later lane swaps this const for the shared motion module. */
-const MO = { press: 90, swap: 160, exit: 120 } as const;
-/** The *launch* press: the bubble dips to this scale and back. */
-const PRESS_SCALE = 0.97;
 
 /**
  * The row around a request bubble. It is the hover/focus group that reveals the action, and the positioning box the
@@ -59,8 +56,8 @@ export function AskTurnAgain({ messageId, onUseRequestAsDraft, disabledReason = 
       if (still) return;
       const bubble = owner.closest('[data-ask-turn-row]')?.querySelector<HTMLElement>('[data-ask-turn-bubble]');
       if (bubble && typeof bubble.animate === 'function') {
-        bubble.animate([{ transform: 'scale(1)' }, { transform: `scale(${PRESS_SCALE})`, offset: MO.press / MO.swap }, { transform: 'scale(1)' }],
-          { duration: MO.swap, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+        bubble.animate([{ transform: 'scale(1)' }, { transform: `scale(${MOTION_SCALE.press})`, offset: MOTION_MS.press / MOTION_MS.swap }, { transform: 'scale(1)' }],
+          { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
       }
     }}
     className={`group/askagain focus-ring absolute right-full top-1.5 mr-1 inline-flex h-6 w-6 items-center justify-center rounded-md text-secondary opacity-0 transition-opacity duration-[120ms] ease-[var(--ease-out)] hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover/askturn:opacity-100 group-focus-within/askturn:opacity-100 disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent [@media(hover:none)]:opacity-100`}>

@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_REFUSAL_COPY } from './askCopy';
+import { MOTION_EASE, MOTION_MS, MOTION_SCALE, motionStill } from '@/ui/primitives/motion';
 
-/** Local copy of the motion tokens this file uses; the shared motion module replaces it. */
-const MO = { swap: 160, enter: 240, arrive: 320, tick: 220, tempo: 2400 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+const EASE_OUT = MOTION_EASE.out;
 
 /** What a request that ended without a draft is telling the person: it was stopped, it is worth sending again, Ask cannot do it, or it waits on them. */
 export type AskOutcomeKind = 'stopped' | 'retry' | 'cannot' | 'needs-you' | 'note';
@@ -65,27 +64,22 @@ export function AskAvailableMark({ draw = false }: Readonly<{ draw?: boolean }>)
     const path = tick.current;
     if (!draw || !path || motionStill() || typeof path.animate !== 'function') return;
     path.animate([{ strokeDasharray: '1', strokeDashoffset: 1, opacity: 0 }, { strokeDasharray: '1', strokeDashoffset: 0.85, opacity: 1, offset: 0.15 },
-      { strokeDasharray: '1', strokeDashoffset: 0, opacity: 1 }], { duration: MO.tick, easing: EASE_OUT });
+      { strokeDasharray: '1', strokeDashoffset: 0, opacity: 1 }], { duration: MOTION_MS.tick, easing: EASE_OUT });
   }, [draw]);
   return <svg data-ask-available-mark="true" viewBox="0 0 16 16" width={SIZE} height={SIZE} aria-hidden="true" focusable="false" className="block overflow-visible"
     fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round">{RING}<path ref={tick} d={TICK} pathLength={1} /></svg>;
 }
 
-/** Read when a motion is about to start, so a preference changed mid-session is honoured without a render. */
-export function motionStill(): boolean {
-  try { return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
-}
-
 /** One swell to 1.06 and back: the host of a confirm tick. */
 export function playAskConfirmSwell(host: HTMLElement | null): void {
   if (!host || motionStill() || typeof host.animate !== 'function') return;
-  host.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: MO.arrive, easing: EASE_OUT });
+  host.animate([{ transform: 'scale(1)' }, { transform: `scale(${MOTION_SCALE.confirm})` }, { transform: 'scale(1)' }], { duration: MOTION_MS.arrive, easing: EASE_OUT });
 }
 
 /** A sentence replaced in place fades up over the swap token. */
 export function playAskSwapFade(line: HTMLElement | null): void {
   if (!line || motionStill() || typeof line.animate !== 'function') return;
-  line.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MO.swap, easing: EASE_OUT });
+  line.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: EASE_OUT });
 }
 
 type RetryPhase = 'still' | 'turning' | 'working';
@@ -110,7 +104,7 @@ export function useAskOutcomeRetry(line: string) {
   // A send that is refused leaves this row on screen with nothing running; the working mark must not claim otherwise.
   useEffect(() => {
     if (phase !== 'working') return undefined;
-    const timer = window.setTimeout(() => { setPressed(null); }, MO.tempo);
+    const timer = window.setTimeout(() => { setPressed(null); }, MOTION_MS.tempo);
     return () => { window.clearTimeout(timer); };
   }, [phase]);
   return { phase, onClickCapture, onTurned };
@@ -128,13 +122,13 @@ export function AskOutcomeSeat({ kind, reveal, phase = 'still', onTurned, workin
   useLayoutEffect(() => {
     const element = seat.current;
     if (!revealAtMount.current || !element || motionStill() || typeof element.animate !== 'function') return;
-    element.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: MO.enter, easing: EASE_OUT });
+    element.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: MOTION_MS.enter, easing: EASE_OUT });
   }, []);
   useLayoutEffect(() => {
     if (phase !== 'turning') return undefined;
     const element = seat.current;
     if (!element || motionStill() || typeof element.animate !== 'function') { onTurned?.(); return undefined; }
-    const turn = element.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: MO.arrive, easing: EASE_OUT });
+    const turn = element.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: MOTION_MS.arrive, easing: EASE_OUT });
     turn.onfinish = () => { onTurned?.(); };
     return () => { turn.onfinish = null; turn.cancel(); };
   }, [phase, onTurned]);

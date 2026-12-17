@@ -4,15 +4,15 @@ import { useEditorStore } from '@/state/editorStore';
 import type { AskKeepStanding, AskTurnFate } from './askTurnFate';
 import { askKeepReceipt } from './host/askDocumentConversations';
 import { ASK_TURN_MARKS_COPY } from './askTurnMarksCopy';
+import { MOTION_EASE, MOTION_MS, MOTION_SCALE } from '@/ui/primitives/motion';
 
 export type AskTurnGlyphKind = AskTurnFate;
 
-/** Local copy of the motion tokens this file uses, until the shared motion module lands. */
-const MO = { swap: 160, enter: 240, arrive: 320, tick: 220, tickDelay: 140 } as const;
+/** The tick starts drawing this long after the ring. */
+const TICK_DELAY_MS = 140;
 /** How long a fresh Keep holds the Ask hue before it settles to the line's grey. */
 const KEPT_HUE_HOLD_MS = 900;
-/** `--ease-out`, spelled out because Web Animations cannot read the custom property. */
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+const EASE_OUT = MOTION_EASE.out;
 
 /** The shared family shapes, drawn here until the shared glyph module lands; `data-ask-turn-glyph` marks each for the swap. */
 const RING = { cx: 8, cy: 8, r: 5.75 } as const;
@@ -65,16 +65,16 @@ export function AskTurnGlyph({ kind, size, drawn = false, label, className }: As
     if (!plays || !svg || typeof svg.animate !== 'function') return undefined;
     const running: Animation[] = [];
     if (kind === 'undone') {
-      running.push(svg.animate([{ transform: 'rotate(-40deg)', opacity: 0 }, { transform: 'rotate(0deg)', opacity: 1 }], { duration: MO.enter, easing: EASE_OUT }));
+      running.push(svg.animate([{ transform: 'rotate(-40deg)', opacity: 0 }, { transform: 'rotate(0deg)', opacity: 1 }], { duration: MOTION_MS.enter, easing: EASE_OUT }));
     } else {
       // The stroke is hidden for its first frames so a round cap never shows as a dot before the line starts.
       const draw = [{ strokeDasharray: '1', strokeDashoffset: 1, opacity: 0 }, { strokeDasharray: '1', strokeDashoffset: 0.9, opacity: 1, offset: 0.1 }, { strokeDasharray: '1', strokeDashoffset: 0, opacity: 1 }];
       const ring = svg.querySelector<SVGElement>('[data-ask-turn-glyph-part="ring"]');
       const tick = svg.querySelector<SVGElement>('[data-ask-turn-glyph-part="tick"]');
-      if (ring) running.push(ring.animate(draw, { duration: MO.arrive, easing: EASE_OUT }));
-      if (tick) running.push(tick.animate(draw, { duration: MO.tick, delay: MO.tickDelay, easing: EASE_OUT, fill: 'backwards' }));
-      running.push(svg.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }],
-        { duration: MO.arrive, delay: MO.tickDelay + MO.tick, easing: EASE_OUT }));
+      if (ring) running.push(ring.animate(draw, { duration: MOTION_MS.arrive, easing: EASE_OUT }));
+      if (tick) running.push(tick.animate(draw, { duration: MOTION_MS.tick, delay: TICK_DELAY_MS, easing: EASE_OUT, fill: 'backwards' }));
+      running.push(svg.animate([{ transform: 'scale(1)' }, { transform: `scale(${MOTION_SCALE.confirm})` }, { transform: 'scale(1)' }],
+        { duration: MOTION_MS.arrive, delay: TICK_DELAY_MS + MOTION_MS.tick, easing: EASE_OUT }));
     }
     return () => { for (const animation of running) animation.cancel(); };
   }, [plays, kind]);
@@ -89,7 +89,7 @@ export function AskTurnGlyph({ kind, size, drawn = false, label, className }: As
     width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={STROKE_PX[size] * 16 / size}
     strokeLinecap="round" strokeLinejoin="round"
     className={`shrink-0 transition-colors ease-pro motion-reduce:transition-none ${tone}${className ? ` ${className}` : ''}`}
-    style={{ transitionDuration: `${MO.arrive}ms` }}>
+    style={{ transitionDuration: `${MOTION_MS.arrive}ms` }}>
     {kind === 'kept' || kind === 'draft' || kind === 'discarded'
       // Turned a quarter back so the ring starts at twelve o'clock and draws clockwise.
       ? <circle data-ask-turn-glyph-part="ring" cx={RING.cx} cy={RING.cy} r={RING.r} pathLength={1} transform="rotate(-90 8 8)" /> : null}
@@ -144,7 +144,7 @@ export function AskEarlierDivider() {
   useLayoutEffect(() => {
     const element = line.current;
     if (!element || motionStill() || typeof element.animate !== 'function') return undefined;
-    const fade = element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MO.swap, easing: EASE_OUT });
+    const fade = element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: EASE_OUT });
     return () => fade.cancel();
   }, []);
   return <div ref={line} role="separator" aria-label={ASK_TURN_MARKS_COPY.earlier} data-ask-earlier-divider="true"
