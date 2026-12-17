@@ -10,6 +10,7 @@ import { prepareProjectMethodPreviews, type ProjectMethodPreview } from './proje
 import { createPairedProjectMethodAuthoringClient, projectMethodRunPending, readLastProjectMethodRun, rememberProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { ProjectMethodEngineSteps, ProjectMethodSampleSkeletons } from './ProjectMethodEngineSteps';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
 type AuthoringClient = ReturnType<typeof import('@/lib/automation/generalImage/client').createProjectMethodAuthoringClient>;
@@ -282,12 +283,13 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
       <EngineLearningGlyph count={samples.length} previews={previewsMatch ? previews : null}
         state={refusal && !activity ? 'failed' : working || activity === 'preparing' ? 'working' : authoredOk ? 'done' : 'idle'} />
     </div> : null}
+    {showTerms || activity ? <ProjectMethodEngineSteps activity={activity} call={call} done={authoredOk} failed={Boolean(refusal) && !activity}
+      onStop={activity === 'writing' ? stop : undefined} ready={previewsMatch} /> : null}
     {!client && !activity ? <ProjectEngineStatusLazy active={false}
       methodStatus={checkingAuthoring ? 'checking' : connection.phase === 'connected' ? 'unavailable' : undefined}
       onUseOnDevice={showFallback ? undefined : onUseOnDevice} /> : null}
     {pending ? <p className="text-[11px] text-primary" role="status">{COPY.engineRunPending}</p> : null}
     {status ? <p className="text-[11px] text-primary" role="status">{status}</p> : null}
-    {activity === 'writing' ? <button className={`${BUTTON} w-fit`} onClick={stop} type="button">{COPY.engineStop}</button> : null}
     {client && !canReserve && !working ? <p className="text-[11px] text-secondary">{recipientCopy.noBudget}</p> : null}
     {showFallback ? <button className={`${BUTTON} w-fit`} onClick={onUseOnDevice} type="button">{canUseAuthoredSettings ? COPY.engineUseAuthoredSettings : COPY.engineOnDevice}</button> : null}
     {showTerms ? <>
@@ -297,7 +299,8 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
           <img alt={preview.title} className="aspect-square w-full rounded bg-input object-contain" src={preview.copy.dataUrl} />
           <span className="truncate" title={preview.title}>{preview.title}</span>
         </li>)}
-      </ul> : <ul className="list-disc pl-4 text-[11px] text-primary">
+      </ul> : activity === 'preparing' ? <ProjectMethodSampleSkeletons titles={samples.map(id => project.documents.find(ref => ref.id === id)?.title ?? id)} />
+        : <ul className="list-disc pl-4 text-[11px] text-primary">
         {samples.map(id => <li key={id}>{project.documents.find(ref => ref.id === id)?.title ?? id}</li>)}
       </ul>}
       <p className="text-[11px] text-primary">{recipientCopy.cap(capMicros)}</p>
