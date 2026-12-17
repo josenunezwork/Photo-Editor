@@ -118,10 +118,10 @@ describe('a picked request is recorded as picked', () => {
     const stub = stubSession(draftedView());
     await mount();
     const context = stub.session.client.getView().inputContext;
-    act(() => { effects.props!.onInput({ type: 'submit', text: 'Make the background white', context }, { via: 'picked', label: 'White Background' }); });
+    act(() => { effects.props!.onInputMeta?.({ via: 'picked', label: 'White Background' }); effects.props!.onInput({ type: 'submit', text: 'Make the background white', context }); });
     await waitFor(() => expect(messages().filter(message => message.role === 'user')).toHaveLength(1));
     expect(messages().at(-1)).toMatchObject({ text: 'Make the background white', via: 'picked', label: 'White Background' });
-    act(() => { effects.props!.onInput({ type: 'submit', text: 'warmer', context }); });
+    act(() => { effects.props!.onInputMeta?.(null); effects.props!.onInput({ type: 'submit', text: 'warmer', context }); });
     await waitFor(() => expect(messages().filter(message => message.role === 'user')).toHaveLength(2));
     expect(messages().at(-1)!.via).toBeUndefined();
   });
@@ -130,9 +130,9 @@ describe('a picked request is recorded as picked', () => {
     const stub = stubSession(draftedView());
     await mount();
     const context = stub.session.client.getView().inputContext;
-    act(() => { effects.props!.onInput({ type: 'submit', text: 'Light from the left', context }, { via: 'picked', label: 'Light from the Left' }); });
+    act(() => { effects.props!.onInputMeta?.({ via: 'picked', label: 'Light from the Left' }); effects.props!.onInput({ type: 'submit', text: 'Light from the left', context }); });
     await waitFor(() => expect(messages()).toHaveLength(1));
-    act(() => { effects.props!.onInput({ type: 'steer', text: 'Only the left side', context: context! }, { via: 'picked', label: 'Light from the Left', then: true }); });
+    act(() => { effects.props!.onInputMeta?.({ via: 'picked', label: 'Light from the Left', then: true }); effects.props!.onInput({ type: 'steer', text: 'Only the left side', context: context! }); });
     expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'steer', text: 'Only the left side' }));
     expect(messages()).toHaveLength(1);
   });
