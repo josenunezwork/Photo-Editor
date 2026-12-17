@@ -53,6 +53,15 @@ describe('FillBar', () => {
     expect(screen.getAllByRole('slider')).toHaveLength(1);
   });
 
+  it('shows a custom format in the bar and the value text, and leaves the default output unchanged without one', () => {
+    const { bar } = setup({ min: 0, max: 1, step: 0.01, value: 0.5, format: v => `${String(Math.round(v * 100))}%` });
+    expect(bar.getAttribute('aria-valuetext')).toBe('50%');
+    expect(bar.textContent).toContain('50%');
+    cleanup();
+    const plain = setup({ min: 0, max: 1, step: 0.01, value: 0.5, suffix: ' px' });
+    expect(plain.bar.getAttribute('aria-valuetext')).toBe('0.5 px');
+  });
+
   it('steps with the arrows, pages by ten, jumps with Home and End, and clamps', () => {
     const { bar, log } = setup({ value: 99 });
     fireEvent.keyDown(bar, { key: 'ArrowUp' });
