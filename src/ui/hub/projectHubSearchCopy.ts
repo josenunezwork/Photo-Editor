@@ -1,19 +1,29 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
+/** One word per kind, shared by the filter chips, the group headings and the empty-kind sentence. */
+const KIND_WORDS = Object.freeze({ project: 'Projects', document: 'Documents', recent: 'Recents' });
+
 export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   ariaLabel: 'Search projects, documents, and recents',
   kindLabel: 'Show search results',
   kindAll: 'All',
-  kindProject: 'Projects',
-  kindDocument: 'Documents',
-  kindRecent: 'Recents',
+  kindProject: KIND_WORDS.project,
+  kindDocument: KIND_WORDS.document,
+  kindRecent: KIND_WORDS.recent,
   clearLabel: 'Clear search',
   /** The field is 200 px wide; the accessible name carries what it searches. */
   placeholder: 'Search library',
-  recentsGroup: 'Recents',
+  projectsGroup: KIND_WORDS.project,
+  documentsGroup: KIND_WORDS.document,
+  recentsGroup: KIND_WORDS.recent,
   recentContext: (kind: 'image' | 'project' | 'export') => `recent ${kind}`,
   /** The empty-result row and its announcement, so both render one string. */
   noMatches: (query: string) => `No matches for “${query}”`,
+  /** A kind chip hid every match while other kinds still have some; row and announcement share it. */
+  kindNoMatches: (kind: keyof typeof KIND_WORDS, query: string) =>
+    `No ${KIND_WORDS[kind].toLowerCase()} match “${query}”.`,
+  /** Clears the kind filter; the count is the All chip's total. */
+  showAll: (count: number) => (count === 1 ? 'Show 1 result' : `Show all ${count.toString()} results`),
   /** The uncut case: every match is on screen, so the count is the truth. */
   resultCount: (shown: number, query: string) =>
     `${shown.toString()} search ${shown === 1 ? 'result' : 'results'} for “${query}”`,

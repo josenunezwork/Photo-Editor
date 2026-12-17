@@ -31,4 +31,19 @@ describe('recovery mask hydration boundary', () => {
     const rgba = Uint8Array.from(values.flatMap(value => [value, value, value, 255]));
     expect(recoveryRgbaToMask(rgba, 3, 2)).toEqual(expected);
   });
+
+  it('decodes recovered layers with bounded pool concurrency, immediate upload/null release, and settled error cleanup', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    const start = source.indexOf('const restoreTiledSession = useCallback');
+    const end = source.indexOf('const restoreSessions = useCallback', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const restore = source.slice(start, end);
+
+    expect(restore).toContain('Math.min(getRecoveryResourcePoolSize(), layers.length)');
+    expect(restore).toMatch(/compositor\.uploadPixelsToLayer\(layer\.id,\s*sourceSize\.w,\s*sourceSize\.h,\s*source\);\s*source = null;/u);
+    expect(restore).toMatch(/compositor\.resources\.uploadMaskDataTopDown\(\s*layer\.id,\s*sourceSize\.w,\s*sourceSize\.h,\s*mask,\s*\);\s*mask = null;/u);
+    expect(restore).toContain('if (firstError !== null) {');
+    expect(restore).toContain('throw firstError;');
+  });
 });

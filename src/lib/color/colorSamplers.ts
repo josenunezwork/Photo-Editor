@@ -162,7 +162,7 @@ function normalizeStoredRecord(candidate: unknown, fallbackIndex: number): Pinne
     ...readout,
     ...context,
     id,
-    name: boundedString(candidate.name, 80) ?? `Pinned readout ${fallbackIndex + 1}`,
+    name: boundedString(candidate.name, 80) ?? `Saved pick ${fallbackIndex + 1}`,
     capturedAt,
     updatedAt: Math.max(capturedAt, updatedAt),
   };
@@ -185,7 +185,7 @@ export function createPinnedColorSampler(
     ...normalized,
     ...normalizeContext(context, normalized.source),
     id: boundedString(options.id, 160) ?? createSamplerId(),
-    name: boundedString(options.name, 80) ?? 'Pinned readout',
+    name: boundedString(options.name, 80) ?? 'Saved pick',
     capturedAt: now,
     updatedAt: now,
   };

@@ -1,4 +1,4 @@
-import { Component, createElement, useEffect, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
+import { Children, Component, createElement, Suspense, useEffect, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
 import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { checkpointThenReload, isStaleChunkError, retryableLazy } from '@/lib/platform/retryableLazy';
 import { flushRecoveryCheckpoint, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
@@ -59,8 +59,8 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
   }
 }
 
-const SURFACE_BUTTON_CLASS = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
-const SURFACE_PRIMARY_BUTTON_CLASS = 'focus-ring rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-white hover:bg-action-hover disabled:opacity-50';
+const SURFACE_BUTTON_CLASS = 'focus-ring rounded border border-border bg-input px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+const SURFACE_PRIMARY_BUTTON_CLASS = 'focus-ring rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-white hover:bg-action-hover disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-action';
 
 function SurfaceFrame({ name, onClose, presentation = 'inline', children }: Pick<LazySurfaceBoundaryProps, 'name' | 'onClose' | 'presentation' | 'children'>) {
   return presentation === 'dialog'
@@ -102,7 +102,8 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
         <p role="alert" className="leading-5 text-secondary">{stale ? COPY.updated : COPY.stillFailing(name)}</p>
         <p className="break-words leading-5 text-secondary">{safe}</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={SURFACE_PRIMARY_BUTTON_CLASS} disabled={saving} onClick={() => {
+          <button type="button" className={SURFACE_PRIMARY_BUTTON_CLASS} aria-disabled={saving || undefined} onClick={() => {
+            if (saving) return;
             setSaving(true);
             void checkpointThenReload(async () => {
               const next = await checkpoint().catch(() => ({ ok: false, saved: 0, failed: [] }));
@@ -110,7 +111,8 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
               return next.ok || unprotected;
             }, reload).then(() => setSaving(false));
           }}>{saving ? COPY.saving : unprotected ? COPY.unsafeReload : COPY.reloadToUpdate}</button>
-          {secondary ? <button type="button" className={buttonClass} disabled={saving && secondary.run === onRetry} onClick={secondary.run}>{secondary.label}</button> : null}
+          {secondary ? <button type="button" className={buttonClass} aria-disabled={saving && secondary.run === onRetry || undefined}
+            onClick={() => { if (!(saving && secondary.run === onRetry)) secondary.run(); }}>{secondary.label}</button> : null}
         </div>
       </div>
     </SurfaceFrame>;
@@ -141,4 +143,12 @@ export function retryableSurface<Props extends object>(load: () => Promise<{ def
   }
   RetryableSurface.preload = Surface.preload;
   return RetryableSurface;
+}
+
+/**
+ * Gives every child its own Suspense, so surfaces mounted together load apart: one still downloading holds back
+ * only itself. A single Suspense around them would keep all of them off screen until the slowest arrived.
+ */
+export function SeparateSuspense({ children }: { children: ReactNode }) {
+  return Children.map(children, (child) => child ? <Suspense fallback={null}>{child}</Suspense> : child);
 }

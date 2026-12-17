@@ -68,6 +68,38 @@ describe('minFilterSeparable', () => {
       }
     }
   });
+
+  it('handles radius >= dimension, 1px axes, and +Infinity hole sentinels identically to direct 2D min', () => {
+    const cases: Array<[number, number, number]> = [
+      [1, 1, 3],
+      [1, 9, 2],
+      [9, 1, 2],
+      [13, 11, 11],
+      [13, 11, 25],
+      [19, 17, 7],
+    ];
+    for (const [w, h, r] of cases) {
+      const src = new Float32Array(w * h);
+      for (let i = 0; i < src.length; i += 1) {
+        src[i] = i % 5 === 0 ? Number.POSITIVE_INFINITY : ((i * 29 + 7) % 199) * 0.5;
+      }
+      const actual = minFilterSeparable(src, w, h, r);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          let expected = Number.POSITIVE_INFINITY;
+          for (let dy = -r; dy <= r; dy += 1) {
+            const sy = Math.max(0, Math.min(h - 1, y + dy));
+            for (let dx = -r; dx <= r; dx += 1) {
+              const sx = Math.max(0, Math.min(w - 1, x + dx));
+              const v = src[sy * w + sx]!;
+              if (v < expected) expected = v;
+            }
+          }
+          expect(actual[y * w + x], `${w}x${h} r=${r} (${x},${y})`).toBe(expected);
+        }
+      }
+    }
+  });
 });
 
 describe('boxBlurSeparable', () => {

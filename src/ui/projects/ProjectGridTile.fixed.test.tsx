@@ -26,7 +26,7 @@ describe('grid tile look state', () => {
     const { container } = renderTile('fixed');
     const pill = container.querySelector('[data-project-look-state="fixed"]');
     expect(pill?.textContent).toBe(PROJECT_GRID_COPY.lookStates.fixed);
-    expect(pill?.querySelector('span')?.className).toContain('bg-secondary');
+    expect(pill?.querySelector('svg')?.getAttribute('class')).toContain('text-secondary');
   });
 
   it('keeps the existing pills unchanged and shows none without a look', () => {

@@ -8,8 +8,8 @@ import { isRecord } from '@/lib/guards';
 import { CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS, diagnoseClaudeFailureStream, type ClaudeCliFailureDiagnostic } from './claudeCliProtocol';
 
 export interface ClaudeCliExecutableProfile { readonly version: string; readonly bytes: number; readonly sha256: string }
-/** The installed CLI pin (2.1.314); a different binary is refused until its profile is reviewed. */
-export const CLAUDE_CLI_PROFILE: ClaudeCliExecutableProfile = Object.freeze({ version: '2.1.314', bytes: 278_848_096, sha256: '21d6e7b9a6f07b4cfcb7df13760b3b72aa25e084e13a5354413382987ba832ed' });
+/** The installed CLI pin (2.1.340); a different binary is refused until its profile is reviewed. */
+export const CLAUDE_CLI_PROFILE: ClaudeCliExecutableProfile = Object.freeze({ version: '2.1.340', bytes: 309_636_336, sha256: '20acc3551e32efebaca0a3baba9902a3215545fe0b50fa692de593b3fb31b91f' });
 export const CLAUDE_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
 export type ClaudeCliEffort = typeof CLAUDE_CLI_EFFORTS[number];
 const MAX_STDOUT = 1_048_576;

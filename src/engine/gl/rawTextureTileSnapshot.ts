@@ -1,4 +1,10 @@
 import {
+  acquireHalfPacker,
+  releaseHalfPacker,
+  warmHalfPacker,
+  type CachedHalfPacker,
+} from './halfPacker';
+import {
   allocateRawStorage as allocate,
   isSingleChannelStorage,
   rawStorageBytesPerValue as bytesPerValue,
@@ -11,6 +17,8 @@ import {
 } from './rawTextureSnapshot';
 import type { Texture } from './texture';
 import { waitGpuFenceAsync } from './waitGpuFence';
+
+export { warmHalfPacker };
 
 /** The retained history unit for raster strokes. Rectangles use editor (top-left)
  * coordinates; WebGL readback/upload uses the derived lower-left `glY`. */
@@ -404,49 +412,7 @@ interface CachedTileAtlas {
 
 // ── 3. Half-float packing and unpacking ─────────────────────────────────
 
-interface CachedHalfPacker {
-  program: WebGLProgram;
-  vao: WebGLVertexArrayObject;
-  uSourceLoc: WebGLUniformLocation | null;
-  uSrcOriginLoc: WebGLUniformLocation | null;
-  uDstOriginLoc: WebGLUniformLocation | null;
-  uSrcMaxXLoc: WebGLUniformLocation | null;
-  atlasTexture: WebGLTexture | null;
-  atlasFramebuffer: WebGLFramebuffer | null;
-  packedWidth: number;
-  height: number;
-}
-
 const cachedTileAtlases = new WeakMap<WebGL2RenderingContext, CachedTileAtlas>();
-const cachedHalfPackers = new WeakMap<WebGL2RenderingContext, CachedHalfPacker>();
-
-const HALF_PACK_VERTEX_GLSL = `#version 300 es
-void main() {
-  float x = (gl_VertexID == 1) ? 3.0 : -1.0;
-  float y = (gl_VertexID == 2) ? 3.0 : -1.0;
-  gl_Position = vec4(x, y, 0.0, 1.0);
-}
-`;
-
-const HALF_PACK_FRAGMENT_GLSL = `#version 300 es
-precision highp float;
-precision highp int;
-precision highp sampler2D;
-uniform sampler2D uSource;
-uniform ivec2 uSrcOrigin;
-uniform ivec2 uDstOrigin;
-uniform int uSrcMaxX;
-out uvec4 outPacked;
-void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy) - uDstOrigin;
-  int sx0 = uSrcOrigin.x + p.x * 2;
-  int sx1 = min(uSrcMaxX, sx0 + 1);
-  int sy = uSrcOrigin.y + p.y;
-  vec4 c0 = texelFetch(uSource, ivec2(sx0, sy), 0);
-  vec4 c1 = texelFetch(uSource, ivec2(sx1, sy), 0);
-  outPacked = uvec4(packHalf2x16(c0.rg), packHalf2x16(c0.ba), packHalf2x16(c1.rg), packHalf2x16(c1.ba));
-}
-`;
 
 export function releaseCachedTileAtlas(gl: WebGL2RenderingContext): void {
   const cached = cachedTileAtlases.get(gl);
@@ -459,158 +425,7 @@ export function releaseCachedTileAtlas(gl: WebGL2RenderingContext): void {
       // Ignore cleanup errors on lost contexts.
     }
   }
-  const packer = cachedHalfPackers.get(gl);
-  if (packer) {
-    cachedHalfPackers.delete(gl);
-    try {
-      if (packer.atlasFramebuffer) gl.deleteFramebuffer(packer.atlasFramebuffer);
-      if (packer.atlasTexture) gl.deleteTexture(packer.atlasTexture);
-      gl.deleteVertexArray(packer.vao);
-      gl.deleteProgram(packer.program);
-    } catch {
-      // Ignore cleanup errors on lost contexts.
-    }
-  }
-}
-
-export function warmHalfPacker(gl: WebGL2RenderingContext): void {
-  const maybeGl = gl as Partial<WebGL2RenderingContext>;
-  if (
-    typeof maybeGl.getParameter !== 'function'
-    || typeof maybeGl.bindFramebuffer !== 'function'
-    || typeof maybeGl.bindTexture !== 'function'
-    || maybeGl.FRAMEBUFFER_BINDING === undefined
-    || maybeGl.DRAW_FRAMEBUFFER === undefined
-    || maybeGl.TEXTURE_BINDING_2D === undefined
-    || maybeGl.TEXTURE_2D === undefined
-  ) {
-    return;
-  }
-  const prevDrawFbo = gl.getParameter(
-    maybeGl.DRAW_FRAMEBUFFER_BINDING ?? gl.FRAMEBUFFER_BINDING,
-  ) as WebGLFramebuffer | null;
-  const prevActive = maybeGl.ACTIVE_TEXTURE !== undefined ? (gl.getParameter(maybeGl.ACTIVE_TEXTURE) as number) : null;
-  if (maybeGl.TEXTURE0 !== undefined && typeof maybeGl.activeTexture === 'function') {
-    gl.activeTexture(maybeGl.TEXTURE0);
-  }
-  const prevTex0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-  try {
-    acquireHalfPacker(gl, 256, 512);
-  } catch {
-    // Best-effort warmup; fallback readback paths remain available.
-  } finally {
-    gl.bindTexture(gl.TEXTURE_2D, prevTex0);
-    if (prevActive !== null && typeof maybeGl.activeTexture === 'function') {
-      gl.activeTexture(prevActive);
-    }
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDrawFbo);
-  }
-}
-
-function acquireHalfPacker(
-  gl: WebGL2RenderingContext,
-  packedWidth: number,
-  height: number,
-): CachedHalfPacker | null {
-  const maybeGl = gl as Partial<WebGL2RenderingContext>;
-  if (
-    typeof maybeGl.createProgram !== 'function'
-    || typeof maybeGl.createShader !== 'function'
-    || typeof maybeGl.createVertexArray !== 'function'
-    || typeof maybeGl.createTexture !== 'function'
-    || typeof maybeGl.createFramebuffer !== 'function'
-    || maybeGl.RGBA32UI === undefined
-    || maybeGl.RGBA_INTEGER === undefined
-    || maybeGl.UNSIGNED_INT === undefined
-  ) {
-    return null;
-  }
-  let packer = cachedHalfPackers.get(gl);
-  if (!packer) {
-    const vs = gl.createShader(gl.VERTEX_SHADER);
-    const fs = gl.createShader(gl.FRAGMENT_SHADER);
-    const prog = gl.createProgram();
-    const vao = gl.createVertexArray();
-    if (!vs || !fs || !prog || !vao) {
-      if (vs) gl.deleteShader(vs);
-      if (fs) gl.deleteShader(fs);
-      if (prog) gl.deleteProgram(prog);
-      if (vao) gl.deleteVertexArray(vao);
-      return null;
-    }
-    gl.shaderSource(vs, HALF_PACK_VERTEX_GLSL);
-    gl.compileShader(vs);
-    gl.shaderSource(fs, HALF_PACK_FRAGMENT_GLSL);
-    gl.compileShader(fs);
-    gl.attachShader(prog, vs);
-    gl.attachShader(prog, fs);
-    gl.linkProgram(prog);
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-      gl.deleteVertexArray(vao);
-      gl.deleteProgram(prog);
-      return null;
-    }
-    packer = {
-      program: prog,
-      vao,
-      uSourceLoc: gl.getUniformLocation(prog, 'uSource'),
-      uSrcOriginLoc: gl.getUniformLocation(prog, 'uSrcOrigin'),
-      uDstOriginLoc: gl.getUniformLocation(prog, 'uDstOrigin'),
-      uSrcMaxXLoc: gl.getUniformLocation(prog, 'uSrcMaxX'),
-      atlasTexture: null,
-      atlasFramebuffer: null,
-      packedWidth: 0,
-      height: 0,
-    };
-    cachedHalfPackers.set(gl, packer);
-  }
-
-  if (
-    !packer.atlasTexture
-    || !packer.atlasFramebuffer
-    || packer.packedWidth < packedWidth
-    || packer.height < height
-  ) {
-    const nextW = Math.max(packer.packedWidth, packedWidth);
-    const nextH = Math.max(packer.height, height);
-    if (packer.atlasFramebuffer) gl.deleteFramebuffer(packer.atlasFramebuffer);
-    if (packer.atlasTexture) gl.deleteTexture(packer.atlasTexture);
-    const tex = gl.createTexture();
-    const fbo = gl.createFramebuffer();
-    if (!tex || !fbo) {
-      if (fbo) gl.deleteFramebuffer(fbo);
-      if (tex) gl.deleteTexture(tex);
-      packer.atlasTexture = null;
-      packer.atlasFramebuffer = null;
-      packer.packedWidth = 0;
-      packer.height = 0;
-      return null;
-    }
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, nextW, nextH, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, null);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo);
-    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    if (gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-      gl.deleteFramebuffer(fbo);
-      gl.deleteTexture(tex);
-      packer.atlasTexture = null;
-      packer.atlasFramebuffer = null;
-      packer.packedWidth = 0;
-      packer.height = 0;
-      return null;
-    }
-    packer.atlasTexture = tex;
-    packer.atlasFramebuffer = fbo;
-    packer.packedWidth = nextW;
-    packer.height = nextH;
-  }
-  return packer;
+  releaseHalfPacker(gl);
 }
 
 function renderHalfPackedPairToAtlas(

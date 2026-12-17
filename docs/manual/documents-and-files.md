@@ -36,7 +36,7 @@ warning (see "Opening flat images").
 - three canvas preset buttons (see below) that fill in width and height;
 - **Width** and **Height** fields;
 - **DPI**, accepting 1–1200;
-- a **Fill** select: **Transparent**, **White**, **Foreground**, **Background**;
+- a **Fill** choice: **Transparent**, **White**, **Foreground**, **Background**;
 - a **Create Document** button.
 
 There is no summary line restating those fields.
@@ -131,7 +131,7 @@ if the tab limit is reached partway through, the remainder are skipped with
 **File ▸ Open Recent…** lists remembered files. When a re-grantable handle was captured, reopening
 uses that exact handle after a permission re-check. The chosen row and search stay visible while
 the attempt is pending or needs attention. **Retry Reopen** deliberately retries that same handle;
-**Pick Again…** lets you locate a file yourself when access is unavailable.
+**Choose Again…** lets you locate a file yourself when access is unavailable.
 
 The footer offers **Open…** once, for any file; **Clear Recent** appears beside it only when there
 are remembered files to clear. With an empty list, focus starts on **Open…**.
@@ -196,8 +196,9 @@ being placed. Try again.`).
 
 ## Document tabs
 
-The tab strip sits above the canvas. Its parts, left to right: a **Back to the Project Hub** home
-button, the tab list, **Open Documents**, and the **+** new-tab button.
+The tab strip sits above the canvas. Its parts, left to right: a **Projects** return button
+(tooltip **Back to Projects**, or **Back to <project>** for a photo opened from a project), the tab
+list, **Open Documents**, and the **+** new-tab button.
 
 Each tab shows a dot and the document title. The dot turns accent-coloured when that document has
 unsaved changes. It tracks the exact opened or saved state: undoing back to that state clears the
@@ -231,9 +232,9 @@ then choose the tabs you intend to close. Nothing is selected automatically. Fil
 chosen tabs in **Complete Chosen Set**, including tabs hidden by the filter.
 
 Choose **Review Chosen Tabs**, inspect a target, then use **Close This Tab** for that target. Each
-close requires its own gesture and passes through the ordinary native close decision. An inactive
-dirty tab may offer **Switch to Save**; **Save and Close** requires that tab's exact writable file.
-A browser download alone does not establish a saved file. Closing releases the tab's live editing
+close requires its own gesture and passes through the ordinary native close decision. **Save and
+Close** works on a tab in the background too: it switches to that tab, saves its file, then closes
+it. A download alone does not prove a file was saved. Closing releases the tab's live editing
 session and Undo history, so Undo cannot reopen it.
 
 **Skip This Tab** leaves that tab open. **Done** or **Stop Review** ends future close gestures;
@@ -251,7 +252,7 @@ the editor available and never starts a close automatically.
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
-  **Document tab limit reached**, and other open paths report `Up to 24 documents can stay open at
+  **Document tab limit reached — close a tab before opening another.**, and other open paths report `Up to 24 documents can stay open at
   once. Save and close a tab before opening another.`
 - **About 512 MiB per tab** and **about 1 GiB across all tabs** of retained live-session memory.
   Exceeding either refuses the capture with a message naming the estimate and the limit, and asking
@@ -284,7 +285,7 @@ live from tab to tab.
 
 ### Closing
 
-Close with the tab's **×** (tooltip **Close tab**, or **Close tab (confirmation required)** when
+Close with the tab's **×** (tooltip **Close Document**, or **Close Document (unsaved changes)** when
 dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which is classed as a
 *destructive* command because it discards the document with its layers and undo history.
 
@@ -298,8 +299,8 @@ tab, the dialog offers **Save a Copy…** instead (**Close Without Saving · Can
 with two short lines — *Save a copy to keep your work before closing.* and *Check that the download
 arrived. This document stays open until you choose to close it.* Choosing **Save a Copy…** sends
 the copy to browser downloads and returns to the close decision with your unsaved state and recovery
-data intact until a confirmed on-disk write. A tab whose opened file can be rechecked offers
-**Switch to Tab to Save** instead.
+data intact until a confirmed on-disk write. A background tab whose opened file can be rechecked
+also offers **Save and Close**: it switches to that tab, saves its file, then closes it.
 
 Closing the last tab returns you to the Project Hub with an empty tab ready.
 
@@ -360,7 +361,7 @@ For documents opened outside a Library project, use these file commands.
   preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`) shown
   only when the download name differs from what you typed, the note *"This downloads a copy, and
   Save stops updating any file on this device that this document was opened from."*, and a
-  **Download Copy** button. While saving, the dialog shows progress and prevents duplicate
+  **Save Copy** button (**Save Copy as Download** in a browser). While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
   After delivery, a terminal receipt shows the captured filename, requested or uncertain download,
   and any editor follow-up. Check browser downloads, then choose **Done** or **Return to Editor**;
@@ -521,7 +522,7 @@ available — a single flattened composite layer.
 
 Open **Recent notifications** and expand **Details** to read every PSD import warning
 with its layer name. The list survives dismissal of the brief notification and
-closing or switching documents during the session. **Clear History** removes it.
+closing or switching documents during the session. **Clear notification history** removes it.
 
 Editable Levels admission requires an RGB8 document, composite-channel controls,
 identity individual RGB channels, Normal blending, full Fill and supported mask
@@ -628,9 +629,9 @@ you the unsupported-file-type message.
 **File ▸ Quick Export PNG** encodes the visible document composite as a lossless PNG at native size
 and downloads it immediately. No dialog, no options.
 
-### Export for Web (Shift+Cmd/Ctrl+E)
+### Export Image (Shift+Cmd/Ctrl+E)
 
-**File ▸ Export for Web…** opens the **Export for Web** dialog. In the command palette the same
+**File ▸ Export Image…** opens the **Export Image** dialog. In the command palette the same
 command also answers to the alias **Export As** (`editor.file.export-as`).
 
 In the Essentials workspace it opens in a simple form: the preview with its **Encoded size**, the
@@ -832,7 +833,7 @@ Press **Cmd/Ctrl+K** for the command palette and search for the action rather th
 - `open` → Open…, `open folder` → Open Folder…, `open recent` → Open Recent…
 - `place` → Place as Layer…, `replace contents` → Replace Contents…
 - `save project` → Save Project and Save Project As…
-- `export for web` or `export as` → the Export for Web dialog
+- `export image` or `export as` → the Export Image dialog
 - `quick export` → Quick Export PNG
 - `openraster` or `photoshop` → the Layered Interchange exports
 - `close document` → Close Document

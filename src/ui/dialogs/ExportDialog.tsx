@@ -3,20 +3,22 @@ import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { AlertCircle, ChevronDown, Download, LoaderCircle, X } from 'lucide-react';
+import { AlertCircle, ChevronDown, Download, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import { EXPORT_DELIVERY_COPY, exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
 import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
-import { blobMatchesExportFormat, decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type ExportFormat, type PixelBuffer } from '@/lib/export/encode';
+import { blobMatchesExportFormat, decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type EncodeOptions, type ExportFormat, type PixelBuffer } from '@/lib/export/encode';
 import {
   EXPORT_METADATA_CHARACTER_LIMITS,
   exportMetadataHasValues,
   formatCarriesExportMetadata,
   type ExportMetadata,
 } from '@/lib/export/metadata';
+import { EXPORT_SCALE_LIMITS, exportSizeLimits, largestExportSquare } from '@/lib/export/exportSizeLimits';
+import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import {
   clampExportScale,
@@ -33,31 +35,36 @@ import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
-import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
+import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SIZE_LABEL, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
-import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
+import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
+import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { LayerName } from '@/ui/primitives/LayerName';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogIconTile, type DialogChoice } from '@/ui/primitives/dialogParts';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
 import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
 import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { ExportByteLimitPanel } from './ExportByteLimitPanel';
 import { ExportFormatSetPanel } from './ExportFormatSetPanel';
 import {
-  buildExportFormatSetPlan, exportDeliveryFormats, exportFormatUsesQuality, freezeExportFileDescriptor,
-  supportsExportFormatSet, type ExportFormatSetChoice,
+  buildExportFormatSetPlan, exportDeliveryFormats, exportFileSettings, exportFormatUsesQuality, freezeExportFileDescriptor,
+  supportsExportFormatSet, type ExportFileChoices, type ExportFormatSetChoice,
 } from './exportFormatSetModel';
 import { EXPORT_FORMAT_SET_COPY, exportDeliveryFormatLabel } from './exportFormatSetCopy';
 import { INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from './exportByteLimitModel';
 import {
-  editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
+  editExportQueue, exportNeedsDecision, exportRemainingIndices, fitExportQueue, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
   type ExportQueueAction, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportRecoveryAnnouncement } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportRecoveryAnnouncement, exportSizesMerged } from './exportWorkspaceCopy';
 import { planExportRemainingRevision } from './exportRemainingRevisionModel';
 import { EXPORT_REMAINING_REVISION_COPY } from './exportRemainingRevisionCopy';
 import { useExportPresetInventory } from './useExportPresetInventory';
@@ -98,6 +105,13 @@ import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/expo
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 // ── 1. Scope and Preset Helpers ─────────────────────────────────────────────
+
+/** The format cards, in the order they show: the web formats first, then print and archive. */
+const EXPORT_FORMAT_CARD_ORDER = ['png', 'jpeg', 'webp', 'avif', 'tiff', 'bmp', 'pdf'] as const satisfies readonly ExportFormat[];
+
+/** dialog-language.md: filled fields, no border, 13 px text. */
+const EXPORT_FIELD_CLASS =
+  'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 
 function quickPresetWorkspaceScale(preset: QuickExportPreset, width: number, height: number): number {
   const scale = quickExportScale(preset, width, height);
@@ -239,6 +253,9 @@ export function ExportDialog({
   const [quickPresetId, setQuickPresetId] = useState('');
   const [presetSaveNotice, setPresetSaveNotice] = useState('');
   const [squareSize, setSquareSize] = useState<number | undefined>();
+  const [squareNotice, setSquareNotice] = useState<HeldClampNotice | null>(null);
+  const [limitNotice, setLimitNotice] = useState<HeldClampNotice | null>(null);
+  const sizeGuard = useDraftSubmitGuard();
   const [samplePreview, setSamplePreview] = useState<string | null>(null);
   const pixelsCacheRef = useRef<{ key: string; pixels: PixelBuffer } | null>(null);
   const sampleCacheRef = useRef<{ key: string; sample: import('@/lib/export/previewEstimate').ExportPreviewSample } | null>(null);
@@ -281,6 +298,8 @@ export function ExportDialog({
   const scaleInputRef = useRef<HTMLInputElement>(null);
   const fileNameInputRef = useRef<HTMLInputElement>(null);
   const primaryActionRef = useRef<HTMLButtonElement>(null);
+  // Use Current Photo unmounts itself once the source is current; a keyboard press hands focus to Export.
+  const refreshFocusRef = useRef<HTMLButtonElement | null>(null);
   const terminalFocusRef = useRef<{
     target: HTMLButtonElement; surface: Element; visit: ExportDialogVisit;
     controller: AbortController; retired: boolean; dispose: () => void;
@@ -372,6 +391,8 @@ export function ExportDialog({
   };
   const applyQuickPreset = (preset: QuickExportPreset) => {
     if (exportAbortRef.current || !sourceIsCurrent(review)) return;
+    setSquareNotice(null);
+    setLimitNotice(null);
     const { scope, notice } = availableExportScope(preset.scope ?? 'document', hasSelection, activeLayerExportable);
     const scopedScale = scope === 'document' ? undefined : preset.scopedScale;
     const { documentWidth: width, documentHeight: height } = review.summary;
@@ -417,11 +438,20 @@ export function ExportDialog({
     setMetadataPolicy(draft.metadataPolicy);
   };
 
+  const fileChoices: ExportFileChoices = {
+    background: exportBackground, bitDepth: deepColor ? 16 : 8, metadataPolicy, scope: exportScope, quality: exportQuality,
+    squareSize: deepColor ? undefined : squareSize, metadata: metadataPolicy === 'strip-all' ? EMPTY_EXPORT_METADATA : exportMetadata,
+  };
+  const previewFile = exportFileSettings(fileChoices, activeTarget, exportFormat);
+  // Keyed by content: the preview encodes again when any option of the saved file changes, and only then.
+  const previewOptionsKey = JSON.stringify(exportEncodeOptions(
+    { ...previewFile, quality: previewFile.quality ?? exportQuality }, documentDpi ?? undefined));
+  const previewOptions = useMemo(() => JSON.parse(previewOptionsKey) as EncodeOptions, [previewOptionsKey]);
   const comparisonBinding = JSON.stringify([
     squareSize, metadataPolicy, review?.generation ?? null, queue.activeId, activeTarget.scale, exportScope, backgroundForFormat,
     exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '',
   ]);
-  const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, exportQuality, deepColor]);
+  const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, exportQuality, deepColor, previewOptionsKey]);
   const byteLimitPreviewBytes = sourceCurrent && !avifExportBlocked && !deepColor
     && displayedPreview.status === 'ready' && displayedPreview.measuredEncodingKey === comparisonEncodingKey
     && displayedPreview.scope === exportScope && displayedPreview.sourceGeneration === review?.generation
@@ -468,10 +498,41 @@ export function ExportDialog({
     : previewOwnsScopedDimensions
       ? displayedPreview.sourceHeight
       : null;
+  const sizeLimits = exportSizeLimits(scopedSourceWidth, scopedSourceHeight, deliveryFormats);
+  const largestSquare = largestExportSquare(deliveryFormats);
+  const chooseSquare = (edge: number) => {
+    setSquareSize(edge);
+    setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
+  };
+  // A saved preset, another format or another area can leave a size that cannot be saved. Settle it here, before
+  // anything shows or exports it, and say so; the stored preset stays as it is.
+  if (squareSize !== undefined && squareSize > largestSquare) {
+    setSquareNotice(heldClampNotice(EXPORT_FLOW_COPY.square, squareSize, largestSquare, 'px'));
+    chooseSquare(largestSquare);
+  } else if (sizeLimits) {
+    const fitted = fitExportQueue(queue, sizeLimits);
+    if (fitted !== queue) {
+      const longEdge = Math.max(scopedSourceWidth!, scopedSourceHeight!);
+      const past = queue.items.find((item) => item.scale > sizeLimits.maxScale);
+      const kept = Math.round(longEdge * sizeLimits.maxScale);
+      const asked = past ? Math.round(longEdge * past.scale) : kept;
+      const merged = queue.items.length - fitted.items.length;
+      if (asked !== kept || merged > 0) {
+        const notice = heldClampNotice(EXPORT_FLOW_COPY.longEdge, Math.max(asked, kept + 1), kept, 'px');
+        setLimitNotice(merged > 0 ? { ...notice, text: notice.text + ' ' + exportSizesMerged(merged + 1) } : notice);
+      }
+      setQueue(fitted);
+    }
+  }
+  const limitNote = squareSize !== undefined || deepColor ? null
+    : queue.items.map((item) => heldClampText(limitNotice, {
+      [EXPORT_FLOW_COPY.longEdge]: Math.round(Math.max(scopedSourceWidth ?? 0, scopedSourceHeight ?? 0) * item.scale),
+    })).find((text) => text !== null) ?? null;
   const widthSetDimensionsSettled = exportScope === 'document' || displayedPreview.status === 'ready' && previewOwnsScopedDimensions;
+  const widthSetMaxScale = (sizeLimits ?? EXPORT_SCALE_LIMITS).maxScale;
   const widthSetContext = useMemo<ExportWidthSetContext>(() => ({
     visit, review, queue, scope: exportScope, width: scopedSourceWidth, height: scopedSourceHeight,
-    fileName: exportFileName, format: exportFormat,
+    fileName: exportFileName, format: exportFormat, maxScale: widthSetMaxScale,
     unavailableReason: !sourceCurrent ? EXPORT_WIDTH_SET_OWNER_COPY.source
       : exporting ? EXPORT_WIDTH_SET_OWNER_COPY.pending
         : deepColor ? EXPORT_WIDTH_SET_OWNER_COPY.deep
@@ -479,7 +540,7 @@ export function ExportDialog({
     isLive: () => open && visit.active && mountedRef.current && sourceIsCurrent(review)
       && !exportAbortRef.current && !exporting && !deepColor && widthSetDimensionsSettled
       && scopedSourceWidth !== null && scopedSourceHeight !== null,
-  }), [visit, review, queue, exportScope, scopedSourceWidth, scopedSourceHeight, exportFileName, exportFormat,
+  }), [visit, review, queue, exportScope, scopedSourceWidth, scopedSourceHeight, exportFileName, exportFormat, widthSetMaxScale,
     sourceCurrent, exporting, deepColor, widthSetDimensionsSettled, open, sourceIsCurrent]);
   useLayoutEffect(() => {
     widthSetCommitRef.current = widthSetContext;
@@ -513,16 +574,14 @@ export function ExportDialog({
   const outputDimensionsText = activeDimensions.width === null || activeDimensions.height === null ? '–'
     : !deepColor && squareSize !== undefined ? dimensionText(squareSize, squareSize)
       : dimensionText(activeDimensions.width, activeDimensions.height);
-  const estimateEligibility = exportEstimateEligibility(scopedSourceWidth, scopedSourceHeight, activeTarget.scale);
+  const estimateEligibility = exportEstimateEligibility(scopedSourceWidth, scopedSourceHeight, activeTarget.scale, previewOptions.squareSize);
   // The preview snapshot is 8-bit; measuring a 16-bit encode from it would lie.
   const deepMeasurementNote = deepColor
     ? 'Encoded size is not measured for 16-bit TIFF: the live preview snapshot is 8-bit.'
     : null;
   const formatPlan = buildExportFormatSetPlan({
-    background: exportBackground, bitDepth: deepColor ? 16 : 8, fileName: exportFileName,
-    metadataPolicy, scope: exportScope, squareSize: deepColor ? undefined : squareSize,
-    formats: deliveryFormats, width: scopedSourceWidth, height: scopedSourceHeight,
-    maxBytes: byteLimit.maxBytes, metadata: metadataPolicy === 'strip-all' ? EMPTY_EXPORT_METADATA : exportMetadata, quality: exportQuality,
+    ...fileChoices, fileName: exportFileName,
+    formats: deliveryFormats, width: scopedSourceWidth, height: scopedSourceHeight, maxBytes: byteLimit.maxBytes,
     sizes: deepColor ? DEEP_SIZE_TARGETS.map((target) => ({ ...target, included: true })) : queue.items,
   });
   const downloadTargets = formatPlan.targets;
@@ -530,16 +589,22 @@ export function ExportDialog({
   const selectedTargetCount = formatPlan.selectedCount;
   const selectedQuickPreset = quickPresets.find((preset) => preset.id === quickPresetId);
   const singleQuickTarget = selectedDownloadTargets.length === 1 ? selectedDownloadTargets[0] : undefined;
-  const quickPresetIsModified = selectedQuickPreset !== undefined && (
-    !singleQuickTarget || singleQuickTarget.format !== selectedQuickPreset.format
-    || singleQuickTarget.background !== selectedQuickPreset.background
-    || (singleQuickTarget.quality !== undefined && singleQuickTarget.quality !== selectedQuickPreset.quality)
-    || metadataPolicy !== selectedQuickPreset.metadataPolicy
-    || exportScope !== (selectedQuickPreset.scope ?? 'document')
-    || !quickExportSizeMatches(selectedQuickPreset.size, singleQuickTarget)
+  const quickPresetDiffers = (preset: QuickExportPreset) => (
+    !singleQuickTarget || singleQuickTarget.format !== preset.format
+    || singleQuickTarget.background !== preset.background
+    || (singleQuickTarget.quality !== undefined && singleQuickTarget.quality !== preset.quality)
+    || metadataPolicy !== preset.metadataPolicy
+    || exportScope !== (preset.scope ?? 'document')
+    || !quickExportSizeMatches(preset.size, singleQuickTarget)
   );
+  // Settings that drift from the chosen preset but equal another one exactly name that preset, not "Modified
+  // settings" (a fresh dialog in the 2026-12-13 real-app pass showed Modified over PNG at full size).
+  const driftedFromQuickPreset = selectedQuickPreset !== undefined && quickPresetDiffers(selectedQuickPreset);
+  const matchingQuickPreset = driftedFromQuickPreset ? quickPresets.find((preset) => !quickPresetDiffers(preset)) : undefined;
+  const shownQuickPreset = matchingQuickPreset ?? selectedQuickPreset;
+  const quickPresetIsModified = driftedFromQuickPreset && matchingQuickPreset === undefined;
   const targetValidationError = effectiveSizeTargets
-    .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale))
+    .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale, previewOptions.squareSize))
     .find((error): error is string => error !== null) ?? null;
   const duplicateScale = effectiveSizeTargets.some((target, index) => (
     effectiveSizeTargets.findIndex((candidate) => Math.abs(candidate.scale - target.scale) < 0.0001) !== index
@@ -624,7 +689,7 @@ export function ExportDialog({
       : displayedPreview.status === 'error'
         ? displayedPreview.error ?? 'Export preview unavailable.'
         : displayedPreview.status === 'ready'
-          ? 'Live export preview ready.'
+          ? ''
           : 'Live export preview is idle.');
   const previewAssetLabel = !sourceCurrent ? '' : showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : avifSupportPending
     ? EXPORT_AVIF_PENDING_COPY.previewLabel
@@ -801,6 +866,8 @@ export function ExportDialog({
       return;
     }
     let canceled = false;
+    // Kept when the encode then fails: a WebP too large to write is settled by fitting the size, which needs these.
+    let readSize: Pick<ExportPreviewState, 'scope' | 'sourceGeneration' | 'sourceWidth' | 'sourceHeight'> | null = null;
     const previewController = new AbortController();
     const maxSourceEdge = Math.max(documentWidth ?? 0, documentHeight ?? 0);
     const sampledDocument = exportScope === 'document' && maxSourceEdge > EXPORT_PREVIEW_DETAIL_THRESHOLD;
@@ -875,10 +942,6 @@ export function ExportDialog({
             const read = readExportPreviewPixels;
             const request = { document: expectedDocument, revision: documentRevision ?? expectedDocument.revision,
               signal: previewController.signal, scope: exportScope };
-            const options = { format: exportFormat, quality: exportQuality, scale: activeTarget.scale,
-              flattenAlpha: backgroundForFormat !== 'transparent',
-              matte: backgroundForFormat === 'black' ? [0, 0, 0] as const : [255, 255, 255] as const,
-              metadata: metadataForFormat, resolution: documentDpi ?? undefined };
             const { encodePreviewInWorker } = await import('@/lib/export/encoderWorker');
             if (sampledDocument) {
               const sampleKey = pixelsKey + (exportFormat === 'png' ? ':png' : ':lossy');
@@ -896,7 +959,7 @@ export function ExportDialog({
                 sampleCacheRef.current = { key: sampleKey, sample };
               }
               const [result, wholeImage] = await Promise.all([
-                encodePreviewInWorker(sample, options, previewController.signal),
+                encodePreviewInWorker(sample, previewOptions, previewController.signal),
                 captureSnapshot(),
               ]);
               if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
@@ -915,8 +978,10 @@ export function ExportDialog({
             if (canceled || !sourceIsCurrent(review)) return;
             if (!pixels) throw new Error('The compositor did not return an export preview.');
             pixelsCacheRef.current = { key: pixelsKey, pixels };
-            needsThumbnail = Math.round(Math.max(pixels.width, pixels.height) * activeTarget.scale) > EXPORT_PREVIEW_DETAIL_THRESHOLD;
-            const result = await encodePreviewInWorker(pixels, options, previewController.signal, needsThumbnail ? thumbnail => {
+            readSize = { scope: exportScope, sourceGeneration: review.generation, sourceWidth: pixels.width, sourceHeight: pixels.height };
+            const encodedSize = exportEncodedSize(pixels.width, pixels.height, previewOptions);
+            needsThumbnail = Math.max(encodedSize.width, encodedSize.height) > EXPORT_PREVIEW_DETAIL_THRESHOLD;
+            const result = await encodePreviewInWorker(pixels, previewOptions, previewController.signal, needsThumbnail ? thumbnail => {
               if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
               const url = replacePreviewObjectUrl(thumbnail);
               setPreview(current => ({ ...current, dataUrl: url }));
@@ -940,14 +1005,14 @@ export function ExportDialog({
             if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
             if (region) {
               regionCacheRef.current = { key: snapshotKey, snapshot: region };
-              const { encodeSampleInWorker } = await import('@/lib/export/encoderWorker');
-              const encodedRegion = await encodeSampleInWorker(region.blob, {
-                format: exportFormat, quality: exportQuality, scale: activeTarget.scale,
-                flattenAlpha: backgroundForFormat !== 'transparent',
-                matte: backgroundForFormat === 'black' ? [0, 0, 0] : [255, 255, 255],
-              }, previewController.signal);
+              const [{ encodePreviewInWorker }, image] = await Promise.all([
+                import('@/lib/export/encoderWorker'), decodeBlobToImageData(region.blob),
+              ]);
+              const pixels = { width: image.width, height: image.height, data: new Uint8Array(image.data) };
+              const encodedRegion = await encodePreviewInWorker({ visible: pixels, atlas: pixels,
+                width: expectedDocument.width, height: expectedDocument.height }, previewOptions, previewController.signal);
               if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
-              setRegionEstimate(Math.round(encodedRegion.size * expectedDocument.width * expectedDocument.height / (region.width * region.height)));
+              setRegionEstimate(encodedRegion.estimate ?? null);
             }
           }
           snapshot ??= await captureSnapshot();
@@ -968,22 +1033,12 @@ export function ExportDialog({
               if (directEncoded) {
                 byteSize = directEncoded.size;
                 encodedPreviewBlob = directEncoded;
-              } else if (exportFormat === 'png' && !metadataForFormat && Math.abs(activeTarget.scale - 1) < 0.0001) {
-                byteSize = snapshot.blob.size;
-                encodedPreviewBlob = snapshot.blob;
               } else {
-                const options = {
-                  format: exportFormat,
-                  flattenAlpha: backgroundForFormat !== 'transparent',
-                  matte: backgroundForFormat === 'black' ? [0, 0, 0] as const : [255, 255, 255] as const,
-                  ...(metadataForFormat ? { metadata: metadataForFormat } : {}),
-                  quality: exportQuality, resolution: documentDpi ?? undefined, scale: activeTarget.scale,
-                };
                 const encoded = typeof Worker !== 'undefined'
-                  ? await (await import('@/lib/export/encoderWorker')).encodeBlobInWorker(snapshot.blob, options, previewController.signal)
+                  ? await (await import('@/lib/export/encoderWorker')).encodeBlobInWorker(snapshot.blob, previewOptions, previewController.signal)
                   : await (async () => {
                     const image = await decodeBlobToImageData(snapshot.blob);
-                    return encodePixelsToBlob({ width: image.width, height: image.height, data: new Uint8Array(image.data) }, options);
+                    return encodePixelsToBlob({ width: image.width, height: image.height, data: new Uint8Array(image.data) }, previewOptions);
                   })();
                 byteSize = encoded.size;
                 encodedPreviewBlob = encoded;
@@ -1034,9 +1089,8 @@ export function ExportDialog({
                 requestId,
                 format: exportFormat,
                 quality: exportQuality,
-                width: encodedPreviewBlob === snapshot.blob && !directEncoded ? snapshot.width : Math.max(1, Math.round(snapshot.width * activeTarget.scale)),
-                height: encodedPreviewBlob === snapshot.blob && !directEncoded ? snapshot.height : Math.max(1, Math.round(snapshot.height * activeTarget.scale)),
-                metadataFields: metadataForFormat ? metadataFieldCount : 0,
+                ...exportEncodedSize(snapshot.width, snapshot.height, previewOptions),
+                metadataFields: previewOptions.metadata ? metadataFieldCount : 0,
               });
               const validationIsCurrent = () => !canceled && requestId === previewRequestRef.current
                 && mountedRef.current && sourceIsCurrent(review) && comparisonCommit !== null
@@ -1061,6 +1115,7 @@ export function ExportDialog({
           if (!canceled && requestId === previewRequestRef.current && sourceIsCurrent(review)) {
             setPreview({
               ...INITIAL_EXPORT_PREVIEW_STATE,
+              ...readSize,
               error: EXPORT_WORKSPACE_COPY.previewFailed,
               measurementNote: EXPORT_WORKSPACE_COPY.previewFailed,
               status: 'error',
@@ -1078,14 +1133,13 @@ export function ExportDialog({
   }, [
     readExportPreviewPixels,
     snapshotComposite,
-    activeTarget.scale,
+    previewOptions,
     avifExportBlocked,
     backgroundForFormat,
     comparisonBinding,
     comparisonEncodingKey,
     deepMeasurementNote,
     deepColor,
-    documentDpi,
     documentHeight,
     documentId,
     documentRevision,
@@ -1095,7 +1149,6 @@ export function ExportDialog({
     exportFormat,
     exportQuality,
     exportScope,
-    metadataForFormat,
     metadataFieldCount,
     open,
     openingSettingsPending,
@@ -1117,10 +1170,10 @@ export function ExportDialog({
   // ── 5. Queue, Scope, and Preset Controls ────────────────────────────────────
 
   const saveQuickPreset = () => {
-    if (!selectedQuickPreset || exportAbortRef.current || !sourceIsCurrent(review)
+    if (!shownQuickPreset || exportAbortRef.current || !sourceIsCurrent(review)
       || activeDimensions.width === null || activeDimensions.height === null) return;
     const updated: QuickExportPreset = {
-      ...selectedQuickPreset, format: exportFormat, quality: exportQuality, background: backgroundForFormat, metadataPolicy,
+      ...shownQuickPreset, format: exportFormat, quality: exportQuality, background: backgroundForFormat, metadataPolicy,
       size: quickExportSizeForTarget({
         scale: activeTarget.scale,
         squareSize: deepColor ? undefined : squareSize,
@@ -1178,6 +1231,7 @@ export function ExportDialog({
     onBackgroundChange(delivery.authoredBackground);
     onQualityChange(preset.quality);
     setPreviewBackdrop(preset.previewBackdrop);
+    setLimitNotice(null);
     setQueue((current) => seedExportQueue(preset.sizes, current.nextId, delivery.included));
     setByteLimitDraft({ enabled: delivery.maxBytes !== null, value: delivery.maxBytes?.toString() ?? '',
       unit: 'bytes', editing: false, composing: false });
@@ -1409,6 +1463,20 @@ export function ExportDialog({
       && !target.closest('[hidden], [inert], [aria-hidden="true"]')
       && target.getClientRects().length > 0) target.focus();
   }, [exportError, exporting, open, settledComplete, visit]);
+  useLayoutEffect(() => {
+    const origin = refreshFocusRef.current;
+    if (!origin || !sourceCurrent) return;
+    refreshFocusRef.current = null;
+    const primary = primaryActionRef.current;
+    const form = primary?.isConnected ? primary.form : null;
+    const active = document.activeElement;
+    if (!form || !open || !visit.active || !mountedRef.current
+      || (active && active !== document.body && active !== origin && active !== form.closest('[role="dialog"]'))) return;
+    // A natively disabled Export cannot hold focus; the first enabled control (the preset picker) takes it instead.
+    const target = !primary!.disabled ? primary
+      : form.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+    target?.focus();
+  }, [open, sourceCurrent, visit]);
   // Counts advance only on download requests; Stop leaves earlier requests intact.
   const exportBatchTotal = exportProgress?.total ?? selectedTargetCount;
   const exportBatchCompleted = exportProgress?.completed ?? 0;
@@ -1466,8 +1534,8 @@ export function ExportDialog({
     background: exportBackground, deepColor, metadata: deliveryMetadataSupported && hasMetadata,
   }) : '';
   // The reason Export is refused, in the footer beside it unless the panel that owns it already says it.
-  const footerReason = exporting || partialBatch || primaryDisabledReason === sourceReason || primaryDisabledReason === displayedQueueError
-    ? null : primaryDisabledReason;
+  const footerReason = sizeGuard.notice ?? (exporting || partialBatch || primaryDisabledReason === sourceReason
+    || primaryDisabledReason === displayedQueueError ? null : primaryDisabledReason);
   // A remembered scope that fell back is said in both forms; only the full form shows the scope choice.
   const scopeNotice = scopeFallbackNotice ? (
     <div
@@ -1480,8 +1548,10 @@ export function ExportDialog({
   ) : null;
   const queuePanel = {
     deepColor, documentId, error: displayedQueueError, open, queue, rows: queueRows, scaleInputRef,
+    limits: sizeLimits, limitNote,
     onEdit: (action: ExportQueueAction) => {
       if (deepColor) return;
+      setLimitNotice(null);
       setSquareSize(undefined);
       setQueue((current) => editExportQueue(current,
         action.type === 'scale' && exportScope !== 'document' ? { type: 'scale', scale: action.scale } : action));
@@ -1493,10 +1563,17 @@ export function ExportDialog({
     ? actualPixelsAsset?.blob === actualPixelsBlob ? actualPixelsAsset.url : null
     : displayedPreview.dataUrl;
   const canScrollPreview = previewAt100 && previewUrl !== null;
+  // Source pixels stand in for the file when it is too large or cannot be displayed; a square file still shows its bars.
+  const squaredSourceStyle = displayedPreview.source === 'source' && !previewAt100 && previewOptions.squareSize !== undefined
+    ? { aspectRatio: '1', height: '100%', backgroundColor: backgroundForFormat === 'transparent' ? undefined : backgroundForFormat } : undefined;
+  const formatChoices: DialogChoice<ExportFormat>[] = EXPORT_FORMAT_CARD_ORDER
+    .filter((format) => format !== 'avif' || avifSupported === true || avifSupportPending)
+    .map((format) => ({ value: format, label: EXPORT_IMAGE_COPY.formatNames[format], hint: EXPORT_IMAGE_COPY.formatTraits[format] }));
+
   const previewImage = (
     // A viewport no taller than 760 px (1280 × 720) gives the frame 22vh so the whole preview card, its
     // encoded size included, stays above the footer under the preset row; taller viewports keep 28vh.
-    <div className={clsx('relative h-[min(300px,28vh)] min-h-[180px] max-h-[min(300px,28vh)] shrink-0 p-5 [@media(max-height:760px)]:h-[22vh] [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]',
+    <div className={clsx('relative h-[min(340px,34vh)] min-h-[180px] max-h-[min(340px,34vh)] shrink-0 overflow-hidden rounded-floating p-5 shadow-[inset_0_0_0_1px_var(--hairline)] [@media(max-height:760px)]:h-[22vh] [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]',
       previewAt100 ? 'overflow-auto' : 'overflow-hidden')} data-export-preview-frame="true" style={backdropStyle}
       aria-label={canScrollPreview ? EXPORT_FLOW_COPY.actualPixels : undefined}
       role={canScrollPreview ? 'region' : undefined} tabIndex={canScrollPreview ? 0 : undefined}>
@@ -1507,12 +1584,13 @@ export function ExportDialog({
           draggable={false}
           decoding="async"
           src={previewUrl}
+          style={squaredSourceStyle}
         />
       </div> : null}
       {sourceCurrent && (avifSupportPending || displayedPreview.status === 'loading' && !samplePreview) ? (
         <div className="absolute inset-0 grid place-items-center bg-black/30 backdrop-blur-[1px]">
           <div className="flex items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary shadow-xl">
-            <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />
+            <BusyMark size={16} />
             {avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Rendering preview…'}
           </div>
         </div>
@@ -1579,10 +1657,14 @@ export function ExportDialog({
           }}
         >
           <div className={DIALOG_HEADER_CLASS}>
-            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
+            <div className="flex min-w-0 items-center gap-3">
+              <DialogIconTile icon={Download} tone="tool" />
+              {/* The source line under the header names the document, so the header carries the title alone (UX12). */}
+              <DialogPrimitive.Title className="truncate text-[15px] font-semibold leading-5 text-primary">{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
+            </div>
             <Tooltip content={EXPORT_IMAGE_COPY.close} {...closeTooltip.tooltip} side="bottom">
               <DialogPrimitive.Close asChild>
-                <IconButton disabled={exporting} label={EXPORT_IMAGE_COPY.close} size="lg">
+                <IconButton {...busyRefusal(exporting)} className={BUSY_REFUSED_CLASS} label={EXPORT_IMAGE_COPY.close} size="lg">
                   <X aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               </DialogPrimitive.Close>
@@ -1598,22 +1680,23 @@ export function ExportDialog({
               void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
-            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
-              <div className="min-w-0 flex-1 text-[11px] leading-4">
-                <h3 className="font-semibold text-primary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
-                {source ? <p className="break-words text-secondary">{exportReviewedSourceLabel(source)}</p> : null}
+            {successfulCompletion || (simple && !sourceReason) ? null : <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-1 pt-0">
+              <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-[12px] leading-4">
+                <h3 className="font-medium text-secondary">{EXPORT_SOURCE_REVIEW_COPY.title}</h3>
+                {source ? <p className="break-words text-secondary">{exportReviewedSourceLabel(source, exportScope)}</p> : null}
                 <p className="text-secondary" role="status">{sourceReason}</p>
               </div>
-              <button
+              {sourceCurrent ? null : <button
                 aria-disabled={exporting}
-                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-wait aria-disabled:opacity-40`}
-                onClick={() => {
+                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-wait aria-disabled:opacity-40`}
+                onClick={(event) => {
                   if (!mountedRef.current || !visit.active || exportAbortRef.current) return;
+                  if (document.activeElement === event.currentTarget) refreshFocusRef.current = event.currentTarget;
                   sourceReview.refresh();
                 }}
                 title={EXPORT_SOURCE_REVIEW_COPY.refreshHint}
                 type="button"
-              >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>
+              >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>}
             </section>}
             {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
               <p className="min-w-0 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
@@ -1621,51 +1704,55 @@ export function ExportDialog({
                 className="focus-ring min-h-8 shrink-0 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
             </div> : null}
-            {!successfulCompletion ? <section className="shrink-0 space-y-2 border-b border-border px-4 py-3 [@media(max-height:760px)]:py-2">
-              <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-secondary">
-                <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
-                <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-[10rem] flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"
-                  disabled={exporting || !sourceCurrent} value={quickPresetIsModified ? 'modified' : quickPresetId} onChange={(event) => {
-                    const id = event.currentTarget.value;
+            {!successfulCompletion ? <section className="shrink-0 space-y-2 px-5 py-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-secondary">
+                <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'shrink-0')}>{EXPORT_FLOW_COPY.presets}</span>
+                <Select
+                  className="min-w-[10rem] flex-1"
+                  disabled={exporting || !sourceCurrent}
+                  label={EXPORT_FLOW_COPY.presets}
+                  onChange={(id) => {
                     const preset = id === 'last-used' ? loadLastExportPreset() : quickPresets.find(value => value.id === id);
                     if (preset) {
                       if (preset.format !== exportFormat) rememberFormatDraft();
                       applyQuickPreset({ ...preset, id });
                     }
-                  }}>
-                  <option value="" disabled>{EXPORT_FLOW_COPY.presetPlaceholder}</option>
-                  <option value="last-used" disabled={!loadLastExportPreset()}>{EXPORT_FLOW_COPY.lastUsed}</option>
-                  {quickPresets.map(preset => <option key={preset.id} value={preset.id}>{exportQuickPresetLabel(preset)}</option>)}
-                  {quickPresetIsModified ? <option value="modified" disabled>{EXPORT_FLOW_COPY.modifiedPreset}</option> : null}
-                </select>
-                <button type="button" className="focus-ring min-h-9 shrink-0 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
-                  disabled={exporting || !sourceCurrent || !selectedQuickPreset || activeDimensions.width === null || activeDimensions.height === null}
-                  onClick={saveQuickPreset}>{EXPORT_FLOW_COPY.savePreset}</button>
-              </label>
+                  }}
+                  options={[
+                    { value: 'last-used', label: EXPORT_FLOW_COPY.lastUsed, disabled: !loadLastExportPreset() },
+                    ...quickPresets.map(preset => ({ value: preset.id, label: exportQuickPresetLabel(preset) })),
+                    ...(quickPresetIsModified ? [{ value: 'modified', label: EXPORT_FLOW_COPY.modifiedPreset, disabled: true }] : []),
+                  ]}
+                  value={quickPresetIsModified ? 'modified' : shownQuickPreset?.id ?? quickPresetId}
+                />
+                {shownQuickPreset && shownQuickPreset.id !== 'last-used' ? <button type="button" className="focus-ring min-h-9 shrink-0 rounded px-2 text-[12px] font-medium text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                  disabled={!sourceCurrent || activeDimensions.width === null || activeDimensions.height === null}
+                  {...busyRefusal(exporting, saveQuickPreset)}>{EXPORT_FLOW_COPY.savePreset}</button> : null}
+              </div>
               {presetSaveNotice ? <p className="text-[11px] text-secondary" role="status">{presetSaveNotice}</p> : null}
             </section> : null}
             <div id="export-completion-details" style={successfulCompletion && !completionDetailsOpen ? { display: 'none' } : undefined}
-              className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
+              className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-5 pb-5 pt-3 md:grid-cols-[minmax(0,1fr)_360px]">
               <section
                 aria-label="Live export preview"
-                className={clsx('flex min-w-0 flex-col', 'overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
+                className={clsx('flex min-w-0 flex-col gap-2', '[@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
                 data-export-preview={displayedPreview.status}
               >
-                <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
+                <header className="flex shrink-0 items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="truncate text-[12px] font-semibold text-primary">{documentName ?? 'Document'} preview</div>
+                    <div className="truncate text-[13px] font-medium text-primary">{documentName ?? 'Document'} preview</div>
                     {exportScope === 'active-layer' && activeLayerName ? (
-                      <div className="flex min-w-0 text-[10px] text-secondary" title={activeLayerName}>
+                      <div className="flex min-w-0 text-[11px] text-muted" title={activeLayerName}>
                         <LayerName name={activeLayerName} />
                         <span className="min-w-0 truncate whitespace-pre">{' · ' + summary.encodingText}</span>
                       </div>
                     ) : (
-                      <div className="truncate text-[10px] text-secondary">
-                        {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Active layer' : 'Document composite'} · {summary.encodingText}
+                      <div className="truncate text-[11px] text-muted">
+                        {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? 'Active layer' : 'Whole image'} · {summary.encodingText}
                       </div>
                     )}
                   </div>
-                  <span className="numeric shrink-0 rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary">
+                  <span className="numeric shrink-0 rounded-full bg-control-fill px-2.5 py-0.5 text-[11px] font-medium text-secondary">
                     {outputDimensionsText}
                   </span>
                 </header>
@@ -1678,14 +1765,14 @@ export function ExportDialog({
                   restoreSettings={restoreComparisonSettings} visit={visit}
                 >{previewImage}</ExportEncodingComparisonOwner>}
 
-                <div className="space-y-2 border-t border-border bg-panel px-3 py-2">
+                <div className="space-y-2">
                   <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
                     items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels }]}
                     value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
-                  <div className="text-[10px] text-secondary" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
+                  <div className="text-[11px] text-muted" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
                   {displayedPreview.error ? <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Preview backdrop</span>
+                    <span className={DIALOG_SECTION_LABEL_CLASS}>Preview backdrop</span>
                     <ToggleGroup
                       coarse="floor"
                       items={[
@@ -1701,21 +1788,21 @@ export function ExportDialog({
                   </div>}
                   {/* UX12 — the Source capture card beside it restated the size chip above and the matte choice. */}
                   <div
-                    className="rounded border border-border bg-input px-3 py-2"
+                    className="rounded-floating bg-control-fill px-3 py-2.5"
                     data-export-encoded-bytes={displayedPreview.byteSize ?? 'unavailable'}
                     data-export-estimated-bytes={displayedPreview.byteSize === null ? displayedRegionEstimate ?? undefined : undefined}
                   >
-                    <div className="text-[10px] uppercase tracking-normal text-muted">Encoded size</div>
-                    <div className="numeric mt-1 text-[15px] font-semibold text-primary">
+                    <div className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_PREVIEW_FILE_SIZE_LABEL}</div>
+                    <div className="numeric mt-1 text-[20px] font-semibold leading-6 text-primary">
                       {displayedPreview.byteSize === null ? displayedRegionEstimate === null ? '—' : '≈ ' + formatExportBytes(displayedRegionEstimate) : formatExportBytes(displayedPreview.byteSize)}
                     </div>
-                    <div className="mt-1 text-[10px] leading-4 text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : displayedPreview.byteSize === null && displayedRegionEstimate !== null ? EXPORT_FLOW_COPY.regionEstimate : scopedDimensionsReason ?? displayedPreview.measurementNote}</div>
+                    <div className="mt-1 text-[11px] leading-4 text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : displayedPreview.byteSize === null && displayedRegionEstimate !== null ? EXPORT_FLOW_COPY.regionEstimate : scopedDimensionsReason ?? displayedPreview.measurementNote}</div>
                   </div>
                   <span aria-live="polite" className="sr-only">{previewStatusText}</span>
                 </div>
               </section>
 
-              <div className="min-w-0 space-y-3">
+              <div className="min-w-0 space-y-5">
                 {successfulCompletion ? <div className="space-y-2 text-[11px] text-secondary">
                   <p>{EXPORT_COMPLETION_COPY.browserLimit}</p>
                   <button className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-primary hover:bg-hover`}
@@ -1725,7 +1812,7 @@ export function ExportDialog({
                   <button
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
                     aria-expanded={!simple}
-                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
                     onClick={() => {
                       saveExportMoreOptions(simple);
                       setMoreOptions(simple);
@@ -1735,7 +1822,7 @@ export function ExportDialog({
                     <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5', simple && '-rotate-90')} />
                     {EXPORT_MORE_OPTIONS_LABEL}
                   </button>
-                  {hiddenSettings ? <span className="min-w-0 text-[10px] leading-4 text-primary" id="export-hidden-settings">{hiddenSettings}</span> : null}
+                  {hiddenSettings ? <span className="min-w-0 text-[11px] leading-4 text-muted" id="export-hidden-settings">{hiddenSettings}</span> : null}
                 </div> : null}
                 {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
                   recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
@@ -1745,55 +1832,42 @@ export function ExportDialog({
                 </div> : null}
                 {scopeNotice}
 
-                {squareSize !== undefined ? <label className="block text-[11px] text-secondary">
-                  {EXPORT_FLOW_COPY.square}
-                  <input aria-label={EXPORT_FLOW_COPY.square} type="number" min={1} max={32768} value={squareSize}
-                    className="focus-ring ml-2 h-8 w-24 rounded border border-border bg-input px-2 text-primary"
-                    onChange={event => {
-                      const edge = Number(event.currentTarget.value);
-                      if (!Number.isSafeInteger(edge) || edge < 1 || edge > 32768) return;
-                      setSquareSize(edge);
-                      setQueue(seedExportQueue([{ scale: clampExportScale(edge / Math.max(scopedSourceWidth ?? edge, scopedSourceHeight ?? edge)), suffix: '' }]));
-                    }} />
+                {squareSize !== undefined ? <div className="text-[11px] text-secondary">
+                  <div className="w-44">
+                    <DraftNumberInput label={EXPORT_FLOW_COPY.square} math max={largestSquare} min={1} step={1} unit="px" value={squareSize}
+                      onClamp={(typed, committed) => setSquareNotice(heldClampNotice(EXPORT_FLOW_COPY.square, typed, committed, 'px'))}
+                      onCommit={(value) => {
+                        setSquareNotice(null);
+                        chooseSquare(Math.round(value));
+                      }} />
+                  </div>
+                  <ClampNotice text={heldClampText(squareNotice, { [EXPORT_FLOW_COPY.square]: squareSize })} />
                   <span className="mt-1 block text-[10px]">{EXPORT_FLOW_COPY.squareHint}</span>
-                </label> : null}
-                <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Output</div>
+                </div> : null}
+                <section aria-label={EXPORT_IMAGE_COPY.outputLabel} className="space-y-3" data-export-output="true">
                   <label className="block">
-                    <span className="mb-1 block text-[10px] text-muted">File name</span>
+                    <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>{EXPORT_IMAGE_COPY.fileNameLabel}</span>
                     {/* The download name it resolves to is said once, in the footer beside Export. */}
                     <input
                       ref={fileNameInputRef}
-                      className="focus-ring h-8 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
+                      className={EXPORT_FIELD_CLASS}
                       onChange={(event) => onFileNameChange(event.currentTarget.value)}
                       value={exportFileName}
                     />
                   </label>
-                  <div className={clsx('grid gap-2', !simple && !matteHidden && 'grid-cols-2')}>
-                    <div className="min-w-0">
-                      <span className="mb-1 block truncate text-[10px] text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Format'}</span>
-                      <Select
-                        label="Export format"
-                        onChange={(value) => chooseFormat(
-                          value === 'jpeg' || value === 'webp' || value === 'tiff' || value === 'bmp' || value === 'pdf' || (value === 'avif' && (avifSupported === true || avifSupportPending))
-                            ? value
-                            : 'png',
-                        )}
-                        options={[
-                          { value: 'png', label: 'PNG' },
-                          { value: 'jpeg', label: 'JPEG' },
-                          { value: 'webp', label: 'WebP' },
-                          ...(avifSupported === true || avifSupportPending ? [{ value: 'avif', label: 'AVIF' }] : []),
-                          { value: 'tiff', label: 'TIFF' },
-                          { value: 'bmp', label: 'BMP' },
-                          { value: 'pdf', label: 'PDF' },
-                        ]}
-                        tooltip={avifSupportPending ? EXPORT_AVIF_PENDING_COPY.formatNote : EXPORT_FORMAT_TOOLTIP}
+                  {/* Format cards, then the matte on its own full-width row (P1-8: three matte choices need the width). */}
+                  <div className="grid gap-3">
+                    <div className="min-w-0" data-export-format-cards={exportFormat} title={avifSupportPending ? EXPORT_AVIF_PENDING_COPY.formatNote : EXPORT_FORMAT_TOOLTIP}>
+                      <DialogChoiceCards
+                        choices={formatChoices}
+                        label={EXPORT_IMAGE_COPY.formatLabel}
+                        onChange={(value) => chooseFormat(value)}
                         value={exportFormat}
                       />
+                      {avifSupportPending ? <p className="mt-1.5 text-[11px] leading-4 text-muted" role="status">{EXPORT_AVIF_PENDING_COPY.formatNote}</p> : null}
                     </div>
-                    {simple || matteHidden ? null : <div>
-                      <span className="mb-1 block text-[10px] text-muted">Output matte</span>
+                    {simple || matteHidden ? null : <div className="min-w-0">
+                      <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>{EXPORT_FLOW_COPY.background}</span>
                       <ToggleGroup
                         coarse="floor"
                         items={[
@@ -1808,8 +1882,8 @@ export function ExportDialog({
                     </div>}
                   </div>
                   {exportFormat === 'tiff' && !simple ? (
-                    <div className="pt-1">
-                      <span className="mb-1 block text-[10px] text-muted">Bit depth</span>
+                    <div>
+                      <span className={clsx(DIALOG_SECTION_LABEL_CLASS, 'mb-1.5 block')}>Bit depth</span>
                       <ToggleGroup
                         coarse="floor"
                         items={[
@@ -1830,8 +1904,13 @@ export function ExportDialog({
                     </div>
                   ) : null}
                   {deliveryQualitySupported ? (
-                    <div className="grid grid-cols-[54px_1fr_auto] items-center gap-2 pt-1">
-                      <span className="text-[10px] text-muted">Quality</span>
+                    <div className="grid gap-1.5" data-export-quality="true">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_IMAGE_COPY.qualityLabel}</span>
+                        <span className="numeric text-[13px] font-medium text-primary">
+                          {losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : `${Math.round(exportQuality * 100)}%`}
+                        </span>
+                      </div>
                       <Slider
                         label="Export quality"
                         max={100}
@@ -1840,54 +1919,69 @@ export function ExportDialog({
                         value={Math.round(exportQuality * 100)}
                         valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : undefined}
                       />
-                      <span className="numeric min-w-9 text-right text-[10px] text-secondary">
-                        {losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : `${Math.round(exportQuality * 100)}%`}
-                      </span>
                     </div>
                   ) : null}
-                  {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
-                  {offerExactWhite ? <div className="text-[11px] leading-4 text-secondary">
+                  {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
+                  {offerExactWhite ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
                     <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
                     <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
-                      onClick={() => {
+                      onClick={(event) => {
+                        const section = event.currentTarget.closest('section');
                         rememberFormatDraft();
                         onFormatChange('png');
                         onBackgroundChange('white');
+                        // The button unmounts with this click; hand focus to the control that shows the result.
+                        requestAnimationFrame(() => section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]')?.focus());
                       }}>{EXPORT_CODEC_COPY.useWhitePng}</button>
                   </div> : null}
-                  {offerLosslessWebp ? <div className="text-[11px] leading-4 text-secondary">
+                  {offerLosslessWebp ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
                     <p>{EXPORT_CODEC_COPY.lossyTones}</p>
                     <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
-                      onClick={() => onQualityChange(1)}>{EXPORT_CODEC_COPY.useLosslessWebp}</button>
+                      onClick={(event) => {
+                        const section = event.currentTarget.closest('section');
+                        onQualityChange(1);
+                        // The button unmounts with this click; hand focus to the quality slider, else the chosen format card.
+                        requestAnimationFrame(() => (section?.querySelector<HTMLElement>('[role="slider"][aria-label="Export quality"]')
+                          ?? section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]'))?.focus());
+                      }}>{EXPORT_CODEC_COPY.useLosslessWebp}</button>
                   </div> : null}
                 </section>
 
-                <ExportQueuePanel {...queuePanel} simple />
+                {/* The size group sits on the surface like its neighbours; the panel's own card chrome is for the queue in Batch. */}
+                <div className="[&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0">
+                  <ExportQueuePanel {...queuePanel} simple />
+                </div>
                 {/* One Metadata section: what is kept, the privacy line, then (full form) the authorship fields. */}
                 <section
-                  className="space-y-2 rounded border border-border bg-input p-3 text-[10px] leading-4 text-secondary"
+                  className="space-y-2 text-[11px] leading-4 text-muted"
                   data-export-metadata="true"
                   data-export-metadata-supported={deliveryMetadataSupported ? 'true' : 'false'}
                 >
-                  <label className="flex items-center justify-between gap-2">
-                    <span className="font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.metadata}</span>
-                    <select aria-label={EXPORT_FLOW_COPY.metadata} className="focus-ring h-8 rounded border border-border bg-panel px-2 text-primary" value={metadataPolicy} onChange={(event) => setMetadataPolicy(event.currentTarget.value as ExportMetadataPolicy)}>
-                      <option value="keep">{EXPORT_FLOW_COPY.keep}</option>
-                      <option value="strip-location">{EXPORT_FLOW_COPY.stripLocation}</option>
-                      <option value="strip-all">{EXPORT_FLOW_COPY.stripAll}</option>
-                    </select>
-                  </label>
-                  <p>{EXPORT_FLOW_COPY.privacy}</p>
-                  {simple ? null : <div className="overflow-hidden rounded border border-border bg-panel">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_FLOW_COPY.metadata}</span>
+                    <Select
+                      label={EXPORT_FLOW_COPY.metadata}
+                      onChange={(value) => setMetadataPolicy(value as ExportMetadataPolicy)}
+                      options={[
+                        // Keep and Strip location write the same fields; Keep shows only for a saved setting that chose it.
+                        ...(metadataPolicy === 'keep' ? [{ value: 'keep', label: EXPORT_FLOW_COPY.keep }] : []),
+                        { value: 'strip-location', label: EXPORT_FLOW_COPY.stripLocation },
+                        { value: 'strip-all', label: EXPORT_FLOW_COPY.stripAll },
+                      ]}
+                      value={metadataPolicy}
+                    />
+                  </div>
+                  <p>{simple ? EXPORT_WORKSPACE_COPY.privacySimple : EXPORT_FLOW_COPY.privacy}</p>
+                  {simple ? null : <div className="overflow-hidden rounded-floating bg-control-fill">
                   <button
                     aria-controls="export-metadata-fields"
                     aria-expanded={metadataOpen}
-                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
                     onClick={() => setMetadataOpen((current) => !current)}
                     type="button"
                   >
                     <span className="min-w-0">
-                      <span className="block text-[11px] font-medium text-primary">{EXPORT_FLOW_COPY.authorship}</span>
+                      <span className="block text-[12px] font-medium text-primary">{EXPORT_FLOW_COPY.authorship}</span>
                       <span
                         aria-live="polite"
                         className={clsx('mt-0.5 block text-[10px]', deliveryMetadataSupported ? 'text-secondary' : 'text-muted')}
@@ -1902,7 +1996,7 @@ export function ExportDialog({
                     />
                   </button>
                   <div
-                    className="space-y-2 border-t border-border px-3 py-3"
+                    className="space-y-2 border-t border-hairline px-3 py-3"
                     hidden={!metadataOpen}
                     id="export-metadata-fields"
                   >
@@ -1914,7 +2008,7 @@ export function ExportDialog({
                         <button
                           aria-description={hasMetadata ? undefined : 'No metadata to clear'}
                           aria-disabled={!hasMetadata}
-                          className="focus-ring min-h-7 shrink-0 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-panel aria-disabled:hover:text-secondary"
+                          className="focus-ring min-h-7 shrink-0 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary"
                           onClick={clearExportMetadata}
                           type="button"
                         >
@@ -1928,7 +2022,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[10px] text-muted">Author</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
                             onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
                             placeholder="Photographer or creator name"
@@ -1939,7 +2033,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[10px] text-muted">Copyright</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
                             onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
                             placeholder="© 2026 Jane Smith"
@@ -1950,7 +2044,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[10px] text-muted">Description</span>
                           <textarea
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring min-h-20 w-full resize-y rounded border border-muted bg-panel px-2 py-1.5 text-[12px] leading-4 text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            className="focus-ring min-h-20 w-full resize-y rounded border-0 bg-elevated px-2.5 py-1.5 text-[13px] leading-4 shadow-[inset_0_0_0_1px_var(--hairline)] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
                             onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
                             placeholder="Describe the exported image"
@@ -1963,8 +2057,8 @@ export function ExportDialog({
                 </section>
                 {simple ? null : <>
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.sourceOptions}>
-                  {matteHidden ? <section className="space-y-2 rounded border border-border bg-input p-3">
-                    <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.fill}</div>
+                  {matteHidden ? <section className="space-y-2">
+                    <div className={DIALOG_SECTION_LABEL_CLASS}>{EXPORT_FLOW_COPY.fill}</div>
                     <ToggleGroup
                       coarse="floor"
                       items={[
@@ -1975,10 +2069,10 @@ export function ExportDialog({
                       onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
                       value={backgroundForFormat}
                     />
-                    <p className="text-[10px] leading-4 text-secondary">{exportFillNote(exportFormat)}</p>
+                    <p className="text-[11px] leading-4 text-muted">{exportFillNote(exportFormat)}</p>
                   </section> : null}
-                  <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
+                  <section className="space-y-2">
+                  <div className={DIALOG_SECTION_LABEL_CLASS}>Export scope</div>
                   <ToggleGroup
                     coarse="floor"
                     items={[
@@ -2005,7 +2099,7 @@ export function ExportDialog({
                     value={exportScope}
                   />
                   {selectionUnavailableReason || layerUnavailableReason ? (
-                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l border-border pl-2 text-[10px] leading-4 text-secondary">
+                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l-2 border-hairline pl-2 text-[11px] leading-4 text-secondary">
                       {selectionUnavailableReason ? (
                         <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.selectionLabel}:</span> {selectionUnavailableReason}</li>
                       ) : null}
@@ -2014,7 +2108,7 @@ export function ExportDialog({
                       ) : null}
                     </ul>
                   ) : null}
-                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
+                  <div className="rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-muted">
                     {exportScope === 'selection'
                       ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
                       : exportScope === 'active-layer'
@@ -2022,7 +2116,7 @@ export function ExportDialog({
                         : 'Output uses the full visible document composite.'}
                   </div>
                 </section>
-                  <p className="text-[10px] leading-4 text-secondary" id="export-color-boundary">{EXPORT_WORKSPACE_COPY.colorBoundary}</p>
+                  <p className="text-[11px] leading-4 text-muted" id="export-color-boundary">{EXPORT_WORKSPACE_COPY.colorBoundary}</p>
                 </ExportOptionsDisclosure>
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.batchOptions}>
                 <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}
@@ -2173,7 +2267,8 @@ export function ExportDialog({
                       aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
                       className={DIALOG_CANCEL_BUTTON_CLASS}
                       disabled={exportDisabledReason !== null}
-                      onClick={() => { void submit('restart'); }}
+                      {...sizeGuard.press}
+                      onClick={(event) => { if (sizeGuard.admit(event)) void submit('restart'); }}
                       type="button"
                     >
                       {EXPORT_WORKSPACE_COPY.restart}
@@ -2186,14 +2281,18 @@ export function ExportDialog({
                     aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
                     className={`${DIALOG_SUBMIT_BUTTON_CLASS} inline-flex items-center gap-1.5`}
                     disabled={!settledComplete && primaryDisabledReason !== null}
+                    {...sizeGuard.press}
                     onClick={(event) => {
-                      if (!settledComplete) return;
+                      if (!settledComplete) {
+                        if (!sizeGuard.admit(event)) event.preventDefault();
+                        return;
+                      }
                       event.preventDefault();
                       if (!exportAbortRef.current && visit.active) onOpenChange(false);
                     }}
                     type={settledComplete ? 'button' : 'submit'}
                   >
-                    {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : !settledComplete ? <Download aria-hidden="true" className="h-4 w-4" /> : null}
+                    {exporting ? <BusyMark size={16} onFill progress={exportBatchProgress && exportBatchProgress.completed > 0 ? exportBatchProgress.completed / exportBatchProgress.total : null} /> : !settledComplete ? <Download aria-hidden="true" className="h-4 w-4" /> : null}
                     {settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportPrimaryLabel}
                   </button>
                 </Tooltip>

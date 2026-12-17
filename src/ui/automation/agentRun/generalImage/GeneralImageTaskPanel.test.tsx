@@ -1,5 +1,6 @@
 import { generalImageSpendCopy } from './generalImageSetupCopy';
 // @vitest-environment jsdom
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
@@ -174,7 +175,8 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.change(screen.getByLabelText(SETUP_COPY.goal), { target: { value: 'The current collection goal' } });
     fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
-    await waitFor(() => expect((screen.getByRole('button', { name: COLLECTION_COPY.entry }) as HTMLButtonElement).disabled).toBe(false));
+    // Busy while pairing: aria-disabled (still focusable) rather than natively disabled; the press is refused until it clears.
+    await waitFor(() => expect(screen.getByRole('button', { name: COLLECTION_COPY.entry }).hasAttribute('aria-disabled')).toBe(false));
     expect(onEditCollection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: COLLECTION_COPY.entry }));
     expect(onEditCollection).toHaveBeenCalledWith('pair', 'project-1', 'The current collection goal', ready);
@@ -417,7 +419,7 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
-    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(await screen.findByRole('combobox', { name: METHODS_COPY.chooseProject }), 'Campaign');
     expect((screen.getByLabelText(METHODS_COPY.automatic) as HTMLInputElement).checked).toBe(true);
     expect(screen.getAllByText(METHODS_COPY.projectDisclosure).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
@@ -447,7 +449,7 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
-    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(await screen.findByRole('combobox', { name: METHODS_COPY.chooseProject }), 'Campaign');
     fireEvent.click(screen.getByLabelText(METHODS_COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
     fireEvent.click(await screen.findByLabelText(METHODS_COPY.select(version.definition.name)));
@@ -473,7 +475,7 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
-    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(await screen.findByRole('combobox', { name: METHODS_COPY.chooseProject }), 'Campaign');
     fireEvent.click(screen.getByLabelText(METHODS_COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
     const selected = await screen.findByLabelText(METHODS_COPY.select(version.definition.name)) as HTMLInputElement;
@@ -487,7 +489,20 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     expect(selected.disabled).toBe(true);
     expect(unselected.disabled).toBe(true);
-    expect(screen.getByRole('button', { name: METHODS_COPY.remove(version.definition.name) }).hasAttribute('disabled')).toBe(true);
+    // Remove stays focusable while Start validates (aria-disabled), but must not change the frozen selection.
+    const removeSelected = screen.getByRole('button', { name: METHODS_COPY.remove(version.definition.name) });
+    expect(removeSelected.getAttribute('aria-disabled')).toBe('true');
+    methodStore.deleteProjectMethod.mockClear();
+    removeSelected.focus();
+    expect(document.activeElement).toBe(removeSelected);
+    fireEvent.click(removeSelected);
+    fireEvent.keyDown(removeSelected, { key: 'Enter' });
+    fireEvent.keyDown(removeSelected, { key: ' ' });
+    fireEvent.keyUp(removeSelected, { key: ' ' });
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.remove(other.definition.name) }));
+    await act(async () => { await Promise.resolve(); });
+    expect(methodStore.deleteProjectMethod).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(METHODS_COPY.select(version.definition.name))).toBe(selected);
     selected.click();
     unselected.click();
     expect(selected.checked).toBe(true);
@@ -505,7 +520,7 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
-    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(await screen.findByRole('combobox', { name: METHODS_COPY.chooseProject }), 'Campaign');
     fireEvent.click(screen.getByLabelText(METHODS_COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
     fireEvent.click(await screen.findByLabelText(METHODS_COPY.select(version.definition.name)));
@@ -2520,6 +2535,22 @@ describe('a layer-program draft', () => {
       act(() => useEditorStore.setState({ document: createBlankDocument(32, 24, 'Photo') }));
       try { await run(); } finally { act(() => useEditorStore.setState({ document: before.document })); }
     }
+
+    it('a finished task with no verdict says the draft was not checked, never that a check is running', () => withDocument(async () => {
+      await pairTask(controller(partial({ layerProgramVerdict: null, summary: '', unmet: [] })));
+      const text = document.querySelector('[data-general-image-attention]')?.textContent ?? '';
+      expect(text).toBe(FAILURE_COPY.notCheckedSentence);
+      expect(screen.queryByText(FAILURE_COPY.checkingResult)).toBeNull();
+    }));
+
+    it('the snapshot a stalled critic leaves says the check could not finish, not the draft note', () => withDocument(async () => {
+      const lookDoubt: Doubt = { ...doubt, from: 'measured', note: 'Visual review could not complete. Inspect the draft before keeping.' };
+      await pairTask(controller(partial({
+        layerProgramVerdict: { state: 'look', doubts: [lookDoubt], reviewIncomplete: true }, summary: 'This is the best draft I could make.', unmet: [lookDoubt.note],
+        delivery: { candidateId: 'candidate-1', basis: 'best-effort', source: 'controller', stopReason: 'repair-failed', gate: { pass: true, failures: [], measured: [] }, rank: [] },
+      }, { id: 'candidate-1' })));
+      expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(FAILURE_COPY.checkUnfinished);
+    }));
 
     it('keeps the partial sentence, Keep and both Keep-and-Finish buttons in view and tucks only the diagnostic away', () => withDocument(async () => {
       await pairTask(controller(partial()));

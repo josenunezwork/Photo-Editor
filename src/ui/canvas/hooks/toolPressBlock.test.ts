@@ -21,8 +21,12 @@ const raster = (options: Partial<Parameters<typeof createRasterLayer>[0]> = {}) 
 describe('toolPressBlock', () => {
   it('covers exactly the tools the press handler protects', () => {
     // A tool here that the press does not refuse would show "not allowed" over a working tool.
+    // Move and Transform refuse a locked layer in their own press branches, outside that set.
     const covered = (tool: ToolId) => toolPressBlock(input(raster({ locked: true }), { activeTool: tool })) !== null;
-    for (const tool of TOOL_IDS) expect(covered(tool), tool).toBe(isProtectedLayerRasterMutationTool(tool));
+    for (const tool of TOOL_IDS) {
+      if (tool === 'move' || tool === 'transform') continue;
+      expect(covered(tool), tool).toBe(isProtectedLayerRasterMutationTool(tool));
+    }
   });
 
   it('leaves an ordinary unlocked visible pixel layer alone', () => {
@@ -88,6 +92,43 @@ describe('toolPressBlock', () => {
     }
     // Alt does not set a source for the brush.
     expect(toolPressBlock(input(raster({ locked: true }), { settingSource: true }))?.kind).toBe('locked');
+  });
+
+  it('names a locked layer for Move only when the press is certain to target it', () => {
+    const locked = raster({ locked: true });
+    expect(toolPressBlock(input(locked, { activeTool: 'move', moveAutoSelect: 'off' }))?.kind).toBe('move-locked');
+    // Auto-select picks an unlocked layer under the pointer instead.
+    expect(toolPressBlock(input(locked, { activeTool: 'move', moveAutoSelect: 'layer' }))).toBeNull();
+    expect(toolPressBlock(input(locked, { activeTool: 'move', moveAutoSelect: 'group' }))).toBeNull();
+    expect(toolPressBlock(input(locked, { activeTool: 'move' }))).toBeNull();
+    // A mask target always moves the active layer.
+    const mask = { layerId: 'paint', kind: 'mask' } as ToolPressBlockInput['activeEditTarget'];
+    expect(toolPressBlock(input(raster({ locked: true, hasMask: true }), { activeTool: 'move', moveAutoSelect: 'layer', activeEditTarget: mask }))?.kind).toBe('move-locked');
+    // An unlocked layer moves.
+    expect(toolPressBlock(input(raster(), { activeTool: 'move', moveAutoSelect: 'off' }))).toBeNull();
+    // A guide on screen still drags under a Move press.
+    const guided = { ...docWith(locked), guides: [{ id: 'g1', orientation: 'vertical' as const, position: 4 }] };
+    expect(toolPressBlock({ ...input(locked, { activeTool: 'move', moveAutoSelect: 'off', guidesShown: true }), document: guided })).toBeNull();
+    expect(toolPressBlock({ ...input(locked, { activeTool: 'move', moveAutoSelect: 'off', guidesShown: false }), document: guided })?.kind).toBe('move-locked');
+  });
+
+  it('names a locked or non-pixel layer for Transform', () => {
+    expect(toolPressBlock(input(raster({ locked: true }), { activeTool: 'transform' }))?.kind).toBe('transform-locked');
+    const group = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32 });
+    expect(toolPressBlock({ ...input(raster(), { activeTool: 'transform' }), document: docWith(group) })?.kind).toBe('transform-not-pixels');
+    expect(toolPressBlock(input(raster(), { activeTool: 'transform' }))).toBeNull();
+  });
+
+  it('names a missing Clone source, and steps aside for the press that sets one', () => {
+    const block = toolPressBlock(input(raster(), { activeTool: 'clone', cloneSourceSet: false }));
+    expect(block?.kind).toBe('clone-source');
+    expect(block?.reason).toMatch(/^Set a source first: .+-click or Set source$/);
+    expect(toolPressBlock(input(raster(), { activeTool: 'clone', cloneSourceSet: false, settingSource: true }))).toBeNull();
+    expect(toolPressBlock(input(raster(), { activeTool: 'clone', cloneSourceSet: true }))).toBeNull();
+    // Unknown source state never blocks.
+    expect(toolPressBlock(input(raster(), { activeTool: 'clone' }))).toBeNull();
+    // Healing samples automatically by default; it is not blocked here.
+    expect(toolPressBlock(input(raster(), { activeTool: 'heal', cloneSourceSet: false }))).toBeNull();
   });
 
   it('says nothing without a document or an active layer', () => {

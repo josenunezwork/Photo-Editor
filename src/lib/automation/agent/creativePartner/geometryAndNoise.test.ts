@@ -302,6 +302,28 @@ describe('Ask crop, straighten and noise reduction compiler', () => {
       expect(scaled).toMatchObject({ operations: [{ kind: 'denoise', denoisePermille: 750 }] });
     });
 
+    const strengthOf = (graph: CreativeAssignmentGraphV1, percent: number) => scaleCreativeAssignmentChangeV1({
+      attempt: { ...creativeAssignmentAttemptFixtureV1(), source: makeSource(6000, 4000), origin: 'local' },
+      brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] }, graph, currentDraft: null, scope: { kind: 'whole-photo' },
+    }, { before: EMPTY, reference: graph }, percent);
+    const look = { kind: 'exposure', exposureMilliEv: 400, instanceId: 'look', scope: { kind: 'whole-photo' } } as const;
+    it.each([
+      { kind: 'crop', leftPixels: 1000, topPixels: 0, rightPixels: 1000, bottomPixels: 0, aspectWidth: 1, aspectHeight: 1 },
+      { kind: 'straighten', angleMillidegrees: 1500 },
+      { kind: 'frame-subject', marginPermille: 80, square: 1, squarePixels: 2000 },
+    ] as const)('scales the look at any strength and leaves the $kind asked for exactly as it is', geometry => {
+      const shape = { ...geometry, instanceId: 'shape', scope: { kind: 'whole-photo' } } as const;
+      const graph = { ...EMPTY, operations: [look, shape] };
+      for (const percent of [0, 50, 200]) {
+        const scaled = strengthOf(graph, percent);
+        if ('code' in scaled) throw new Error(scaled.reason);
+        expect(scaled.operations.find(operation => operation.kind === geometry.kind)).toEqual(shape);
+        expect(scaled.operations.find(operation => operation.kind === 'exposure')).toMatchObject({ exposureMilliEv: 4 * percent });
+      }
+      // With no look to scale there is no strength to set.
+      expect(strengthOf({ ...EMPTY, operations: [shape] }, 50)).toEqual({ code: 'refused', reason: 'invalid-input' });
+    });
+
     it('keeps "less grain" reducing film-grain when the draft already added film grain', () => {
       const grained = interpret('add grain');
       expect(grained.graph.operations).toMatchObject([{ kind: 'film-grain', grainPermille: 200 }]);

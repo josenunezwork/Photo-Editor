@@ -63,11 +63,15 @@ afterwards.
 1. **Open the app.** You land on the **Project Hub**, a full-screen home rather than an empty
    canvas. A profile with no projects yet opens on **Start**; a profile that already has projects
    opens on **Projects**.
-2. **Get an image on screen.** On **Start**, drop a photo on the drop area or press its **Open
-   File** button. Below it sit **New Canvas** (choose size, DPI, and fill), **Paste Image**, and
-   **Open Sample Document**; folder import, **Quick Canvas** (a ready-to-edit 1600 × 1000
-   transparent document) and the rest are under **More starting options**. If you want to look around before committing your own photo, **Open Sample Document**
-   loads a layered demo with groups, a mask, live effects, layer styles, and editable text.
+2. **Get an image on screen.** **Start** leads with **Import Folder as Project…**, which makes a
+   project from a folder of photos, and **Try Sample Photos**, which draws six product photos on
+   this device and makes them into a project. Below them sit **Open File**, **Import from Photos…**
+   (desktop app only), **New Project**, **Paste Image** and **New Canvas** (choose size, DPI, and
+   fill). Drop one photo anywhere on Start to open it, or several to start a project. To look around
+   before using your own photo, **Or try a sample** opens one of two illustrated scenes in the
+   editor, and **Open Sample Document** loads a layered demo with groups, a mask, live effects,
+   layer styles, and editable text. **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
+   document) and the rest are under **More starting options**.
 3. **Notice which workspace you are in.** Look at the top-right of the menu bar: a control reads
    **Essentials** or **Pro** (it compacts to a sparkle or sliders icon on narrower windows). A fresh
    browser profile starts in **Essentials**. Click it to switch; nothing about your document
@@ -262,7 +266,7 @@ the page, and the panel-dock and Agent-workspace resize handles are real keyboar
 panels, and status bar for a full-bleed canvas. A brief hint shows the way out; press **F** again,
 press **Esc**, or click the exit button in the top-right corner.
 
-**Theme.** **View ▸ Switch to Light Theme** / **Switch to Dark Theme** toggles directly.
+**Theme.** **View ▸ Appearance** offers **System**, **Light** and **Dark** directly.
 **Edit ▸ Preferences… ▸ Appearance** offers **dark**, **light**, and **system**, plus an accent
 color. The choice is saved locally and applied before the app paints, and the solid WebGL canvas
 surround follows it. The accent is for selection, focus, and state; stable blue and red action

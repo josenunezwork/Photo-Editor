@@ -21,12 +21,19 @@ export function isHoldoutPath(value) {
   return /hold-?out|held-?out/i.test(String(value));
 }
 
-/** The environment every step runs in: no tokens, no signing identity, no keychain discovery. */
+/**
+ * Variables that would put the test-only agent driver (src/driver) into the packaged web build, or let the privacy
+ * step accept it. A packaged app never carries the driver, whatever the calling shell exported.
+ */
+const DRIVER_ENV = Object.freeze(['VITE_GIMPSHOP_DRIVER', 'GIMPSHOP_DRIVER_DIST']);
+
+/** The environment every step runs in: no tokens, no signing identity, no keychain discovery, no agent driver. */
 export function packageEnv(base) {
   const env = {};
   for (const [key, value] of Object.entries(base)) {
     if (value !== undefined && !BLOCKED_ENV.test(key)) env[key] = value;
   }
+  for (const key of DRIVER_ENV) delete env[key];
   env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
   return env;
 }
@@ -55,7 +62,12 @@ export function packagePlan(options) {
     { id: 'web-typecheck', kind: 'run', command: 'npx', args: ['tsc', '-b'], cwd: root, env: {} },
     { id: 'web-build', kind: 'run', command: 'node', args: [`${root}/${VITE_CLI}`, 'build'], cwd: root, env: WEB_ENV },
     { id: 'web-privacy', kind: 'run', command: 'npm', args: ['run', 'agentic:inspect:dist'], cwd: root, env: WEB_ENV },
+    // Every static import cycle between chunks of the desktop build fails here, not only those reaching editor-core:
+    // a cycle can evaluate a chunk before its import and crash on first use with a TDZ error (History, 2026-12-12).
+    { id: 'web-chunk-cycles', kind: 'run', command: 'npx', args: ['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', web], cwd: root, env: WEB_ENV },
     { id: 'check-headers', kind: 'exists', path: `${web}/_headers` },
+    // `npm --prefix desktop run build` also builds the engine bundle (scripts/buildEngine.mjs) into
+    // `.tmp/desktop-engine`, which electron-builder copies to `Contents/Resources/engine`.
     { id: 'shell-build', kind: 'run', command: 'npm', args: ['--prefix', 'desktop', 'run', 'build'], cwd: root, env: {} },
     {
       id: 'electron-builder',
@@ -74,6 +86,8 @@ export function packagePlan(options) {
       cwd: out,
       env: {},
       expectJson: true,
+      // Checks that must be present and true, not merely absent: the bundled engine's own smoke.
+      requireChecks: ['section:engine:bundled-engine-smoke'],
     },
     // The same smoke, started the way a person starts the app: through LaunchServices, with a GUI
     // environment and no shell PATH. `open` runs it detached from this process, so its one JSON
@@ -83,8 +97,14 @@ export function packagePlan(options) {
     { id: 'check-no-updater', kind: 'no-updater', app },
     // A second instance sharing the first one's data folder must exit at once and open no window.
     { id: 'single-instance', kind: 'single-instance', app, binary: `${app}/Contents/MacOS/GIMPshop` },
-    { id: 'report', kind: 'report', app },
+    { id: 'report', kind: 'report', app, engine: `${app}/Contents/Resources/engine` },
   ];
+}
+
+/** The required check names that are not `true` in a smoke line's `checks`. */
+export function missingChecks(parsed, required) {
+  const checks = parsed?.checks ?? {};
+  return (required ?? []).filter(name => checks[name] !== true);
 }
 
 /** The `open` arguments that launch the app through LaunchServices and capture its output. */

@@ -69,7 +69,7 @@ describe('Ask involvement availability and meaning', () => {
       qualified: ['guide', 'collaborate'] }, availability: { enabled: false, reason: 'busy' } });
     render(<AskInvolvementControl {...input} />);
     const select = screen.getByRole('combobox');
-    expect((select as HTMLButtonElement).disabled).toBe(true);
+    expect(select.getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText(ASK_REFUSAL_COPY.busy)).not.toBeNull();
     fireEvent.keyDown(select, { key: 'Enter' });
     expect(screen.queryByRole('option')).toBeNull();

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { captureRawTextureTileAsync, captureRawTextureTiles, filterTileRectsByCoverage, pruneIdenticalRawTextureTilePairs, rawTextureTilesByteLength, rawTileGlY, restoreRawTextureTiles, tileRectsForDirtyRect } from './rawTextureTileSnapshot';
+import { captureRawTextureTileAsync, captureRawTextureTiles, filterTileRectsByCoverage, pruneIdenticalRawTextureTilePairs, rawTextureTilesByteLength, rawTileGlY, releaseCachedTileAtlas, restoreRawTextureTiles, tileRectsForDirtyRect, warmHalfPacker } from './rawTextureTileSnapshot';
 
 describe('raster tile history geometry', () => {
   it('covers an odd edge dirty rect with bounded 256px tiles', () => {
@@ -187,4 +187,51 @@ it('reads exact native half words through a fenced buffer and restores pixel-pac
     await expect(captureRawTextureTileAsync(gl, texture, 'resource-color', { x: 0, y: 0, width: 1, height: 1 })).rejects.toThrow('exactly');
     expect([...state.values()]).toEqual([previousRead, previousBuffer, 8, 4, 3, 2]);
   } finally { vi.useRealTimers(); }
+});
+
+it('warms and releases the shared half-packer through rawTextureTileSnapshot exports', () => {
+  const deleteProgram = vi.fn();
+  const deleteVertexArray = vi.fn();
+  const deleteTexture = vi.fn();
+  const deleteFramebuffer = vi.fn();
+  const gl = {
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, LINK_STATUS: 3, RGBA32UI: 4, RGBA_INTEGER: 5, UNSIGNED_INT: 6,
+    DRAW_FRAMEBUFFER: 7, DRAW_FRAMEBUFFER_BINDING: 8, FRAMEBUFFER_BINDING: 8, COLOR_ATTACHMENT0: 9,
+    FRAMEBUFFER_COMPLETE: 10, TEXTURE_2D: 11, TEXTURE_BINDING_2D: 12, ACTIVE_TEXTURE: 13, TEXTURE0: 14,
+    TEXTURE_MIN_FILTER: 15, TEXTURE_MAG_FILTER: 16, TEXTURE_WRAP_S: 17, TEXTURE_WRAP_T: 18,
+    NEAREST: 19, CLAMP_TO_EDGE: 20,
+    isContextLost: () => false,
+    getParameter: (key: number) => (key === 13 ? 14 : null),
+    activeTexture: vi.fn(),
+    bindTexture: vi.fn(),
+    bindFramebuffer: vi.fn(),
+    createShader: () => ({}),
+    shaderSource: vi.fn(),
+    compileShader: vi.fn(),
+    deleteShader: vi.fn(),
+    createProgram: () => ({}),
+    attachShader: vi.fn(),
+    linkProgram: vi.fn(),
+    getProgramParameter: () => true,
+    deleteProgram,
+    getUniformLocation: () => ({}),
+    createVertexArray: () => ({}),
+    deleteVertexArray,
+    createTexture: () => ({}),
+    deleteTexture,
+    texParameteri: vi.fn(),
+    texImage2D: vi.fn(),
+    createFramebuffer: () => ({}),
+    deleteFramebuffer,
+    framebufferTexture2D: vi.fn(),
+    checkFramebufferStatus: () => 10,
+  } as unknown as WebGL2RenderingContext;
+
+  warmHalfPacker(gl);
+  releaseCachedTileAtlas(gl);
+
+  expect(deleteProgram).toHaveBeenCalledOnce();
+  expect(deleteVertexArray).toHaveBeenCalledOnce();
+  expect(deleteTexture).toHaveBeenCalledOnce();
+  expect(deleteFramebuffer).toHaveBeenCalledOnce();
 });

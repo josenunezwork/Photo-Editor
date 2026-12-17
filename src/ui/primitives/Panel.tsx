@@ -3,6 +3,7 @@ import { useId, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { panelDockBadgeShowsLabel } from '@/lib/shell/panelDock';
+import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 import { Tooltip } from './Tooltip';
 
@@ -113,23 +114,19 @@ export function panelHeaderToggleMeta(
   title: string,
   collapsed: boolean,
   badge?: Pick<PanelHeaderBadge, 'ariaLabel' | 'tooltip'>,
+  platform = currentPlatformLabel(),
 ): PanelHeaderToggleMeta {
   const action = collapsed ? 'Expand' : 'Collapse';
   const base = action + ' ' + title + ' panel';
   // Not "focus": the gesture collapses every other visible panel and persists
   // that layout (workspaceSlice `focusPanel`), which is "show only this panel".
-  const gesture = 'Option-click to show only this panel';
-
-  if (!badge) {
-    return {
-      ariaLabel: base,
-      tooltip: base + '. ' + gesture,
-    };
-  }
+  const key = shortcutPlatform(platform) === 'mac' ? '⌥' : 'Alt';
+  // The tooltip stays short; the badge's counts live only in the accessible name.
+  const tooltip = action + ' ' + title + ' (' + key + '-click: only this panel)';
 
   return {
-    ariaLabel: base + '. ' + badge.ariaLabel,
-    tooltip: base + '. ' + badge.tooltip + '. ' + gesture,
+    ariaLabel: badge ? base + '. ' + badge.ariaLabel : base,
+    tooltip,
   };
 }
 

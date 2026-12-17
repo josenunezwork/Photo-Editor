@@ -227,7 +227,7 @@ describe('the serialized second paid request (seam)', () => {
     expect(second.parsed.patchKind).toBe('remove');
     expect(second.parsed.maxCostMicros).toBe(first.parsed.maxCostMicros);
     // Same brief rules: the paid prompt is built by the same template from the same detail; only the crop size differs.
-    expect(second.parsed.prompt).toContain(brief);
+    expect(second.parsed.prompt).toContain('remove the white cable, together with any shadow. Fill the space with the wood already visible around it,');
     const mask = decodeGeneralImagePixels(second.parsed.mask!)!;
     const soft = decodeGeneralImagePixels(second.parsed.softZone!)!;
     let maskPixels = 0, firstMaskPixels = 0;

@@ -8,6 +8,8 @@
 - **Amended:** 2026-12-11 — per-feature lazy WASM modules (compute kernels with a JavaScript reference
   path) are admitted under fixed byte budgets and a SHA-256 pin; see "Amendment (2026-12-11): per-feature
   lazy WASM modules". Decided under the owner's delegation of architecture decisions.
+- **Amended:** 2026-12-15 — libheif, the HEIC decoder, is admitted as a named codec that loads on first use; see
+  "Amendment (2026-12-15): the HEIC decoder".
 - **Decision owners:** GIMPshop Web maintainers (owner-authorized guardrail amendment)
 - **Scope:** Local, client-side decoding of image formats that browsers cannot decode natively.
   The 2026-12-11 amendment adds per-feature lazy compute modules under the rules in its section. It does
@@ -234,11 +236,11 @@ licence gate above.
 
 ### Threads
 
-`public/_headers` sends `Cross-Origin-Opener-Policy: same-origin` but no `Cross-Origin-Embedder-Policy`, so the page
-is not cross-origin isolated and `SharedArrayBuffer` is unavailable. Adding COEP would change how every cross-origin
-image and fetch loads, so it needs its own decision. Until then, modules are single-threaded and do not use
-`SharedArrayBuffer`. To use more cores, a feature splits
-the image into bands across ordinary Workers, each with its own instance.
+Until 2026-12-16 `public/_headers` sent no `Cross-Origin-Embedder-Policy`, so `SharedArrayBuffer` was unavailable.
+[The decision on isolation and on-device model threads](0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md) sends it on built files now and on the
+page in a later deploy, never in the hosted build. The modules this ADR covers stay single-threaded and do not use `SharedArrayBuffer`: they must also run where
+the header is missing. To use more cores, a feature splits the image into bands across ordinary Workers, each with
+its own instance.
 
 ### Gate
 
@@ -256,6 +258,39 @@ whole-layer filter worker): 105.69 kB raw / 42.91 kB gzip in all. Sizes use the 
 - a module over 64 kB gzip that is in the install precache.
 
 The fixed-name `litert-wasm/` and `raw-wasm/` files go through the LiteRT and RAW rules as before.
+
+## Amendment (2026-12-15): the HEIC decoder
+
+HEIC decoding (libheif 1.23.5, from the unmodified `libheif-js` package) reached `main` on 2026-12-07 as a JavaScript
+file with the WebAssembly binary inside it as base64. It sat in `assets/`, so every install downloaded 715 kB gzip,
+28% of the precached JavaScript, whether or not the person ever opened a HEIC. The WASM gate reads `.wasm` files, so it
+never saw the binary.
+
+### Decision
+
+libheif ships as a `.wasm` file that the app fetches when the first HEIC opens. It cannot meet three rules of the
+2026-12-11 amendment, so it is the one named exception, marked `reviewedCodec` in `LAZY_WASM_MODULES`:
+
+- **Rule 2.** It has no JavaScript reference path. If it cannot load, the HEIC does not open.
+- **Rules 3 and 5.** It is a published third-party binary under LGPL-3.0, used unmodified. Keeping it as a separate,
+  replaceable file fits that licence better than base64 inside an app file did.
+- **Budgets.** It is larger than the per-module ceiling. Its own budget is 1,500 kB raw and 500 kB gzip (measured:
+  1,463.5 and 483.7). That budget stands apart from the shared cap, so it takes nothing from the compute kernels.
+
+Everything else still applies: the SHA-256 pin, no reference from a boot chunk, and no place in the install precache.
+The gate also fails if the binary is emitted twice. Another codec needs its own amendment here.
+
+### Loading and offline behaviour
+
+`src/lib/image/libheifWasm.ts` holds libheif's JavaScript glue and the URL of the binary. The page build writes both
+files to `heic-lazy/`. Browser workers import the same loader file, so there is one copy. The batch command line reads
+the binary from `node_modules`.
+
+The first HEIC needs a connection. After that the service worker has both files and HEICs open offline. An app update
+starts a new cache, so the first HEIC after an update needs a connection again. When the download fails, the person is
+told that HEIC photos need a one-time download and to check the connection; the photo is not called damaged.
+
+The content-security policy did not change.
 
 ## Alternatives Considered
 

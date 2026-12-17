@@ -24,7 +24,7 @@ describe('FontBrowser scroll padding', () => {
     expect(listbox).toContain('aria-label="Font families"');
     expect(listbox).toContain('overflow-y-auto');
 
-    // 28px against a 23px header: `py-1` (8px) around a 10px line box at the
+    // 28px against a 24.5px header: `py-1` (8px) around an 11px line box at the
     // inherited 1.5 line-height, with the remainder left as daylight so a
     // rounded line box cannot re-occlude the option.
     expect(listbox).toContain('scroll-pt-7');
@@ -34,6 +34,6 @@ describe('FontBrowser scroll padding', () => {
     // If the header ever stops being sticky the padding is dead weight, and if
     // it grows past 28px the padding is wrong. Either way this pairing is what
     // has to be re-derived, not silently kept.
-    expect(source).toContain('className="sticky top-0 z-10 flex items-center justify-between bg-panel-raised px-1 py-1"');
+    expect(source).toContain('className="sticky top-0 z-10 flex items-center justify-between bg-elevated px-1 py-1"');
   });
 });

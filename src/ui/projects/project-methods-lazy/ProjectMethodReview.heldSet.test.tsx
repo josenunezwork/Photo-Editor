@@ -264,7 +264,7 @@ it('marks Ready cards seen at 60% viewport for 500 ms, on focus, or on inspect, 
 
   // Initially all 5 passing Ready cards are unseen, and Keep All Ready describes that plainly.
   const unseenStatus = footer.getByText(REVIEW_COPY.notYetSeen(5));
-  expect(unseenStatus.textContent).toContain('scrolled past, not inspected');
+  expect(unseenStatus.textContent).toBe('5 not yet seen');
   expect(keepAll.getAttribute('aria-describedby')).toBe(unseenStatus.id);
 
   // Switch to fake timers for dwell timing assertions.

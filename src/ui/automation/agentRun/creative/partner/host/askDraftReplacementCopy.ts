@@ -17,7 +17,6 @@ export const ASK_DRAFT_REPLACEMENT_COPY = Object.freeze({
   oversized: 'Both drafts must fit the Ask character limit. The words are preserved without shortening.',
   retired: 'The draft or Ask context changed. Open a fresh review before replacing words.',
   unavailable: 'Return to the current Ask conversation before reviewing drafts.',
-  stopped: 'Ask is stopping or stopped. Draft review is unavailable; your words are preserved.',
   composing: 'Finish composing your words before reviewing drafts.',
   checking: 'Wait for the current photo check before reviewing drafts.',
   ingress: 'Another draft is waiting to enter Ask. Use it before reviewing drafts.',

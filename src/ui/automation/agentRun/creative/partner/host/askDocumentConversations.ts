@@ -65,6 +65,8 @@ export interface AskDocumentConversation {
   sequence: readonly string[];
   candidate: readonly string[];
   pending: readonly string[];
+  /** Both lists as they were with the request Stop cut short, for Continue. */
+  interrupted: Readonly<{ candidate: readonly string[]; pending: readonly string[] }> | null;
   draftLook: AskBoundPhotoLook | null;
   readonly keptLooks: WeakMap<Command, AskBoundPhotoLook>;
 }
@@ -158,7 +160,7 @@ export class AskDocumentConversations {
     }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [],
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
         draftLook: null, keptLooks: new WeakMap() };
       this.documents.set(id, conversation);
     }

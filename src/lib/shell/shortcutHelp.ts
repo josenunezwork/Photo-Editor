@@ -175,7 +175,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     // from the sheet's search. Chord text is spelled for the platform here,
     // exactly as every SHORTCUTS entry is.
     rows: [
-      { action: 'Open the command palette', shortcut: SHORTCUTS.commandPalette },
+      { action: 'Search Commands', shortcut: SHORTCUTS.commandPalette },
       ...COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => ({
         action: hint.action,
         shortcut: shortcutDisplayLabel(hint.shortcut),
@@ -201,7 +201,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'New document', shortcut: SHORTCUTS.newDocument },
       { action: 'Open file', shortcut: SHORTCUTS.open },
-      { action: 'Save project', shortcut: SHORTCUTS.save },
+      { action: 'Save', shortcut: SHORTCUTS.save },
       { action: EXPORT_IMAGE_COPY.title, shortcut: SHORTCUTS.export },
       { action: 'Quick Export', shortcut: SHORTCUTS.quickExport },
     ],
@@ -238,7 +238,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Select',
     rows: [
       { action: 'Select all', shortcut: SHORTCUTS.selectAll },
-      { action: 'Deselect', shortcut: SHORTCUTS.selectNone },
+      { action: 'Select none (deselect)', shortcut: SHORTCUTS.selectNone },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
       { action: 'Toggle quick mask', shortcut: SHORTCUTS.quickMask },
       { action: 'View layer mask alone', shortcut: 'Alt+click mask' },
@@ -252,7 +252,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'New layer', shortcut: SHORTCUTS.newLayer },
       { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
-      { action: 'Group layer', shortcut: SHORTCUTS.groupLayer },
+      { action: 'Group selected layers', shortcut: SHORTCUTS.groupLayer },
       { action: 'Ungroup layer', shortcut: SHORTCUTS.ungroupLayer },
       { action: 'Move layer down', shortcut: SHORTCUTS.moveLayerDown },
       { action: 'Move layer up', shortcut: SHORTCUTS.moveLayerUp },
@@ -294,8 +294,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Brush size up', shortcut: SHORTCUTS.brushSizeUp },
       { action: 'Brush hardness down', shortcut: SHORTCUTS.brushHardnessDown },
       { action: 'Brush hardness up', shortcut: SHORTCUTS.brushHardnessUp },
-      { action: 'Swap foreground/background', shortcut: SHORTCUTS.swapColors },
-      { action: 'Default colors', shortcut: SHORTCUTS.defaultColors },
+      { action: 'Swap colors', shortcut: SHORTCUTS.swapColors },
+      { action: 'Reset colors', shortcut: SHORTCUTS.defaultColors },
     ],
   },
 ];
@@ -359,6 +359,9 @@ const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   'scale image': 'image size',
   'resize canvas': 'canvas size',
   'export for web': EXPORT_IMAGE_COPY.title.toLowerCase(),
+  'command palette': 'search commands',
+  deselect: 'select none',
+  'default colors': 'reset colors',
 };
 
 const SHORTCUT_SEARCH_MODIFIER = /^(⌘|⌃|⌥|⇧|command|control|option|shift|meta|cmd|ctrl|alt)/i;
@@ -436,7 +439,7 @@ export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyStat
 
   return {
     actionLabel: 'Clear search',
-    body: 'No shortcut actions or key chords match “' + trimmed + '”. Clear search to show the full shortcut map.',
+    body: 'No shortcuts match “' + trimmed + '”.',
     title: 'No matching shortcuts',
   };
 }

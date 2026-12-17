@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -9,6 +9,12 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
+
+// Stand-in for the projects page: shows the selected project's detail with its Back button.
+function DetailStandIn() {
+  const projectId = useLibraryStore(state => state.hubProjectId);
+  return projectId ? <div data-project-detail={projectId}><button type="button" data-project-detail-back>Back</button></div> : null;
+}
 
 function props(): ProjectHubProps {
   return {
@@ -51,9 +57,52 @@ describe('search-result open while an export is running', () => {
     expect(held).toHaveLength(1);
     expect(useLibraryStore.getState().hubSearchHitRefId).toBeNull();
     expect(useLibraryStore.getState().hubProjectId).toBe('p0');
-    held[0]();
+    act(() => { held[0](); });
     expect(useLibraryStore.getState().hubProjectId).toBe('p1');
     expect(useLibraryStore.getState().hubSearchHitRefId).toBe('ref-1');
     unregister();
+  });
+
+  it('keeps the query, list and focus when the person keeps exporting', () => {
+    const held: Array<() => void> = [];
+    const unregister = registerExportDepartureGuard(proceed => { held.push(proceed); });
+    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const search = screen.getByRole<HTMLInputElement>('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel });
+    search.focus();
+    fireEvent.change(search, { target: { value: 'Harbour' } });
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(held).toHaveLength(1);
+    // "Keep exporting": proceed is never called.
+    expect(search.value).toBe('Harbour');
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    expect(document.activeElement).toBe(search);
+    expect(useLibraryStore.getState().hubProjectId).toBe('p0');
+    unregister();
+  });
+
+  it('clears the query and focuses the detail Back button once the person leaves', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'setTimeout', 'clearTimeout'] });
+    try {
+      const held: Array<() => void> = [];
+      const unregister = registerExportDepartureGuard(proceed => { held.push(proceed); });
+      render(<TooltipProvider><ProjectHub {...props()} projectsSlot={<DetailStandIn />} /></TooltipProvider>);
+      const search = screen.getByRole<HTMLInputElement>('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel });
+      search.focus();
+      fireEvent.change(search, { target: { value: 'Harbour' } });
+      fireEvent.keyDown(search, { key: 'Enter' });
+      // Before proceed, no frame is queued to move focus away from the search field.
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(document.activeElement).toBe(search);
+      act(() => { held[0](); });
+      expect(search.value).toBe('');
+      act(() => { vi.advanceTimersByTime(100); });
+      const back = document.querySelector('[data-project-detail="p1"] [data-project-detail-back]');
+      expect(back).not.toBeNull();
+      expect(document.activeElement).toBe(back);
+      unregister();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

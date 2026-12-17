@@ -24,7 +24,10 @@ import { createHistoryState } from './history';
 const WIDTH = 6000;
 const HEIGHT = 4000;
 const MASK_BYTES = WIDTH * HEIGHT * 4;
-const SNAPSHOT_BYTES = WIDTH * HEIGHT;
+/** The cropped snapshot length: the bounds window when it covers under 3/4 of the raster, else the full mask. */
+function croppedBytes(bounds: { w: number; h: number } | null): number {
+  return bounds && bounds.w * bounds.h < WIDTH * HEIGHT * 0.75 ? bounds.w * bounds.h : WIDTH * HEIGHT;
+}
 const MB = 1024 * 1024;
 
 function forceGc(): () => void {
@@ -129,6 +132,7 @@ describe('inactive tabs ending on a paint step share the parked 8-bit selection 
         let sessions: EditorDocumentSession[] | null = openThreeTabs(step);
         const floats = sessions.map((session) => new WeakRef(session.document!.selection!.data));
         const estimatesBefore = sessions.map((session) => estimateDocumentSessionBytes(session));
+      const boundsBefore = sessions.map((session) => session.document!.selection!.bounds);
         const historyBefore = sessions.map((session) => session.history);
         const shapes = sessions.map(historyShape);
         await collect();
@@ -144,7 +148,7 @@ describe('inactive tabs ending on a paint step share the parked 8-bit selection 
           expect(session.history === historyBefore[index]).toBe(true);
           expect(historyShape(session)).toBe(shapes[index]);
           expect(session.dirty).toBe(true);
-          expect(estimateDocumentSessionBytes(session)).toBe(estimatesBefore[index]! - MASK_BYTES + SNAPSHOT_BYTES);
+          expect(estimateDocumentSessionBytes(session)).toBe(estimatesBefore[index]! - MASK_BYTES + croppedBytes(boundsBefore[index]!));
           expect(parkedDocumentSelectionDecodes(session.document!)).toBe(0);
         });
         savedMB.push((control - parked) / MB);

@@ -30,7 +30,7 @@ export const LAYERED_EXPORT_DIALOG_COPY = {
   releasing: 'Discarding the prepared file. Waiting for preparation to finish releasing it before you change settings. No download will be requested.',
   reviseHelp: 'Change Export Settings discards this prepared file; the next Prepare Export uses the current document.',
   fileNameHelp: 'Your name stays as entered when you change formats. Review the final file name after preparation.',
-  nativeProject: 'Use Save Project to keep the document’s native editing structure.',
+  nativeProject: 'Use Save Project to keep all your layers and edits.',
   ready: 'Ready to review. Later document edits will not change this prepared file.',
   requesting: 'Requesting the download…',
   requested: 'Download requested. Check your browser downloads; saving to disk is not confirmed. Close this review and open Layered Export again to prepare another file.',

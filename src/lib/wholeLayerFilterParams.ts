@@ -1,5 +1,5 @@
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { photoActionParamLabel } from './wholeLayerFilterCopy';
+import { formatPhotoActionParamValue, photoActionOptionLabel, photoActionParamLabel } from './wholeLayerFilterCopy';
 
 /**
  * Parameter descriptors and defaults for the whole-layer photo actions (IMP32).
@@ -44,6 +44,11 @@ export interface WholeLayerFilterParamTable {
   readonly params: readonly EditorCommandParamSpec[];
   readonly defaults: EditorCommandParameters;
   /**
+   * What a caller that names no parameters gets, where that is no longer `defaults`. Only recipes and agent photo
+   * actions call without parameters, and a recipe must go on producing what it produced when it was saved.
+   */
+  readonly savedDefaults?: EditorCommandParameters & { readonly savedKernel: number };
+  /**
    * May this filter be clipped to the active selection?
    *
    * OPT-IN, and deliberately false for anything whose output depends on global statistics. Clipping
@@ -52,6 +57,11 @@ export interface WholeLayerFilterParamTable {
    * at the selection boundary. Shipping that would be a worse defect than the one IMP32 fixes.
    */
   readonly selectionClippable: boolean;
+  /**
+   * Does the filter really stay inside the active selection? `selectionClippable` is what its dialog says; until a
+   * filter sets this too, it changes the whole layer whatever is selected.
+   */
+  readonly clipsToSelection?: true;
 }
 
 const num = (
@@ -92,6 +102,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('radius', 1, 6, true), num('rangeSigma', 1, 100, false)]),
     defaults: Object.freeze({ radius: 4, rangeSigma: 30 }),
     selectionClippable: true, // Purely local; a clipped edge is the selection's own feather.
+    clipsToSelection: true,
   },
   pixelSortImage: {
     params: Object.freeze([
@@ -101,7 +112,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
       bool('ascending'),
     ]),
     defaults: Object.freeze({ direction: 'horizontal', low: 60, high: 200, ascending: true }),
-    selectionClippable: true, // Sorts within spans; a clipped span is still a span.
+    selectionClippable: false, // Sorts across full-row/column spans; clipping whole-layer output drags outside pixels into the selection.
   },
   quantizeColors: {
     // Median cut is O(N log colors); 256 is the 8-bit palette ceiling and costs nothing extra.
@@ -119,6 +130,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('regionSize', 8, 64, true), num('compactness', 1, 40, false), num('iterations', 1, 20, true)]),
     defaults: Object.freeze({ regionSize: 28, compactness: 12, iterations: 10 }),
     selectionClippable: true, // Regions are local; boundary regions simply clip.
+    clipsToSelection: true,
   },
   lowPolyImage: {
     // Triangle count scales as 1/cellSize^2, so the *small* end is the expensive one: cellSize 8
@@ -126,6 +138,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('cellSize', 8, 120, true), num('jitter', 0, 1, false), num('edgePoints', 0, 4, true), num('seed', 0, 10000, true)]),
     defaults: Object.freeze({ cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 }),
     selectionClippable: true,
+    clipsToSelection: true,
   },
   inkSketch: {
     params: Object.freeze([
@@ -137,16 +150,18 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     ]),
     defaults: Object.freeze({ sigma: 1.2, k: 1.6, sharpen: 18, epsilon: 0.5, phi: 12 }),
     selectionClippable: true, // Difference-of-Gaussians is local.
+    clipsToSelection: true,
   },
   denoiseImage: {
-    // THE MOST EXPENSIVE FILTER IN THE SET. Cost is (2s+1)^2 displacements x (2p+1)^2 patch:
-    // the default (s=5, p=2) is 121 x 25 and already targets ~2.5e8 at the 1024 px cap.
-    // s=6 is 169 (1.4x); s=7 would be 225 (1.86x) but combines with p=3 (49, 1.96x) to 2.7x.
-    // Capped at s<=6, p<=3 so the worst legal pair is 169 x 49 / (121 x 25) = 2.7x... which fails
-    // the rule, so p is capped at 2 and only s moves. h is free — it is a weight, not a loop bound.
+    // THE MOST EXPENSIVE FILTER IN THE SET: (2s+1)^2 displacements per pixel, at the photo's full size.
+    // s=6 is 169 against the default's 121 (1.4x). Patch sums are running sums, so p costs little.
+    // h is a strength, not a loop bound: 32 cleans as much as the noise measured in the photo.
     params: Object.freeze([num('patchRadius', 1, 2, true), num('searchRadius', 1, 6, true), num('h', 1, 100, false)]),
     defaults: Object.freeze({ patchRadius: 2, searchRadius: 5, h: 32 }),
-    selectionClippable: true, // Patch similarity is local; the search window clips naturally.
+    // 1 is the kernel that cleaned a 1024 px copy and enlarged it (`nonLocalMeans`).
+    savedDefaults: Object.freeze({ patchRadius: 2, searchRadius: 5, h: 32, savedKernel: 1 }),
+    selectionClippable: true, // Patch similarity is local; matches are still looked for outside the selection.
+    clipsToSelection: true,
   },
   retinexImage: {
     // `scales` stays fixed at [15, 80, 250]: it is an array, and the descriptor union is scalar-only
@@ -161,6 +176,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('iterations', 1, 30, true), num('kappa', 1, 100, false), num('lambda', 0.05, 0.25, false)]),
     defaults: Object.freeze({ iterations: 15, kappa: 20, lambda: 0.2 }),
     selectionClippable: true, // Diffusion is local.
+    clipsToSelection: true,
   },
   stippleImage: {
     // The internal 360 px working edge stays fixed — it is this filter's own bound, not a taste
@@ -177,6 +193,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('radius', 1, 8, true), num('tensorRadius', 1, 6, true), num('anisotropy', 0.5, 6, false)]),
     defaults: Object.freeze({ radius: 6, tensorRadius: 2, anisotropy: 2 }),
     selectionClippable: true,
+    clipsToSelection: true,
   },
   halftoneImage: {
     // See the registry comment: this is a print LOOK in RGB, not a colour separation.
@@ -184,6 +201,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('cellSize', 2, 30, true)]),
     defaults: Object.freeze({ cellSize: 6 }),
     selectionClippable: true, // The screen is positional; a clipped region keeps its registration.
+    clipsToSelection: true,
   },
   cannyEdges: {
     params: Object.freeze([num('sigma', 0.3, 5, false), num('highPercentile', 0.5, 0.99, false), num('lowRatio', 0.1, 0.9, false)]),
@@ -194,17 +212,20 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('strength', 0.1, 10, false)]),
     defaults: Object.freeze({ strength: 2 }),
     selectionClippable: true, // Sobel is local.
+    clipsToSelection: true,
   },
   tvDenoise: {
     // Chambolle iterations multiply the ~2.5e8 at the cap. 80 is 2.0x exactly.
     params: Object.freeze([num('lambda', 1, 50, false), num('iterations', 5, 80, true)]),
     defaults: Object.freeze({ lambda: 14, iterations: 40 }),
     selectionClippable: true,
+    clipsToSelection: true,
   },
   crosshatchImage: {
     params: Object.freeze([num('spacing', 2, 20, true), num('lineWidth', 0.5, 4, false)]),
     defaults: Object.freeze({ spacing: 5, lineWidth: 1.2 }),
     selectionClippable: true, // Hatching is positional.
+    clipsToSelection: true,
   },
   medianDenoise: {
     // A rank filter sorts (2r+1)^2 values per pixel per channel and this filter declares NO
@@ -214,6 +235,7 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     params: Object.freeze([num('radius', 1, 2, true)]),
     defaults: Object.freeze({ radius: 1 }),
     selectionClippable: true,
+    clipsToSelection: true,
   },
   pixelArtImage: {
     params: Object.freeze([num('targetSize', 32, 256, true), num('colors', 2, 64, true)]),
@@ -288,16 +310,6 @@ export function photoActionCommandParameters(): Readonly<Record<string, readonly
   return Object.freeze(Object.fromEntries(entries));
 }
 
-/**
- * Renders a number with the minimum digits that read cleanly: an `integer: true` descriptor never
- * prints a decimal point, and a float prints at most two places with trailing zeros dropped.
- * `Strength 48`, never `Strength 48.0` or `Strength 48.00000000001`.
- */
-function formatParamNumber(value: number, integer: boolean): string {
-  if (integer) return Math.round(value).toString();
-  return parseFloat(value.toFixed(2)).toString();
-}
-
 /** Longest parameter suffix a one-line History row can carry before it starts eliding the action. */
 const MAX_LABELLED_PARAMS = 3;
 
@@ -329,12 +341,13 @@ export function photoActionHistoryLabel(
     if (value === fallback) continue;
 
     if (spec.kind === 'number' && typeof value === 'number') {
-      changed.push(`${photoActionParamLabel(method, spec.name)} ${formatParamNumber(value, spec.integer)}`);
+      // Same formatter as the dialog's slider text, so History reads 'Haze removal 80%', never '0.8'.
+      changed.push(`${photoActionParamLabel(method, spec.name)} ${formatPhotoActionParamValue(method, spec.name, value, spec.integer)}`);
     } else if (spec.kind === 'boolean' && typeof value === 'boolean') {
-      // Read as prose rather than as a serialization: `ascending` / `no ascending`.
-      changed.push(value ? spec.name : `no ${spec.name}`);
+      // Read as the dialog's own toggle: `Ascending on` / `Ascending off`.
+      changed.push(`${photoActionParamLabel(method, spec.name)} ${value ? 'on' : 'off'}`);
     } else if (typeof value === 'string') {
-      changed.push(value);
+      changed.push(photoActionOptionLabel(value));
     }
   }
 

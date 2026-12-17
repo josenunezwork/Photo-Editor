@@ -85,7 +85,7 @@ it('says why the margin widened once the trial ends, and Fill More tries the ori
   await widen(view, 1000, 600, 0.29);
   expect(why()!.textContent).toContain(COPY.marginWidened(29));
   expect(why()!.textContent).toContain('29%');
-  expect(why()!.textContent).toContain('no product is enlarged');
+  expect(why()!.textContent).toContain('nothing is enlarged');
   const fill = document.querySelector<HTMLButtonElement>('[data-catalogue-look-proposal-fill-more]')!;
   expect(fill.textContent).toBe(COPY.fillMore);
   // 1000 x 1000 photos: every size chip (1600, 2000) is larger, so no Smaller Size.

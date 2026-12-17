@@ -28,6 +28,15 @@ function attributeNumber(text: string, fallback: number): number {
   return text !== '' && Number.isFinite(value) ? value : fallback;
 }
 
+/** A number field's value, also for the text-typed field that accepts arithmetic (`valueAsNumber` is NaN there). */
+function fieldNumber(input: HTMLInputElement): number {
+  if (input.type === 'number') return input.valueAsNumber;
+  return input.value.trim() === '' ? Number.NaN : Number(input.value);
+}
+
+/** Set while a drag is changing the field, so it can wear the accent tint (`data-[scrubbing]` in NumberInput). */
+const SCRUBBING_ATTRIBUTE = 'data-scrubbing';
+
 /**
  * Types into the field the way a person does, so the field's own draft owner
  * sees an ordinary edit. React tracks the last value it rendered; the native
@@ -62,6 +71,7 @@ export function useLabelScrub(inputRef: RefObject<HTMLInputElement | null>, enab
     drag.retire?.();
     if (element?.hasPointerCapture?.(pointerId)) element.releasePointerCapture(pointerId);
     const input = inputRef.current;
+    input?.removeAttribute(SCRUBBING_ATTRIBUTE);
     if (!drag.scrubbing || !input) return;
     suppressClickRef.current = true;
     if (cancel) {
@@ -87,7 +97,7 @@ export function useLabelScrub(inputRef: RefObject<HTMLInputElement | null>, enab
       const input = inputRef.current;
       suppressClickRef.current = false;
       if (event.button !== 0 || dragRef.current || !input || input.disabled || input.readOnly) return;
-      const startValue = input.valueAsNumber;
+      const startValue = fieldNumber(input);
       if (!Number.isFinite(startValue)) return;
       // Keeps the press from selecting the label text; the click still reaches the label.
       event.preventDefault();
@@ -102,6 +112,7 @@ export function useLabelScrub(inputRef: RefObject<HTMLInputElement | null>, enab
       if (!drag.scrubbing) {
         if (!isScrubGesture(deltaX, 0)) return;
         drag.scrubbing = true;
+        input.setAttribute(SCRUBBING_ATTRIBUTE, '');
         if (globalThis.document.activeElement !== input) input.focus({ preventScroll: true });
         const element = event.currentTarget;
         const pointerId = event.pointerId;
@@ -112,7 +123,10 @@ export function useLabelScrub(inputRef: RefObject<HTMLInputElement | null>, enab
           finish(element, pointerId, true);
         };
         window.addEventListener('keydown', keydown, true);
-        drag.retire = () => window.removeEventListener('keydown', keydown, true);
+        drag.retire = () => {
+          window.removeEventListener('keydown', keydown, true);
+          input.removeAttribute(SCRUBBING_ATTRIBUTE);
+        };
       }
       const step = attributeNumber(input.step, 1);
       const next = scrubValue(drag.startValue, deltaX, {

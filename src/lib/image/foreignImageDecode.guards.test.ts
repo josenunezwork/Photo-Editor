@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
   log: [] as string[],
 }));
 
-vi.mock('libheif-js/libheif-wasm/libheif-bundle.mjs', () => ({
+vi.mock('libheif-js/libheif-wasm/libheif.js', () => ({
   default: () => {
     state.instances += 1;
     const interleaved = { name: 'interleaved' };

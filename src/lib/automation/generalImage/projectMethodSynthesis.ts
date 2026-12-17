@@ -3,7 +3,7 @@ import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { runRoleProgramPhoto, type RunRoleProgramPhotoInput } from './catalogueLayerRunner';
 import type { Raster } from './layerProgramTypes';
-import { digestRoleProgram, parseRoleProgram, partToSymbolicRole } from './roleProgram';
+import { digestRoleProgram, parseRoleProgram, partToSymbolicRole, RECORDED_HOLD_ONE_TEMPLATE_ID } from './roleProgram';
 import type { CataloguePhotoMeasurement, RoleMatteExpr, RoleProgram } from './roleProgramTypes';
 
 const PROOF_SCHEMA = 'project-role-method-proof-v1';
@@ -44,7 +44,7 @@ export interface ProjectRoleConfidence {
   readonly metrics: Metrics;
 }
 
-type PhotoInput = Omit<RunRoleProgramPhotoInput, 'template' | 'target' | 'setSummary' | 'parameters' | 'cache' | 'sourceSha256'> & {
+type PhotoInput = Omit<RunRoleProgramPhotoInput, 'template' | 'target' | 'parameters' | 'cache' | 'sourceSha256'> & {
   readonly peopleChecked?: 'clear' | 'detected';
 };
 export type ProjectRolePhoto =
@@ -64,6 +64,7 @@ function refersTo(matte: RoleMatteExpr, role: string): boolean {
   if ('minus' in matte) return matte.minus.some(item => refersTo(item, role));
   if ('ring' in matte) return refersTo(matte.ring, role);
   if ('holesOf' in matte) return refersTo(matte.holesOf, role);
+  if ('box' in matte) return matte.of !== undefined && refersTo(matte.of, role);
   return refersTo(matte.not, role);
 }
 
@@ -95,10 +96,16 @@ function median(values: readonly number[]): number {
   return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
-export function scoreProjectRolePhoto(metrics: Metrics, proof: ProjectRoleMethodProof): ProjectRoleConfidence {
+/**
+ * `ignore` names metrics the run sets on purpose: with a set summary, Match brightness pulls exposure to the run's
+ * median, so the samples' exposure range (rendered without one) says nothing about whether the photo is right.
+ */
+export function scoreProjectRolePhoto(metrics: Metrics, proof: ProjectRoleMethodProof,
+  ignore: readonly Metric[] = []): ProjectRoleConfidence {
   const reasons: string[] = [];
   let distance = 0;
   for (const key of keys) {
+    if (ignore.includes(key)) continue;
     const approved = proof.samples.flatMap(sample => sample.metrics[key] ?? []);
     if (approved.length === 0) continue;
     const value = metrics[key];
@@ -123,6 +130,73 @@ export function scoreProjectRolePhoto(metrics: Metrics, proof: ProjectRoleMethod
     score: Number((1 / (1 + distance)).toFixed(3)), reasons: Object.freeze(reasons), metrics });
 }
 
+type ProgramLayer = RoleProgram['pre'][number] | RoleProgram['post'][number];
+
+/** Plain means the full move lands: an exposure node, no fade, no disabled slot, no protect, no black level, the whole subject only. */
+function plain(layer: ProgramLayer | undefined): boolean {
+  if (!layer || layer.kind !== 'adjust' || layer.node.type !== 'exposure' || layer.protect) return false;
+  if ((layer.node.opacity !== undefined && layer.node.opacity !== 1) || layer.node.enabled === false) return false;
+  const params = layer.node.params as Readonly<Record<string, unknown>>;
+  const where = layer.where as Readonly<Record<string, unknown>> | undefined;
+  // `selection: 'one'` (recorder's one-product wording) and `'all'` still name the whole subject.
+  return !params.blackLevel && !!where && where.role === 'subject'
+    && Object.keys(where).every(key => key === 'role' || (key === 'selection' && (where.selection === 'one' || where.selection === 'all')));
+}
+
+/**
+ * The set-median check is supported only when every exposure it must predict is exact: one set-median layer that is a
+ * plain exposure node, and every other layer a plain exposure lift (no other adjust type, no patch). Anything else holds
+ * every row: estimating an expected exposure for unusual programs has failed open more than once.
+ */
+function setMedianCheckSupported(program: RoleProgram): boolean {
+  const layers: readonly ProgramLayer[] = [...program.pre, ...program.post];
+  const syncs = layers.filter(layer => layer.kind === 'adjust' && layer.toneSync);
+  if (syncs.length !== 1 || syncs[0]!.kind !== 'adjust' || syncs[0]!.toneSync?.mode !== 'set-median' || !plain(syncs[0])) return false;
+  return layers.every(layer => layer === syncs[0] || plain(layer));
+}
+
+/**
+ * When a layer matches brightness to the run's median, the samples' exposure range (rendered without one) no longer
+ * applies. For a supported program (see `setMedianCheckSupported`) the deviation is judged at that layer: the subject
+ * exposure it leaves (source plus its capped move) against the run median, and the measured output against the median
+ * plus the plain lifts. Any other program with a set-median layer holds every row. Without such a layer, or without a
+ * median, the recorded range check stands.
+ */
+function scoreAgainstRun(program: RoleProgram, metrics: Metrics, proof: ProjectRoleMethodProof,
+  runMedian: number | undefined, atLayer: readonly number[] | undefined): ProjectRoleConfidence {
+  const matchesSet = runMedian !== undefined && Number.isFinite(runMedian) && [...program.pre, ...program.post]
+    .some(layer => layer.kind === 'adjust' && layer.toneSync?.mode === 'set-median');
+  if (!matchesSet) return scoreProjectRolePhoto(metrics, proof);
+  const base = scoreProjectRolePhoto(metrics, proof, ['exposureLog2']);
+  if (!setMedianCheckSupported(program)) {
+    return Object.freeze({ tier: 'review-warn', score: Number(Math.min(base.score, 1 / 3).toFixed(3)),
+      reasons: Object.freeze([...base.reasons, 'tone-check-unsupported']), metrics });
+  }
+  const measured = atLayer?.length ? atLayer : undefined;
+  const predicted = measured
+    ? Math.max(...measured.map(value => Math.abs(value - runMedian))) / metricFloors.exposureLog2 : 2;
+  const deviation = Math.max(predicted, measuredDeviation(program, metrics.exposureLog2, runMedian));
+  const reason = measured ? 'outside-set-median:exposureLog2' : 'measurement-missing:exposureLog2';
+  if (deviation <= 1) return base;
+  const distance = Math.max(1 / base.score - 1, deviation);
+  return Object.freeze({ tier: 'review-warn', score: Number((1 / (1 + distance)).toFixed(3)),
+    reasons: Object.freeze([...base.reasons, reason]), metrics });
+}
+
+/**
+ * The predicted check above trusts the compiled move; this one checks the render of a supported program. The measured
+ * output exposure must sit within the floor of the run median plus the fixed exposure of the plain lifts before or
+ * after the set-median layer (the move is computed from the source, so a lift before it stays in the output too).
+ * Missing output measurement holds.
+ */
+function measuredDeviation(program: RoleProgram, output: number | undefined, runMedian: number): number {
+  if (output === undefined || !Number.isFinite(output)) return 2;
+  const offset = [...program.pre, ...program.post]
+    .reduce((sum, layer) => sum + (layer.kind !== 'adjust' || layer.toneSync ? 0
+      : Number((layer.node.params as Readonly<Record<string, unknown>>).exposure) || 0), 0);
+  return Math.abs(output - (runMedian + offset)) / metricFloors.exposureLog2;
+}
+
 export function holdProjectRolePhoto(photoId: string, reasons: readonly string[], metrics: Metrics = {}): ProjectRolePhoto {
   return Object.freeze({ photoId, raster: null, confidence: Object.freeze({
     tier: 'escalate' as const, score: 0, reasons: Object.freeze([...reasons]), metrics,
@@ -135,7 +209,8 @@ export function projectRoleProgram(value: unknown): RoleProgram | null {
   // A framed method is checked per stage (`pre` on the source grid, `post` on the output grid); without a frame,
   // `post` layers would share the source grid with `pre` and have no stage boundary to check against.
   if (program.post.length && !program.reframe) return null;
-  if (program.policies.toneSync === 'set-median') return null;
+  // A set-median tone sync is carried, not refused: each tone layer keeps its recorded adjustment and matches the set's
+  // median exposure when the run supplies one (a single photo has no set, so it runs as recorded, as on Try on).
   return program;
 }
 
@@ -162,12 +237,23 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
   if (m.personDetected) reasons.push('person-detected');
   if (m.outsideMatteMaxDelta > 0) reasons.push('outside-matte-delta');
   if (result.degradations.length) reasons.push('operation-not-supported');
-  if (result.verdict.doubts.some(doubt => doubt.layerId === 'compile')) reasons.push('required-role-missing');
+  const hasDoubt = (layerId: string) => result.verdict.doubts.some(doubt => doubt.layerId === layerId);
+  let moreThanOneProduct = hasDoubt('more-than-one-product');
+  // One count frame (rec-onejudge): a recorded "Only photos with one product" also counts on the judge frame Try on
+  // and the per-photo runner count on, so a thin part lost there holds on all three. Rendering is unchanged.
+  if (!moreThanOneProduct && program.templateId === RECORDED_HOLD_ONE_TEMPLATE_ID) {
+    const { recordedJudgedProductsV1 } = await import('@/lib/automation/recorded/recordedRoleAtlas');
+    moreThanOneProduct = (await recordedJudgedProductsV1(input.source)).count > 1;
+  }
+  if (moreThanOneProduct) reasons.push('more-than-one-product');
+  if (hasDoubt('place-outside')) reasons.push('place-outside');
+  if (hasDoubt('place-too-small')) reasons.push('place-too-small');
+  if (hasDoubt('compile')) reasons.push('required-role-missing');
   const frame = result.program.reframe;
   const needsSubject = (frame?.kind === 'frame' && frame.subject) || [...program.pre, ...program.post].some(layer =>
     refersTo(layer.where, 'subject') || (layer.protect && refersTo(layer.protect, 'subject')));
-  if (needsSubject && !m.subjectReliable) reasons.push('subject-unreliable');
-  if (result.verdict.doubts.some(doubt => doubt.layerId === 'enlargement-limit')) reasons.push('enlargement-exceeded');
+  if (needsSubject && !m.subjectReliable && !moreThanOneProduct) reasons.push('subject-unreliable');
+  if (hasDoubt('enlargement-limit')) reasons.push('enlargement-exceeded');
   if (!reasons.length && (m.outputWidth !== (frame?.width || m.width) || m.outputHeight !== (frame?.height || m.height))) {
     reasons.push('output-size-mismatch');
   }
@@ -175,7 +261,8 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
     && m.width === m.outputWidth && m.height === m.outputHeight) reasons.push('no-measured-change');
   if (reasons.length) return holdProjectRolePhoto(input.photoId, reasons, metrics);
 
-  const confidence = proof ? scoreProjectRolePhoto(metrics, proof)
+  const confidence = proof ? scoreAgainstRun(program, metrics, proof, input.setSummary?.exposureLog2?.median,
+    result.toneSyncExposureLog2)
     : Object.freeze({ tier: 'auto-pass' as const, score: 1, reasons: [], metrics });
   if (confidence.tier !== 'auto-pass') return Object.freeze({ photoId: input.photoId, confidence, raster: null });
   const bindRaster = (width: number, height: number, digest: string) =>

@@ -139,5 +139,8 @@ export function classifyError(error: unknown): string {
   if (message === 'Project document snapshot exceeds the per-record storage budget.') {
     return 'storage budget';
   }
+  if (error instanceof Error && error.name === 'HeicDecoderUnavailableError') {
+    return 'HEIC photos need an internet connection the first time';
+  }
   return message || 'could not be read';
 }

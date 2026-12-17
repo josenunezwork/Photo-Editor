@@ -3,7 +3,7 @@ import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner
 import { projectRecoveredSeriesJournalV1, projectRecoveredSeriesPreparationV1 } from '@/lib/automation/agent/creativePartner/series/seriesProjection';
 import type { SeriesDraftManifestV1, SeriesPublicationJournalV1, SeriesPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { correlatedSeriesPutBack, countSeriesTargets, projectSavedSeriesManifestTargets, projectSeriesTargets, type SeriesTargetView, type SeriesPublicationPresentation, type SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
-import { SERIES_COPY, seriesBudgetCopy, seriesCountCopy } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
+import { SERIES_COPY, seriesCountCopy } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import type { SeriesReviewControllerView } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewController';
 import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -83,7 +83,7 @@ export function projectJobActivity(job: AutomationJobRecord, items: readonly Aut
       : unreviewed ? COPY.unreviewed : saved > 0 ? COPY.saved
       : targets.some(item => item.libraryVersion?.state === 'put-back') ? COPY.putBack : COPY.noPublication,
     progress: expected === null ? null : activityProgressCopy(settled, expected),
-    detail: activityOutcomeCopy(saved, uncertain, pending, skipped), partial, snapshotsAvailable,
+    detail: activityOutcomeCopy(saved, uncertain, pending, skipped) || null, partial, snapshotsAvailable,
     // A persisted running flag is not a live capability; the Jobs host owns its controls.
     canStop: false,
   };
@@ -103,7 +103,6 @@ export function projectSeriesActivity(state: SeriesPreparationStateV1, identity:
     || publications?.live === true && (publications.journal.status === 'running' || publications.journal.status === 'stopping');
   const attention = partial || counts.ready > 0;
   const complete = counts.total > 0 && counts.pending === 0 && counts.excluded < counts.total;
-  const attempts = state.budget.targets.reduce((sum, target) => sum + target.initialAttemptsSpent + target.rebuildAttemptsSpent, 0);
   return {
     ...identity, key: `series:${state.scope.seriesId}`, review: { kind: 'series', id: state.scope.seriesId },
     section: attention ? 'attention' : busy ? 'current' : complete ? 'completed' : 'parked',
@@ -114,7 +113,8 @@ export function projectSeriesActivity(state: SeriesPreparationStateV1, identity:
       : busy ? COPY.working : counts.ready > 0 ? COPY.draft : targets.some(target => target.status === 'put-back') ? COPY.putBack : counts.saved > 0 ? COPY.saved
       : counts.unchanged > 0 ? COPY.unchanged : COPY.stopped,
     progress: activityProgressCopy(counts.total - counts.pending - unknownCount, counts.total),
-    detail: `${seriesCountCopy(counts.total, counts.selected, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready)} · ${seriesBudgetCopy(attempts, state.scope.targetRefIds.length, state.budget.activeMillisecondsSpent)}`,
+    // How many tries and seconds it took is how, not what: that stays in the Series review.
+    detail: seriesCountCopy(counts.total, counts.selected, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready),
     partial, snapshotsAvailable: context.snapshotsAvailable === true,
     // Preparation metadata alone never proves that a live controller can accept Stop.
     canStop: context.live === true && context.canStop === true,
@@ -203,7 +203,7 @@ export async function projectSavedSeriesReviews(records: readonly SeriesDraftRec
       }, group.updatedAt)
       : group.updatedAt;
     const savedAt = COPY.savedAt(new Date(updatedAt).toLocaleString());
-    const card: ActivityCardView = { ...identity, title: COPY.savedSeries(seriesId), updatedAt, key: `series:${seriesId}`, review: { kind: 'series', id: seriesId },
+    const card: ActivityCardView = { ...identity, title: COPY.savedSeries, updatedAt, key: `series:${seriesId}`, review: { kind: 'series', id: seriesId },
       origin: 'metadata', section: partial || counts.ready > 0 ? 'attention' : counts.saved + counts.unchanged > 0 ? 'completed' : 'parked',
       status: unknown ? COPY.unknown
         : targets.some(target => target.status === 'failed' || target.status === 'save-refused' || target.status === 'put-back-refused') ? COPY.failed

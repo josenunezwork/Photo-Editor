@@ -85,6 +85,8 @@ function fixture(withInput = false) {
   return { ...view, curves, original, begin, graph, history, add, capture, workspace };
 }
 
+const picker = () => document.querySelector<HTMLButtonElement>('[data-curve-picker-toggle]')!;
+
 describe('photographic curve gestures', () => {
   it('clicks to add and previews a continuous new-point drag without history until release', () => {
     const h = fixture();
@@ -169,12 +171,13 @@ describe('photographic curve gestures', () => {
     expect(h.history()).toBe(3);
     expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
   });
-  it('edits numeric coordinates in one draft and restores exactly with Undo', () => {
+  it('edits numeric 0-255 coordinates in one draft and restores exactly with Undo', () => {
     const h = fixture(); h.add();
     const before = h.curves();
     fireEvent.focus(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel));
-    fireEvent.change(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { target: { value: '0.72' } });
-    expect(h.curves().value[1]!.y).toBe(0.72); expect(h.history()).toBe(1);
+    // The field speaks 0-255 levels; the stored point stays 0-1.
+    fireEvent.change(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { target: { value: '128' } });
+    expect(h.curves().value[1]!.y).toBe(128 / 255); expect(h.history()).toBe(1);
     fireEvent.keyDown(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { key: 'Enter' });
     expect(h.history()).toBe(2);
     act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(before);
@@ -188,9 +191,8 @@ describe('photographic curve gestures', () => {
     await user.click(screen.getByRole('option', { name: preset.label }));
     expect(h.curves().red.map(({ x, y }) => ({ x, y }))).toEqual(preset.points);
     expect(h.curves().value).toEqual(h.original.value);
-    // Reset on an identity curve is deliberately a no-op.
-    expect(h.history()).toBe(preset.value === 'reset' ? 0 : 1);
-    if (preset.value !== 'reset') { act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(h.original); }
+    expect(h.history()).toBe(1);
+    act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(h.original);
     expect(h.container.querySelectorAll('[data-curve-reference]')).toHaveLength(4);
   });
   it('draws the same LUT on the active curve and its channel reference', async () => {
@@ -211,7 +213,7 @@ describe('photographic curve gestures', () => {
   });
   it('picks a photo tone and drags its output in one draft with no tool bubble-through', async () => {
     const h = fixture(true);
-    await waitFor(() => expect(screen.getByRole('button', { name: CURVE_EDIT_COPY.picker }).hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(picker().getAttribute('aria-disabled')).toBe('false'));
     const beforeCalls = h.capture.mock.calls.length;
     const toolPointer = vi.fn();
     document.body.addEventListener('pointerdown', toolPointer);
@@ -231,8 +233,8 @@ describe('photographic curve gestures', () => {
   });
   it('cancels an on-photo draft with Escape and returns focus to the picker button', async () => {
     const h = fixture(true);
-    const button = screen.getByRole('button', { name: CURVE_EDIT_COPY.picker });
-    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    const button = picker();
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'));
     fireEvent.click(button);
     const overlay = screen.getByRole('group', { name: CURVE_EDIT_COPY.picker });
     fireEvent.pointerDown(overlay, { pointerId: 7, button: 0, clientX: 20, clientY: 15 });
@@ -241,22 +243,21 @@ describe('photographic curve gestures', () => {
     expect(h.curves()).toEqual(h.original); expect(h.history()).toBe(0);
     expect(document.activeElement).toBe(button);
   });
-  it('resets all channels with the Reset preset as one command', async () => {
-    const h = fixture(); h.add();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel }));
-    await user.click(screen.getByRole('option', { name: 'Red' }));
-    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
-    await user.click(screen.getByRole('option', { name: 'Contrast' }));
-    const before = h.curves();
-    const historyBefore = h.history();
-    await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets }));
-    await user.click(screen.getByRole('option', { name: 'Reset' }));
-    for (const points of Object.values(h.curves())) {
-      expect(points.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }]);
-    }
-    expect(h.history()).toBe(historyBefore + 1);
-    act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(before);
+  it('keeps an unavailable picker focusable and says why, without starting a pick', async () => {
+    const h = fixture(true);
+    h.capture.mockReturnValue(null as never);
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(() => resolve(null))); });
+    const button = picker();
+    expect(h.capture).toHaveBeenCalled();
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('aria-label')).toBe(`${CURVE_EDIT_COPY.picker} · ${CURVE_EDIT_COPY.pickerUnavailable}`);
+    expect(screen.getByRole('button', { name: `${CURVE_EDIT_COPY.picker} · ${CURVE_EDIT_COPY.pickerUnavailable}` })).toBe(button);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('group', { name: CURVE_EDIT_COPY.picker })).toBeNull();
   });
   it('resets only the active channel', () => {
     const h = fixture(); h.add();
@@ -273,7 +274,7 @@ describe('flat curve layout (E2-2)', () => {
     for (let node = h.graph.parentElement; node && node !== document.body; node = node.parentElement) {
       expect(node.className).not.toMatch(/(^|\s)border(\s|$)/);
     }
-    expect(h.graph.getAttribute('class')).toContain('bg-panel-raised');
+    expect(h.graph.getAttribute('class')).toContain('bg-control-fill');
     const channel = screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel });
     const preset = screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets });
     expect(channel.closest('[data-curve-controls-row]')).toBe(preset.closest('[data-curve-controls-row]'));
@@ -285,10 +286,10 @@ describe('flat curve layout (E2-2)', () => {
     const help = screen.getByRole('button', { name: CURVE_EDIT_COPY.helpLabel });
     expect(help.getAttribute('aria-describedby')).toBe(description.id);
     // The picker is a ghost toggle on the graph's corner, not a full-width slab.
-    const picker = screen.getByRole('button', { name: CURVE_EDIT_COPY.picker });
-    expect(picker.parentElement).toBe(h.graph.parentElement);
-    expect(picker.getAttribute('aria-pressed')).toBe('false');
-    expect(picker.className).not.toContain('w-full');
+    const toggle = picker();
+    expect(toggle.parentElement).toBe(h.graph.parentElement);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.className).not.toContain('w-full');
   });
 });
 

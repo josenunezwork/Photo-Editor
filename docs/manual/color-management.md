@@ -31,11 +31,11 @@ not there:
 
 **The Color panel in Essentials** shows the colour field and hue slider, the
 foreground/background pair with swap and reset, HEX, and swatches. RGB and HSV
-fields, contrast, **Compare Captured Colors…**, pinned picker readouts, saved
+fields, contrast, **Compare Captured Colors…**, saved picks, saved
 colors, harmony, tints and shades, and recent colors sit in one **More**
 disclosure; this browser remembers whether it is open. Closed, **More** names a
-canvas pick and the pinned and saved counts beside it, and the entry status
-line stays outside it. Inside **More**, an empty pinned, saved or recent section
+canvas pick and the saved-pick and saved-color counts beside it, and the entry status
+line stays outside it. Inside **More**, an empty saved-picks, saved-colors or recent section
 is one line. In Pro the panel shows every section as before.
 
 **Scopes is a Pro-only panel.** In Essentials, **Window ▸ Panels ▸ Scopes** reads
@@ -43,7 +43,7 @@ is one line. In Pro the panel shows every section as before.
 does. Nothing about the open document changes.
 
 To open any of them: **Window ▸ Panels ▸ Color** / **Scopes**, or
-**Window ▸ Focus Panel** for the same panels with focus moved into them. From
+**Window ▸ Go to Panel** for the same panels with focus moved into them. From
 the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 `swatches`, `palette`, `colors`) or `focus scopes panel` (aliases include
 `histogram`, `waveform`, `rgb parade`, `vectorscope`).
@@ -157,37 +157,37 @@ active raster layer, choose another raster layer, or switch the Color Picker
 source back to Merged."). Both carry a **Use Merged** button that switches the
 source immediately.
 
-## Pinned picker readouts
+## Saved picks
 
-The Color panel's **Pinned picker readouts** section keeps static measurement
-points (in Essentials it is inside **More**). The panel states the contract
-itself: *"Pinned readouts are saved snapshots. They do not resample when the
-canvas changes."* They are references, not live samplers. In Essentials, with
-nothing picked or pinned yet, the section is one line: *"Use the Color Picker
-on the canvas, then pin its last readout here."*
+The Color panel's **Saved picks** section keeps static measurement points (in
+Essentials it is inside **More**). The panel states the contract itself:
+*"Saved picks stay as picked, even if the image changes."* They are references,
+not live samplers. In Essentials, with nothing picked or saved yet, the section
+is one line: *"Use the Color Picker on the canvas, then save the pick here."*
 
-- Sample with the Color Picker, then press **Pin** on the last-pick row (or the
-  pin button in the section header) to store it.
+- Sample with the Color Picker, then press **Save the last pick** (the pin
+  button in the section header) to store it. The last-pick row below it is a
+  readout only.
 - Each stored row shows the swatch, an editable name, the HEX, the document
   coordinates, the source (Merged image, or `Layer: <name>`), the sample size,
   the target swatch, and the document name plus the revision it was captured at.
   A row whose document identity is unknown reads **Document identity
   unavailable**.
-- **Update** (the refresh icon) replaces a snapshot with the current last-pick
-  value; it is disabled until you have picked something. **Delete** removes one
-  row; **Clear pinned picker readouts** removes all of them behind a confirmation
-  ("Remove all N pinned picker readouts? This does not change the canvas or
-  current colors.").
-- **Copy HEX** copies the captured color from the last pick or a pinned readout. **Save to
+- **Update from the last pick** (the refresh icon) replaces a saved pick with
+  the current last-pick value; it is disabled until you have picked something.
+  **Delete saved pick** removes one row; **Clear all saved picks** removes all of
+  them behind a confirmation ("Remove all N saved picks? This does not change
+  the canvas or current colors.").
+- **Copy HEX** copies the captured color from the last pick or a saved pick. **Save to
   Palette…** reviews that exact color before adding it to Saved. These actions do not resample
   the image or change foreground/background colors.
-- Up to **24** readouts are kept, and they persist in this browser's local
+- Up to **24** saved picks are kept, and they persist in this browser's local
   storage.
 
 ## Comparing captured colors
 
-**Compare Captured Colors** opens two roles for explicitly chosen last-pick or pinned readouts.
-Each choice copies its color and source context. Later picks, pin edits and document changes
+**Compare Captured Colors** opens two roles for explicitly chosen Last pick or saved picks.
+Each choice copies its color and source context. Later picks, saved-pick edits and document changes
 do not change those choices; use the replacement controls to choose again.
 
 The preview and ratio compare the captured opaque HEX colors as text and background. They do
@@ -294,8 +294,8 @@ to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,
 
 ## Selecting by colour: Select ▸ Color Range
 
-**Select ▸ Color Range…** opens a dialog described as *"Selects every pixel in
-the merged image within the threshold of the reference color."* It is global —
+**Select ▸ Color Range…** opens a dialog described as *"Selects every pixel
+close to the reference color, across all visible layers."* It is global —
 it does not care where you clicked.
 
 Controls:
@@ -304,11 +304,9 @@ Controls:
 - **Select by** — **Composite**, **Red**, **Green**, **Blue**, **Alpha**,
   **Hue**, **Saturation**, or **Value**.
 - **Combine** — **New**, **Add**, **Subtract**, **Intersect**.
-- **Threshold** — 0 to 255.
-- **Feather** — 0 to 256.
+- **Threshold** — 0 to 255, a slider plus a number field.
+- **Feather** — 0 to 256 px, a slider plus a number field.
 - **Edge** — **Smooth** (antialiased) or **Hard**.
-- A **Color range result guide** line summarises what the current settings will
-  produce.
 
 The canvas previews the match live while the dialog is open. **Select** commits
 it as one undoable step. The command is disabled with no document open
@@ -547,7 +545,7 @@ text layer leaves it empty.
   detail hidden under tall spikes").
 
 **Levels** additionally offers a channel select (Value, Red, Green, Blue), Input
-and Output black/white pairs, Gamma (0.1–10), and **Clamp input** / **Clamp
+and Output black/white pairs (0–255), Gamma (0.1–10), and **Clip input** / **Clip
 output** checkboxes. **Curves** offers the same four channels, a draggable
 control-point graph (double-click to add a point), a **Reset channel** button,
 and a live point count. Graph guides, the neutral/value curve, and red, green, and blue channel

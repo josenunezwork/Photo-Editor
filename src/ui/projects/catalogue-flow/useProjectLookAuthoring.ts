@@ -86,14 +86,22 @@ async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels 
   } catch { return null; }
 }
 
-function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selected: readonly string[] | null): readonly LibraryDocumentRef[] {
+export function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selected: readonly string[] | null): readonly LibraryDocumentRef[] {
   if (photos.length <= SAMPLE_READ_BATCH) return photos;
   const selectedSet = new Set(selected);
   const first = photos.filter(photo => selectedSet.has(photo.id));
-  const remaining = photos.filter(photo => !selectedSet.has(photo.id));
+  const unchosen = photos.filter(photo => !selectedSet.has(photo.id));
+  const count = Math.max(0, SAMPLE_READ_BATCH - first.length);
+  // Culled rejects stay out of the first reads when enough others exist, or two rejects in the seed would leave
+  // too few others (MIN_SUGGESTED_SAMPLES) for suggestProjectSamples to skip them. With fewer others than the batch, read
+  // every one of them and fill up with rejects; with none, read as before.
+  const notRejected = unchosen.filter(photo => photo.flag !== 'reject');
+  if (notRejected.length > 0 && notRejected.length < count) {
+    return [...first, ...notRejected, ...unchosen.filter(photo => photo.flag === 'reject').slice(0, count - notRejected.length)];
+  }
+  const remaining = notRejected.length >= count ? notRejected : unchosen;
   const size = representativeProjectMethodSize(photos);
   const matching = size ? remaining.filter(photo => withinProjectMethodSizeGroup(photo, size)) : remaining;
-  const count = Math.max(0, SAMPLE_READ_BATCH - first.length);
   const pool = matching.length >= count ? matching : remaining;
   // Spread the initial reads across the scope so a sorted catalogue offers more than its first few entries.
   const spread = Array.from({ length: count }, (_, index) =>

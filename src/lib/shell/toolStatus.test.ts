@@ -9,6 +9,7 @@ import { createTextContent } from '@/model/Layer';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER } from '@/lib/shell/healReadout';
+import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import {
   BRUSH_SIZE_MAX,
@@ -66,10 +67,11 @@ import { pickerLastPickMeta } from './pickerLastPickMeta';
 
 const paintOptions: Pick<
   ToolOptionsState,
-  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
+  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'healHardness' | 'paintBlendMode'
 > = {
   brushFlow: 35,
   brushHardness: 80,
+  healHardness: 80,
   brushOpacity: 100,
   brushSize: 48,
   brushSpacing: 10,
@@ -77,6 +79,8 @@ const paintOptions: Pick<
   cloneSampleMerged: false,
   paintBlendMode: 'normal',
 };
+
+const altKey = altKeyLabel();
 
 describe('compactToolNumberMeta', () => {
   it('uses whole numeric labels and keeps contextual accessible names', () => {
@@ -178,7 +182,7 @@ describe('toolSliderMeta', () => {
       ariaLabel: 'Brush opacity',
       defaultValue: 100,
       label: 'Opacity',
-      tooltip: 'Brush opacity controls the maximum transparency of each stroke',
+      tooltip: 'Caps how opaque each stroke can get',
     });
     expect(toolSliderMeta('fill-opacity')).toEqual({
       ariaLabel: 'Fill opacity',
@@ -220,13 +224,13 @@ describe('picker toggle metadata', () => {
       {
         ariaLabel: 'Sample into foreground swatch',
         label: 'FG',
-        tooltip: 'Click samples into the foreground swatch; Alt samples the background swatch',
+        tooltip: 'Click samples into the foreground swatch; ' + altKey + ' samples the background swatch',
         value: 'foreground',
       },
       {
         ariaLabel: 'Sample into background swatch',
         label: 'BG',
-        tooltip: 'Click samples into the background swatch; Alt samples the foreground swatch',
+        tooltip: 'Click samples into the background swatch; ' + altKey + ' samples the foreground swatch',
         value: 'background',
       },
     ]);
@@ -561,7 +565,7 @@ describe('clone toggle metadata', () => {
       {
         ariaLabel: 'Use fixed clone source',
         label: 'Fixed',
-        tooltip: 'Each clone stroke starts from the original Alt-click source point',
+        tooltip: 'Each clone stroke starts from the original ' + altKey + '-click source point',
         value: 'fixed',
       },
       {
@@ -653,16 +657,16 @@ describe('text option metadata', () => {
 
 describe('paintToolStatusText', () => {
   it('formats brush settings with pixel size and percentages', () => {
-    expect(paintToolStatusText('brush', paintOptions)).toBe('Size 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%');
+    expect(paintToolStatusText('brush', paintOptions)).toBe('Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10%');
   });
 
   it('shows pencil as hard-edged regardless of the shared hardness option', () => {
-    expect(paintToolStatusText('pencil', { ...paintOptions, brushHardness: 12 })).toBe('Size 48 px · Hard 100% · Opac 100% · Flow 35% · Spc 10%');
+    expect(paintToolStatusText('pencil', { ...paintOptions, brushHardness: 12 })).toBe('Size 48 px · Hardness 100% · Opacity 100% · Flow 35% · Spacing 10%');
   });
 
   it('includes clone alignment and source mode', () => {
     expect(paintToolStatusText('clone', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
-      'Size 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10% · Aligned · Merged',
+      'Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10% · Aligned · Merged',
     );
   });
 
@@ -671,10 +675,10 @@ describe('paintToolStatusText', () => {
   // (never rendered there, never read by the bounded-spot path).
   it('gives heal its own chip without clone’s alignment, flow or spacing', () => {
     expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
-      'Size 48 px · Hard 80% · Opac 100% · Merged',
+      'Size 48 px · Hardness 80% · Opacity 100% · Merged',
     );
     expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true })).toBe(
-      'Size 48 px · Hard 80% · Opac 100% · Layer',
+      'Size 48 px · Hardness 80% · Opacity 100% · Layer',
     );
     expect(paintToolStatusText('heal', paintOptions)).not.toBe(paintToolStatusText('clone', paintOptions));
   });
@@ -690,16 +694,16 @@ describe('paintToolStatusText', () => {
   });
 
   it('summarizes tonal modes and keeps smudge controls honest', () => {
-    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · Shadows · Exp 60%');
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · Shadows · Exposure 60%');
     expect(paintToolStatusText('sponge', { ...paintOptions, spongeMode: 'desaturate', spongeRate: 40 })).toContain('Desaturate · Rate 40%');
     expect(paintToolStatusText('blurSharpen', { ...paintOptions, blurSharpenMode: 'sharpen', blurSharpenRate: 70 })).toContain('Sharpen · Rate 70%');
-    expect(paintToolStatusText('smudge', { ...paintOptions, smudgeRate: 80 })).toBe('Smudge · Rate 80% · Size 48 px · Hard 80% · Spc 10%');
+    expect(paintToolStatusText('smudge', { ...paintOptions, smudgeRate: 80 })).toBe('Smudge · Rate 80% · Size 48 px · Hardness 80% · Spacing 10%');
   });
 
   it('names the tonal range in the words its own toggle renders', () => {
     // The chip and the pill both used to print the stored enum, so a Dodge user
     // read `highlights` beside a ToggleGroup that says `Highlights`.
-    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exp 50%');
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exposure 50%');
     expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).not.toContain('highlights');
   });
 
@@ -733,8 +737,8 @@ describe('paintToolFixedBehavior', () => {
 
   it('explains why eraser does not expose a paint blend mode', () => {
     expect(paintToolFixedBehavior('eraser')).toEqual({
-      label: 'Erases alpha',
-      tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode',
+      label: 'Erases to transparent',
+      tooltip: 'Eraser makes pixels transparent, so it has no blend mode',
     });
   });
 
@@ -743,15 +747,35 @@ describe('paintToolFixedBehavior', () => {
     expect(paintToolFixedBehavior('clone')).toBeNull();
   });
 
-  it('explains the smudge pickup model', () => {
+  it('explains in plain words that smudge drags color', () => {
     expect(paintToolFixedBehavior('smudge')).toEqual({
-      label: 'Iterative pickup',
-      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply',
+      label: 'Drags color',
+      tooltip: 'Smudge drags the color under the brush along the stroke, so opacity and flow do not apply',
     });
   });
 });
 
+describe('paintToolFixedBehavior copy', () => {
+  it('uses no engine terms and no final period in any chip tooltip', () => {
+    for (const tool of ['pencil', 'eraser', 'smudge'] as const) {
+      const behavior = paintToolFixedBehavior(tool);
+      expect(behavior).not.toBeNull();
+      expect(behavior!.label + ' ' + behavior!.tooltip).not.toMatch(/alpha|buffer|pickup|iterative/i);
+      expect(behavior!.tooltip.endsWith('.')).toBe(false);
+    }
+  });
+});
+
 describe('healToolGuideText', () => {
+  // Heal has its own hardness; the Brush value must not leak into the Heal pill or chip.
+  it('states the Heal hardness, not the Brush hardness', () => {
+    const split = { ...paintOptions, brushHardness: 30, healHardness: 60 };
+    expect(healToolGuideText(split)).toContain('Hardness 60%');
+    expect(healToolGuideText(split)).not.toContain('Hardness 30%');
+    expect(paintToolStatusText('heal', split)).toContain('Hardness 60%');
+    expect(paintToolStatusText('brush', split)).toContain('Hardness 30%');
+  });
+
   // The pill was a copy of clone's. Aligned/Fixed is a toggle the Heal bar never
   // renders and the heal path never reads; Flow and Spc are two controls the
   // Heal bar deliberately hides. All three described a stroke heal has no code
@@ -769,7 +793,7 @@ describe('healToolGuideText', () => {
 
   it('says whether this brush size finds its own source', () => {
     expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER })).toContain('Finds its own source');
-    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER + 1 })).toContain('Alt-click or Set source');
+    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER + 1 })).toContain(altKey + '-click or Set source');
   });
 
   // The threshold and the cap belong to the heal tool, not to this string: the
@@ -778,21 +802,21 @@ describe('healToolGuideText', () => {
   it('derives its threshold and its diameter from heal’s own limits', () => {
     expect(HEAL_AUTOMATIC_MAX_DIAMETER).toBe(SPOT_HEAL_AUTOMATIC_MAX_RADIUS * 2);
     expect(healToolGuideText({ ...paintOptions, brushSize: 12 })).toBe(
-      'Finds its own source · Layer sample · Blends texture · 12 px · Hard 80% · Opac 100%',
+      'Finds its own source · Layer sample · Blends texture · 12 px · Hardness 80% · Opacity 100%',
     );
     expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
-      'Alt-click or Set source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hard 80% · Opac 100%',
+      altKey + '-click or Set source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hardness 80% · Opacity 100%',
     );
   });
 });
 
 describe('pickerToolGuideText', () => {
-  it('shows that normal clicks sample the foreground swatch and Alt samples background by default', () => {
+  it('shows that normal clicks sample the foreground swatch and the modifier samples background by default', () => {
     expect(pickerToolGuideText({
       pickerSampleMerged: true,
       pickerSampleSize: 1,
       pickerTarget: 'foreground',
-    })).toBe('Click samples Foreground swatch · Alt samples Background swatch · Merged composite · Point sample');
+    })).toBe('Click samples Foreground swatch · ' + altKey + ' samples Background swatch · Merged composite · Point sample');
   });
 
   it('flips the Alt target when background is the primary picker target', () => {
@@ -800,12 +824,12 @@ describe('pickerToolGuideText', () => {
       pickerSampleMerged: false,
       pickerSampleSize: 5,
       pickerTarget: 'background',
-    })).toBe('Click samples Background swatch · Alt samples Foreground swatch · Active layer · 5×5 average');
+    })).toBe('Click samples Background swatch · ' + altKey + ' samples Foreground swatch · Active layer · 5×5 average');
   });
 });
 
 describe('pickerIntentMeta', () => {
-  it('shows click and Alt-click swatch targets with current colors', () => {
+  it('shows click and modifier-click swatch targets with current colors', () => {
     expect(pickerIntentMeta({
       pickerSampleMerged: true,
       pickerSampleSize: 1,
@@ -813,18 +837,18 @@ describe('pickerIntentMeta', () => {
     }, '#f2f2f4', '#17171a')).toEqual({
       alternate: {
         color: '#17171A',
-        gesture: 'Alt-click',
+        gesture: altKey + '-click',
         label: 'BG',
         target: 'background',
       },
-      ariaLabel: 'Color picker intent: Click samples into Foreground swatch #F2F2F4; Alt-click samples into Background swatch #17171A; using merged composite and point sample.',
+      ariaLabel: 'Color picker intent: Click samples into Foreground swatch #F2F2F4; ' + altKey + '-click samples into Background swatch #17171A; using merged composite and point sample.',
       primary: {
         color: '#F2F2F4',
         gesture: 'Click',
         label: 'FG',
         target: 'foreground',
       },
-      tooltip: 'Click updates Foreground swatch (#F2F2F4); Alt-click updates Background swatch (#17171A) using merged composite and point sample.',
+      tooltip: 'Click updates Foreground swatch (#F2F2F4); ' + altKey + '-click updates Background swatch (#17171A) using merged composite and point sample.',
     });
   });
 
@@ -836,18 +860,18 @@ describe('pickerIntentMeta', () => {
     }, '#abcdef', '#123456')).toEqual({
       alternate: {
         color: '#ABCDEF',
-        gesture: 'Alt-click',
+        gesture: altKey + '-click',
         label: 'FG',
         target: 'foreground',
       },
-      ariaLabel: 'Color picker intent: Click samples into Background swatch #123456; Alt-click samples into Foreground swatch #ABCDEF; using active layer and 5×5 average.',
+      ariaLabel: 'Color picker intent: Click samples into Background swatch #123456; ' + altKey + '-click samples into Foreground swatch #ABCDEF; using active layer and 5×5 average.',
       primary: {
         color: '#123456',
         gesture: 'Click',
         label: 'BG',
         target: 'background',
       },
-      tooltip: 'Click updates Background swatch (#123456); Alt-click updates Foreground swatch (#ABCDEF) using active layer and 5×5 average.',
+      tooltip: 'Click updates Background swatch (#123456); ' + altKey + '-click updates Foreground swatch (#ABCDEF) using active layer and 5×5 average.',
     });
   });
 });
@@ -1026,7 +1050,7 @@ describe('geometryToolGuideText', () => {
       'Move · Raster layer · ' + layer.name + ' · x 12, y -4 · 640 × 480 px',
     );
     expect(geometryToolGuideTooltip('transform', { ...layer, name: 'Hero', rotation: Math.PI / 6 })).toBe(
-      'Transform · Raster layer · Hero · x 12, y -4 · 640 × 480 px · Angle 30 deg',
+      'Transform · Raster layer · Hero · x 12, y -4 · 640 × 480 px · Angle 30°',
     );
   });
 
@@ -1097,7 +1121,7 @@ describe('geometryToolGuideText', () => {
     } as const;
 
     expect(geometryToolGuideTooltip('move', placed)).toBe('Move · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px');
-    expect(geometryToolGuideTooltip('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px · Angle 22.5 deg');
+    expect(geometryToolGuideTooltip('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x 12, y -4 · 640 × 480 px · Angle 22.5°');
     const locked = geometryToolGuideText('transform', { ...placed, locked: true, name: 'Locked plate' });
     expect(locked).toBe('Locked Smart Object layer · Locked plate');
     expect(locked).not.toContain('raster');
@@ -1507,4 +1531,14 @@ it('reports quad position and dimensions after a handle transform', () => {
     quad: { corners: [{ x: 120, y: 50 }, { x: 320, y: 50 }, { x: 320, y: 210 }, { x: 120, y: 210 }] as const } };
   expect(geometryToolGuideText('transform', layer)).toBe('200 × 160 px');
   expect(geometryToolGuideTooltip('transform', layer)).toContain('x 120, y 50 · 200 × 160 px');
+});
+
+describe('paint chip vocabulary', () => {
+  it('spells slider labels out and never uses clipped abbreviations', () => {
+    expect(paintToolStatusText('brush', paintOptions)).toBe('Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10%');
+    for (const tool of ['brush', 'pencil', 'eraser', 'clone', 'heal', 'smudge', 'dodgeBurn'] as const) {
+      const chip = paintToolStatusText(tool, paintOptions) ?? '';
+      expect(chip).not.toMatch(/Opac |Spc |Hard \d|Exp \d/);
+    }
+  });
 });

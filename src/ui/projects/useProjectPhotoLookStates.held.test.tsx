@@ -80,6 +80,10 @@ it('reads a held ready result as held, returns it to ready on release, and lets 
 it('shows a held photo as Held on its tile and under the Held filter only', () => {
   const { container } = render(<ProjectGridLookState state="held" />);
   expect(container.querySelector('[data-project-look-state="held"]')?.textContent).toBe('Held');
+  // Its own grey glyph (ring with a pause mark), never the blue dashed ring of a ready draft.
+  const glyph = container.querySelector('[data-project-look-glyph="held"]');
+  expect(glyph?.getAttribute('class')).toContain('text-secondary');
+  expect(glyph?.querySelector('path')).not.toBeNull();
 
   const states = new Map([['a', 'ready'], ['b', 'held'], ['c', 'ready']] as const);
   const ids = (lookState: 'held' | 'ready') =>

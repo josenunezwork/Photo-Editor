@@ -9,6 +9,7 @@ import type {
   LayerProgram,
   MatteExpr,
   NamedPartQuery,
+  NormRect,
   PartAtlas,
   PartId,
   PartQuery,
@@ -141,12 +142,27 @@ function parseParameter(value: unknown): GeneralImageMethodParameter | null {
   return null;
 }
 
-function parseRoleMatteExpr(value: unknown, depth = 0): RoleMatteExpr | null {
+const validBoxFraction = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= -0.5 && value <= 1.5;
+
+function parseRoleBoxLeaf(value: unknown): RoleMatteExpr | null {
+  const node = readExactDataRecord(value, { required: ['box'], optional: ['of'] });
+  const box = node ? readExactDataRecord(node.box, { required: ['x0', 'y0', 'x1', 'y1'] }) : null;
+  if (!node || !box || !validBoxFraction(box.x0) || !validBoxFraction(box.y0) || !validBoxFraction(box.x1)
+    || !validBoxFraction(box.y1) || box.x0 >= box.x1 || box.y0 >= box.y1) return null;
+  const of = node.of === undefined ? undefined : parseRoleRef(node.of);
+  if (node.of !== undefined && !of) return null;
+  return { box: { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 }, ...(of ? { of } : {}) };
+}
+
+/** `allowBox`: a fixed-place `{ box }` leaf is admitted in layer `where`/`protect` only, never a frame subject. */
+function parseRoleMatteExpr(value: unknown, depth = 0, allowBox = false): RoleMatteExpr | null {
   if (depth > ROLE_PROGRAM_LIMITS.maxMatteDepth || !value || typeof value !== 'object' || Array.isArray(value)) {
     return null;
   }
   const obj = value as Record<string, unknown>;
   const keys = Object.keys(obj);
+  if (keys.includes('box')) return allowBox ? parseRoleBoxLeaf(value) : null;
   if (keys.includes('role')) {
     if (obj.role === 'capability-mask') {
       const cap = readExactDataRecord(value, { required: ['role', 'capabilityId'] });
@@ -168,38 +184,38 @@ function parseRoleMatteExpr(value: unknown, depth = 0): RoleMatteExpr | null {
     const node = readExactDataRecord(value, { required: ['union'] });
     const list = node ? readDenseDataArray(node.union, ROLE_PROGRAM_LIMITS.maxMatteTerms) : null;
     if (!list || list.length === 0) return null;
-    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1));
+    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1, allowBox));
     return parsed.every(Boolean) ? { union: parsed as RoleMatteExpr[] } : null;
   }
   if (keys.includes('intersect')) {
     const node = readExactDataRecord(value, { required: ['intersect'] });
     const list = node ? readDenseDataArray(node.intersect, ROLE_PROGRAM_LIMITS.maxMatteTerms) : null;
     if (!list || list.length === 0) return null;
-    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1));
+    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1, allowBox));
     return parsed.every(Boolean) ? { intersect: parsed as RoleMatteExpr[] } : null;
   }
   if (keys.includes('minus')) {
     const node = readExactDataRecord(value, { required: ['minus'] });
     const pair = node ? readDenseDataArray(node.minus, 2) : null;
     if (!pair || pair.length !== 2) return null;
-    const left = parseRoleMatteExpr(pair[0], depth + 1);
-    const right = parseRoleMatteExpr(pair[1], depth + 1);
+    const left = parseRoleMatteExpr(pair[0], depth + 1, allowBox);
+    const right = parseRoleMatteExpr(pair[1], depth + 1, allowBox);
     return left && right ? { minus: [left, right] } : null;
   }
   if (keys.includes('ring')) {
     const node = readExactDataRecord(value, { required: ['ring', 'px'] });
     if (!node || !validInt(node.px, 1, 256)) return null;
-    const inner = parseRoleMatteExpr(node.ring, depth + 1);
+    const inner = parseRoleMatteExpr(node.ring, depth + 1, allowBox);
     return inner ? { ring: inner, px: node.px } : null;
   }
   if (keys.includes('holesOf')) {
     const node = readExactDataRecord(value, { required: ['holesOf'] });
-    const inner = node ? parseRoleMatteExpr(node.holesOf, depth + 1) : null;
+    const inner = node ? parseRoleMatteExpr(node.holesOf, depth + 1, allowBox) : null;
     return inner ? { holesOf: inner } : null;
   }
   if (keys.includes('not')) {
     const node = readExactDataRecord(value, { required: ['not'] });
-    const inner = node ? parseRoleMatteExpr(node.not, depth + 1) : null;
+    const inner = node ? parseRoleMatteExpr(node.not, depth + 1, allowBox) : null;
     return inner ? { not: inner } : null;
   }
   return null;
@@ -315,8 +331,8 @@ function parseRoleLayer(value: unknown): RoleLayer | null {
       optional: ['protect', 'toneSync', 'optional'],
     });
     if (!rec || !validId(rec.id) || !validText(rec.intent, 240)) return null;
-    const where = parseRoleMatteExpr(rec.where);
-    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect);
+    const where = parseRoleMatteExpr(rec.where, 0, true);
+    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect, 0, true);
     const node = parseAdjustmentNode(rec.node);
     const toneSync = rec.toneSync === undefined ? undefined : parseToneSync(rec.toneSync);
     if (!where || (rec.protect !== undefined && !protect) || !node || (rec.toneSync !== undefined && !toneSync)) return null;
@@ -339,8 +355,8 @@ function parseRoleLayer(value: unknown): RoleLayer | null {
     });
     if (!rec || !validId(rec.id) || !validText(rec.intent, 240)) return null;
     if (rec.detail !== 'none' && rec.detail !== 'preserve-hf' && rec.detail !== 'match-grain') return null;
-    const where = parseRoleMatteExpr(rec.where);
-    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect);
+    const where = parseRoleMatteExpr(rec.where, 0, true);
+    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect, 0, true);
     const source = parseLocalSource(rec.source);
     const colorTarget = rec.colorTarget === undefined ? undefined : parseColorTarget(rec.colorTarget);
     const browserFallback = rec.browserFallback === undefined ? undefined : parseLocalSource(rec.browserFallback);
@@ -953,6 +969,300 @@ export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<R
   return null;
 }
 
+/**
+ * How many separate products a subject mask holds, counted conservatively: a missed hold falls back to running the
+ * automation as before, a false hold stops a good photo. The mask goes onto a `grid × grid` lattice where a cell is on
+ * if ANY pixel in it is on (thin wires and handles survive). Blobs closer than `bridgeShortSide` of the frame's shorter
+ * side join (a shadow, reflection, saucer or cap); blobs stacked in one column (their x-spans overlap by
+ * `stackOverlap` of the narrower) join; blobs touching the same frame edge join (one product cut by the frame). A blob
+ * then counts only if it holds `minTotalShare` of the subject area and `minLargestShare` of the largest blob, both
+ * measured in SUBSTANTIAL cells (1 each): a cell holding a pixel whose 8-connected pixel component spans at least
+ * `substantialCells` cell sides (the larger of its bounding box's width and height). A wire at any angle, a dash
+ * longer than that and a solid part all span it; a speck or a compact dust clump of k pixels spans about sqrt(k), so
+ * dust only joins things and never counts. A solid part weighs the same per cell as a wire, so it does not outweigh a
+ * wire-frame product. Any-pixel cells drive connectivity.
+ */
+export const SUBJECT_COMPONENT_LIMITS = Object.freeze({
+  grid: 128, bridgeShortSide: 0.09, minTotalShare: 0.15, minLargestShare: 0.25, stackOverlap: 0.5, substantialCells: 2,
+});
+
+/** Products in a subject mask: `count` (0 when empty) and whether two or more of them may be one product's parts. */
+export type SubjectProductsV1 = Readonly<{ count: number; ambiguous: boolean }>;
+
+/** Separate products in a mask, as a number: two or more for clearly separate products and for ambiguous ones. */
+export function countSubjectComponents(values: ArrayLike<number>, width: number, height: number, threshold = 127): number {
+  return countSubjectProducts(values, width, height, threshold).count;
+}
+
+export function countSubjectProducts(values: ArrayLike<number>, width: number, height: number, threshold = 127): SubjectProductsV1 {
+  const { grid, bridgeShortSide, minTotalShare, minLargestShare, stackOverlap, substantialCells } = SUBJECT_COMPONENT_LIMITS;
+  if (width <= 0 || height <= 0 || values.length < width * height) return { count: 0, ambiguous: false };
+  const cells = grid * grid;
+  const cellX = new Int32Array(width);
+  for (let x = 0; x < width; x++) cellX[x] = Math.min(grid - 1, Math.floor((x * grid) / width));
+  // One pass over the mask as row runs: a cell is on (for connectivity) if any pixel in it is on. Runs join one pixel
+  // component, which keeps its bounding box, when they are 8-connected or a knight's move apart (a 1 px line drawn
+  // one pixel per row or column at a shallow or steep slope steps two pixels across). Dust stays apart unless dense.
+  const runX0: number[] = [], runX1: number[] = [], runRow: number[] = [], up: number[] = [];
+  const boxX0: number[] = [], boxX1: number[] = [], boxY0: number[] = [], boxY1: number[] = [];
+  const root = (i: number): number => {
+    while (up[i] !== i) { up[i] = up[up[i]!]!; i = up[i]!; }
+    return i;
+  };
+  const on = new Uint8Array(cells);
+  const join = (q: number, id: number) => {
+    const a = root(q), b = root(id);
+    if (a === b) return;
+    up[b] = a;
+    boxX0[a] = Math.min(boxX0[a]!, boxX0[b]!); boxX1[a] = Math.max(boxX1[a]!, boxX1[b]!);
+    boxY0[a] = Math.min(boxY0[a]!, boxY0[b]!); boxY1[a] = Math.max(boxY1[a]!, boxY1[b]!);
+  };
+  let above2 = 0, above = 0, aboveEnd = 0;
+  for (let y = 0; y < height; y++) {
+    const row = Math.min(grid - 1, Math.floor((y * grid) / height)) * grid;
+    const base = y * width, rowStart = runX0.length;
+    let p = above, p2 = above2;
+    for (let x = 0; x < width; x++) {
+      if (values[base + x]! <= threshold) continue;
+      const x0 = x;
+      while (x + 1 < width && values[base + x + 1]! > threshold) x++;
+      const id = runX0.length;
+      runX0.push(x0); runX1.push(x); runRow.push(row); up.push(id);
+      boxX0.push(x0); boxX1.push(x); boxY0.push(y); boxY1.push(y);
+      on.fill(1, row + cellX[x0]!, row + cellX[x]! + 1);
+      // Row above: within two pixels across. Two rows up: within one pixel across.
+      while (p < aboveEnd && runX1[p]! < x0 - 2) p++;
+      for (let q = p; q < aboveEnd && runX0[q]! <= x + 2; q++) join(q, id);
+      while (p2 < above && runX1[p2]! < x0 - 1) p2++;
+      for (let q = p2; q < above && runX0[q]! <= x + 1; q++) join(q, id);
+    }
+    above2 = above; above = rowStart; aboveEnd = runX0.length;
+  }
+  if (runX0.length === 0) return { count: 0, ambiguous: false };
+  // Area weight: 1 per cell holding a pixel of a component that spans `substantialCells` cell sides.
+  const minSpan = Math.max(2, (substantialCells * Math.min(width, height)) / grid);
+  const weight = new Uint8Array(cells);
+  for (let i = 0; i < runX0.length; i++) {
+    const r = root(i);
+    if (Math.max(boxX1[r]! - boxX0[r]!, boxY1[r]! - boxY0[r]!) + 1 >= minSpan) weight.fill(1, runRow[i]! + cellX[runX0[i]!]!, runRow[i]! + cellX[runX1[i]!]! + 1);
+  }
+  let total = 0;
+  for (let i = 0; i < cells; i++) total += weight[i]!;
+  // Nothing substantial (a subject smaller than two cells, or only specks): one product at most.
+  if (total === 0) return { count: 1, ambiguous: false };
+  // Half the bridge on each side, in cells of each axis, so a gap up to the bridge closes.
+  const halfBridge = (bridgeShortSide * Math.min(width, height)) / 2;
+  const rx = Math.max(1, Math.round((halfBridge * grid) / width));
+  const ry = Math.max(1, Math.round((halfBridge * grid) / height));
+  const grown = new Uint8Array(cells);
+  for (let y = 0; y < grid; y++) {
+    for (let x = 0; x < grid; x++) {
+      if (!on[y * grid + x]) continue;
+      for (let yy = Math.max(0, y - ry); yy <= Math.min(grid - 1, y + ry); yy++) {
+        grown.fill(1, yy * grid + Math.max(0, x - rx), yy * grid + Math.min(grid - 1, x + rx) + 1);
+      }
+    }
+  }
+  type Blob = { area: number; x0: number; x1: number; y0: number; y1: number; edges: number };
+  const blobs: Blob[] = [];
+  const label = new Int32Array(cells);
+  const stack: number[] = [];
+  for (let start = 0; start < cells; start++) {
+    if (!grown[start] || label[start]) continue;
+    const blob: Blob = { area: 0, x0: grid, x1: -1, y0: grid, y1: -1, edges: 0 };
+    label[start] = blobs.length + 1;
+    stack.push(start);
+    while (stack.length > 0) {
+      const index = stack.pop()!;
+      const x = index % grid, y = (index - x) / grid;
+      if (on[index]) {
+        blob.area += weight[index]!;
+        blob.x0 = Math.min(blob.x0, x);
+        blob.x1 = Math.max(blob.x1, x);
+        blob.y0 = Math.min(blob.y0, y);
+        blob.y1 = Math.max(blob.y1, y);
+        if (x === 0) blob.edges |= 1;
+        if (x === grid - 1) blob.edges |= 2;
+        if (y === 0) blob.edges |= 4;
+        if (y === grid - 1) blob.edges |= 8;
+      }
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= grid || yy >= grid) continue;
+          const n = yy * grid + xx;
+          if (grown[n] && !label[n]) { label[n] = blobs.length + 1; stack.push(n); }
+        }
+      }
+    }
+    if (blob.x1 >= 0) blobs.push(blob); // dust-only blobs (area 0) still join by edge and column, as before
+  }
+  // Drop centered, near-full-width caption/price banners in a separate top or bottom band before joining, like dust:
+  // they must not count as a second product, inflate the total-area floor, or transitively bridge two products in
+  // union-find. Requiring >= 65% frame span, horizontal centering (within 10% of frame center), and horizontal overlap
+  // with a substantial non-caption blob prevents dropping a real short wide product (pen, sunglasses, strap) in a
+  // margin band or a lone wide product (e.g. a ruler near an edge).
+  const isCaptionCandidate = (b: Blob) => {
+    if (b.area === 0) return false;
+    const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
+    const inMarginBand = (b.y1 + 1) / grid <= 0.22 || b.y0 / grid >= 0.78;
+    const wideBanner = bw / grid >= 0.65 && Math.abs((b.x0 + b.x1 + 1) / (2 * grid) - 0.5) <= 0.1;
+    return inMarginBand && wideBanner && bh / grid <= 0.135 && bw * width >= 2.5 * bh * height;
+  };
+  const nonCaptionAll = blobs.filter((b) => b.area > 0 && !isCaptionCandidate(b));
+  const maxNonCaption = nonCaptionAll.reduce((m, b) => Math.max(m, b.area), 0);
+  // Ignore tiny non-caption crumbs (< minLargestShare of the main product) when checking band separation so a stray
+  // corner speck beside a caption never blocks dropping the banner.
+  const nonCaption = nonCaptionAll.filter((b) => b.area >= minLargestShare * maxNonCaption);
+  const activeBlobs = nonCaption.length > 0
+    ? blobs.filter((b) => {
+      if (
+        !isCaptionCandidate(b)
+        || !nonCaption.every((o) => b.y1 < o.y0 || b.y0 > o.y1)
+        || !nonCaption.some((o) => Math.min(b.x1, o.x1) >= Math.max(b.x0, o.x0))
+      ) return true;
+      total -= b.area;
+      return false;
+    })
+    : blobs;
+  // Join stacked blobs and blobs cut by the same frame edge (union-find), then apply the size floors. Mask geometry
+  // cannot always tell one product's parts from two products, so two join rules run and give three outcomes:
+  // - sure: they read as one product's parts. A small part (cap, lid, tag, dust) within two bridges, or within three
+  //   and a half when it sits above the larger part and is at least 0.7 of its width (a cap or lid on top); legs of one
+  //   product cut by a frame edge (each far longer across the edge than along it) within three and a half bridges, or
+  //   within five when both are slender (>= 4.2x in real pixels) and closely match in width, length (>= 0.85x) and
+  //   area (>= 0.8x, e.g. matching stool legs); or
+  //   two parts of agreeing width within two bridges (the dilation already closed the first). The 3.5 limits cover the
+  //   pinned cap + label and U-shape singles (gap 300 of 1000) without merging thicker bottles (aspect <= 4) at gap
+  //   350-400. A band within one cell of a limit stays apart.
+  // - maybe: they could be one product's parts. Within four bridges, parts of unequal area (a lid, label, reflection or
+  //   shadow), stacked parts whose widths differ over 2x (a base or shadow), or legs at least half again as long across
+  //   the edge as along it.
+  // - pair: two freestanding side-by-side components of agreeing area (~0.8x), shape and height (a mirrored pair such
+  //   as earrings or shoes) are held as ambiguous rather than asserted as two different products.
+  // Sure joins give one product: 1. Two or more even with maybe joins (and not a mirrored pair): clearly separate
+  // products. Between: ambiguous, held for review rather than guessed either way.
+  const bridgeX = 2 * rx, bridgeY = 2 * ry;
+  const agree = (p: number, q: number) => Math.min(p, q) >= 0.5 * Math.max(p, q);
+  const tightAgree = (p: number, q: number) => Math.min(p, q) >= 0.85 * Math.max(p, q);
+  const componentsJoinedBy = (maybe: boolean): Blob[] => {
+    const parent = activeBlobs.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+    for (let i = 0; i < activeBlobs.length; i++) {
+      for (let j = i + 1; j < activeBlobs.length; j++) {
+        const a = activeBlobs[i]!, b = activeBlobs[j]!;
+        const aw = a.x1 - a.x0 + 1, bw = b.x1 - b.x0 + 1, ah = a.y1 - a.y0 + 1, bh = b.y1 - b.y0 + 1;
+        const small = Math.min(a.area, b.area), large = Math.max(a.area, b.area);
+        const part = small < 0.5 * large;
+        const overlap = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
+        const gapY = Math.max(b.y0 - a.y1, a.y0 - b.y1) - 1, gapX = Math.max(b.x0 - a.x1, a.x0 - b.x1) - 1;
+        const within = (gap: number, bridge: number, bridges: number) => gap + 1 < bridges * bridge;
+        const smallOnTop = (a.area <= b.area ? a.y1 < b.y0 : b.y1 < a.y0);
+        const shared = a.edges & b.edges;
+        const acrossX = (shared & 12) !== 0, acrossY = (shared & 3) !== 0; // top/bottom: along x; left/right: along y
+        const gapAlong = acrossX ? gapX : gapY, bridgeAlong = acrossX ? bridgeX : bridgeY;
+        const isStacked = overlap >= stackOverlap * Math.min(aw, bw);
+        const legsOf = (k: number) => (acrossX && ah >= k * aw && bh >= k * bw) || (acrossY && aw >= k * ah && bw >= k * bh);
+        const legsOfPx = (k: number) =>
+          (acrossX && ah * height >= k * aw * width && bh * height >= k * bw * width)
+          || (acrossY && aw * width >= k * ah * height && bw * width >= k * bh * height);
+        const slenderLegs = legsOfPx(4.2) && tightAgree(aw, bw) && tightAgree(ah, bh)
+          && Math.min(a.area, b.area) >= 0.8 * Math.max(a.area, b.area);
+        let joined: boolean;
+        if (!maybe) {
+          const capOnTop = smallOnTop && Math.min(aw, bw) >= 0.7 * Math.max(aw, bw);
+          const stacked = isStacked && ((part && within(gapY, bridgeY, capOnTop ? 3.5 : 2))
+            || (agree(aw, bw) && within(gapY, bridgeY, 2)));
+          const edgeCut = shared !== 0 && ((part && within(gapAlong, bridgeAlong, 2))
+            || (legsOf(2) && within(gapAlong, bridgeAlong, 3.5))
+            || (slenderLegs && within(gapAlong, bridgeAlong, 5))
+            || (acrossX && agree(aw, bw) && within(gapX, bridgeX, 2))
+            || (acrossY && agree(ah, bh) && within(gapY, bridgeY, 2)));
+          joined = stacked || edgeCut;
+        } else {
+          const unequal = small < 0.8 * large;
+          const stacked = isStacked && within(gapY, bridgeY, 4) && (unequal || !agree(aw, bw));
+          const edgeCut = shared !== 0 && ((within(gapAlong, bridgeAlong, 4) && (unequal || legsOf(1.5)))
+            || (slenderLegs && within(gapAlong, bridgeAlong, 5)));
+          joined = stacked || edgeCut;
+        }
+        // Dust (area 0) joins anything it touches by column or edge, as before; the size floors drop it either way.
+        if (joined || (small === 0 && (isStacked || shared !== 0))) parent[find(i)] = find(j);
+      }
+    }
+    const merged = new Map<number, Blob>();
+    // Skip dust (area 0) when aggregating boxes and edges so backdrop specks never distort a product's shape or edge bits.
+    activeBlobs.forEach((blob, i) => {
+      if (blob.area === 0) return;
+      const r = find(i);
+      const prev = merged.get(r);
+      if (!prev) {
+        merged.set(r, { ...blob });
+      } else {
+        prev.area += blob.area;
+        prev.x0 = Math.min(prev.x0, blob.x0);
+        prev.x1 = Math.max(prev.x1, blob.x1);
+        prev.y0 = Math.min(prev.y0, blob.y0);
+        prev.y1 = Math.max(prev.y1, blob.y1);
+        prev.edges |= blob.edges;
+      }
+    });
+    const largest = Math.max(...[...merged.values()].map((c) => c.area));
+    const kept: Blob[] = [];
+    for (const comp of merged.values()) {
+      if (comp.area >= minTotalShare * total && comp.area >= minLargestShare * largest) kept.push(comp);
+    }
+    return kept;
+  };
+  const isMirroredPair = (a: Blob, b: Blob): boolean => {
+    if (a.edges !== 0 || b.edges !== 0) return false;
+    const aw = a.x1 - a.x0 + 1, bw = b.x1 - b.x0 + 1, ah = a.y1 - a.y0 + 1, bh = b.y1 - b.y0 + 1;
+    const overlapX = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
+    if (overlapX > 0.2 * Math.min(aw, bw)) return false;
+    const overlapY = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1;
+    const maxH = Math.max(ah, bh);
+    const cyA = (a.y0 + a.y1) / 2, cyB = (b.y0 + b.y1) / 2;
+    if (overlapY < 0.6 * maxH || Math.abs(cyA - cyB) > 0.25 * maxH) return false;
+    const areaClose = Math.min(a.area, b.area) >= 0.75 * Math.max(a.area, b.area);
+    const shapeClose = Math.min(aw, bw) >= 0.75 * Math.max(aw, bw) && Math.min(ah, bh) >= 0.75 * Math.max(ah, bh);
+    return areaClose && shapeClose;
+  };
+  const sureParts = componentsJoinedBy(false);
+  const sure = Math.max(1, sureParts.length);
+  if (sure === 1) return { count: 1, ambiguous: false };
+  const pair = sureParts.length === 2 && isMirroredPair(sureParts[0]!, sureParts[1]!);
+  return { count: sure, ambiguous: pair || Math.max(1, componentsJoinedBy(true).length) === 1 };
+}
+
+function subjectMaskOf(atlas: PartAtlas): Uint8Array {
+  const { width, height } = atlas.workingSize;
+  const merged = new Uint8Array(Math.max(0, width * height));
+  for (const id of atlas.listParts()) {
+    if (partToSymbolicRole(id, atlas.getPartMeta?.({ part: id })?.kind) !== 'subject') continue;
+    const mask = atlas.getMask({ part: id }, 'working');
+    if (!mask || mask.length < merged.length) continue;
+    for (let i = 0; i < merged.length; i++) if (mask[i]! > 127) merged[i] = 255;
+  }
+  return merged;
+}
+
+/** Separate products across every subject part of a photo (aliases of one product overlap and union into one). */
+export function subjectProductCountV1(atlas: PartAtlas): number {
+  return subjectProductsV1(atlas).count;
+}
+
+/** Like subjectProductCountV1, with whether two or more may be one product's parts (held as ambiguous, not as two). */
+export function subjectProductsV1(atlas: PartAtlas): SubjectProductsV1 {
+  const { width, height } = atlas.workingSize;
+  return countSubjectProducts(subjectMaskOf(atlas), width, height);
+}
+
+/**
+ * The template id of a recorded program carrying "hold if more than one product". Only this program counts products;
+ * on two or more the subject is ambiguous and required, whatever its layers name.
+ */
+export const RECORDED_HOLD_ONE_TEMPLATE_ID = 'recorded-automation-hold-one';
+
 const MULTI_INSTANCE_ROLES = new Set<RoleName>(['margin-text', 'corner-marks', 'interior-holes', 'glass-pane']);
 
 const EXPLICIT_NAMED_RGB: Readonly<Record<string, Rgb>> = Object.freeze({
@@ -1040,6 +1350,7 @@ function primaryRoleFromMatteExpr(expr: RoleMatteExpr): RoleName | null {
   if ('minus' in expr) return primaryRoleFromMatteExpr(expr.minus[0]);
   if ('ring' in expr) return primaryRoleFromMatteExpr(expr.ring);
   if ('holesOf' in expr) return primaryRoleFromMatteExpr(expr.holesOf);
+  if ('box' in expr) return expr.of ? primaryRoleFromMatteExpr(expr.of) : null;
   return primaryRoleFromMatteExpr(expr.not);
 }
 
@@ -1361,6 +1672,8 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       const inner = liftMatte(expr.holesOf);
       return inner ? { holesOf: inner } : null;
     }
+    // A compiled fixed place is bound to one photo's canvas; it does not generalize back to a role.
+    if ('rect' in expr) return null;
     const inner = liftMatte(expr.not);
     return inner ? { not: inner } : null;
   };
@@ -1605,12 +1918,26 @@ export function compileRoleProgramToLayerProgram(
   const missingRequiredRoles = new Set<RoleName>();
   const ambiguousRoles = new Set<RoleName>();
   const incompatibleParameters: string[] = [];
+  // A fixed place (box) that cannot be placed exactly holds the photo, whatever the layer's position or optionality.
+  const boxHolds = new Set<string>();
   const skippedOptionalLayerIds: string[] = [];
   const absentOptionalLayerIds: string[] = [];
   // Counts every ambiguous-role hit, including repeats of a role already in `ambiguousRoles`, so each layer can tell
   // whether its own `where` met an ambiguous role.
   let ambiguousHits = 0;
   const degradations: RoleProgramDegradation[] = [];
+  // The grid a box is written on: the native photo before a reframe, the reframed output after it (set per section
+  // below). A box is judged only there, as the recorded binder judges it.
+  let boxGrid: Readonly<{ width: number; height: number }> = context.atlas.nativeSize;
+  // Boxes in keep-out position (a `protect` or a subtrahend) whose part is absent or that land wholly off the photo.
+  let absentKeepOutBoxes = 0;
+
+  // "Hold if more than one product": only the recorded program that carries it counts products, and two or more hold
+  // the photo whatever its layers name (backdrop, full frame, not-subject).
+  if (template.templateId === RECORDED_HOLD_ONE_TEMPLATE_ID && subjectProductCountV1(context.atlas) > 1) {
+    ambiguousRoles.add('subject');
+    missingRequiredRoles.add('subject');
+  }
 
   const ensureQuery = (query: NamedPartQuery) => {
     if (addedQueryIds.has(query.id)) return;
@@ -1810,8 +2137,14 @@ export function compileRoleProgramToLayerProgram(
       if (!left.matte) return left;
       // Subtracting an absent region is a no-op (the minuend's matte is returned unchanged), so an absent role
       // anywhere in subtrahend position is a clean absence for every layer, not only optional ones.
+      const absentBefore = absentKeepOutBoxes;
       const right = compileExpr(expr.minus[1], true, true, true);
-      if (!right.matte) return { matte: left.matte, missing: [] };
+      if (!right.matte) {
+        // Every member of the carve-out was a box that could not be placed: nothing is left of what was marked. Inside
+        // a keep-out, a lost carve-out only keeps more out, so it never holds there.
+        if (!subtractive && absentKeepOutBoxes > absentBefore) boxHolds.add('A fixed place on a part could not be placed on this photo.');
+        return { matte: left.matte, missing: [] };
+      }
       return { matte: { minus: [left.matte, right.matte] }, missing: [] };
     }
     if ('ring' in expr) {
@@ -1821,6 +2154,55 @@ export function compileRoleProgramToLayerProgram(
     if ('holesOf' in expr) {
       const inner = compileExpr(expr.holesOf, optional, absentIsClean, subtractive);
       return inner.matte ? { matte: { holesOf: inner.matte }, missing: [] } : inner;
+    }
+    if ('box' in expr) {
+      let frame: NormRect = { left: 0, top: 0, right: 10_000, bottom: 10_000 };
+      if (expr.of) {
+        const of = compileExpr(expr.of, optional, absentIsClean, subtractive);
+        if (!of.matte) {
+          // In a `protect` or subtrahend a box on an absent part drops out like an absent role; the keep-out holds only
+          // when every member of it is gone (judged where the keep-out is compiled).
+          if (subtractive) absentKeepOutBoxes++;
+          return of;
+        }
+        const meta = 'part' in of.matte ? context.atlas.getPartMeta?.(of.matte) ?? null : null;
+        const box = meta?.box ?? ('part' in of.matte ? partMaskBox(context.atlas, of.matte) : null);
+        // A grounded part whose place cannot be measured cannot place the rectangle: hold, never guess or drop it.
+        if (!box) {
+          boxHolds.add('A fixed place on a part could not be placed on this photo.');
+          return { matte: null, missing: [] };
+        }
+        frame = box;
+      }
+      const raw = (from: number, to: number, f: number) => from + f * (to - from);
+      const edges = {
+        left: raw(frame.left, frame.right, expr.box.x0), top: raw(frame.top, frame.bottom, expr.box.y0),
+        right: raw(frame.left, frame.right, expr.box.x1), bottom: raw(frame.top, frame.bottom, expr.box.y1),
+      };
+      const at = (value: number) => Math.min(10_000, Math.max(0, Math.round(value)));
+      const rect: NormRect = { left: at(edges.left), top: at(edges.top), right: at(edges.right), bottom: at(edges.bottom) };
+      const empty = rect.left >= rect.right || rect.top >= rect.bottom;
+      // A keep-out box only restricts where the edit writes: clipped to the photo it still keeps out every pixel of the
+      // marked place that is on the photo. One with nothing left on the photo drops out like an absent member.
+      if (subtractive) {
+        if (!empty) return { matte: { rect }, missing: [] };
+        absentKeepOutBoxes++;
+        return { matte: null, missing: [] };
+      }
+      // Same rule as the recorded binder (`insideCanvas`): a write box that leaves the photo by more than half a pixel of
+      // the grid it is written on holds; clamping it would write a smaller place than was recorded.
+      const slackX = 5_000 / Math.max(1, boxGrid.width);
+      const slackY = 5_000 / Math.max(1, boxGrid.height);
+      if (empty || edges.left < -slackX || edges.top < -slackY || edges.right > 10_000 + slackX || edges.bottom > 10_000 + slackY) {
+        boxHolds.add('A fixed place falls off the canvas on this photo.');
+        return { matte: null, missing: [] };
+      }
+      // A place that rasterises to no pixel on the grid it is written on would write nothing: hold, never no-op.
+      if (rectCoversNoPixel(rect, boxGrid)) {
+        boxHolds.add('A fixed place is too small to cover a pixel on this photo.');
+        return { matte: null, missing: [] };
+      }
+      return { matte: { rect }, missing: [] };
     }
     const inner = subtractive ? compileExpr(expr.not, optional) : compileExpr(expr.not, optional, absentIsClean);
     return inner.matte ? { matte: { not: inner.matte }, missing: [] } : inner;
@@ -1849,7 +2231,12 @@ export function compileRoleProgramToLayerProgram(
       }
       // `protect` is kept out of the edit exactly like a subtrahend: an absent role in it has nothing to protect on this
       // photo, and a null matte leaves only the fail-closed person term (`missing` is always empty here).
+      const absentBefore = absentKeepOutBoxes;
       const protectCompiled = roleLayer.protect ? compileExpr(roleLayer.protect, true, true, true) : { matte: null, missing: [] };
+      // A protect left with no member at all after a box in it could not be placed: hold, never drop what was marked.
+      if (!protectCompiled.matte && absentKeepOutBoxes > absentBefore) {
+        boxHolds.add('A fixed place on a part could not be placed on this photo.');
+      }
       const protect = withFailClosedPersonProtection(protectCompiled.matte ?? undefined);
 
       if (roleLayer.kind === 'adjust') {
@@ -1960,18 +2347,32 @@ export function compileRoleProgramToLayerProgram(
     return { layers, intents };
   };
 
+  const native = context.atlas.nativeSize;
+  const rememberedAbsoluteSize = template.reframe && context.bindRememberedGeometry ? parseFrameSizeFromText(template.description) : null;
+  const resolveSize = (scale: number, square = false) => {
+    const width = square ? Math.max(native.width, native.height) : native.width;
+    const height = square ? width : native.height;
+    return { width: Math.round(width * scale), height: Math.round(height * scale) };
+  };
+  // Post layers run on the reframed output: the same size the reframe below resolves to (native when it has none).
+  const postGrid = (() => {
+    const stored = template.reframe;
+    if (!stored) return native;
+    const size = !context.bindRememberedGeometry || rememberedAbsoluteSize ? { width: stored.width, height: stored.height }
+      : stored.kind === 'frame' ? resolveSize(1, stored.square)
+        : stored.kind === 'straighten' ? resolveSize(1)
+          : resolveSize(stored.scale);
+    return size.width > 0 && size.height > 0 ? size : native;
+  })();
+
+  boxGrid = native;
   const preCompiled = compileLayers(template.pre);
+  boxGrid = postGrid;
   const postCompiled = compileLayers(template.post);
+  boxGrid = native;
 
   let reframe: ReframeSpec | null = null;
   if (template.reframe) {
-    const native = context.atlas.nativeSize;
-    const rememberedAbsoluteSize = context.bindRememberedGeometry ? parseFrameSizeFromText(template.description) : null;
-    const resolveSize = (scale: number, square = false) => {
-      const width = square ? Math.max(native.width, native.height) : native.width;
-      const height = square ? width : native.height;
-      return { width: Math.round(width * scale), height: Math.round(height * scale) };
-    };
     const storedSize = { width: template.reframe.width, height: template.reframe.height };
     if (template.reframe.kind === 'frame') {
       const size = context.bindRememberedGeometry && !rememberedAbsoluteSize
@@ -2044,8 +2445,37 @@ export function compileRoleProgramToLayerProgram(
     missingRequiredRoles: [...missingRequiredRoles],
     ...(ambiguousRoles.size > 0 ? { ambiguousRoles: [...ambiguousRoles] } : {}),
     ...(incompatibleParameters.length > 0 ? { incompatibleParameters } : {}),
+    ...(boxHolds.size > 0 ? { boxHolds: [...boxHolds] } : {}),
     degradations,
     tokensUsed: 0,
     providerCalls: 0,
+  };
+}
+
+/** True when a 0..10000 rect rasterises to no pixel on `size`, with the pixel edges `rectMatteAlpha` uses. */
+function rectCoversNoPixel(rect: NormRect, size: Readonly<{ width: number; height: number }>): boolean {
+  const edge = (value: number, extent: number) => Math.min(extent, Math.max(0, Math.ceil((value * extent) / 10_000 - 0.5)));
+  return edge(rect.right, size.width) <= edge(rect.left, size.width) || edge(rect.bottom, size.height) <= edge(rect.top, size.height);
+}
+
+/** Bounds of a part's working-grid mask as a canvas NormRect (0..10000), or null when the mask is absent or empty. */
+function partMaskBox(atlas: PartAtlas, ref: PartRef): NormRect | null {
+  const { width, height } = atlas.workingSize;
+  const mask = atlas.getMask(ref, 'working');
+  if (!mask || width <= 0 || height <= 0 || mask.length !== width * height) return null;
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (mask[y * width + x]! < 128) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  return {
+    left: Math.floor(minX * 10_000 / width), top: Math.floor(minY * 10_000 / height),
+    right: Math.ceil((maxX + 1) * 10_000 / width), bottom: Math.ceil((maxY + 1) * 10_000 / height),
   };
 }

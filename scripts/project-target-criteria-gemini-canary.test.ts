@@ -62,10 +62,17 @@ async function withStubbedFetch<T>(run: (calls: ReturnType<typeof vi.fn>) => Pro
 }
 
 describe('Project Mission criteria Gemini canary', () => {
-  it('keeps the runner import-inert; only the dedicated CLI wrapper invokes main', () => {
-    // This test has already imported the runner above. It emitted no output,
-    // performed no credential lookup, and started no provider work.
-    expect(typeof main).toBe('function');
+  it('keeps the runner import-inert; only the dedicated CLI wrapper invokes main', async () => {
+    vi.resetModules();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await withStubbedFetch(async (calls) => {
+        await import('./project-target-criteria-gemini-canary');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(log).not.toHaveBeenCalled();
+        expect(calls).not.toHaveBeenCalled();
+      });
+    } finally { log.mockRestore(); }
   });
 
   it('rejects missing, unknown, duplicate, and positional flags before credential lookup', async () => {

@@ -1,5 +1,5 @@
 import { clipboardErrorMessage, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
-import { savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
+import { savedColorsWith, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
 import { PALETTE_REVIEW_COPY as COPY } from './paletteReviewCopy';
 import { capturedPaletteBatch, paletteColorsEqual, palettePlanIsCurrent, planPaletteReview, runPaletteMutation,
@@ -31,9 +31,20 @@ export function createPaletteReviewController() {
     const plan = planPaletteReview(capturedPaletteBatch(source, colors, context), useEditorStore.getState().savedColors);
     publish({ review: { id: ++sequence, phase: 'ready', plan, stale: false }, outcome: null, notificationFailed: false });
   };
-  const mutate = (kind: 'sort' | 'remove' | 'clear' | 'undo', color?: string): PaletteMutationOutcome => {
-    if (mutating || !mounted) return { status: 'unconfirmed', kind };
+  /** 'add' saves one color and reports as intake, so its receipt names any color the 24-color cap evicted. */
+  const mutate = (kind: 'add' | 'sort' | 'remove' | 'clear' | 'undo', color?: string): PaletteMutationOutcome => {
+    if (mutating || !mounted) return { status: 'unconfirmed', kind: kind === 'add' ? 'intake' : kind };
     const store = useEditorStore.getState();
+    if (kind === 'add') {
+      const expectedAdd = savedColorsWith(store.savedColors, color ?? '');
+      mutating = true;
+      let added: PaletteMutationOutcome;
+      try { added = runPaletteMutation('intake', expectedAdd, () => store.addSavedColor(color ?? '')); }
+      finally { mutating = false; }
+      // A plain add shows itself as the new swatch; only an eviction or a failure needs words.
+      if (mounted && (added.status === 'unconfirmed' || added.receipt?.evicted.length)) publish({ outcome: added });
+      return added;
+    }
     const expected = kind === 'sort' ? sortSavedColorsByHue(store.savedColors)
       : kind === 'remove' ? savedColorsWithout(store.savedColors, color ?? '')
       : kind === 'clear' ? [] : store.savedPaletteUndo ?? store.savedColors;

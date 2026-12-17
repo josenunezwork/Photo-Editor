@@ -155,6 +155,63 @@ describe('textLayerCss', () => {
     expect(textLayerCss(restated, '.hero-title')).toBe(textLayerCss(text, '.hero-title'));
   });
 
+  it('emits layer-level decoration and caps on SVG text while preserving source characters', () => {
+    const allCapsUnderlined = textLayerSvg({ ...text, content: 'sale', caps: 'all', underline: true }, 'Hero', 400, 100);
+    expect(allCapsUnderlined).toContain('text-decoration="underline"');
+    expect(allCapsUnderlined).toContain('style="text-transform: uppercase"');
+    expect(allCapsUnderlined).toContain('>sale</tspan>');
+    expect(allCapsUnderlined).not.toContain('font-variant');
+
+    const struckSmallCaps = textLayerSvg({ ...text, content: 'sale', caps: 'small', strikethrough: true }, 'Hero', 400, 100);
+    expect(struckSmallCaps).toContain('text-decoration="line-through"');
+    expect(struckSmallCaps).toContain('font-variant="small-caps"');
+    expect(struckSmallCaps).toContain('>sale</tspan>');
+    expect(struckSmallCaps).not.toContain('text-transform');
+
+    const bothDecorations = textLayerSvg({ ...text, content: 'sale', underline: true, strikethrough: true }, 'Hero', 400, 100);
+    expect(bothDecorations).toContain('text-decoration="underline line-through"');
+    expect(bothDecorations).not.toContain(' style="');
+    expect(bothDecorations).not.toContain('font-variant');
+
+    // Explicit default values emit nothing extra, staying byte-identical to a plain layer.
+    expect(textLayerSvg({ ...text, caps: 'none', underline: false, strikethrough: false }, 'Editable headline text', 1600, 1000))
+      .toBe(textLayerSvg(text, 'Editable headline text', 1600, 1000));
+
+    // A whole-string run restating layer caps and decoration stays byte-identical to no runs.
+    const restatedDecorated: TextContent = {
+      ...text,
+      content: 'sale',
+      caps: 'all',
+      underline: true,
+      runs: [{ start: 0, end: 4, style: { caps: 'all', underline: true } }],
+    };
+    expect(textLayerSvg(restatedDecorated, 'Hero', 400, 100)).toBe(allCapsUnderlined);
+  });
+
+  it('emits SVG-valid caps overrides on mixed-run tspans', () => {
+    const mixedOff: TextContent = {
+      ...text,
+      content: 'big sale',
+      caps: 'all',
+      underline: true,
+      runs: [{ start: 4, end: 8, style: { caps: 'none', underline: false } }],
+    };
+    const svgOff = textLayerSvg(mixedOff, 'Hero', 400, 100);
+    expect(svgOff).toContain('text-decoration="underline" style="text-transform: uppercase"');
+    expect(svgOff).toContain('<tspan text-decoration="none" font-variant="normal" style="text-transform: none">sale</tspan>');
+    expect(svgOff).not.toContain(' text-transform="');
+    expect(svgOff).not.toContain(' font-variant-caps="');
+
+    const mixedSmall: TextContent = {
+      ...text,
+      content: 'big sale',
+      runs: [{ start: 4, end: 8, style: { caps: 'small' } }],
+    };
+    const svgSmall = textLayerSvg(mixedSmall, 'Hero', 400, 100);
+    expect(svgSmall).toContain('<tspan font-variant="small-caps" style="text-transform: none">sale</tspan>');
+    expect(svgSmall).not.toContain(' font-variant-caps="');
+  });
+
   it('builds clipboard payloads for menu and palette copy actions', () => {
     expect(textLayerClipboardPayload('css', text, 'Editable headline text', 1600, 1000)).toMatchObject({
       successMessage: 'Copied text CSS',

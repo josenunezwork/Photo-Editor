@@ -25,8 +25,8 @@ it('shows Saving while pending, keeps width, then closes on success', async () =
   expect((confirm as HTMLElement).style.minWidth).toBe(width);
   expect(screen.getByRole('status').textContent).toBe(COPY.savingStatus(1));
   expect(document.querySelector('[data-group-decision-saving]')).toBeTruthy();
-  expect((confirm as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole('button', { name: COPY.cancel }) as HTMLButtonElement).disabled).toBe(true);
+  expect(confirm.getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('button', { name: COPY.cancel }).getAttribute('aria-disabled')).toBe('true');
   fireEvent.keyDown(confirm, { key: 'Escape' });
   expect(onClose).not.toHaveBeenCalled();
   await act(async () => settle?.(null));
@@ -45,7 +45,7 @@ it('clears the status on a storage error and focuses Cancel', async () => {
 it('explains why confirm is disabled while the Review is busy', () => {
   render(<ProjectMethodGroupDecision {...props} busy onClose={vi.fn()} onConfirm={vi.fn()} />);
   const confirm = screen.getByRole('button', { name: COPY.original(1) });
-  expect((confirm as HTMLButtonElement).disabled).toBe(true);
+  expect(confirm.getAttribute('aria-disabled')).toBe('true');
   const line = document.querySelector('[data-group-decision-waiting]');
   expect(line?.textContent).toBe(COPY.waitingBusy);
   expect(confirm.getAttribute('aria-describedby')).toBe(line?.id);

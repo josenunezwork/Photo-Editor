@@ -1,14 +1,24 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { installPlatformHost, webPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 
 import {
   browserStoragePersisted,
   estimateBrowserStorage,
+  LIBRARY_STORAGE_COPY,
   requestBrowserStoragePersistence,
   storageMeterMeta,
 } from './storageUsage';
+import { askToKeepProjectsAfterSave, onProjectsKeptAfterSave, resetKeepProjectsAskForTests } from './storagePersistence';
+
+const desktopHost = Object.freeze({
+  ...webPlatformHost,
+  memory: Object.freeze({ limits: () => Promise.resolve({ totalBytes: 1, jsHeapBytes: 1 }) }),
+}) as unknown as PlatformHost;
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  installPlatformHost(webPlatformHost);
 });
 
 describe('estimateBrowserStorage', () => {
@@ -111,6 +121,111 @@ describe('requestBrowserStoragePersistence', () => {
   });
 });
 
+describe('askToKeepProjectsAfterSave', () => {
+  const CHROME = 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0 Safari/537.36';
+  const FIREFOX = 'Mozilla/5.0 (Macintosh; rv:150.0) Gecko/20100101 Firefox/150.0';
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  function browser(userAgent: string, persist: () => Promise<boolean>, options: { persisted?: boolean; touched?: boolean } = {}) {
+    const request = vi.fn(persist);
+    vi.stubGlobal('navigator', { userAgent, userActivation: { hasBeenActive: options.touched ?? true },
+      storage: { persisted: () => Promise.resolve(options.persisted ?? false), persist: request } });
+    return request;
+  }
+
+  function storedKeys() {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } });
+  }
+
+  beforeEach(() => {
+    resetKeepProjectsAskForTests();
+    storedKeys();
+  });
+
+  it('asks on the first save only, and tells the Projects page when the browser agrees', async () => {
+    const request = browser(CHROME, () => Promise.resolve(true));
+    const kept = vi.fn();
+    onProjectsKeptAfterSave(kept);
+    askToKeepProjectsAfterSave();
+    askToKeepProjectsAfterSave();
+    await settle();
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(kept).toHaveBeenCalledTimes(1);
+  });
+
+  it('never asks before the person has touched the page, then asks once they have', async () => {
+    const early = browser(CHROME, () => Promise.resolve(true), { touched: false });
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(early).not.toHaveBeenCalled();
+    const later = browser(CHROME, () => Promise.resolve(true));
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(later).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask when storage is already protected', async () => {
+    const request = browser(CHROME, () => Promise.resolve(true), { persisted: true });
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('asks a browser without a prompt again on the next visit after a refusal', async () => {
+    const request = browser(CHROME, () => Promise.resolve(false));
+    for (let visit = 0; visit < 2; visit++) {
+      resetKeepProjectsAskForTests();
+      askToKeepProjectsAfterSave();
+      await settle();
+    }
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks Firefox once ever, whether a save or the button asked first', async () => {
+    const request = browser(FIREFOX, () => Promise.resolve(false));
+    for (let visit = 0; visit < 3; visit++) {
+      resetKeepProjectsAskForTests();
+      askToKeepProjectsAfterSave();
+      await settle();
+    }
+    expect(request).toHaveBeenCalledTimes(1);
+
+    storedKeys();
+    await requestBrowserStoragePersistence();
+    resetKeepProjectsAskForTests();
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves Firefox alone when it cannot remember having asked', async () => {
+    const request = browser(FIREFOX, () => Promise.resolve(false));
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new Error('blocked'); } });
+    askToKeepProjectsAfterSave();
+    await settle();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet when the browser refuses, fails or has no such feature', async () => {
+    const kept = vi.fn();
+    for (const answer of [() => Promise.resolve(false), () => Promise.reject(new Error('broken')), () => { throw new Error('broken'); }]) {
+      resetKeepProjectsAskForTests();
+      onProjectsKeptAfterSave(kept);
+      browser(CHROME, answer);
+      expect(() => askToKeepProjectsAfterSave()).not.toThrow();
+      await settle();
+    }
+    resetKeepProjectsAskForTests();
+    vi.stubGlobal('navigator', {});
+    expect(() => askToKeepProjectsAfterSave()).not.toThrow();
+    await settle();
+    expect(kept).not.toHaveBeenCalled();
+  });
+});
+
 describe('storageMeterMeta', () => {
   it('computes a rounded, clamped percentage and human labels', () => {
     const meta = storageMeterMeta(500, 1000);
@@ -129,5 +244,76 @@ describe('storageMeterMeta', () => {
 
   it('clamps an over-quota usage to 100 percent', () => {
     expect(storageMeterMeta(2000, 1000).percent).toBe(100);
+  });
+});
+
+describe('LIBRARY_STORAGE_COPY and storageMeterMeta across platforms', () => {
+  it('keeps browser wording on the web', () => {
+    installPlatformHost(webPlatformHost);
+    expect(LIBRARY_STORAGE_COPY.keepTooltip).toBe(
+      'Keep on This Device: ask this browser not to clear your projects when space runs low',
+    );
+    expect(LIBRARY_STORAGE_COPY.keepDescription).toBe(
+      'Ask this browser not to clear your projects when space runs low',
+    );
+    expect(LIBRARY_STORAGE_COPY.bestEffort).toContain('saved in this browser on this device');
+    expect(LIBRARY_STORAGE_COPY.persisted).toContain('This browser has agreed to keep that storage');
+    expect(LIBRARY_STORAGE_COPY.dockFragment).toBe(
+      ' — named collections of documents, saved in this browser',
+    );
+    expect(LIBRARY_STORAGE_COPY.keepGranted).toBe('This browser will keep your projects.');
+    expect(LIBRARY_STORAGE_COPY.keepRefused).toContain('This browser did not grant persistent storage.');
+    expect(storageMeterMeta(500, 1000).ariaLabel).toBe(
+      'GIMPshop browser storage, 500 B of 1000 B (50%)',
+    );
+  });
+
+  it('says projects are stored on this Mac on desktop, with no browser words', () => {
+    installPlatformHost(desktopHost);
+    expect(LIBRARY_STORAGE_COPY.keepTooltip).toBe(
+      'Keep on This Device: projects are stored on this Mac',
+    );
+    expect(LIBRARY_STORAGE_COPY.keepDescription).toBe('Projects are stored on this Mac');
+    expect(LIBRARY_STORAGE_COPY.bestEffort).toBe(
+      'Projects are named collections of your documents, stored on this Mac.',
+    );
+    expect(LIBRARY_STORAGE_COPY.persisted).toBe(
+      'Projects are named collections of your documents, stored on this Mac.',
+    );
+    expect(LIBRARY_STORAGE_COPY.dockFragment).toBe(
+      ' — named collections of documents, stored on this Mac',
+    );
+    expect(LIBRARY_STORAGE_COPY.keepGranted).toBe('Your projects are stored on this Mac.');
+    expect(LIBRARY_STORAGE_COPY.keepRefused).toBe(
+      'Could not update storage persistence. Your projects are still stored on this Mac.',
+    );
+    const meter = storageMeterMeta(500, 1000);
+    expect(meter.ariaLabel).toBe('Saved on this Mac, 500 B of 1000 B (50%)');
+
+    const allDesktopCopy = [
+      LIBRARY_STORAGE_COPY.bestEffort,
+      LIBRARY_STORAGE_COPY.persisted,
+      LIBRARY_STORAGE_COPY.dockFragment,
+      LIBRARY_STORAGE_COPY.keepLabel,
+      LIBRARY_STORAGE_COPY.keepDescription,
+      LIBRARY_STORAGE_COPY.keepTooltip,
+      LIBRARY_STORAGE_COPY.keepGranted,
+      LIBRARY_STORAGE_COPY.keepRefused,
+      meter.ariaLabel,
+    ];
+    for (const line of allDesktopCopy) {
+      expect(line, line).not.toMatch(/browser/iu);
+    }
+  });
+
+  it('reads the host per use so switching back to web restores web copy', () => {
+    installPlatformHost(desktopHost);
+    expect(LIBRARY_STORAGE_COPY.keepTooltip).toBe(
+      'Keep on This Device: projects are stored on this Mac',
+    );
+    installPlatformHost(webPlatformHost);
+    expect(LIBRARY_STORAGE_COPY.keepTooltip).toBe(
+      'Keep on This Device: ask this browser not to clear your projects when space runs low',
+    );
   });
 });

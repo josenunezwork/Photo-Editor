@@ -16,7 +16,7 @@ import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
-import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
@@ -30,6 +30,10 @@ import { rgbaToLinearTuple, hexToRgba } from '@/lib/color/color';
 import {
   clearRecoverySession,
   cleanupRecoveryCheckpoint,
+  hasRecoverySavepoint,
+  noteRecoverySavepoint,
+  recoverySavepointCovers,
+  type RecoveryCheckpointWitness,
 } from '@/lib/platform/sessionRecovery';
 import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
@@ -70,7 +74,8 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { projectSaveTabChangedReason } from './projectSaveCopy';
+import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
+import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -99,7 +104,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -111,7 +116,7 @@ import {
   retireFailedRecentAdmission,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -207,17 +212,20 @@ function isStalledDecode(error: unknown): error is Error & { readonly fileName: 
   return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
 }
 
-function openFailureReason(error: unknown): OpenFailureReason {
+function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
   if (isStalledDecode(error)) return 'stalled';
-  return error instanceof TextureLimitError ? 'too-large' : 'damaged';
+  if (error instanceof TextureLimitError) return 'too-large';
+  const decodeReason = openDecodeReason(error, fileName);
+  return decodeReason === 'tiff-layout' ? 'unsupported' : decodeReason ?? 'damaged';
 }
 
-function fileOpenFailure(error: unknown, fallback: string): string {
+function fileOpenFailure(error: unknown, fallback: string, fileName?: string): string {
   if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
   if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
-  return fallback;
+  const decodeReason = openDecodeReason(error, fileName);
+  return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : fallback;
 }
 
 interface OpenProjectRuntimeOptions {
@@ -530,6 +538,35 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       run: retry,
     } : undefined);
   }, [showToast]);
+  // The document a tab shows right now: the editor's for the active tab, the parked session's otherwise.
+  const liveTabDocument = useCallback((tabId: string) => {
+    const document = (activeDocumentTabIdRef.current === tabId
+      ? useEditorStore.getState().document
+      : documentTabsRef.current.find((tab) => tab.id === tabId)?.session?.document) ?? null;
+    return { document, savedSelections: document ? useEditorStore.getState().savedSelectionsForDocument(document.id) : undefined };
+  }, [activeDocumentTabIdRef, documentTabsRef]);
+  // Decided inside the delete: a checkpoint of edits made after the save is never removed.
+  const tabStillShowsItsSave = useCallback((tabId: string) => () => {
+    const live = liveTabDocument(tabId);
+    return recoverySavepointCovers(tabId, live.document, live.savedSelections);
+  }, [liveTabDocument]);
+  // A Library project save keeps the tab dirty, so the checkpoint writer would
+  // keep offering it after a quit. Record the savepoint as each save lands and
+  // remove a checkpoint only while the tab still shows the saved document.
+  useEffect(() => useProjectCollectionSaveStore.subscribe(() => {
+    const projects = useLibraryStore.getState().projects;
+    for (const tab of documentTabsRef.current) {
+      const { document } = liveTabDocument(tab.id);
+      if (!document || hasRecoverySavepoint(tab.id, document) || !readProjectCollectionSave(document, projects)) continue;
+      // A Library snapshot stores no named selections: while the tab has any,
+      // the checkpoint stays (and keeps being written) as their only copy.
+      noteRecoverySavepoint(tab.id, document, {
+        storesSavedSelections: false,
+        stillSaved: () => readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
+      });
+      void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
+    }
+  }), [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
@@ -1761,7 +1798,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         options.onFailure(error);
       } else if (!storageFailure) {
         const failureAction = options.failureAction?.(error);
-        const message = fileOpenFailure(error, IO_COPY.openTab);
+        const message = fileOpenFailure(error, IO_COPY.openTab, options.origin?.kind === 'opened-file' ? options.origin.name : undefined);
         if (failureAction) showToast(message, 'error', failureAction);
         else showToast(message, 'error');
       }
@@ -2635,6 +2672,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             || !(await saveProject(undefined, closeChoice, observer ? (reason) => {
               outcome = { disposition: 'refused', code: 'save', reason };
             } : undefined))) return;
+          // The save left out a mask that is only in this tab's recovery copy, which closing would delete.
+          if (documentTabsRef.current.find((tab) => tab.id === tabId)?.dirty) return;
         }
         // Confirmation and Save both yield. Reacquire the native fence before
         // publishing busy/tab state, whose subscribers may attempt a new draft.
@@ -3020,7 +3059,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       liveBridge?.applyImage(layer.id, 'layer', flattened.width, flattened.height, flattened.data, 1, true);
     };
     const restore = () => {
-      useEditorStore.getState().resourceBridge?.replaceLayer(backupId, layer.id);
+      useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id);
     };
 
     apply();
@@ -3175,11 +3214,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       saveStage = 'archive';
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+      const stored = await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
       const archive = await createGimpshopArchive({
-        document: currentDocument,
+        document: stored.document,
         viewport: savingSession.viewport,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
@@ -3235,9 +3275,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session ?? null;
       const savedExactDocument = latestSession?.document === currentDocument && exactSaveSource();
+      // A mask that could not be read is missing from the file, so the tab stays unsaved and its recovery copy stays.
+      const savedWhole = stored.unreadable.length === 0;
 
       if (savedExactDocument) {
-        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination);
+        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination, savedWhole);
         if (savedTab && requestedSaveAs) {
           documentFileHandlesRef.current.delete(savingTabId);
           documentFileHandleDocumentsRef.current.delete(savingTabId);
@@ -3246,22 +3288,28 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // These final identity checks and publications deliberately remain
           // synchronous: a same-id/revision branch must not inherit A's save.
           if (exactSaveSource()) {
-            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections });
+            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections, complete: savedWhole });
             if (!exactSaveSource()) return refuse(projectSaveTabChangedReason(fileName, destination));
             syncLiveDocumentTab(savingTabId);
           }
         }
 
         if (savedTab && exactSaveSource()) {
-          if (destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction(savingTabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
+          noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections, stillSaved: () => savedWhole });
+          // Only while the tab still shows the saved document: a checkpoint of later edits stays.
+          if (savedWhole && destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
+            (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
           // dialog, is the same code path as a file that landed. "Saved to …"
           // is earned — `writeFileHandle` resolves only after close — but the
           // download half must claim only what the app actually observed.
-          showToast(destination === 'on-disk'
+          const revealAction = destination === 'on-disk' ? undefined : revealSavedFileAction(fileName);
+          if (revealAction) showToast(projectSaveDownloadedCopy(fileName), 'success', revealAction);
+          else showToast(destination === 'on-disk'
             ? `Saved to ${fileName} · on disk`
-            : `Sent ${fileName} to your browser downloads — check that it arrived; the browser owns the copy.`, 'success');
+            : projectSaveDownloadedCopy(fileName), 'success');
+          reportLostMasks(stored, 'saved', showToast);
           editorComplete = true;
           return true;
         } else {
@@ -3343,7 +3391,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
 
   const leaveEditorForProjectHub = useCallback(async (options?: OpenProjectHubOptions) => {
     const source = useEditorStore.getState();
@@ -3681,7 +3729,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return createOpenFileResult(false);
       } catch (error) {
         if (options.onOpenFailure) options.onOpenFailure(error);
-        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name)), 'error');
+        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name), file.name), 'error');
         return createOpenFileResult(false);
       } finally {
         // The capture callback, not the presence of a File System Access
@@ -3731,7 +3779,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     for (const { file, handle } of openable) {
       const batchOptions: BatchOpenFileOptions = {
         ...options,
-        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error) }); },
+        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
         onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
       };
       if (isProjectArchiveFileCandidate(file)) {
@@ -4114,13 +4162,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const capacity = await assessProjectSnapshotCapacity(capturedDocument, fidelity);
     if (capacity.decision !== 'save-requested') {
       if (capacity.decision === 'offer-flattened') {
-        throw new ProjectSnapshotCapacityError('This editable snapshot is too large for this device. Choose Save Flattened Snapshot to continue.');
+        throw new ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened);
       }
       if (capacity.decision === 'storage-unavailable') {
-        throw new ProjectSnapshotCapacityError('Library snapshot storage is unavailable in this browser.');
+        throw new ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.storageUnavailable());
       }
       throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
     }
+
+    const stored = await settleMissingMasks({ document: capturedDocument, tabId: activeDocumentTabIdRef.current, masks: compositor,
+      isCurrent: () => librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request) });
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
       throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
@@ -4145,7 +4196,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       ? (input: Parameters<typeof saveProjectDocumentSnapshotDetailed>[0]) => saveProjectDocumentSnapshotAtIdV1(input, createId('library-doc'))
       : saveProjectDocumentSnapshotDetailed;
     const saved = await saveSnapshot({
-      document: capturedDocument,
+      document: stored.document,
       fidelity,
       composite,
       readLayerPixels: (layer) => {
@@ -4171,8 +4222,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('Library snapshot storage did not preserve the requested fidelity.');
     }
 
+    noteSaveLeftMaskOut(capturedDocument, stored.unreadable.length > 0);
+    reportLostMasks(stored, 'saved', showToast);
+
     return saved as AuthoritativeSavedProjectDocumentSnapshot;
-  }, [compositorRef, librarySnapshotIdentityMatches]);
+  }, [activeDocumentTabIdRef, compositorRef, librarySnapshotIdentityMatches, showToast]);
 
   /**
    * CR9 § 3A — the exact editable hydration, callable with tab options.

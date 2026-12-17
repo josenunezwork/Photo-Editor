@@ -20,3 +20,22 @@ export function sliderDisabledLabel(label: string, ariaLabel: string | undefined
 
   return normalizedValue ? normalizedLabel + ': ' + normalizedValue : normalizedLabel;
 }
+
+/** Centre-zero fill: from `origin` to `value`, in percent of the track's span. */
+export function sliderOriginFill(value: number, origin: number, min: number, max: number): { left: number; width: number } {
+  const at = sliderFillPercent(value, min, max);
+  const zero = sliderFillPercent(origin, min, max);
+
+  return { left: Math.min(at, zero), width: Math.abs(at - zero) };
+}
+
+/** The detent: a dragged value within 1% of the track's span from `origin` lands on it. */
+export function sliderDetent(value: number, origin: number | undefined, min: number, max: number): number {
+  if (origin === undefined || max <= min) return value;
+  return Math.abs(value - origin) <= (max - min) * 0.01 ? origin : value;
+}
+
+/** One step of a pointer drag: the pointer's travel in value units, a quarter of it when fine, kept on the track. */
+export function sliderFineDragValue(current: number, rawDelta: number, fine: boolean, min: number, max: number): number {
+  return Math.min(max, Math.max(min, current + rawDelta * (fine ? 0.25 : 1)));
+}

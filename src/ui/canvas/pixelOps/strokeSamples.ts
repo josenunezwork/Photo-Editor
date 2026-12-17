@@ -17,7 +17,6 @@ import type { BlendMode } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import {
   readStrokeCoverageRegion,
-  strokeCoverageAt,
   strokeCoverageSource,
   strokeDirtyRect,
   type BrushOptions,
@@ -84,44 +83,13 @@ export function brushStampOptions(tool: EditorState['activeTool'], options: Edit
   };
 }
 /**
- * Calls to {@link strokeToSourceSample}. The heal patch no longer goes through
- * it per pixel, so a heal costs only the clone baseline's covered-pixel calls.
+ * Legacy per-pixel sample counter. Neither `cloneWalk` nor `buildHealPatch`
+ * calls a per-pixel sample helper anymore; stays at 0 so tests can guard
+ * against regressions back to per-pixel transform/allocation loops.
  */
 export const strokeSourceSampleCalls = { count: 0 };
-/**
- * Map a stroke-buffer pixel to its integer source-buffer sample coordinate using
- * the clone/heal sample offset. Returns null when the sample lands outside the
- * source buffer.
- */
-function strokeToSourceSample(
-  x: number,
-  y: number,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
-  sourceWidth: number,
-  sourceHeight: number,
-  sourceOrigin: LocalPoint = { x: 0, y: 0 },
-): { sx: number; sy: number } | null {
-  strokeSourceSampleCalls.count += 1;
-  const sourcePoint = sampleSpace === 'document' && layerGeometry
-    ? (() => {
-        const destinationPoint = sourceToDocumentPoint(layerGeometry, { x: x + 0.5, y: y + 0.5 });
-        return {
-          x: destinationPoint.x + sampleOffset.x,
-          y: destinationPoint.y + sampleOffset.y,
-        };
-      })()
-    : { x: x + sampleOffset.x, y: y + sampleOffset.y };
-  const sx = Math.floor(sourcePoint.x) - sourceOrigin.x;
-  const sy = Math.floor(sourcePoint.y) - sourceOrigin.y;
-
-  if (sx < 0 || sy < 0 || sx >= sourceWidth || sy >= sourceHeight) {
-    return null;
-  }
-
-  return { sx, sy };
-}
+/** Region coverage reads performed by {@link cloneWalk}; proves clone sampling takes the hoisted path. */
+export const cloneWalkRegionReads = { count: 0, pixels: 0 };
 /**
  * Coverage-scaled source sample for a stroke.
  *
@@ -139,10 +107,11 @@ export function clonePixelsFromStroke(
   source: ExportPixelBuffer,
   sampleOffset: LocalPoint,
   sampleSpace: 'document' | 'layer' = 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null = null,
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize' | 'quad'> | null = null,
   rect: StrokeDirtyRect | null = null,
   out: Uint8Array | null = null,
   sourceOrigin: LocalPoint = { x: 0, y: 0 },
+  coverageScratch?: Float32Array,
 ): Uint8Array {
   const originX = rect?.x ?? 0;
   const originY = rect?.y ?? 0;
@@ -152,51 +121,95 @@ export function clonePixelsFromStroke(
   // A fresh allocation is already zero; a reused one still holds the previous
   // frame's rect, at a different origin and stride.
   out?.fill(0);
-  cloneWalk(stroke, source, sampleOffset, sampleSpace, layerGeometry, { x: originX, y: originY, w: width, h: height }, data, width, originX, originY, sourceOrigin);
+  cloneWalk(stroke, source, sampleOffset, sampleSpace, layerGeometry, { x: originX, y: originY, w: width, h: height }, data, width, originX, originY, sourceOrigin, coverageScratch);
   return data;
 }
 /**
  * Write the coverage-scaled source sample of every covered pixel in `walk` into
  * `data`, whose pixel (0, 0) is stroke pixel (`dataX`, `dataY`) and whose rows
  * are `stride` pixels wide. Uncovered pixels are left as they are.
+ *
+ * Reads coverage once per rect via `readStrokeCoverageRegion`, hoists
+ * `prepareSourceToDocumentPoint` with one scratch point for Sample Merged, and
+ * computes `layerSy` once per row in layer space — byte-identical to sampling
+ * every pixel individually through `strokeCoverageAt` + `sourceToDocumentPoint`.
  */
 function cloneWalk(
   stroke: BrushStroke,
   source: ExportPixelBuffer,
   sampleOffset: LocalPoint,
   sampleSpace: 'document' | 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize' | 'quad'> | null,
   walk: StrokeDirtyRect,
   data: Uint8Array,
   stride: number,
   dataX: number,
   dataY: number,
   sourceOrigin: LocalPoint,
+  coverageScratch?: Float32Array,
 ): void {
-  for (let row = 0; row < walk.h; row += 1) {
-    const y = walk.y + row;
+  const walkW = walk.w;
+  const walkH = walk.h;
+  const pixelCount = walkW * walkH;
+  if (pixelCount <= 0) {
+    return;
+  }
+  const coverage = readStrokeCoverageRegion(stroke, walk, coverageScratch);
+  cloneWalkRegionReads.count += 1;
+  cloneWalkRegionReads.pixels += pixelCount;
+  const mapPoint = sampleSpace === 'document' && layerGeometry ? prepareSourceToDocumentPoint(layerGeometry) : null;
+  const mapped = { x: 0, y: 0 };
+  const offsetX = sampleOffset.x;
+  const offsetY = sampleOffset.y;
+  const originX = sourceOrigin.x;
+  const originY = sourceOrigin.y;
+  const sourceWidth = source.width;
+  const sourceHeight = source.height;
+  const sourceData = source.data;
+  const walkX = walk.x;
+  const walkY = walk.y;
+
+  for (let row = 0; row < walkH; row += 1) {
+    const y = walkY + row;
+    const layerSy = mapPoint ? 0 : Math.floor(y + offsetY) - originY;
+    if (!mapPoint && (layerSy < 0 || layerSy >= sourceHeight)) {
+      continue;
+    }
+    const covRow = row * walkW;
     const targetRow = (y - dataY) * stride - dataX;
 
-    for (let column = 0; column < walk.w; column += 1) {
-      const x = walk.x + column;
-      const coverage = strokeCoverageAt(stroke, x, y);
-
-      if (coverage <= 0) {
+    for (let column = 0; column < walkW; column += 1) {
+      const cov = coverage[covRow + column]!;
+      if (cov <= 0) {
         continue;
       }
 
-      const sample = strokeToSourceSample(x, y, sampleOffset, sampleSpace, layerGeometry, source.width, source.height, sourceOrigin);
-
-      if (!sample) {
-        continue;
+      const x = walkX + column;
+      let sx: number;
+      let sy: number;
+      if (mapPoint) {
+        if (!mapPoint(x + 0.5, y + 0.5, mapped)) {
+          continue;
+        }
+        sx = Math.floor(mapped.x + offsetX) - originX;
+        sy = Math.floor(mapped.y + offsetY) - originY;
+        if (sx < 0 || sy < 0 || sx >= sourceWidth || sy >= sourceHeight) {
+          continue;
+        }
+      } else {
+        sx = Math.floor(x + offsetX) - originX;
+        if (sx < 0 || sx >= sourceWidth) {
+          continue;
+        }
+        sy = layerSy;
       }
 
-      const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
+      const sourceOffset = (sy * sourceWidth + sx) * 4;
       const targetOffset = (targetRow + x) * 4;
-      data[targetOffset] = source.data[sourceOffset] ?? 0;
-      data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
-      data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
-      data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
+      data[targetOffset] = sourceData[sourceOffset] ?? 0;
+      data[targetOffset + 1] = sourceData[sourceOffset + 1] ?? 0;
+      data[targetOffset + 2] = sourceData[sourceOffset + 2] ?? 0;
+      data[targetOffset + 3] = Math.round((sourceData[sourceOffset + 3] ?? 0) * cov);
     }
   }
 }
@@ -248,11 +261,12 @@ function strokeCoverageExtent(stroke: BrushStroke): StrokeDirtyRect | null {
   };
 }
 /**
- * One frame's rect-packed clone sample, reusing the session's buffer.
+ * One frame's rect-packed clone sample, reusing the session's output and
+ * coverage buffers.
  *
- * The stroke's dirty rect only ever grows, so the buffer is grown and never
- * shrunk; the returned view is exactly `rect.w * rect.h * 4` bytes, which
- * `applyImageRegionToDrawable` requires exactly and silently refuses otherwise.
+ * Both buffers are grown and never shrunk; the returned view is exactly
+ * `rect.w * rect.h * 4` bytes, which `applyImageRegionToDrawable` requires
+ * exactly and silently refuses otherwise.
  */
 export function cloneFramePixels(session: CloneSession, rect: StrokeDirtyRect): Uint8Array {
   const bytes = rect.w * rect.h * 4;
@@ -266,8 +280,9 @@ export function cloneFramePixels(session: CloneSession, rect: StrokeDirtyRect): 
     const sourceRect = cloneSourceRegion(rect, session.sampleOffset, session.sampleSpace, session.layerGeometry,
       session.sourceSnapshot.width, session.sourceSnapshot.height);
     if (!sourceRect) {
-      buffer.fill(0);
-      return buffer.subarray(0, bytes);
+      const empty = buffer.length === bytes ? buffer : buffer.subarray(0, bytes);
+      empty.fill(0);
+      return empty;
     }
     session.sourceTileCache ??= createCloneSourceTileCache(session.sourceSnapshot);
     const pixels = session.sourceTileCache.readRegion(sourceRect);
@@ -275,9 +290,13 @@ export function cloneFramePixels(session: CloneSession, rect: StrokeDirtyRect): 
     source = pixels;
     origin = sourceRect;
   }
+  const pixelCount = rect.w * rect.h;
+  if (!session.coverageBuffer || session.coverageBuffer.length < pixelCount) {
+    session.coverageBuffer = new Float32Array(pixelCount);
+  }
   return clonePixelsFromStroke(
     session.stroke, source, session.sampleOffset, session.sampleSpace, session.layerGeometry, rect,
-    buffer.length === bytes ? buffer : buffer.subarray(0, bytes), origin,
+    buffer.length === bytes ? buffer : buffer.subarray(0, bytes), origin, session.coverageBuffer,
   );
 }
 

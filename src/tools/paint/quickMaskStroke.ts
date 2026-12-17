@@ -1,7 +1,19 @@
 import type { StrokeCoverageReader } from '@/engine/gl/rawTextureTileSnapshot';
-import { clamp01, createSelectionFromMask, type Selection } from '@/model/Selection';
+import {
+  clamp01,
+  createSelectionFromMask,
+  createSelectionFromNormalizedMask,
+  type Selection,
+  type SelectionBounds,
+} from '@/model/Selection';
 
-import type { BrushSample, BrushStroke, PaintToolKind, StrokeDirtyRect } from './brush';
+import {
+  isTiledStrokeCoverageReader,
+  type BrushSample,
+  type BrushStroke,
+  type PaintToolKind,
+  type StrokeDirtyRect,
+} from './brush';
 import type { StrokeSmoother } from './strokeSmoothing';
 
 /**
@@ -97,6 +109,56 @@ export function composeQuickMaskSelection(
   const y0 = Math.max(0, rect.y);
   const x1 = Math.min(docWidth, rect.x + rect.w);
   const y1 = Math.min(docHeight, rect.y + rect.h);
+
+  // Fast path: a sparse reader, a pull toward a positive gray and a known base extent. Texels
+  // with zero coverage compose to exactly `base`, so only allocated tiles are visited, and the
+  // result can only gain nonzero pixels, so its bounds grow from the base bounds instead of
+  // rescanning the whole plane. Erase, gray <= 0 and no base bounds keep the full path below.
+  if (
+    isTiledStrokeCoverageReader(coverage)
+    && kind !== 'eraser'
+    && gray > 0
+    && gray <= 1
+    && (base === null || base.bounds !== null)
+  ) {
+    let minX = base?.bounds ? base.bounds.x : docWidth;
+    let minY = base?.bounds ? base.bounds.y : docHeight;
+    let maxX = base?.bounds ? base.bounds.x + base.bounds.w - 1 : -1;
+    let maxY = base?.bounds ? base.bounds.y + base.bounds.h - 1 : -1;
+
+    coverage.forEachAllocatedTile({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, (tx0, ty0, tx1, ty1, tile, stride, tileX, tileY) => {
+      for (let y = ty0; y < ty1; y += 1) {
+        const tileRow = (y - tileY) * stride - tileX;
+        const row = y * docWidth;
+
+        for (let x = tx0; x < tx1; x += 1) {
+          const cv = tile[tileRow + x] ?? 0;
+
+          if (cv <= 0) {
+            continue;
+          }
+
+          const index = row + x;
+          const value = composeQuickMaskValue(result[index] ?? 0, cv, gray, kind, opacityFraction);
+          result[index] = value;
+
+          if (value > 0) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+    });
+
+    const bounds: SelectionBounds | null = maxX < minX || maxY < minY
+      ? null
+      : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+    return bounds
+      ? createSelectionFromNormalizedMask(docWidth, docHeight, result, base?.feather ?? 0, bounds)
+      : null;
+  }
 
   if (coverage instanceof Float32Array) {
     for (let y = y0; y < y1; y += 1) {

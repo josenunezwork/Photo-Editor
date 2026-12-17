@@ -1,4 +1,4 @@
-import { getOpDefinition, hasOp, opUsesSeed, type OpDefinition, type ParamSpec } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opUsesSeed, opVersionedParam, type OpDefinition, type ParamSpec } from '@/engine/ops/registry';
 import type { OpPreset } from '@/engine/ops/presets';
 import type { AdjustmentOpType, AdjustmentParamValue, CurveMap, GradientRamp, LevelsMap } from '@/model/AdjustmentNode';
 
@@ -306,7 +306,10 @@ function validateNode(value: unknown, path: string, errors: string[]): LookPrese
     return null;
   }
   const definition = getOpDefinition(value.type);
-  const expectedNames = Array.from(new Set([...definition.params.map((spec) => spec.name), ...(opUsesSeed(definition) ? ['seed'] : [])]));
+  // Hidden versioned settings (edge-safe Sharpen) are optional: a Look saved before the op had one keeps the older rule.
+  const sourceParams = value.params;
+  const versionedNames = Object.keys(sourceParams).filter((name) => opVersionedParam(definition.type, name, sourceParams[name]));
+  const expectedNames = Array.from(new Set([...definition.params.map((spec) => spec.name), ...(opUsesSeed(definition) ? ['seed'] : []), ...versionedNames]));
   if (!hasExactKeys(value.params, expectedNames)) {
     invalid(errors, path + '.params', 'must contain every and only effective operation parameter.');
     return null;
@@ -324,6 +327,7 @@ function validateNode(value: unknown, path: string, errors: string[]): LookPrese
     if (!matchesSeed(value.params.seed)) { invalid(errors, path + '.params.seed', 'must be an integer from 0 through 10000.'); return null; }
     params.seed = value.params.seed;
   }
+  for (const name of versionedNames) params[name] = sourceParams[name] as number;
   return { type: value.type, params, opacity: value.opacity, enabled: value.enabled };
 }
 
@@ -371,6 +375,9 @@ export function captureLookPresetSnapshotV1(preset: OpPreset): LookPresetSnapsho
         if (name === 'seed' && opUsesSeed(definition)) {
           if (!matchesSeed(value)) throw new Error(`Look preset node ${nodeIndex} seed is invalid.`);
           params.seed = value;
+        } else if (!spec && opVersionedParam(type, name, value)) {
+          // A hidden versioned setting (edge-safe Sharpen) keeps the rule the Look was made with.
+          params[name] = value as number;
         } else if (!spec || !matchesParamSpec(value, spec)) {
           throw new Error(`Look preset node ${nodeIndex} parameter “${name}” does not match the operation schema.`);
         } else params[name] = spec.kind === 'curve'

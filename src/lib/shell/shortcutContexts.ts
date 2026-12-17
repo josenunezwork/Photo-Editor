@@ -36,6 +36,8 @@ export const QUICK_LOOK_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 export const CHECK_STRIP_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Use the original for this photo', shortcut: 'O' },
   { action: 'Leave this photo out', shortcut: 'L' },
+  { action: 'Use the original for every photo held for the same reason', shortcut: 'Shift+O' },
+  { action: 'Leave out every photo held for the same reason', shortcut: 'Shift+L' },
   { action: 'Fix this photo with Ask', shortcut: 'A' },
   { action: 'Previous or next photo', shortcut: 'Arrow keys / J / K' },
   { action: 'Undo the last decision', shortcut: 'U' },
@@ -58,8 +60,12 @@ export const REVIEW_INSPECTOR_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Switch between before and after', shortcut: 'B' },
   { action: 'Split view', shortcut: 'S' },
   { action: 'Guides', shortcut: 'G' },
-  { action: 'Move on after Keep', shortcut: 'A' },
+  { action: 'Move on after each Hold', shortcut: 'A' },
+  { action: 'Next and previous photo', shortcut: 'J / K' },
+  { action: 'Hold or release the photo', shortcut: 'H' },
+  { action: 'Swap sides with the pinned Reference', shortcut: 'R' },
   { action: 'Open in the editor', shortcut: 'E' },
+  { action: 'Close the inspector', shortcut: 'Esc' },
 ];
 
 export const SHORTCUT_CONTEXT_LABELS: Readonly<Record<ShortcutContext, string>> = {

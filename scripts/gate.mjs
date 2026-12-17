@@ -461,6 +461,7 @@ export const UNIT_GUARDS = [
   ['scripts/source-closure.test.ts', 'Verify every hand-kept source-closure list covers its real runtime import graph.'],
   ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
   ['src/state/editorStore.publicSurface.test.ts', 'Protect editor store public action and state surface.'],
+  ['src/ui/displayNumber.contract.test.ts', 'Protect display number formatting and irregular countNoun plurals across UI and shell source.'],
 ];
 
 // Broad patches use the complete corpus before paying dependency-discovery cost.
@@ -614,7 +615,7 @@ export function bundleBudgetArgs(env = process.env) {
 }
 
 /** The package `build` scripts that are exactly `tsc -b` followed by a plain Vite build; see staticSteps. */
-export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build']);
+export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build', 'node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build']);
 
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.

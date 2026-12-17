@@ -1,6 +1,6 @@
 import { Tooltip } from '@/ui/primitives';
-import { ArrowUp, ImagePlus, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode, type Ref } from 'react';
+import { ImagePlus, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askAreaToolChord, askComposerFocusKey, askKeyTitle } from '@/lib/shell/askKeys';
@@ -9,7 +9,8 @@ import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacte
 import { AskTip } from './AskTip';
 import { useEditorStore } from '@/state/editorStore';
 import { canvasDraftPresent, useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
-import { useEnergyLive } from '@/ui/primitives/energyEdge';
+import { EnergyEdge, useEnergyLive } from '@/ui/primitives/energyEdge';
+import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/energy';
 import { askComposerEnergy } from './askEnergy';
 import { askEmptyBoxHistory } from './askBoxHistory';
 import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
@@ -109,6 +110,37 @@ function useObjectUrl(file: File | null): string | null {
   return url;
 }
 
+/** AskMark's four-point spark path, drawn at half size for the Send tip (about 6px at 16px). */
+const ASK_SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
+
+const ASK_LAUNCH_MS = 200;
+
+function stillMotion(): boolean {
+  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
+}
+
+/** The Send glyph: an arrow with a spark at its tip, 1.5px strokes on a 16-unit grid. */
+function SendGlyph({ glyphRef }: { readonly glyphRef: Ref<SVGSVGElement> }) {
+  return <svg ref={glyphRef} data-ask-send-glyph="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7 14V5.5" />
+    <path d="M3.5 8.5 7 5l3.5 3.5" />
+    <path d={ASK_SPARK_PATH} transform="translate(12.5 3.5) scale(0.5) translate(-8 -8)" fill="currentColor" strokeWidth="1.5" />
+  </svg>;
+}
+
+/** The launch: the arrow travels up and fades, then comes back in place. Nothing moves under reduced motion. */
+export function launchAskSendGlyph(glyph: SVGSVGElement | null): boolean {
+  if (!glyph || typeof glyph.animate !== 'function' || stillMotion()) return false;
+  glyph.animate([
+    { transform: 'translateY(0)', opacity: 1 },
+    { transform: 'translateY(-8px)', opacity: 0, offset: 0.6 },
+    { transform: 'translateY(4px)', opacity: 0, offset: 0.61 },
+    { transform: 'translateY(0)', opacity: 1 },
+  ], { duration: ASK_LAUNCH_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+  return true;
+}
+
 /** A held send expires so a late recovery never sends words the person has moved on from. */
 export const ASK_HELD_SEND_MS = 5000;
 
@@ -118,6 +150,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const id = useId();
   const energy = askComposerEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent() });
   const composing = useRef(false);
+  const glyphRef = useRef<SVGSVGElement | null>(null);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const openDocumentId = useEditorStore(state => state.document?.id ?? null);
@@ -136,25 +169,43 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const attachSequence = useRef(0);
   const attachDocument = useRef(attachDocumentId);
   attachDocument.current = attachDocumentId;
+  // The read in flight, if any: a send pressed meanwhile waits for it instead of going out without the image.
+  const reading = useRef<{ sequence: number; at: number } | null>(null);
+  const [readPending, setReadPending] = useState(false);
+  const heldSend = useRef<{ text: string; at: number; afterRead: boolean } | null>(null);
+  const stopReading = () => { reading.current = null; setReadPending(false); };
   const previousAttachDocument = useRef(attachDocumentId);
   useEffect(() => {
     const previous = previousAttachDocument.current;
     previousAttachDocument.current = attachDocumentId;
-    if (previous !== null && previous !== attachDocumentId) { attachSequence.current += 1; clearAskReference(previous); setUnreadable(null); }
+    if (previous !== null && previous !== attachDocumentId) {
+      attachSequence.current += 1;
+      if (heldSend.current?.afterRead) heldSend.current = null;
+      stopReading();
+      clearAskReference(previous);
+      setUnreadable(null);
+    }
   }, [attachDocumentId]);
   const attachImage = (file: File | null) => {
     const target = attachDocumentId;
     if (!file || target === null || composing.current || compositionActive || !file.type.startsWith('image/')) return;
     const sequence = ++attachSequence.current;
+    reading.current = { sequence, at: Date.now() };
+    setReadPending(true);
     setUnreadable(null);
-    void readAskReferenceImageDimensions(file).then(size => {
+    const settle = (size: { width: number; height: number } | null) => {
+      // A newer read, a removal or another photo superseded this one and owns the reading state now.
       if (attachSequence.current !== sequence || attachDocument.current !== target) return;
+      if (reading.current?.sequence === sequence) stopReading();
       if (!size) { setUnreadable(file.name || 'image'); return; }
       stageAskReference(target, { file, name: file.name || 'image', width: size.width, height: size.height });
-    });
+    };
+    void readAskReferenceImageDimensions(file).then(settle, () => settle(null));
   };
   const removeAttachment = () => {
     attachSequence.current += 1;
+    if (heldSend.current?.afterRead) heldSend.current = null;
+    stopReading();
     setUnreadable(null);
     if (attachDocumentId !== null) clearAskReference(attachDocumentId);
     fieldRef.current?.focus({ preventScroll: true });
@@ -271,18 +322,27 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   }, [text]);
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
-  const heldSend = useRef<{ text: string; at: number } | null>(null);
-  const submit = () => {
+  const submit = (fromHeldRead = false) => {
     if (composing.current || compositionActive) return;
+    // An image still being read goes with the send: hold it (one hold; more Enters only refresh it) until the read
+    // settles. A read that outlives the hold no longer blocks sending.
+    const read = reading.current;
+    if (read && Date.now() - read.at <= ASK_HELD_SEND_MS && text.trim().length > 0) {
+      heldSend.current = { text, at: Date.now(), afterRead: true };
+      return;
+    }
     if (!sendable) {
-      heldSend.current = holdSendWhileReloading && text.trim().length > 0 ? { text, at: Date.now() } : null;
+      heldSend.current = holdSendWhileReloading && text.trim().length > 0 ? { text, at: Date.now(), afterRead: false } : null;
       return;
     }
     heldSend.current = null;
     recalled.current = null;
     setSent(true);
+    launchAskSendGlyph(glyphRef.current);
     attachSequence.current += 1;
-    setUnreadable(null);
+    if (read) stopReading();
+    // A held send after an unreadable image keeps the line that says the image did not go.
+    if (!fromHeldRead) setUnreadable(null);
     // The pill stays until the engine takes the image; a send answered on the device leaves it attached.
     handoffAskReferenceOnSubmit(attachDocumentId, text);
     onSubmit();
@@ -294,11 +354,20 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     const held = heldSend.current;
     if (!held) return;
     if (held.text !== text || Date.now() - held.at > ASK_HELD_SEND_MS) { heldSend.current = null; return; }
-    if (sendable && !compositionActive) submitRef.current();
-  }, [sendable, text, compositionActive]);
+    if (compositionActive) return;
+    // Wait on an in-flight read only while it still blocks sending (same freshness window as submit), preserving held.at.
+    const read = reading.current;
+    if (readPending && read !== null && Date.now() - read.at <= ASK_HELD_SEND_MS) {
+      if (sendable && !held.afterRead) heldSend.current = { ...held, afterRead: true };
+      return;
+    }
+    // Settled (or read went stale) while sending is unavailable: only the reload hold may keep waiting, as for any other send.
+    if (!sendable) { if (held.afterRead) heldSend.current = holdSendWhileReloading ? { ...held, afterRead: false } : null; return; }
+    submitRef.current(held.afterRead);
+  }, [sendable, text, compositionActive, readPending, holdSendWhileReloading]);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
-  const sendClass = `focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+  const sendClass = `focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 ease-pro motion-reduce:transition-none disabled:cursor-not-allowed enabled:hover:-translate-y-px motion-reduce:enabled:hover:translate-y-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
     !sendable || compositionActive ? 'bg-transparent text-muted' : primary ? 'bg-ask-action text-on-ask-action hover:bg-ask-action-hover' : 'bg-active text-primary hover:bg-hover'}`;
   const ghostClass = 'focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
   return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
@@ -311,8 +380,15 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. An image
         dragged over the composer gets its own look (dashed edge, tint, one line over dimmed contents): the field is usually focused. */}
     <div data-ask-composer-surface="true" data-ask-composer-energy={energy} data-ask-composer-drop={dropReady || undefined}
-      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel transition-shadow duration-150 ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_var(--ask),0_0_24px_var(--ask-glow)] ${
+      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel transition-shadow duration-150 ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)] ${
         dropReady ? 'bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] outline-dashed outline-[1.5px] outline-ask -outline-offset-4 [&>div]:opacity-30' : 'bg-panel-raised'}`}>
+    {/* The light rides on the surface's own border: the core band is centred on the frame line (1px out, 2px wide) and
+        the bloom reaches 4px, each band's radius the panel radius plus its offset so it stays concentric at the corners.
+        While a request runs the surface's border carries the shared energy edge. It is not itself Ask work (ask=false),
+        so it cannot hold the live state it reads. */}
+    <EnergyEdge view={energy === 'working' ? energyView('working') : ENERGY_REST_VIEW} shape="frame" size="small" ask={false}
+      style={{ '--energy-reach': '3px' } as CSSProperties}
+      className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
     {dropReady ? <p data-ask-composer-drop-label="true" aria-hidden="true"
       className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
@@ -338,7 +414,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
       placeholder={areaQuestion ?? askComposerLabel(continuation)}
       onChange={(event) => { recalled.current = null; onChange(event.currentTarget.value); }}
-      onCompositionStart={() => { composing.current = true; onCompositionChange(true); }}
+      onCompositionStart={() => { composing.current = true; if (heldSend.current?.afterRead) heldSend.current = null; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || composing.current || compositionActive || event.nativeEvent.keyCode === 229) {
@@ -394,9 +470,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       <Tooltip content={sendReason ?? askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} side="top"><span
         className="focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" tabIndex={sendReason ? 0 : -1}
         role={sendReason ? 'group' : undefined} aria-label={sendReason ?? undefined} aria-describedby={describedReason ?? undefined}>
-      <button className={sendClass}
+      <button className={sendClass} data-testid="drive-ask-send"
         type="submit" aria-label={submitLabel} aria-keyshortcuts="Enter Meta+Enter Control+Enter" aria-describedby={describedReason ?? undefined} disabled={!sendable || compositionActive}>
-        <ArrowUp size={16} aria-hidden="true" />
+        <SendGlyph glyphRef={glyphRef} />
       </button>
       </span></Tooltip>
     </div>

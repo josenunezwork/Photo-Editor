@@ -42,8 +42,114 @@ it('offers the mask-copy operation without a drag gesture', () => {
     render(<MaskProperties layer={source} documentId={document.id} maskActive />);
     fireEvent.click(screen.getByText(COPY.properties));
     fireEvent.click(screen.getByText(COPY.copyOpen));
-    expect(screen.getByRole('combobox', { name: COPY.copyTo })).toHaveProperty('value', destination.id);
+    expect(screen.getByRole('combobox', { name: COPY.copyTo })).toHaveProperty('textContent', '1. Destination');
     fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
     expect(copy).toHaveBeenCalledExactlyOnceWith(source.id, destination.id);
   } finally { useEditorStore.setState({ copyLayerMask: original }); }
+});
+
+it('draws close and link as icon buttons that keep their names', () => {
+  const document = createBlankDocument(2, 2, 'white');
+  document.layers[0]!.hasMask = true;
+  useEditorStore.getState().setDocument(document);
+  const layer = document.layers[0]!;
+  render(<MaskProperties layer={layer} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  const close = screen.getByRole('button', { name: COPY.close });
+  expect(close.getAttribute('title')).toBe(COPY.close);
+  expect(close.textContent).toBe('');
+  const name = layer.maskLinked ? COPY.linked : COPY.unlinked;
+  const link = screen.getByRole('button', { name });
+  expect(link.getAttribute('title')).toBe(name);
+  expect(link.textContent).toBe('');
+  expect(link.querySelector('svg')).not.toBeNull();
+});
+
+it('clamps a typed value to the field range before sending it', () => {
+  const document = createBlankDocument(2, 2, 'white');
+  document.layers[0]!.hasMask = true;
+  useEditorStore.getState().setDocument(document);
+  const original = useEditorStore.getState().setLayerMaskProperties;
+  const set = vi.fn(); useEditorStore.setState({ setLayerMaskProperties: set });
+  try {
+    render(<MaskProperties layer={document.layers[0]!} documentId={document.id} maskActive />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    const commit = (name: string, value: string) => {
+      const field = screen.getByRole('spinbutton', { name });
+      field.focus(); fireEvent.change(field, { target: { value } }); fireEvent.keyDown(field, { key: 'Enter' }); fireEvent.blur(field);
+    };
+    commit(COPY.feather, '5000'); commit(COPY.density, '250'); commit(COPY.density, '-20');
+    expect(set.mock.calls).toEqual([[document.layers[0]!.id, { feather: 1000 }], [document.layers[0]!.id, { density: 1 }], [document.layers[0]!.id, { density: 0 }]]);
+  } finally { useEditorStore.setState({ setLayerMaskProperties: original }); }
+});
+
+function freshMask() {
+  const document = createBlankDocument(2, 2, 'white');
+  document.layers[0]!.hasMask = true;
+  useEditorStore.getState().setDocument(document);
+  return document;
+}
+const commitField = (name: string, value: string) => {
+  const field = screen.getByRole('spinbutton', { name });
+  field.focus(); fireEvent.change(field, { target: { value } }); fireEvent.keyDown(field, { key: 'Enter' });
+};
+
+it('shows a committed density without float noise', () => {
+  const document = freshMask();
+  const view = render(<MaskProperties layer={document.layers[0]!} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  commitField(COPY.density, '30');
+  const layer = useEditorStore.getState().document!.layers[0]!;
+  view.rerender(<MaskProperties layer={layer} documentId={document.id} maskActive />);
+  expect((screen.getByRole('spinbutton', { name: COPY.density }) as HTMLInputElement).value).toBe('30');
+  commitField(COPY.density, '57');
+  view.rerender(<MaskProperties layer={useEditorStore.getState().document!.layers[0]!} documentId={document.id} maskActive />);
+  expect((screen.getByRole('spinbutton', { name: COPY.density }) as HTMLInputElement).value).toBe('57');
+});
+
+it('writes no history when a commit leaves the mask unchanged', () => {
+  const document = freshMask();
+  render(<MaskProperties layer={document.layers[0]!} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  commitField(COPY.feather, '0');
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  commitField(COPY.density, '100');
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+it('renders single-value slider rows with label left, inline value and unit right, and full-width slider below', () => {
+  const document = freshMask();
+  const view = render(<MaskProperties layer={document.layers[0]!} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+
+  for (const [kind, displayLabel, accessibleName, unit] of [
+    ['feather', 'Mask feather', COPY.feather, 'px'],
+    ['density', 'Mask density', COPY.density, '%'],
+  ] as const) {
+    const row = globalThis.document.querySelector(`[data-mask-properties-slider-row="${kind}"]`);
+    expect(row).not.toBeNull();
+    const header = row!.firstElementChild as HTMLElement;
+    const sliderWrap = header.nextElementSibling as HTMLElement;
+    const labelEl = screen.getByText(displayLabel);
+    const spin = screen.getByRole('spinbutton', { name: accessibleName });
+    const slider = screen.getByRole('slider', { name: accessibleName });
+    expect(header.contains(labelEl)).toBe(true);
+    expect(header.contains(spin)).toBe(true);
+    expect(header.textContent).toContain(unit);
+    expect(spin.className).toContain('bg-transparent');
+    expect(sliderWrap.contains(slider)).toBe(true);
+    expect(sliderWrap.contains(spin)).toBe(false);
+  }
+
+  // Double-clicking the label at default writes no History entry.
+  fireEvent.doubleClick(screen.getByText('Mask feather'));
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+  // Double-clicking the label after an edit resets to default in one History entry.
+  commitField(COPY.feather, '18');
+  view.rerender(<MaskProperties layer={useEditorStore.getState().document!.layers[0]!} documentId={document.id} maskActive />);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  fireEvent.doubleClick(screen.getByText('Mask feather'));
+  expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.feather).toBe(0);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
 });

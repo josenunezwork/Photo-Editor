@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
@@ -16,7 +16,7 @@ import { ProjectMethodCapabilitySteps } from './ProjectMethodCapabilitySteps';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
 import { reviseHandBuiltLook } from './handBuiltLookWords';
 import { HAND_BUILT_LOOK_WORDS_COPY } from './handBuiltLookWordsCopy';
-import { ProjectMethodLogoControl } from './ProjectMethodLogoControl';
+import { MethodValueGlyph, ProjectMethodLogoControl } from './ProjectMethodLogoControl';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
@@ -24,6 +24,11 @@ import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { ChevronDown } from 'lucide-react';
+import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
+import { NumberInput } from '@/ui/primitives/NumberInput';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { FormRow, FormSection } from './ProjectMethodFormRows';
@@ -121,7 +126,35 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
   return COPY.handName(backgroundName(settings.background), marginPercent(settings.margin), width, height);
 }
 
-const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
+const INPUT = 'control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40';
+/** The send button's accessible name; it applies the typed description and tries the samples with it. */
+const REQUEST_SEND_LABEL = 'Apply description';
+const REQUEST_LAUNCH_MS = 200;
+/** The spark at the arrow's tip: Ask's four-point spark, drawn at half size on the 16-unit grid. */
+const REQUEST_SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
+
+function RequestSendGlyph({ glyphRef }: { readonly glyphRef: Ref<SVGSVGElement> }) {
+  return <svg aria-hidden="true" data-project-method-request-send-glyph="true" fill="none" height="16" ref={glyphRef} stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 16 16" width="16">
+    <path d="M7 14V5.5" />
+    <path d="M3.5 8.5 7 5l3.5 3.5" />
+    <path d={REQUEST_SPARK_PATH} fill="currentColor" transform="translate(12.5 3.5) scale(0.5) translate(-8 -8)" />
+  </svg>;
+}
+
+/** The launch right after a direct send: the arrow travels up and fades, then returns. Nothing moves under reduced motion. */
+export function launchRequestSendGlyph(glyph: SVGSVGElement | null): boolean {
+  let still = false;
+  try { still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { still = false; }
+  if (!glyph || typeof glyph.animate !== 'function' || still) return false;
+  glyph.animate([
+    { transform: 'translateY(0)', opacity: 1 },
+    { transform: 'translateY(-8px)', opacity: 0, offset: 0.6 },
+    { transform: 'translateY(4px)', opacity: 0, offset: 0.61 },
+    { transform: 'translateY(0)', opacity: 1 },
+  ], { duration: REQUEST_LAUNCH_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+  return true;
+}
+
 const NO_REFERENCE = '__none__';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
@@ -129,6 +162,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
+  const requestFieldId = useId();
+  const sendGlyph = useRef<SVGSVGElement>(null);
   const anchorHelpId = useId();
   const sizeHelpId = useId();
   const sizeErrorId = useId();
@@ -269,7 +304,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const sizeError = sizeIssue === 'edge' ? COPY.sizeInvalid : sizeIssue === 'area' ? COPY.sizeArea : null;
   const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : !backgroundValid ? backgroundErrorId : referenceStatus ? referenceStatusId : showLogoControl ? logoErrorId : undefined;
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
-  const marginSlider = useRef<HTMLInputElement>(null);
+  const marginSlider = useRef<HTMLDivElement>(null);
   const settingsTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (showLogoSettings) settingsTitle.current?.focus();
@@ -343,10 +378,22 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     {canWrite && engineCard ? <div className="flex flex-wrap gap-2" data-project-method-engine-action="true" ref={setEngineActionHost} /> : tryButton}
   </div>, footerHost) : null;
   const description = localOnly ? null : <div className="grid gap-1" key="description">
-    <label className="grid gap-1 text-[12px] text-primary">{COPY.requestLabel}
-      <textarea className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={500} disabled={engineBusy}
+    <label className="text-[12px] text-primary" htmlFor={requestFieldId}>{COPY.requestLabel}</label>
+    {/* One raised surface holds the field and its send. Focus lights the surface in Ask's hue, not the bare field; while the
+        request is worked on the surface's border carries the energy edge (not Ask's own work, so ask is false). */}
+    <div className="relative grid rounded-panel bg-control-fill transition-shadow duration-150 ease-pro hover:bg-control-fill-hover motion-reduce:transition-none [&:has(textarea:focus-visible)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)]"
+      data-project-method-request-surface="true" data-project-method-request-working={engineBusy ? 'true' : undefined}>
+      <EnergyEdge view={engineBusy ? energyView('working') : ENERGY_REST} shape="frame" size="small" ask={false}
+        style={{ '--energy-reach': '3px' } as CSSProperties}
+        className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
+      <textarea className="min-h-16 resize-none rounded-panel bg-transparent px-2 pb-9 pt-1.5 text-[12px] text-primary outline-none placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-40" id={requestFieldId} maxLength={500} disabled={engineBusy}
         onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestDefault} value={typedRequest} />
-    </label>
+      <button aria-label={REQUEST_SEND_LABEL} className="focus-ring ask-focus-ring absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-muted transition-[background-color,color] duration-150 ease-pro enabled:bg-ask-action enabled:text-on-ask-action enabled:hover:bg-ask-action-hover disabled:cursor-not-allowed motion-reduce:transition-none"
+        data-project-method-request-send="true" disabled={engineBusy || tryDescription !== undefined || !typedWords}
+        onClick={() => { launchRequestSendGlyph(sendGlyph.current); tryWithWords(); }} type="button">
+        <RequestSendGlyph glyphRef={sendGlyph} />
+      </button>
+    </div>
     {readBack && readBack.words === typedWords
       ? <p className="text-[11px] text-secondary" data-project-method-request-understood="true" role="status">{readBack.line}</p> : null}
   </div>;
@@ -398,13 +445,21 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         </FormRow>
         {selectedSize === 'custom' ? <FormRow label={COPY.customSize}>
           <div className="flex flex-wrap items-center gap-3">
-            {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => <label className="flex items-center gap-2 text-[11px] text-secondary" key={axis}>{label}
-              <input aria-describedby={sizeError ? `${sizeHelpId} ${sizeErrorId}` : sizeHelpId}
-                aria-invalid={!validHandBuiltEdge(size[axis]) || sizeIssue === 'area'}
-                className={`${INPUT} w-24 tabular-nums`} max={HAND_BUILT_MAX_EDGE} min={1} step={1} type="number"
-                onChange={event => onSettingsChange({ ...settings, size: { ...size, [axis]: event.currentTarget.valueAsNumber } })}
-                value={Number.isNaN(size[axis]) ? '' : size[axis]} />
-            </label>)}
+            {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => (
+              <div className="w-40" key={axis}>
+                <NumberInput
+                  aria-describedby={sizeError ? `${sizeHelpId} ${sizeErrorId}` : sizeHelpId}
+                  aria-invalid={!validHandBuiltEdge(size[axis]) || sizeIssue === 'area'}
+                  disabled={engineBusy}
+                  label={label}
+                  max={HAND_BUILT_MAX_EDGE}
+                  min={1}
+                  onChange={event => onSettingsChange({ ...settings, size: { ...size, [axis]: event.currentTarget.valueAsNumber } })}
+                  step={1}
+                  value={Number.isNaN(size[axis]) ? '' : size[axis]}
+                />
+              </div>
+            ))}
           </div>
           <p className="text-[11px] text-secondary" id={sizeHelpId}>{COPY.sizeRange(HAND_BUILT_MAX_EDGE)}</p>
           {sizeError ? <p className="text-[11px] text-secondary" id={sizeErrorId} role="status">{sizeError}</p> : null}
@@ -432,30 +487,38 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
               </button>
             </div>
             {enlargementOpen ? (
-              <label className="flex items-center gap-3 text-[11px] text-secondary">
-                <span className="sr-only">{COPY.enlargementSliderLabel}</span>
-                <input
-                  aria-label={COPY.enlargementSliderLabel}
-                  aria-valuetext={COPY.enlargementValue(maxEnlargement)}
-                  className="focus-ring w-56 accent-accent"
+              <div className="flex items-center gap-3 text-[11px] text-secondary">
+                <MethodValueGlyph
+                  disabled={engineBusy}
+                  kind="scale"
+                  label={COPY.enlargementSliderLabel}
+                  valueText={COPY.enlargementValue(maxEnlargement)}
                   max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
                   min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
-                  onChange={event => onSettingsChange({ ...settings, maxEnlargement: Math.round(Number(event.currentTarget.value) * 100) / 100 })}
+                  onChange={value => onSettingsChange({ ...settings, maxEnlargement: Math.round(value * 100) / 100 })}
                   step={0.05}
-                  type="range"
                   value={maxEnlargement}
                 />
                 <span aria-hidden="true" className="tabular-nums">{COPY.enlargementValue(maxEnlargement)}</span>
-              </label>
+              </div>
             ) : null}
           </FormRow>
         ) : null}
         <FormRow label={COPY.margin}>
           <div className="flex items-center gap-3">
-            <input aria-describedby={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined} aria-label={COPY.margin}
-              className="focus-ring w-56 accent-accent" max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
-              onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
-              ref={marginSlider} step="any" type="range" value={marginPercent(settings.margin)} />
+            <MethodValueGlyph
+              disabled={engineBusy}
+              kind="margin"
+              label={COPY.margin}
+              describedBy={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined}
+              thumbRef={marginSlider}
+              valueText={COPY.marginValue(marginPercent(settings.margin))}
+              max={HAND_BUILT_MAX_MARGIN * 100}
+              min={HAND_BUILT_MIN_MARGIN * 100}
+              onChange={value => onSettingsChange({ ...settings, margin: Math.round(value * 10) / 1000 })}
+              step={0.5}
+              value={marginPercent(settings.margin)}
+            />
             <span aria-hidden="true" className="text-[11px] tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span>
           </div>
         </FormRow>
@@ -471,8 +534,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
                 value={settings.background.toLowerCase()}
               />
               <div className="flex items-center gap-2">
-                <input aria-label={COPY.pickBackground} className="focus-ring h-7 w-7 cursor-pointer rounded border border-border bg-input"
-                  onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })} type="color"
+                <ColorSwatch hideLabel label={COPY.pickBackground}
+                  onChange={value => onSettingsChange({ ...settings, background: value })}
                   value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
                 <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
                   className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
@@ -493,11 +556,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           </div>
         </FormRow>
         <FormRow label={COPY.edgesRowLabel}>
-          <label className="flex w-fit items-center gap-2 text-[12px] text-primary">
-            <input aria-describedby={anchorHelpId} checked={settings.anchorClipped === true} className="focus-ring accent-accent"
-              onChange={event => onSettingsChange({ ...settings, anchorClipped: event.currentTarget.checked })} type="checkbox" />
-            {COPY.anchorClipped}
-          </label>
+          <Checkbox aria-describedby={anchorHelpId} checked={settings.anchorClipped === true} label={COPY.anchorClipped}
+            onChange={event => onSettingsChange({ ...settings, anchorClipped: event.currentTarget.checked })} />
           <p className="text-[11px] text-secondary" id={anchorHelpId}>{COPY.anchorClippedHelp}
             {__AGENTIC_PROVIDERS__ && !localOnly ? ` ${COPY.anchorClippedEngineHelp}` : ''}</p>
         </FormRow>

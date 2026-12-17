@@ -64,13 +64,15 @@ const layerFor = (id: string) => waitFor(() => {
   return found!;
 });
 const compare = (layer: HTMLElement) => within(layer).getByRole('button', { name: CANVAS_COPY.compare });
-const splitValue = (layer: HTMLElement) => (within(layer).getByLabelText(CANVAS_COPY.slider) as HTMLInputElement).value;
+const splitValue = (layer: HTMLElement) => within(layer).getByRole('slider', { name: CANVAS_COPY.slider }).getAttribute('aria-valuenow');
 const loupe = () => workspace.querySelector<HTMLElement>('[data-general-image-loupe="true"]');
 
 /** Compare on at 35% and the loupe open on Before. */
 function lookClosely(layer: HTMLElement) {
   fireEvent.click(compare(layer));
-  fireEvent.change(within(layer).getByLabelText(CANVAS_COPY.slider), { target: { value: '35' } });
+  const slider = within(layer).getByRole('slider', { name: CANVAS_COPY.slider });
+  for (let i = 0; i < 3; i += 1) fireEvent.keyDown(slider, { key: 'PageUp' });
+  for (let i = 0; i < 5; i += 1) fireEvent.keyDown(slider, { key: 'ArrowRight' });
   // The loupe is not reset by a draft swap (as before this change), so open it only if it is closed.
   if (!loupe()) fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.loupeOpen }));
   fireEvent.click(within(loupe()!).getByRole('button', { name: CANVAS_COPY.loupeBefore }));
@@ -172,7 +174,7 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     await act(async () => { finishers[0]!(); finishers[1]!(); });
     const restoredSecond = await layerFor(second.id);
     expect(compare(restoredSecond).getAttribute('aria-pressed')).toBe('false');
-    expect(within(restoredSecond).queryByLabelText(CANVAS_COPY.slider)).toBeNull();
+    expect(within(restoredSecond).queryByRole('slider', { name: CANVAS_COPY.slider })).toBeNull();
   });
 
   it('a restored view superseded by another draft before its first paint opens no loupe on that draft', async () => {
@@ -340,7 +342,7 @@ describe('Undo of a Discard restores what was on the photo while a draft decodes
     // Same draft, new pixels: the split is hidden while the new picture decodes.
     act(() => task.setView({ ...ready, candidates: [{ ...draft, pixels: { ...source } }, second] }));
     await waitFor(() => expect(finishers.length).toBe(1));
-    expect(within(layer).queryByLabelText(CANVAS_COPY.slider)).toBeNull();
+    expect(within(layer).queryByRole('slider', { name: CANVAS_COPY.slider })).toBeNull();
     // Compare toggled during the swap changes nothing on the photo either.
     fireEvent.click(compare(layer));
     fireEvent.click(compare(layer));
@@ -350,7 +352,7 @@ describe('Undo of a Discard restores what was on the photo while a draft decodes
     await act(async () => { finishers.forEach(finish => finish()); });
     const restored = await layerFor(draft.id);
     expect(compare(restored).getAttribute('aria-pressed')).toBe('false');
-    expect(within(restored).queryByLabelText(CANVAS_COPY.slider)).toBeNull();
+    expect(within(restored).queryByRole('slider', { name: CANVAS_COPY.slider })).toBeNull();
     // The loupe was on the photo through the repaint, so it comes back.
     expect(within(restored).getByRole('button', { name: CANVAS_COPY.loupeOpen }).getAttribute('aria-pressed')).toBe('true');
   });

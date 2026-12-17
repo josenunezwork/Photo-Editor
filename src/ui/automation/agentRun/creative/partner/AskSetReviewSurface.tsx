@@ -1,18 +1,23 @@
+import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { SnapshotFidelity } from '@/lib/library/types';
-import { ASK_ARIA_KEYS, askKeyAction } from '@/lib/shell/askKeys';
+import { ASK_ARIA_KEYS, askKeyAction, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
+import { ASK_HEADER_ICON_CLASS } from './AskHeader';
+import { AskTip } from './AskTip';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
@@ -101,6 +106,9 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
   return null;
 }
 
+/** The 100% view's 28 px icon controls; a refused browse step greys out but keeps focus. */
+const INSPECT_ICON_CLASS = `${ASK_HEADER_ICON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent`;
+
 function InspectionOverlay({
   inspection,
   disabled,
@@ -172,6 +180,9 @@ function InspectionOverlay({
     }
   }, [inspection.loading, imageWidth, inspection.tileId, showingBefore]);
 
+  const previousRefused = inspection.loading || !previous;
+  const nextRefused = inspection.loading || !next;
+
   return (
     <section
       aria-labelledby={headingId}
@@ -196,8 +207,14 @@ function InspectionOverlay({
           </span>
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <button type="button" className={ASK_CONTROL_CLASS} disabled={inspection.loading || !previous} onClick={() => previous && onInspect(previous.id)}>{COPY.inspectPrevious}</button>
-          <button type="button" className={ASK_CONTROL_CLASS} disabled={inspection.loading || !next} onClick={() => next && onInspect(next.id)}>{COPY.inspectNext}</button>
+          {/* aria-disabled, not disabled: a natively disabled button drops focus to <body> while the next photo
+              renders, and the section's arrow and Escape keys go with it. */}
+          <AskTip content={askKeyTitle(COPY.inspectPrevious, '←')}><button type="button" className={INSPECT_ICON_CLASS}
+            aria-label={COPY.inspectPrevious} aria-keyshortcuts="ArrowLeft" aria-disabled={previousRefused || undefined}
+            onClick={() => { if (!previousRefused && previous) onInspect(previous.id); }}><ChevronLeft size={16} aria-hidden="true" /></button></AskTip>
+          <AskTip content={askKeyTitle(COPY.inspectNext, '→')}><button type="button" className={INSPECT_ICON_CLASS}
+            aria-label={COPY.inspectNext} aria-keyshortcuts="ArrowRight" aria-disabled={nextRefused || undefined}
+            onClick={() => { if (!nextRefused && next) onInspect(next.id); }}><ChevronRight size={16} aria-hidden="true" /></button></AskTip>
           {inspection.afterUrl ? <button
             type="button"
             className={ASK_CONTROL_CLASS}
@@ -206,15 +223,12 @@ function InspectionOverlay({
           >
             {showingBefore ? COPY.beforeTag : COPY.afterTag}
           </button> : null}
-          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('top')}>
-            {COPY.inspectTop}
-          </button>
-          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('center')}>
-            {COPY.inspectCenter}
-          </button>
-          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('bottom')}>
-            {COPY.inspectBottom}
-          </button>
+          <AskTip content={COPY.inspectTop}><button type="button" className={INSPECT_ICON_CLASS} aria-label={COPY.inspectTop}
+            onClick={() => jumpToRegion('top')}><ArrowUpToLine size={16} aria-hidden="true" /></button></AskTip>
+          <AskTip content={COPY.inspectCenter}><button type="button" className={INSPECT_ICON_CLASS} aria-label={COPY.inspectCenter}
+            onClick={() => jumpToRegion('center')}><AlignVerticalJustifyCenter size={16} aria-hidden="true" /></button></AskTip>
+          <AskTip content={COPY.inspectBottom}><button type="button" className={INSPECT_ICON_CLASS} aria-label={COPY.inspectBottom}
+            onClick={() => jumpToRegion('bottom')}><ArrowDownToLine size={16} aria-hidden="true" /></button></AskTip>
           <button
             type="button"
             data-ask-set-inspection-close="true"
@@ -363,13 +377,13 @@ function SetTileCard({
     >
       <div className="flex min-w-0 items-center gap-2">
         {!needsEngine && !tile.isReferenceSource && tile.status !== 'kept' ? (
-          <input
-            type="checkbox"
-            className="focus-ring h-4 w-4 shrink-0 accent-accent"
+          <Checkbox
+            label={<span className="sr-only">{COPY.includeCheckboxLabel(tile.ordinal, tile.name)}</span>}
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
             disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
             onChange={event => onToggleChecked(event.currentTarget.checked)}
+            rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11"
           />
         ) : null}
         <span
@@ -698,37 +712,30 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
         <div data-ask-set-toolbar="true" className="flex min-w-0 flex-wrap items-center gap-1.5">
           {scopeChoices >= 2 ? (
-            <select
-              aria-label={ASK_SET_COPY.targets}
+            <Select
+              className="[@media(pointer:coarse)]:min-h-11"
+              label={ASK_SET_COPY.targets}
               value={view.scope}
               disabled={view.preparing || view.keepingAll}
-              onChange={event => onChangeScope(event.currentTarget.value as AskSetResolvedScope)}
-              className={ASK_CONTROL_CLASS}
-            >
-              <option value="project" disabled={!view.hasProject}>
-                {ASK_SET_COPY.project}
-              </option>
-              <option value="selection" disabled={!view.hasSelection}>
-                {ASK_SET_COPY.selection}
-              </option>
-              <option value="tabs" disabled={!view.hasMultipleTabs && view.scope !== 'tabs'}>
-                {ASK_SET_COPY.tabs}
-              </option>
-            </select>
+              onChange={value => onChangeScope(value as AskSetResolvedScope)}
+              options={[
+                { value: 'project', label: ASK_SET_COPY.project, disabled: !view.hasProject },
+                { value: 'selection', label: ASK_SET_COPY.selection, disabled: !view.hasSelection },
+                { value: 'tabs', label: ASK_SET_COPY.tabs, disabled: !view.hasMultipleTabs && view.scope !== 'tabs' },
+              ]}
+            />
           ) : null}
 
           {!awaitingEngineDrafts && view.scope !== 'tabs' ? (
-            <select
-              aria-label={ASK_SET_COPY.fidelity}
-              aria-describedby={`${headingId}-fidelity`}
+            <Select
+              className="[@media(pointer:coarse)]:min-h-11"
+              label={ASK_SET_COPY.fidelity}
+              describedBy={`${headingId}-fidelity`}
               value={view.fidelity}
               disabled={view.keepingAll}
-              onChange={event => onChangeFidelity(event.currentTarget.value as SnapshotFidelity)}
-              className={ASK_CONTROL_CLASS}
-            >
-              <option value="editable">{ASK_SET_COPY.editable}</option>
-              <option value="flattened">{ASK_SET_COPY.rendered}</option>
-            </select>
+              onChange={value => onChangeFidelity(value as SnapshotFidelity)}
+              options={[{ value: 'editable', label: ASK_SET_COPY.editable }, { value: 'flattened', label: ASK_SET_COPY.rendered }]}
+            />
           ) : null}
 
           {!awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="inline-flex">

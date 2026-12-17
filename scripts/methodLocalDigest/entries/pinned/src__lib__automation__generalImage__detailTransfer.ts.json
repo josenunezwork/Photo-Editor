@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/generalImage/detailTransfer.ts",
-  "sha256": "72458b1bfecad7fa4c3a109a7c8b90028b222f259f391084a9ed1e083daa2b00",
-  "reason": "w6-watch: applyExteriorRingGrain gains an optional maxRingToFlatSigma input; the ceiling only runs when a caller sets it, and the only caller that does is the paid-carrier applyGenerativeRingGrain (scripts/generalImageWorker/generativeDetailRestoration.ts). Local Look paths never pass it, so their grain output is byte-identical."
+  "sha256": "d83081147458a78e8d1b1cf24ffc0fb19fbb760bcca77010d719a1c6e46a5866",
+  "reason": "pf-detailxfer: Accelerate resampleRgbaCatmullRom and the !sameSize && !patchCoordinates && featherRadius === 0 path of compositeDetailTransferPatch with latched WASM SIMD exports in native/filters-wasm (4-row f32x4 ring cache, shared 4096-bucket sRGB LUT, JS reference fallback preserved). Saved-Look catalogue runs render at workingSize === nativeSize (sameSize), and detailTransfer.wasm.test.ts verifies WASM-vs-JS parity within 1/255 with exact 0 outside-matte delta across all modes."
 }

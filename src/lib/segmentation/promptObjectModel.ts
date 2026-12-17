@@ -94,20 +94,31 @@ export function preprocessForPromptObject(rgba: Uint8Array | Uint8ClampedArray, 
   const columns = span(size, width), rows = span(size, height);
   const scaleR = 1 / (255 * PROMPT_OBJECT_STD[0]), scaleG = 1 / (255 * PROMPT_OBJECT_STD[1]), scaleB = 1 / (255 * PROMPT_OBJECT_STD[2]);
   const offR = PROMPT_OBJECT_MEAN[0] / PROMPT_OBJECT_STD[0], offG = PROMPT_OBJECT_MEAN[1] / PROMPT_OBJECT_STD[1], offB = PROMPT_OBJECT_MEAN[2] / PROMPT_OBJECT_STD[2];
-  const rowSum = new Float64Array(width * 3);
+  // Each source row is reduced horizontally into one integer sum per output column at most once (the row shared by
+  // two neighbouring output rows is kept), then summed vertically. Sums are exact integers, so the result matches a
+  // float accumulator exactly: at 50 MP the largest per-output sum is about 10 * 5 * 255 * 4, far inside Uint32.
+  const rowCache = new Uint32Array(size * 3), acc = new Uint32Array(size * 3);
+  let cachedRow = -1;
+  const reduceRow = (sy: number) => {
+    const base = sy * width * 4;
+    for (let x = 0; x < size; x++) {
+      const x1 = columns.end[x]!;
+      let r = 0, g = 0, b = 0;
+      for (let sx = columns.start[x]!, p = base + sx * 4; sx < x1; sx++, p += 4) { r += rgba[p]!; g += rgba[p + 1]!; b += rgba[p + 2]!; }
+      rowCache[x * 3] = r; rowCache[x * 3 + 1] = g; rowCache[x * 3 + 2] = b;
+    }
+    cachedRow = sy;
+  };
   for (let y = 0; y < size; y++) {
-    rowSum.fill(0);
+    acc.fill(0);
     const y0 = rows.start[y]!, y1 = rows.end[y]!;
     for (let sy = y0; sy < y1; sy++) {
-      let p = sy * width * 4;
-      for (let x = 0; x < width; x++, p += 4) { rowSum[x * 3] += rgba[p]!; rowSum[x * 3 + 1] += rgba[p + 1]!; rowSum[x * 3 + 2] += rgba[p + 2]!; }
+      if (sy !== cachedRow) reduceRow(sy);
+      for (let k = 0; k < size * 3; k++) acc[k] += rowCache[k]!;
     }
     for (let x = 0; x < size; x++) {
-      const x0 = columns.start[x]!, x1 = columns.end[x]!;
-      let r = 0, g = 0, b = 0;
-      for (let sx = x0; sx < x1; sx++) { r += rowSum[sx * 3]!; g += rowSum[sx * 3 + 1]!; b += rowSum[sx * 3 + 2]!; }
-      const n = 1 / ((x1 - x0) * (y1 - y0)), i = y * size + x;
-      out[i] = r * n * scaleR - offR; out[plane + i] = g * n * scaleG - offG; out[2 * plane + i] = b * n * scaleB - offB;
+      const n = 1 / ((columns.end[x]! - columns.start[x]!) * (y1 - y0)), i = y * size + x;
+      out[i] = acc[x * 3]! * n * scaleR - offR; out[plane + i] = acc[x * 3 + 1]! * n * scaleG - offG; out[2 * plane + i] = acc[x * 3 + 2]! * n * scaleB - offB;
     }
   }
   return out;

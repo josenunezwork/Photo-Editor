@@ -6,6 +6,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { rebindAskMarkedAreaAfterKeep, resetAskAreaState, resetMarkedAskAreaMemory, setAskMarkedArea } from './askAreaState';
+import { setAskAreaPickWarning } from './askAreaSegmentation';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 beforeEach(() => {
   resetAskAreaState();
@@ -33,7 +35,17 @@ describe('AskAreaComposerBar after a Keep that changed the photo size', () => {
     });
     render(<AskAreaComposerBar />);
     expect(screen.getByText(ASK_AREA_COPY.clearedBySize)).toBeTruthy();
-    expect(screen.queryByText(ASK_AREA_COPY.firstRunHint)).toBeNull();
     expect(document.querySelector('[data-ask-area-chip]')).toBeNull();
+  });
+});
+
+describe('AskAreaComposerBar after a Point pick whose model could not start', () => {
+  it('says the model needs a connection once, in the line where pick warnings go', () => {
+    const doc = createBlankDocument(16, 8, 'Product');
+    act(() => useEditorStore.getState().setDocument(doc));
+    act(() => setAskAreaPickWarning('needs-connection', null, doc.id));
+    render(<AskAreaComposerBar />);
+    expect(screen.getByText(MODEL_START_COPY.message)).toBeTruthy();
+    act(() => setAskAreaPickWarning(null));
   });
 });

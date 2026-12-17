@@ -1,15 +1,26 @@
-/** A browser download request keeps the close decision with the person. */
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
+
+/** A download request keeps the close decision with the person. */
 export const CLOSE_DOCUMENT_DIALOG_COPY = {
+  title: 'Close Document',
+  closeWithoutSaving: 'Close Without Saving',
+  saveAndClose: 'Save and Close',
+  cancel: 'Cancel',
   leaveTitle: 'Leave the Editor?',
   leaveWithoutSaving: 'Leave Without Saving',
   leaveDescription: (title: string) => `“${title}” has unsaved changes. If you leave, the tab stays open.`,
   description: (title: string): string =>
     `Close “${title}”? Unsaved changes will be lost.`,
   noFile: 'Save a copy to keep your work before closing.',
-  downloadNotice: 'Check that the download arrived. This document stays open until you choose to close it.',
+  downloadNotice: 'Save a Copy downloads a file. This document stays open until you close it.',
   saveCopy: 'Save a Copy…',
-  copyRequested: 'Copy sent to your browser downloads. Check that it arrived before closing.',
+  /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
+  get copyRequested(): string {
+    return savesGoStraightToDownloads()
+      ? 'Copy saved to Downloads. Check that it arrived before closing.'
+      : 'Copy sent to your browser downloads. Check that it arrived before closing.';
+  },
   copyFailed: 'The copy could not be saved. Your document is still open.',
   copyChanged: 'The document changed. Review it before saving a copy.',
-  switchToSave: 'Switch to this tab to recheck its opened file, then save and close it.',
+  switchToSave: (title: string) => `“${title}” is in another tab. Save and Close switches to it, saves its file, then closes it.`,
 } as const;

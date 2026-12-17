@@ -1,13 +1,16 @@
 export const TEXT_METRIC_ENTRY_COPY = {
-  hint: 'Press Enter without modifiers or leave a field to apply its value. Escape without modifiers cancels the current entry.',
+  hint: 'Press Enter or leave the field to apply. Escape cancels.',
   shortHint: 'Enter applies · Esc cancels',
-  invalid: 'Enter a complete finite number before applying this value.',
-  tooLong: 'This entry is too long. Use a number with at most 32 characters.',
+  invalid: 'Enter a number.',
+  tooLong: 'Too long. Use at most 32 characters.',
   unsettled: 'Finish the text content edit before changing its metrics.',
-  unavailable: 'This text metric is unavailable in the current editing context.',
-  retired: 'The editing context changed. This metric entry was discarded.',
-  unconfirmed: 'The metric edit could not be confirmed. Inspect the text and History before editing again.',
+  unavailable: 'This setting is not available right now.',
+  retired: 'The text changed, so this entry was dropped.',
+  unconfirmed: 'Could not confirm the change. Check the text and History before editing again.',
   applied: (label: string) => `${label} applied.`,
   unchanged: (label: string) => `${label} is unchanged.`,
   cancelled: (label: string) => `${label} entry canceled.`,
+  /** Why a typed number became a different one; same wording as the dialogs' clamp notices. */
+  clamped: (label: string, typed: number, kept: number) =>
+    `${label} set to the ${kept.toLocaleString('en-US')} ${typed > kept ? 'maximum' : 'minimum'}.`,
 } as const;

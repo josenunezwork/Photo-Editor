@@ -1,41 +1,40 @@
+import { Eye, EyeOff } from 'lucide-react';
+
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { Tooltip } from '@/ui/primitives';
-import { EFFECT_WORKSPACE_COPY, selectedEffectToggleLabel } from './effectWorkspaceCopy';
+import { TooltipIconButton } from '@/ui/primitives';
+import { EFFECT_WORKSPACE_COPY, selectedEffectCompareTooltip, selectedEffectToggleLabel } from './effectWorkspaceCopy';
 
 interface SelectedEffectStateControlsProps {
   readonly node: AdjustmentNode;
   readonly label: string;
   readonly eligible: boolean;
   readonly known: boolean;
-  readonly soloing: boolean;
   readonly onToggle: () => void;
 }
 
-/** Present stored enablement separately from the compositor-only Solo preview. */
-export function SelectedEffectStateControls({ node, label, eligible, known, soloing, onToggle }: SelectedEffectStateControlsProps) {
+/**
+ * The selected adjustment's on/off eye in the toolbar header: the one-click before/after check,
+ * so its tooltip says "Hide Levels to compare" / "Show Levels".
+ * It changes stored enablement; Solo stays a separate, compositor-only preview.
+ */
+export function SelectedEffectStateControls({ node, label, eligible, known, onToggle }: SelectedEffectStateControlsProps) {
   const refusal = !eligible ? EFFECT_WORKSPACE_COPY.selectedTargetUnavailable
     : !node.enabled && node.disabledReason === 'missing-lut-asset' ? EFFECT_WORKSPACE_COPY.missingLutHelp
       : !node.enabled && !known ? EFFECT_WORKSPACE_COPY.selectedOperationUnavailable : null;
+  const name = selectedEffectToggleLabel(label, node.enabled);
+  const Icon = node.enabled ? Eye : EyeOff;
   return (
-    <div aria-label={EFFECT_WORKSPACE_COPY.selectedState} className="space-y-1.5 border-b border-border bg-panel px-3 py-2" role="group">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p aria-live="polite" className="text-[11px] text-secondary" role="status">
-          {node.enabled ? EFFECT_WORKSPACE_COPY.enabledInStack : EFFECT_WORKSPACE_COPY.disabledInStack}
-        </p>
-        <Tooltip content={refusal ?? selectedEffectToggleLabel(label, node.enabled)} side="bottom">
-          <button
-            aria-disabled={refusal !== null}
-            aria-label={selectedEffectToggleLabel(label, node.enabled)}
-            className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-            onClick={() => { if (refusal === null) onToggle(); }}
-            type="button"
-          >
-            {node.enabled ? EFFECT_WORKSPACE_COPY.disableEffect : EFFECT_WORKSPACE_COPY.enableEffect}
-          </button>
-        </Tooltip>
-      </div>
-      {soloing ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.selectedSoloHelp}</p> : null}
-      {refusal && refusal !== EFFECT_WORKSPACE_COPY.missingLutHelp ? <p className="text-[11px] leading-4 text-secondary">{refusal}</p> : null}
-    </div>
+    <TooltipIconButton
+      className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+      data-selected-effect-state={node.enabled ? 'enabled' : 'disabled'}
+      disabled={refusal !== null}
+      label={name}
+      onClick={onToggle}
+      side="bottom"
+      size="sm"
+      tooltip={refusal ?? selectedEffectCompareTooltip(label, node.enabled)}
+    >
+      <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+    </TooltipIconButton>
   );
 }

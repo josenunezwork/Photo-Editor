@@ -15,10 +15,10 @@ import { paintBlendModeIndex } from './blendModes';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
 
 /**
- * GPU evaluation of batched brush, eraser, Dodge/Burn, Sponge and Clone Stamp
- * dabs. The Compositor fetches this module the first time a paint tool is used
- * (`Compositor.loadGpuPaint`); until then strokes take the CPU coverage path,
- * so painting never waits for it.
+ * GPU evaluation of batched brush, eraser, Dodge/Burn, Sponge, Blur/Sharpen and
+ * Clone Stamp dabs. The Compositor fetches this module the first time a paint
+ * tool is used (`Compositor.loadGpuPaint`); until then strokes take the CPU
+ * coverage path, so painting never waits for it.
  */
 
 const GPU_DAB_CHUNK_SIZE = 32;
@@ -184,6 +184,7 @@ const gpuPaintCoverageFragmentShader = [
   'uniform int uTransferRange;',
   'uniform int uSpongeMode;',
   'uniform float uSpongeRate;',
+  'uniform float uConvolveCenterWeight;',
   'uniform vec4 uChannelWrite;',
   'out vec4 outColor;',
   colorManagementGLSL,
@@ -262,6 +263,26 @@ const gpuPaintCoverageFragmentShader = [
   '    vec3 hsl = rgb2hsl(encoded);',
   '    hsl.y = uSpongeMode == 0 ? clamp(hsl.y * (1.0 + 0.333333 * uSpongeRate), 0.0, 1.0) : hsl.y * (1.0 - 0.333333 * uSpongeRate);',
   '    outColor = vec4(mix(dst.rgb, srgb_to_linear(clamp(hsl2rgb(hsl), 0.0, 1.0)), cov), dst.a);',
+  '  } else if (uMode == 5) {',
+  '    if (dst.a <= 0.0) {',
+  '      outColor = dst;',
+  '    } else {',
+  '      vec3 selfSrgb = linear_to_srgb(clamp(dst.rgb, 0.0, 1.0));',
+  '      vec3 sum = selfSrgb * uConvolveCenterWeight;',
+  '      ivec2 p = ivec2(gl_FragCoord.xy);',
+  '      ivec2 maxP = textureSize(uSource, 0) - ivec2(1);',
+  '      for (int oy = -1; oy <= 1; oy++) {',
+  '        for (int ox = -1; ox <= 1; ox++) {',
+  '          if (ox == 0 && oy == 0) continue;',
+  '          vec4 nb = texelFetch(uSource, clamp(p + ivec2(ox, oy), ivec2(0), maxP), 0);',
+  '          float nbA = clamp(nb.a, 0.0, 1.0);',
+  '          vec3 nbSrgb = nbA > 0.0 ? linear_to_srgb(clamp(nb.rgb, 0.0, 1.0)) : selfSrgb;',
+  '          sum += mix(selfSrgb, nbSrgb, nbA);',
+  '        }',
+  '      }',
+  '      vec3 convolved = clamp(sum / (uConvolveCenterWeight + 8.0), 0.0, 1.0);',
+  '      outColor = vec4(srgb_to_linear(mix(selfSrgb, convolved, cov)), dst.a);',
+  '    }',
   '  } else {',
   '    outColor = srcOver(dst, vec4(paintBlend(dst, uColor), uColor.a), cov);',
   '  }',
@@ -930,7 +951,21 @@ export class GpuPaintEvaluator {
     if (!clipped) {
       return false;
     }
-    this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
+    if (effect?.type === 'convolve') {
+      // Blur/Sharpen's 3x3 kernel samples 1 px past the write rect; pad the lazy-backup
+      // read rect so boundary neighbours are materialized before the shader fetches them.
+      const readX = Math.max(0, rx - 1);
+      const readY = Math.max(0, ry - 1);
+      const extraReadRect = {
+        x: readX,
+        y: readY,
+        w: Math.min(width, rx + rw + 1) - readX,
+        h: Math.min(height, ry + rh + 1) - readY,
+      };
+      this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh }, extraReadRect);
+    } else {
+      this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
+    }
     const stamped = this.stampGpuDabsIntoCoverage(
       strokeKey,
       width,
@@ -971,6 +1006,12 @@ export class GpuPaintEvaluator {
         programs.paint.setUniform('uColor', color);
         programs.paint.setUniform('uOpacity', opacity);
         this.host.setPaintCoverageUniforms(kind, erase, effect, programs.paint);
+        if (effect?.type === 'convolve') {
+          programs.paint.setUniform('uMode', { kind: 'int', value: 5 });
+          programs.paint.setUniform('uConvolveCenterWeight', effect.centerWeight);
+        } else {
+          programs.paint.setUniform('uConvolveCenterWeight', 0);
+        }
         programs.paint.setUniform('uBlendMode', { kind: 'int', value: paintBlendModeIndex(blendMode) });
         this.quad.drawFullscreen(programs.paint);
       } finally {

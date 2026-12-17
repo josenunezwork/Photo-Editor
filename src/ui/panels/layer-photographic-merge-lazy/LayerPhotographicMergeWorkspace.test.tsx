@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { useEditorStore } from '@/state/editorStore';
+import { LayerPhotographicMergeWorkspace, type LayerPhotographicMergeWorkspaceProps } from './LayerPhotographicMergeWorkspace';
+import type { LayerPhotographicMergeReview, PhotographicMergeMember } from './layerPhotographicMergeReviewModel';
+import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as COPY } from './layerPhotographicMergeReviewCopy';
+
+afterEach(() => { cleanup(); useEditorStore.setState({ layerThumbnails: {} }); });
+
+const member = (id: string, extra: Partial<PhotographicMergeMember> = {}): PhotographicMergeMember => ({
+  id, path: id + ' path', block: null, inputIndex: 1, filtered: false, collapsed: false, ancestorHidden: false,
+  locked: false, mask: false, maskEnabled: false, styleCount: 0, effectCount: 0, clipped: false, ...extra,
+});
+const proposal = { name: 'HDR Merge', above: 'top path', parent: COPY.root };
+const review = (extra: Partial<LayerPhotographicMergeReview> = {}): LayerPhotographicMergeReview => ({
+  members: [member('bottom'), member('top', { inputIndex: 2 })],
+  proposals: { 'exposure-fusion': proposal, 'focus-stack': { ...proposal, name: 'Focus Stack' } },
+  width: 40, height: 30, inputBytes: 9600, workingBytes: 50000, inputLimit: 1e9, workingLimit: 2e9, reason: null, ...extra,
+});
+function open(props: Partial<LayerPhotographicMergeWorkspaceProps> = {}) {
+  const onApply = vi.fn();
+  render(<LayerPhotographicMergeWorkspace bindContent={() => {}} documentName="scene" message="" onApply={onApply} onClose={() => {}}
+    onPresent={() => true} onRefresh={() => {}} phase="ready" review={review()} {...props} />);
+  return { onApply };
+}
+const closedDetailsText = () => [...document.querySelectorAll('details:not([open])')].map((node) => node.textContent ?? '').join('\n');
+
+describe('Photographic Merge review', () => {
+  it('picks the operation from cards with arrow keys and creates that operation', () => {
+    const { onApply } = open();
+    const group = screen.getByRole('radiogroup', { name: COPY.operation });
+    const fusion = within(group).getByRole('radio', { name: new RegExp(COPY.kinds['exposure-fusion']) });
+    expect(fusion.getAttribute('aria-checked')).toBe('true');
+    fireEvent.keyDown(fusion, { key: 'ArrowRight' });
+    expect(within(group).getByRole('radio', { name: new RegExp(COPY.kinds['focus-stack']) }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText(COPY.name('Focus Stack'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.create }));
+    expect(onApply).toHaveBeenCalledWith('focus-stack');
+  });
+
+  it('shows the selected layers as a thumbnail strip from the published Layers thumbnails', () => {
+    useEditorStore.setState({ layerThumbnails: { bottom: { layer: 'data:image/png;base64,AAAA' }, top: { layer: 'data:image/png;base64,BBBB' } } });
+    open();
+    const strip = screen.getByRole('list', { name: COPY.members(2) });
+    const images = within(strip).getAllByRole('img');
+    expect(images.map((image) => image.getAttribute('alt'))).toEqual(['bottom path', 'top path']);
+    expect(images[0]?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
+    expect(screen.getByText(COPY.strip(2, 'scene'))).toBeTruthy();
+  });
+
+  it('names the layers as chips, with no empty thumbnail boxes, when thumbnails are missing', () => {
+    open();
+    const strip = screen.getByRole('list', { name: COPY.members(2) });
+    expect(within(strip).queryAllByRole('img')).toHaveLength(0);
+    expect(within(strip).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['bottom path', 'top path']);
+  });
+
+  it('keeps a blocking reason and each blocked layer visible, outside the closed Details', () => {
+    const { onApply } = open({ review: review({ reason: COPY.blocked, members: [member('bottom'), member('top', { block: COPY.hidden, inputIndex: null })] }) });
+    expect(screen.getByRole('status').textContent).toBe(COPY.blocked);
+    const row = screen.getByText(COPY.blockedRow('top path', COPY.hidden));
+    expect(row.closest('details')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.create }));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('moves the explanations behind Details and keeps them reachable', () => {
+    open();
+    const hidden = closedDetailsText();
+    for (const line of [COPY.complete, COPY.behavior, COPY.fidelity, COPY.memoryCaveat, COPY.memory(9600, 50000, 1e9, 2e9), COPY.effects(0)]) {
+      expect(hidden).toContain(line);
+    }
+    expect(screen.getByText(COPY.sources).closest('details')).toBeNull();
+  });
+
+  it('does not change the operation or create while the review is not ready', () => {
+    const { onApply } = open({ phase: 'running' });
+    const focus = screen.getByRole('radio', { name: new RegExp(COPY.kinds['focus-stack']) });
+    fireEvent.click(focus);
+    expect(focus.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: COPY.create }));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+});

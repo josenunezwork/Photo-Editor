@@ -51,13 +51,13 @@ describe('task-class paid prompts', () => {
     ['surrounding surface texture with no trace of the red SALE sticker', 'the red SALE sticker'],
   ])('keeps the named target of a removal detail, worded positively: %s', (detail, target) => {
     const prompt = paidPatchPrompt(detail, { kind: 'remove', ...SIZE });
-    expect(prompt).toContain(`with surrounding surface texture continuing unbroken where ${target} was.`);
+    expect(prompt).toContain(`remove ${target}, together with any shadow. Fill the space with the surface already visible around it,`);
     expect(prompt).not.toMatch(/no trace/iu);
     expect(paidPatchPrompt(prompt, { width: 1152, height: 928 })).toBe(paidPatchPrompt(detail, { kind: 'remove', width: 1152, height: 928 }));
   });
 
   it('drops a finding sentence in the target slot rather than pasting it as a noun', () => {
     const prompt = paidPatchPrompt('surrounding surface texture with no trace of The white cable is still visible near the bowl', { kind: 'remove', ...SIZE });
-    expect(prompt).not.toMatch(/cable|visible|no trace/iu);
+    expect(prompt).not.toMatch(/cable|still|near the bowl|no trace/iu);
   });
 });

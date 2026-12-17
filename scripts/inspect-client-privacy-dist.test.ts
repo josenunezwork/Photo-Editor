@@ -234,3 +234,30 @@ describe('ADR 0046 provider-endpoint and credential rules across build modes', (
       .toContain('_headers CSP does not match the standalone network policy.');
   });
 });
+
+describe('test-only agent driver', () => {
+  const driverChunk = 'window.__gimpshopDriver=Object.freeze({version:1});';
+  const finding = 'Shipped artifact contains the test-only agent driver: assets/installDriver-x.js';
+
+  function withDriver(mode: CspBuildMode): string {
+    const dist = fixture(mode);
+    mkdirSync(resolve(dist, 'assets'));
+    writeFileSync(resolve(dist, 'assets/installDriver-x.js'), driverChunk);
+    return dist;
+  }
+
+  it('fails a standalone, agentic or hosted dist that carries the driver', () => {
+    for (const mode of ['standalone', 'agentic', 'hosted'] as const) {
+      expect(inspectClientPrivacyDist({ dist: withDriver(mode), mode })).toEqual([finding]);
+    }
+  });
+
+  it('passes a standalone or agentic dist with the driver only for a driver build', () => {
+    expect(inspectClientPrivacyDist({ dist: withDriver('standalone'), mode: 'standalone', allowDriver: true })).toEqual([]);
+    expect(inspectClientPrivacyDist({ dist: withDriver('agentic'), mode: 'agentic', allowDriver: true })).toEqual([]);
+  });
+
+  it('never honours the driver override for a hosted dist', () => {
+    expect(inspectClientPrivacyDist({ dist: withDriver('hosted'), mode: 'hosted', allowDriver: true })).toEqual([finding]);
+  });
+});

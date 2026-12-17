@@ -68,7 +68,7 @@ describe('recovery checkpoint review', () => {
     expect(restore).toContain('await restoreRecoveryBatch(sessions, async (session) => {');
     expect(restore).toContain('const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);');
     expect(restore).toContain('if (opened) {');
-    expect(restore).toContain('if (cleanupWitness) {');
+    expect(restore).toContain('if (cleanupWitness && !keepCheckpoint) {');
     expect(restore).toContain('void clearRecoveryCheckpointAfterCompletedAction(');
     expect(restore).toContain('            cleanupWitness,');
     expect(restore).toContain("return opened ? 'restored' : 'unconfirmed';");

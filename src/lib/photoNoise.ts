@@ -1,0 +1,146 @@
+/**
+ * How noisy a photo is, read from the photo itself. Separate from the kernel (pixelOps/photoDenoise.ts) because the page measures
+ * the whole photo once, before it is split into worker bands; a band that measured only itself would clean to its own
+ * strength and leave a seam.
+ */
+import type { RgbaImage } from './pixelOps/rgbaImage';
+
+/** Brightness steps of a noise profile: 17 knots evenly spaced over Y = 0..1020. */
+export const NOISE_KNOTS = 17;
+export const KNOT_STEP = 1020 / (NOISE_KNOTS - 1);
+const BLOCK = 8;
+const BLOCK_PIXELS = BLOCK * BLOCK;
+/** Degrees of freedom left after a plane is fitted to a block. */
+const BLOCK_FREEDOM = BLOCK_PIXELS - 3;
+const MAX_BLOCKS = 40_000;
+/** Blocks a brightness step needs before its own reading counts. */
+const MIN_BLOCKS = 24;
+/** The flattest twentieth of the blocks speaks for the noise; the rest may hold texture. */
+const FLAT_QUANTILE = 0.05;
+/** A pure-noise block's variance at that quantile, as a share of its true variance (chi-square, 61 freedoms). */
+const FLAT_QUANTILE_SHARE = 0.71;
+/**
+ * How far above the whole photo's noise one brightness may read, as a variance ratio. A brightness that occurs only on
+ * edges or weave has no flat block, and its texture would otherwise pass for noise and be smoothed away.
+ */
+const KNOT_HEADROOM = 2.25;
+/** Variance that rounding to whole bytes alone adds: 1/12 per byte, times the channel gain (6 in Y, 12 in colour). */
+const ROUNDING_LUMA = 0.5;
+const ROUNDING_CHROMA = 1;
+/** Noise variance per brightness step: lightness (of Y) then colour (of 3Co² + Cg²), `NOISE_KNOTS` each. */
+export type NoiseProfile = Float64Array;
+
+/** Residual variance of one block around its best-fitting plane, summed over weighted squares of `values`. */
+function planeResidual(values: Float64Array): number {
+  let sum = 0, squares = 0, sx = 0, sy = 0;
+  for (let i = 0; i < BLOCK_PIXELS; i += 1) {
+    const v = values[i]!;
+    sum += v; squares += v * v;
+    sx += v * ((i % BLOCK) - 3.5); sy += v * (Math.floor(i / BLOCK) - 3.5);
+  }
+  // Each axis has sum of squares 64 * 5.25 = 336.
+  const residual = squares - (sum * sum) / BLOCK_PIXELS - (sx * sx + sy * sy) / 336;
+  return Math.max(0, residual) / BLOCK_FREEDOM;
+}
+
+/** Sum of squared steps to the next pixel, across and down, inside one block. */
+function blockSteps(values: Float64Array): readonly [number, number] {
+  let across = 0, down = 0;
+  for (let i = 0; i < BLOCK_PIXELS; i += 1) {
+    if (i % BLOCK < BLOCK - 1) across += (values[i + 1]! - values[i]!) ** 2;
+    if (i < BLOCK_PIXELS - BLOCK) down += (values[i + BLOCK]! - values[i]!) ** 2;
+  }
+  return [across, down];
+}
+
+interface BlockReading { readonly variance: number; readonly across: number; readonly down: number }
+
+/**
+ * Noise variance of a group of blocks, from its flattest ones. Noise steps equally across and down; wood grain, ribs and
+ * brushed metal do not, so a lopsided group is read at the level of its calmer direction.
+ */
+function groupLevel(blocks: readonly BlockReading[]): number {
+  const sorted = [...blocks].sort((a, b) => a.variance - b.variance);
+  const at = Math.min(sorted.length - 1, Math.floor(sorted.length * FLAT_QUANTILE));
+  let across = 0, down = 0;
+  for (const block of sorted.slice(0, Math.max(MIN_BLOCKS, at * 2))) { across += block.across; down += block.down; }
+  const steepest = Math.max(across, down), even = steepest > 0 ? Math.min(across, down) / steepest : 1;
+  return (sorted[at]!.variance / FLAT_QUANTILE_SHARE) * even;
+}
+
+/** Fills steps with no reading of their own from the nearest ones that have it. */
+function fillKnots(knots: (number | null)[], fallback: number): number[] {
+  return knots.map((value, index) => {
+    if (value !== null) return value;
+    let below = index, above = index;
+    while (below >= 0 && knots[below] === null) below -= 1;
+    while (above < knots.length && knots[above] === null) above += 1;
+    const low = below >= 0 ? knots[below]! : null, high = above < knots.length ? knots[above]! : null;
+    if (low === null && high === null) return fallback;
+    if (low === null) return high!;
+    if (high === null) return low;
+    return low + ((high - low) * (index - below)) / (above - below);
+  });
+}
+
+/** How sensor noise grows towards the dark once a photo is gamma encoded: variance relative to mid-bright. */
+function noiseShape(knot: number): number {
+  return (knot / (NOISE_KNOTS - 1) + 0.05) ** -0.7;
+}
+
+/**
+ * How noisy the photo is at each brightness, from the flattest of up to 40,000 sampled 8 px blocks. Blocks without any
+ * variation (a filled backdrop, areas a JPEG flattened) and clipped ones say nothing about the rest, so the photo's
+ * overall level is read without them.
+ */
+export function measurePhotoNoise(image: RgbaImage): NoiseProfile {
+  const { width, height, data } = image;
+  const across = Math.floor(width / BLOCK), down = Math.floor(height / BLOCK);
+  const profile = new Float64Array(NOISE_KNOTS * 2);
+  if (across < 1 || down < 1) return profile;
+  const step = Math.max(1, Math.ceil(Math.sqrt((across * down) / MAX_BLOCKS)));
+  const luma: BlockReading[][] = Array.from({ length: NOISE_KNOTS }, () => []);
+  const chroma: BlockReading[][] = Array.from({ length: NOISE_KNOTS }, () => []);
+  const y = new Float64Array(BLOCK_PIXELS), co = new Float64Array(BLOCK_PIXELS), cg = new Float64Array(BLOCK_PIXELS);
+  for (let by = 0; by < down; by += step) {
+    blocks: for (let bx = 0; bx < across; bx += step) {
+      let mean = 0;
+      for (let i = 0; i < BLOCK_PIXELS; i += 1) {
+        const p = ((by * BLOCK + Math.floor(i / BLOCK)) * width + bx * BLOCK + (i % BLOCK)) * 4;
+        if (data[p + 3] === 0) continue blocks;
+        const r = data[p]!, g = data[p + 1]!, b = data[p + 2]!;
+        y[i] = r + 2 * g + b; co[i] = r - b; cg[i] = 2 * g - r - b;
+        mean += y[i]!;
+      }
+      const knot = Math.round(mean / BLOCK_PIXELS / KNOT_STEP);
+      const [acrossY, downY] = blockSteps(y), [acrossO, downO] = blockSteps(co), [acrossG, downG] = blockSteps(cg);
+      luma[knot]!.push({ variance: planeResidual(y), across: acrossY, down: downY });
+      chroma[knot]!.push({
+        variance: 3 * planeResidual(co) + planeResidual(cg), across: 3 * acrossO + acrossG, down: 3 * downO + downG,
+      });
+    }
+  }
+  const read = (bins: BlockReading[][], rounding: number): number[] => {
+    const varied = bins.flatMap((list, knot) => {
+      if (knot === 0 || knot === NOISE_KNOTS - 1) return [];
+      return list.filter(block => block.variance > rounding / 2).map(block => ({ ...block, variance: block.variance / noiseShape(knot) }));
+    });
+    if (varied.length < MIN_BLOCKS) return bins.map(() => 0);
+    const overall = groupLevel(varied);
+    return fillKnots(bins.map(list => (list.length >= MIN_BLOCKS ? groupLevel(list) : null)), overall)
+      .map((value, knot) => Math.max(0, Math.min(value, overall * noiseShape(knot) * KNOT_HEADROOM) - rounding));
+  };
+  profile.set(read(luma, ROUNDING_LUMA), 0);
+  profile.set(read(chroma, ROUNDING_CHROMA), NOISE_KNOTS);
+  return profile;
+}
+
+/** A profile as the one scalar a filter request may carry. */
+export function encodeNoiseProfile(profile: NoiseProfile): string {
+  return Array.from(profile, value => value.toFixed(3)).join(',');
+}
+
+export function decodeNoiseProfile(text: string): NoiseProfile | null {
+  const values = Float64Array.from(text.split(','), Number);
+  return values.length === NOISE_KNOTS * 2 && values.every(value => Number.isFinite(value) && value >= 0) ? values : null;
+}

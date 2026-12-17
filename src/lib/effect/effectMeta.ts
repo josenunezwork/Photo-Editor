@@ -36,7 +36,7 @@ export interface EffectPresetSearchPreset {
 export const EMPTY_EFFECT_QUICK_START_TYPES = ['brightness-contrast', 'levels', 'curves'] as const satisfies AdjustmentOpType[];
 
 function effectCountLabel(count: number): string {
-  return countNoun(count, 'effect node');
+  return countNoun(count, 'effect');
 }
 
 function matchesEffectPreset(preset: EffectPresetSearchPreset, normalizedQuery: string): boolean {
@@ -92,9 +92,9 @@ export function effectStackToggleMeta(layerName: string, effectCount: number, en
   if (total === 0) {
     return {
       active: false,
-      ariaLabel: 'No effect nodes to bypass on ' + layerName,
+      ariaLabel: 'No effects to bypass on ' + layerName,
       nextEnabled: true,
-      tooltip: 'No effect nodes to bypass on ' + layerName,
+      tooltip: 'No effects to bypass on ' + layerName,
     };
   }
 

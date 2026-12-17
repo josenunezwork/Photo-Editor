@@ -283,6 +283,22 @@ describe('MAGIC1 L2: the strength input', () => {
     // The superseded strength never landed as the draft.
     expect(shown).toEqual([90]);
   });
+  it('ends when the slider comes back to the strength already on the photo before the one in between was drawn', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    const shown = f.view().displayedFrame;
+    let release!: () => void;
+    f.gate.next = new Promise<void>(resolve => { release = resolve; });
+    f.strength(50);
+    await until(f.controller, view => view.execution === 'rendering');
+    expect(f.strength(100).code).toBe('queued');
+    release();
+    await settled(f.controller);
+    expect(f.view()).toMatchObject({ strength: { percent: 100 }, displayedFrame: shown, presentation: 'exact-draft' });
+    expect(f.warmth()).toBe(480);
+    f.keep();
+    expect(f.view().publication).toBe('committed');
+  });
   it('lets typed words supersede a waiting strength, and waits for a typed request rather than aborting it', async () => {
     const f = fixture();
     await f.say('Make it warmer');

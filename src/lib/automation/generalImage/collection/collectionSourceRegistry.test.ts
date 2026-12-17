@@ -74,7 +74,10 @@ describe('collection source registry', () => {
       return { ...input, read: async () => { active += 1; peak = Math.max(peak, active); await Promise.resolve(); active -= 1; return input.file; } };
     });
     const entries = await registry.census(inputs, current);
-    expect(peak).toBe(1);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(entries.map(entry => entry.ordinal)).toEqual([0, 1, 2, 3]);
+    peak = 0;
     const first = entries[0]!;
     if (first.status === 'failed') throw new Error('fixture-intake');
     const second = entries[1]!;

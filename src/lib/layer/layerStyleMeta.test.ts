@@ -188,7 +188,7 @@ describe('layerStyleMetaText', () => {
     gradientOverlay.params.angle = -35;
 
     expect(layerStyleMetaText(colorOverlay)).toBe('50% · #3B82F6');
-    expect(layerStyleMetaText(gradientOverlay)).toBe('85% · -35 deg');
+    expect(layerStyleMetaText(gradientOverlay)).toBe('85% · -35°');
   });
 
   it('makes disabled styles explicit', () => {

@@ -6,7 +6,9 @@ import type { ActiveEditTarget } from '@/state/editorStore';
 
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 
-export type ToolPressBlockKind = 'quick-mask' | 'hidden' | 'smart-object' | 'text' | 'shape' | 'locked' | 'not-pixels' | 'mask';
+export type ToolPressBlockKind =
+  | 'quick-mask' | 'hidden' | 'smart-object' | 'text' | 'shape' | 'locked' | 'not-pixels' | 'mask'
+  | 'move-locked' | 'transform-locked' | 'transform-not-pixels' | 'clone-source';
 
 export interface ToolPressBlockInput {
   readonly activeTool: ToolId;
@@ -20,6 +22,15 @@ export interface ToolPressBlockInput {
    * instead of healing. Read from `askSpotPointActive`; absent means not armed.
    */
   readonly spotPointArmed?: boolean;
+  /**
+   * The Move tool's Auto-select mode. Only 'off' makes the press target the
+   * active layer for certain; absent means unknown, and a move press is not blocked.
+   */
+  readonly moveAutoSelect?: 'off' | 'layer' | 'group';
+  /** Guides are on screen: a Move press on one drags it whatever the layer, so move never blocks. */
+  readonly guidesShown?: boolean;
+  /** This document has a Clone source point. Absent means unknown, and Clone is not blocked. */
+  readonly cloneSourceSet?: boolean;
 }
 
 export interface ToolPressBlock {
@@ -47,8 +58,10 @@ const MASK_REFUSING_TOOLS: ReadonlySet<ToolId> = new Set(toolsInFamily('layer-pi
  */
 export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | null {
   const { activeTool, document, activeEditTarget, quickMaskActive, settingSource, spotPointArmed = false } = input;
-  if (!document || !RASTER_PRESS_TOOLS.has(activeTool)) return null;
+  if (!document) return null;
   const block = (kind: ToolPressBlockKind): ToolPressBlock => ({ kind, reason: toolPressBlockCopy[kind] });
+  if (activeTool === 'move' || activeTool === 'transform') return layerToolBlock(input, document, block);
+  if (!RASTER_PRESS_TOOLS.has(activeTool)) return null;
   if (quickMaskActive) return QUICK_MASK_PAINT.has(activeTool) ? null : block('quick-mask');
   const sourcePress = settingSource && (activeTool === 'clone' || activeTool === 'heal');
   const layer = activeLayerOf(document);
@@ -65,7 +78,34 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
   if (layer.smartObject) return block('smart-object');
   if (layer.text) return block('text');
   if (layer.vector) return block('shape');
+  // The clone session refuses a press without a source only once the stroke
+  // begins (`cloneSessionMachine.prepareBegin`); a source press sets one instead.
+  if (activeTool === 'clone' && !sourcePress && input.cloneSourceSet === false) return block('clone-source');
   return null;
+}
+
+/**
+ * Move and Transform refuse a locked or non-pixel active layer in their own
+ * press branches, outside the raster-mutation set: Move drops a press on a
+ * locked target (`if (!layer || layer.locked)`), and Transform draws no handles
+ * and drops the press when `activeRasterLayer` (an unlocked pixel layer) is null.
+ */
+function layerToolBlock(
+  input: ToolPressBlockInput,
+  document: Document,
+  block: (kind: ToolPressBlockKind) => ToolPressBlock,
+): ToolPressBlock | null {
+  const layer = activeLayerOf(document);
+  if (!layer || input.quickMaskActive) return null;
+  if (input.activeTool === 'transform') {
+    if (layer.locked) return block('transform-locked');
+    return layer.type === 'raster' ? null : block('transform-not-pixels');
+  }
+  if (!layer.locked) return null;
+  // A guide under the pointer still drags; the press position is unknown here.
+  if (input.guidesShown && document.guides.length > 0) return null;
+  const maskTarget = input.activeEditTarget?.layerId === layer.id && input.activeEditTarget.kind === 'mask';
+  return maskTarget || input.moveAutoSelect === 'off' ? block('move-locked') : null;
 }
 
 export interface ToolPressRefusalState {

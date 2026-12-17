@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
@@ -31,6 +31,19 @@ async function chooseSelectOption(
   await user.click(screen.getByRole('combobox', { name: label }));
   await user.click(await screen.findByRole('option', { name: optionLabel }));
 }
+
+/** The quality slider is the kit's Radix Slider (a span), so drive it with the keys and read aria-valuenow. */
+function setQuality(target: number): void {
+  const slider = screen.getByRole('slider', { name: COPY.qualityLabel });
+  act(() => { slider.focus(); });
+  for (let guard = 0; guard < 200 && Number(slider.getAttribute('aria-valuenow')) !== target; guard += 1) {
+    fireEvent.keyDown(slider, { key: Number(slider.getAttribute('aria-valuenow')) < target ? 'ArrowRight' : 'ArrowLeft' });
+  }
+  expect(slider.getAttribute('aria-valuenow')).toBe(String(target));
+}
+
+/** Format is a set of choice cards (a radiogroup); a card's name starts with its format label. */
+const formatCard = (label: string) => screen.getByRole('radio', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) });
 
 const reviewScope = { scope: PROJECT_COPY.photoScopes.selected, lookStates: new Map() };
 const listCheckbox = () => screen.getByRole<HTMLInputElement>('checkbox', {
@@ -347,7 +360,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await user.click(formatCard(COPY.formats.webp));
     expect(screen.queryByText(EXPORT_CODEC_COPY.lossyWhite)).toBeNull();
     await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.white);
     expect(screen.getByText(EXPORT_CODEC_COPY.lossyWhite)).toBeTruthy();
@@ -373,6 +386,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.square);
     const side = screen.getByLabelText(COPY.squareEdgeLabel);
     fireEvent.change(side, { target: { value: '640' } });
+    fireEvent.blur(side);
     const help = sizeHelp();
     expect(help?.textContent).toBe(batchExportOutputHelp(dimensions.summarizeBatchExportOutput(docs, {
       ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'square', customLongEdgePx: 640,
@@ -393,7 +407,7 @@ describe('ProjectBatchExportReviewDialog', () => {
           onConfirm={onConfirm} open projectName="Autumn Catalogue" />
       </TooltipPrimitive.Provider>,
     );
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await user.click(formatCard(COPY.formats.webp));
     await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useLosslessWebp }));
     expect(screen.getByText(EXPORT_CODEC_COPY.losslessQuality)).toBeTruthy();
     expect(onConfirm).not.toHaveBeenCalled();
@@ -419,9 +433,11 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
-    expect(screen.getByRole('listitem').textContent).toBe(docs[0]!.title);
+    // The preview strip above lists the photos too; read the unsaved-edits list itself.
+    const unsavedList = () => screen.queryByText(COPY.unsavedPhotos(1))?.parentElement?.querySelector('ul') ?? null;
+    expect(within(unsavedList()!).getByRole('listitem').textContent).toBe(docs[0]!.title);
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(PROJECT_COPY.photoScopes.selected, 1));
-    expect(screen.queryByRole('listitem')).toBeNull();
+    expect(unsavedList()).toBeNull();
   });
   it('reviews format, long-edge size, quality, and naming pattern, and remembers confirmed choices', async () => {
     const user = userEvent.setup();
@@ -440,10 +456,10 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await user.click(formatCard(COPY.formats.webp));
     await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.black);
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
-    fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '82' } });
+    setQuality(82);
     await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns['prefix-seq']);
     fireEvent.change(screen.getByLabelText(COPY.prefixLabel), { target: { value: 'lookbook' } });
     fireEvent.change(screen.getByLabelText(COPY.suffixLabel), { target: { value: 'listing' } });
@@ -487,7 +503,7 @@ describe('ProjectBatchExportReviewDialog', () => {
         />
       </TooltipPrimitive.Provider>,
     );
-    expect(screen.getByRole('combobox', { name: COPY.formatLabel }).textContent).toContain(COPY.formats.webp);
+    expect(formatCard(COPY.formats.webp).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('combobox', { name: COPY.longEdgeLabel }).textContent).toContain(COPY.longEdgePresets['2048']);
     expect(screen.getByRole('combobox', { name: COPY.namingLabel }).textContent).toContain(COPY.namingPatterns['prefix-seq']);
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
@@ -1045,7 +1061,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       scopeOptions={[]} onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
     />, { wrapper: TooltipPrimitive.Provider });
 
-    expect(screen.getByRole('combobox', { name: COPY.formatLabel }).textContent).toContain(COPY.formats.png);
+    expect(formatCard(COPY.formats.png).getAttribute('aria-checked')).toBe('true');
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ settings: initialSettings }));
     expect(readRememberedBatchExportSettings()).toStrictEqual(ordinaryLookExportPreferences);
@@ -1063,9 +1079,9 @@ describe('ProjectBatchExportReviewDialog', () => {
       open projectName="Catalogue"
     />, { wrapper: TooltipPrimitive.Provider });
 
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await user.click(formatCard(COPY.formats.webp));
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
-    fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '70' } });
+    setQuality(70);
     await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.black);
     await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.sku);
     await user.click(listCheckbox());
@@ -1099,7 +1115,7 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     await user.clear(screen.getByLabelText(COPY.suffixLabel));
     await user.click(listCheckbox());
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.png);
+    await user.click(formatCard(COPY.formats.png));
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['1600']);
     const { includeExportListCsv: _csv, ...otherPreferences } = ordinaryLookExportPreferences;
     const latest = { ...otherPreferences, format: 'webp', longEdgePreset: 'custom', quality: 75 } as const;

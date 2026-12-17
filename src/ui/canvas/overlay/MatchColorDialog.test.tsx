@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ColorImage } from '@/lib/matchColor';
+import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
+import { MatchColorDialog } from './MatchColorDialog';
+
+vi.mock('@/lib/layer/lutEffect', () => ({
+  buildLutEffect: () => ({ after: { revision: 1 }, node: { id: 'node-1' } }),
+}));
+vi.mock('@/lib/matchColor', () => ({ createMatchColorCube: () => ({}) }));
+vi.mock('@/model/LutAsset', () => ({ createLutAsset: async (id: string) => ({ id }) }));
+
+beforeAll(() => {
+  // jsdom has none of these; Radix Select reads them on pointer events.
+  for (const name of ['scrollIntoView', 'hasPointerCapture', 'setPointerCapture', 'releasePointerCapture']) {
+    Object.defineProperty(Element.prototype, name, { configurable: true, value: () => false });
+  }
+});
+afterEach(cleanup);
+
+function makeSampleImage(pixels: readonly [number, number, number, number][]): ColorImage {
+  const data = new Uint8ClampedArray(pixels.length * 4);
+  pixels.forEach(([r, g, b, a], idx) => {
+    data[idx * 4] = r;
+    data[idx * 4 + 1] = g;
+    data[idx * 4 + 2] = b;
+    data[idx * 4 + 3] = a;
+  });
+  return { width: pixels.length, height: 1, data };
+}
+
+const referenceA = { kind: 'layer', key: 'layer:a', name: 'Ref A', layer: {} } as unknown as MatchColorReference;
+const referenceB = { kind: 'tab', key: 'tab:b', name: 'Ref B', document: {} } as unknown as MatchColorReference;
+
+const singleRefReview = {
+  source: { revision: 1, name: 'studio-swatch' },
+  target: { id: 't', name: 'Background' },
+  references: [referenceA],
+} as unknown as MatchColorReview;
+
+const multiRefReview = {
+  source: { revision: 1, name: 'studio-swatch' },
+  target: { id: 't', name: 'Background' },
+  references: [referenceA, referenceB],
+} as unknown as MatchColorReview;
+
+const samplePixels = {
+  target: makeSampleImage([
+    [40, 72, 104, 255],
+    [88, 128, 160, 255],
+    [208, 220, 232, 255],
+  ]),
+  reference: makeSampleImage([
+    [136, 72, 48, 255],
+    [184, 124, 92, 255],
+    [232, 228, 220, 255],
+  ]),
+};
+
+function setup(review: MatchColorReview = multiRefReview, sampleResult: unknown = samplePixels) {
+  const sample = vi.fn(async () => sampleResult as never);
+  const preview = vi.fn(() => ({ code: 'shown', leaseToken: 'lease' }) as never);
+  const keep = vi.fn(() => true);
+  const close = vi.fn();
+  render(<MatchColorDialog review={review} sample={sample} preview={preview} keep={keep} close={close} />);
+  return {
+    keepBtn: screen.getByRole('button', { name: COPY.keep }) as HTMLButtonElement,
+    sample,
+    preview,
+    keep,
+    close,
+  };
+}
+
+describe('MatchColorDialog header, preselection, swatches, and disabled Keep reasons', () => {
+  it('renders a DialogIconTile header, document subtitle, and focuses the reference field rather than ×', () => {
+    setup(multiRefReview);
+    const dialog = screen.getByRole('dialog', { name: COPY.title });
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+    expect(screen.getByText('studio-swatch · Background')).toBeTruthy();
+    const closeButton = screen.getByRole('button', { name: new RegExp(`Close ${COPY.title}`) });
+    expect(document.activeElement).toBe(screen.getByRole('combobox'));
+    expect(document.activeElement).not.toBe(closeButton);
+  });
+
+  it('preselects the sole reference on open, loads preview once, enables Keep, and renders in-memory color swatches', async () => {
+    const { keepBtn, sample, preview } = setup(singleRefReview);
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    expect(sample).toHaveBeenCalledTimes(1);
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'show' }));
+    expect(keepBtn.hasAttribute('aria-describedby')).toBe(false);
+
+    const dialog = screen.getByRole('dialog', { name: COPY.title });
+    const swatchCard = dialog.querySelector<HTMLElement>('[data-match-color-swatch="ready"]');
+    expect(swatchCard).toBeTruthy();
+    const targetSwatches = Array.from(dialog.querySelectorAll('[data-match-swatch-group="target"] [data-swatch-color]'))
+      .map(el => el.getAttribute('data-swatch-color'));
+    const refSwatches = Array.from(dialog.querySelectorAll('[data-match-swatch-group="reference"] [data-swatch-color]'))
+      .map(el => el.getAttribute('data-swatch-color'));
+    expect(targetSwatches).toEqual(['#284868', '#5880a0', '#d0dce8']);
+    expect(refSwatches).toEqual(['#884830', '#b87c5c', '#e8e4dc']);
+  });
+
+  it('handles sparse sample objects gracefully without crashing when swatch pixels are absent', async () => {
+    const { keepBtn } = setup(singleRefReview, { target: {}, reference: {} });
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    const dialog = screen.getByRole('dialog', { name: COPY.title });
+    expect(dialog.querySelector('[data-match-color-swatch="ready"]')).toBeNull();
+  });
+
+  it('asks for a reference on first render when multiple references exist and ties Keep to that reason', () => {
+    const { keepBtn, sample } = setup(multiRefReview);
+    expect(keepBtn.disabled).toBe(true);
+    expect(sample).not.toHaveBeenCalled();
+    const status = screen.getByText(COPY.keepNeedsReference);
+    expect(keepBtn.getAttribute('aria-describedby')).toBe(status.id);
+  });
+
+  it('names zero strength after a preview loads, and clears it at 50%', async () => {
+    const { keepBtn } = setup(multiRefReview);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'Ref A' }));
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    expect(keepBtn.hasAttribute('aria-describedby')).toBe(false);
+    const slider = screen.getByRole('slider');
+    slider.focus();
+    await user.keyboard('{Home}');
+    expect(keepBtn.disabled).toBe(true);
+    const status = screen.getByText(COPY.keepZeroStrength);
+    expect(keepBtn.getAttribute('aria-describedby')).toBe(status.id);
+    await user.keyboard('{PageUp}{PageUp}{PageUp}{PageUp}{PageUp}');
+    await waitFor(() => expect(keepBtn.disabled).toBe(false));
+    expect(screen.queryByText(COPY.keepZeroStrength)).toBeNull();
+    expect(keepBtn.hasAttribute('aria-describedby')).toBe(false);
+  });
+});

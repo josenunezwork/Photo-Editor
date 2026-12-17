@@ -1,3 +1,12 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { open, realpath, stat } from 'node:fs/promises';
+import * as nodeModule from 'node:module';
+import { availableParallelism, freemem } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
+import { build as esbuildBuild, transform as esbuildTransform } from 'esbuild';
 import { proposeCornerGraphics } from '@/lib/marketplace/cornerGraphic';
 import {
   analyzePhotoForBrandMarks, buildLocalMethodMarkEvidence, createBrandMarkLearner, deserializeBrandMarkSet, detectOverlayText,
@@ -8,7 +17,11 @@ import { applyCapabilityExclusionMask, validateLocalMethodMarkEvidence, type Val
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { proposeDetachedCornerMarks, withBrandMarkPhotoScope, type BrandMarkBox, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import { decodeSource, decodeSourceSrgb, startBrowserColorDecoder } from '../marketplaceBatch/decode';
+import { refuseHeldOutPath } from './batchJournal';
+import { superviseBatch } from './batchSupervisor';
 import { hash } from './identity';
+import { runOrderedMethodBatch } from './methodBatch';
+import { assetPath, environmentError, message } from './storage';
 
 // Bound into the render fingerprint of every row prepared from a cleaned source.
 export const PREPARE_MARK_CLEAN_REVISION = 'prepare-mark-clean-v3';
@@ -261,6 +274,406 @@ export async function cleanSourceInWorker(job: CleanSourceJob): Promise<CleanSou
   return { result, tally };
 }
 
+export interface PrepareMarkLearnStats {
+  readonly cacheHit: boolean;
+  readonly hashedFiles: number;
+  readonly workersUsed: number;
+  readonly workerDecoded: number;
+  readonly browserFallback: number;
+  readonly inlineFallback: number;
+  readonly workerFallbackReason?: string;
+}
+
+/** Path-based source set for `markGuard.learn`: hashes once with bounded async I/O and decodes in worker threads. */
+export interface PrepareMarkLearnPathSources {
+  readonly paths: readonly string[];
+  /** When set, each path is resolved and fenced inside `assetsRoot` via `assetPath`. */
+  readonly assetsRoot?: string;
+  /** Per-file byte limit (defaults to 128 MiB, matching `sourceFor`). */
+  readonly maxSourceBytes?: number;
+  /** Optional explicit worker-thread count (clamped to `[1, paths.length]`). */
+  readonly workerCount?: number;
+  /** Bounded async I/O concurrency for the single hash/validation pass (defaults to 16). */
+  readonly ioConcurrency?: number;
+  /** Forces in-process decode/downscale (reference path for parity checks and fallback testing). */
+  readonly inline?: boolean;
+  /** Optional diagnostics callback reporting cache/worker execution counts. */
+  readonly onLearnStats?: (stats: PrepareMarkLearnStats) => void;
+}
+
+export type PrepareMarkLearnInput = AsyncIterable<Uint8Array> | PrepareMarkLearnPathSources;
+
+const MARK_LEARN_MAX_WORKERS = 12;
+// Each worker holds one decoded source raster (~96 MiB at 24 MP) plus runtime overhead, then transfers only the
+// <=768 px downscaled BrandMarkRaster (<=2.36 MiB) back to the coordinator; 512 MiB/worker bounds peak RSS safely.
+const MARK_LEARN_WORKER_MEMORY_BYTES = 512 * 1024 ** 2;
+const MARK_LEARN_MEMORY_HEADROOM_BYTES = 512 * 1024 ** 2;
+const DEFAULT_MARK_LEARN_IO_CONCURRENCY = 16;
+const DEFAULT_MAX_SOURCE_BYTES = 128 * 1024 ** 2;
+const HASH_CHUNK_BYTES = 4 * 1024 * 1024;
+const ENVIRONMENT_ERROR_CODES = new Set(['ENOSPC', 'EACCES', 'EPERM', 'EROFS', 'EMFILE', 'ENFILE', 'EIO']);
+
+/**
+ * Worker-thread pool size for `markGuard.learn`: `min(12, cores - 1)` capped by available memory (`512 MiB/worker`
+ * after `512 MiB` headroom) and `photoCount`.
+ */
+export function markLearnWorkerCount(
+  photoCount: number,
+  options: {
+    readonly requested?: number;
+    readonly cores?: number;
+    readonly availableBytes?: number;
+  } = {},
+): number {
+  if (photoCount <= 1) return Math.max(0, photoCount);
+  if (options.requested !== undefined) {
+    return Math.max(1, Math.min(photoCount, Math.floor(options.requested)));
+  }
+  const cores = Math.max(1, options.cores ?? availableParallelism());
+  const cpuCap = Math.min(MARK_LEARN_MAX_WORKERS, Math.max(1, cores - 1));
+  const available = options.availableBytes ?? process.availableMemory?.() ?? freemem();
+  const usable = Math.max(0, available - MARK_LEARN_MEMORY_HEADROOM_BYTES);
+  const memoryCap = Math.max(1, Math.floor(usable / MARK_LEARN_WORKER_MEMORY_BYTES));
+  return Math.max(1, Math.min(photoCount, cpuCap, memoryCap));
+}
+
+function isPathSources(input: PrepareMarkLearnInput): input is PrepareMarkLearnPathSources {
+  return typeof input === 'object' && input !== null && 'paths' in input && Array.isArray(input.paths);
+}
+
+function isHeldOutError(error: unknown): boolean {
+  return error instanceof Error && /held-out/iu.test(error.message);
+}
+
+async function hashRegularFile(path: string, maxSourceBytes: number): Promise<string | null> {
+  const handle = await open(path, 'r');
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > maxSourceBytes) return null;
+    const hasher = createHash('sha256');
+    const chunk = Buffer.allocUnsafe(Math.min(HASH_CHUNK_BYTES, Math.max(1, info.size)));
+    let total = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > maxSourceBytes) return null;
+      hasher.update(chunk.subarray(0, bytesRead));
+    }
+    return hasher.digest('hex');
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readRegularSourceBytes(path: string, maxSourceBytes: number): Promise<Uint8Array | null> {
+  const handle = await open(path, 'r');
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > maxSourceBytes) return null;
+    const bytes = await handle.readFile();
+    return bytes.byteLength <= maxSourceBytes ? bytes : null;
+  } finally {
+    await handle.close();
+  }
+}
+
+async function resolveMarkLearnPath(rawPath: string, assetsRoot: string | undefined): Promise<string> {
+  refuseHeldOutPath(rawPath);
+  return assetsRoot
+    ? refuseHeldOutPath(await assetPath(assetsRoot, rawPath))
+    : refuseHeldOutPath(resolve(rawPath));
+}
+
+const CATALOGUE_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(CATALOGUE_DIR, '../..');
+const SRC_ROOT = resolve(REPO_ROOT, 'src');
+const DECODE_MODULE_PATH = resolve(REPO_ROOT, 'scripts/marketplaceBatch/decode.ts');
+const BRAND_MARKS_MODULE_PATH = resolve(SRC_ROOT, 'lib/marketplace/brandMarks.ts');
+
+let compiledLearnWorkerModules = null as Promise<ReadonlyMap<string, string>> | null;
+
+// Pre-transforms the decode + downscale TS closure once on the main thread so every worker_threads slot loads from
+// memory via registerHooks in ~100 ms while preserving exact file:// module URLs (for colour.wasm and turbo_decode.node).
+function getLearnWorkerModules(): Promise<ReadonlyMap<string, string>> {
+  if (!compiledLearnWorkerModules) {
+    compiledLearnWorkerModules = (async () => {
+      const compiled = new Map<string, string>();
+      await esbuildBuild({
+        entryPoints: [DECODE_MODULE_PATH, BRAND_MARKS_MODULE_PATH],
+        bundle: true,
+        write: false,
+        format: 'esm',
+        platform: 'node',
+        outdir: 'out',
+        packages: 'external',
+        alias: { '@': SRC_ROOT },
+        logLevel: 'silent',
+        plugins: [{
+          name: 'collect-mark-learn-ts',
+          setup(builder) {
+            builder.onLoad({ filter: /\.tsx?$/ }, async args => {
+              const source = readFileSync(args.path, 'utf8');
+              const loader = args.path.endsWith('.tsx') ? 'tsx' : 'ts';
+              const out = await esbuildTransform(source, {
+                loader, format: 'esm', sourcefile: args.path, target: 'node20',
+              });
+              compiled.set(pathToFileURL(args.path).href, out.code);
+              return { contents: source, loader };
+            });
+          },
+        }],
+      });
+      return compiled as ReadonlyMap<string, string>;
+    })().catch(error => {
+      compiledLearnWorkerModules = null;
+      throw error;
+    });
+  }
+  return compiledLearnWorkerModules;
+}
+
+const MARK_LEARN_WORKER_SOURCE = `
+import { existsSync, statSync } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parentPort, workerData } from 'node:worker_threads';
+
+const { srcRoot, compiled, decodePath, brandMarksPath } = workerData;
+const ENV_CODES = new Set(['ENOSPC', 'EACCES', 'EPERM', 'EROFS', 'EMFILE', 'ENFILE', 'EIO']);
+
+function tryResolveTs(basePath) {
+  const candidates = [
+    basePath + '.ts', basePath + '.tsx', basePath + '.mts', basePath + '.mjs', basePath + '.js',
+    resolve(basePath, 'index.ts'),
+  ];
+  if (basePath.endsWith('.js')) candidates.unshift(basePath.slice(0, -3) + '.ts');
+  for (const candidate of candidates) {
+    try {
+      if (existsSync(candidate) && statSync(candidate).isFile()) return pathToFileURL(candidate).href;
+    } catch {}
+  }
+  return null;
+}
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('@/')) {
+      const hit = tryResolveTs(resolve(srcRoot, specifier.slice(2)));
+      if (hit) return { url: hit, shortCircuit: true };
+    }
+    if ((specifier.startsWith('./') || specifier.startsWith('../')) && context.parentURL?.startsWith('file:')) {
+      const target = resolve(dirname(fileURLToPath(context.parentURL)), specifier);
+      let isFile = false;
+      try { isFile = existsSync(target) && statSync(target).isFile(); } catch {}
+      if (!isFile) {
+        const hit = tryResolveTs(target);
+        if (hit) return { url: hit, shortCircuit: true };
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    const code = compiled.get(url);
+    if (code !== undefined) return { format: 'module', source: code, shortCircuit: true };
+    return nextLoad(url, context);
+  },
+});
+
+const [{ decodeSource }, { downscaleForBrandMarkLearning }] = await Promise.all([
+  import(pathToFileURL(decodePath).href),
+  import(pathToFileURL(brandMarksPath).href),
+]);
+
+function needsBrowserDecode(reason) {
+  return /requires-browser|16-bit-unsupported/u.test(reason);
+}
+
+parentPort.on('message', async ({ id, path, maxSourceBytes }) => {
+  try {
+    if (/holdout|heldout/iu.test(path)) {
+      parentPort.postMessage({ id, kind: 'heldout-error', message: 'Batch processing refuses held-out paths' });
+      return;
+    }
+    let bytes = null;
+    try {
+      const handle = await open(path, 'r');
+      try {
+        const info = await handle.stat();
+        if (info.isFile() && info.size <= maxSourceBytes) {
+          const read = await handle.readFile();
+          if (read.byteLength <= maxSourceBytes) bytes = read;
+        }
+      } finally {
+        await handle.close();
+      }
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+      if (ENV_CODES.has(code)) {
+        parentPort.postMessage({ id, kind: 'env-error', code, message: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      parentPort.postMessage({ id, kind: 'skip' });
+      return;
+    }
+    if (!bytes) {
+      parentPort.postMessage({ id, kind: 'skip' });
+      return;
+    }
+    const decoded = decodeSource(bytes);
+    if (!decoded.ok) {
+      parentPort.postMessage({ id, kind: needsBrowserDecode(decoded.reason) ? 'needs-browser' : 'skip' });
+      return;
+    }
+    const raster = downscaleForBrandMarkLearning(decoded.source);
+    const owned = raster.rgba.buffer instanceof ArrayBuffer
+      && raster.rgba.byteOffset === 0
+      && raster.rgba.byteLength === raster.rgba.buffer.byteLength;
+    const rgba = owned ? raster.rgba : raster.rgba.slice();
+    parentPort.postMessage({ id, kind: 'raster', width: raster.width, height: raster.height, rgba }, [rgba.buffer]);
+  } catch {
+    parentPort.postMessage({ id, kind: 'fallback-inline' });
+  }
+});
+
+parentPort.postMessage({ kind: 'ready' });
+`;
+
+type MarkLearnWorkerOutcome =
+  | { readonly kind: 'raster'; readonly raster: BrandMarkRaster }
+  | { readonly kind: 'needs-browser' }
+  | { readonly kind: 'skip' }
+  | { readonly kind: 'fallback-inline' }
+  | { readonly kind: 'env-error'; readonly code: string; readonly message: string }
+  | { readonly kind: 'heldout-error'; readonly message: string };
+
+interface MarkLearnWorkerSlot {
+  decode(path: string, maxSourceBytes: number): Promise<MarkLearnWorkerOutcome>;
+  close(): Promise<void>;
+}
+
+/** Test hook: overrides how mark-learn worker slots are created (null restores real worker_threads). */
+let learnWorkerFactoryOverride = null as ((count: number) => Promise<MarkLearnWorkerSlot[] | null>) | null;
+
+/** For unit tests: inject a custom worker-slot factory (or null to restore the real worker_threads pool). */
+export function setMarkLearnWorkerFactoryForTests(
+  factory: ((count: number) => Promise<MarkLearnWorkerSlot[] | null>) | null,
+): void {
+  learnWorkerFactoryOverride = factory;
+}
+
+function startMarkLearnWorkerSlot(compiled: ReadonlyMap<string, string>): Promise<MarkLearnWorkerSlot> {
+  return new Promise<MarkLearnWorkerSlot>((resolveSlot, rejectSlot) => {
+    const worker = new Worker(MARK_LEARN_WORKER_SOURCE, {
+      eval: true,
+      execArgv: [],
+      workerData: {
+        srcRoot: SRC_ROOT,
+        compiled,
+        decodePath: DECODE_MODULE_PATH,
+        brandMarksPath: BRAND_MARKS_MODULE_PATH,
+      },
+    });
+    let ready = false;
+    let broken = false;
+    let nextId = 1;
+    let pending = null as { readonly id: number; readonly resolve: (outcome: MarkLearnWorkerOutcome) => void } | null;
+
+    const failAll = (error: unknown) => {
+      broken = true;
+      const inflight = pending;
+      pending = null;
+      if (inflight) inflight.resolve({ kind: 'fallback-inline' });
+      if (!ready) rejectSlot(error instanceof Error ? error : new Error(message(error)));
+    };
+
+    const slot: MarkLearnWorkerSlot = {
+      decode(path, maxSourceBytes) {
+        if (broken) return Promise.resolve({ kind: 'fallback-inline' });
+        const id = nextId++;
+        return new Promise<MarkLearnWorkerOutcome>(resolveOutcome => {
+          pending = { id, resolve: resolveOutcome };
+          try {
+            worker.postMessage({ id, path, maxSourceBytes });
+          } catch {
+            broken = true;
+            pending = null;
+            resolveOutcome({ kind: 'fallback-inline' });
+          }
+        });
+      },
+      async close() {
+        broken = true;
+        const inflight = pending;
+        pending = null;
+        if (inflight) inflight.resolve({ kind: 'fallback-inline' });
+        await worker.terminate().catch(() => undefined);
+      },
+    };
+
+    worker.on('message', (reply: Record<string, unknown>) => {
+      if (reply.kind === 'ready') {
+        if (!ready) { ready = true; resolveSlot(slot); }
+        return;
+      }
+      const inflight = pending;
+      if (!inflight || reply.id !== inflight.id) return;
+      pending = null;
+      if (reply.kind === 'raster' && typeof reply.width === 'number' && typeof reply.height === 'number'
+        && reply.rgba instanceof Uint8Array) {
+        inflight.resolve({ kind: 'raster', raster: { width: reply.width, height: reply.height, rgba: reply.rgba } });
+      } else if (reply.kind === 'needs-browser') {
+        inflight.resolve({ kind: 'needs-browser' });
+      } else if (reply.kind === 'skip') {
+        inflight.resolve({ kind: 'skip' });
+      } else if (reply.kind === 'env-error') {
+        inflight.resolve({ kind: 'env-error', code: String(reply.code ?? ''), message: String(reply.message ?? 'Environment error') });
+      } else if (reply.kind === 'heldout-error') {
+        inflight.resolve({ kind: 'heldout-error', message: String(reply.message ?? 'Batch processing refuses held-out paths') });
+      } else {
+        inflight.resolve({ kind: 'fallback-inline' });
+      }
+    });
+    worker.once('error', error => failAll(error));
+    worker.once('exit', code => failAll(new Error(`Mark-learn worker exited (${code})`)));
+  });
+}
+
+async function createMarkLearnWorkerPool(
+  count: number,
+): Promise<{ readonly slots: MarkLearnWorkerSlot[] | null; readonly reason?: string }> {
+  if (learnWorkerFactoryOverride) {
+    const slots = await learnWorkerFactoryOverride(count);
+    return slots ? { slots } : { slots: null, reason: 'override-unavailable' };
+  }
+  if (typeof (nodeModule as { registerHooks?: unknown }).registerHooks !== 'function') {
+    return { slots: null, reason: 'registerHooks-unavailable' };
+  }
+  let compiled: ReadonlyMap<string, string>;
+  try {
+    compiled = await getLearnWorkerModules();
+  } catch (error) {
+    return { slots: null, reason: 'compile-failed: ' + message(error) };
+  }
+  const settled = await Promise.allSettled(Array.from({ length: count }, () => startMarkLearnWorkerSlot(compiled)));
+  const slots = settled
+    .filter((entry): entry is PromiseFulfilledResult<MarkLearnWorkerSlot> => entry.status === 'fulfilled')
+    .map(entry => entry.value);
+  if (slots.length === 0) {
+    const firstRejected = settled.find((entry): entry is PromiseRejectedResult => entry.status === 'rejected');
+    return { slots: null, reason: 'workers-failed: ' + (firstRejected ? message(firstRejected.reason) : 'unknown') };
+  }
+  return { slots };
+}
+
+function rethrowWorkerEnvironmentError(code: string, text: string): never {
+  const error = new Error(text) as NodeJS.ErrnoException;
+  if (ENVIRONMENT_ERROR_CODES.has(code)) error.code = code;
+  throw error;
+}
+
 export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGuardCache) {
   const learner = photoCount >= 3 ? createBrandMarkLearner({ maxEdge: null }) : null;
   let decoder: ReturnType<typeof startBrowserColorDecoder> | undefined;
@@ -280,6 +693,18 @@ export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGu
     if (direct.ok || !needsBrowserDecode(direct.reason)) return direct;
     return decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
   }
+  async function learnInlinePath(path: string, maxSourceBytes: number): Promise<void> {
+    let bytes = null as Uint8Array | null;
+    try {
+      bytes = await readRegularSourceBytes(path, maxSourceBytes);
+    } catch (error) {
+      if (isHeldOutError(error) || environmentError(error)) throw error;
+      return;
+    }
+    if (!bytes) return;
+    const result = await decode(bytes);
+    if (result.ok) learner!.add(downscaleForBrandMarkLearning(result.source));
+  }
   const cleanInProcess = (bytes: Uint8Array): Promise<CleanSourceResult> => {
     const next = local.then(async () => {
       const result = await decode(bytes);
@@ -290,19 +715,149 @@ export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGu
   };
   return {
     stats() { return { reached: tally.reached, applied: tally.applied, refusals: { ...tally.refusals } }; },
-    /** `sourceSha256s` (every source `loadSources` would yield) lets a resume reuse the set without decoding. */
-    async learn(loadSources: AsyncIterable<Uint8Array>, sourceSha256s?: readonly string[]) {
+    /**
+     * Learns the set's corner marks. Accepts either a streaming `AsyncIterable<Uint8Array>` or a path-based
+     * `PrepareMarkLearnPathSources` descriptor (which checks the set cache first, hashes once with bounded async I/O,
+     * and decodes + downscales across a `worker_threads` pool while delivering rasters to `learner.add` in planned order).
+     */
+    async learn(loadSources: PrepareMarkLearnInput, sourceSha256s?: readonly string[]) {
       if (!learner) return;
-      const key = cache && sourceSha256s ? hash(PREPARE_MARK_GUARD_CACHE_REVISION + '\n' + [...sourceSha256s].sort().join('\n')) : null;
-      const saved = key ? await cache!.read(`set-${key}.json`).catch(() => null) : null;
-      const restored = saved ? deserializeBrandMarkSet(saved) : null;
-      if (restored) { marks = restored; setKey = key; return; }
-      for await (const bytes of loadSources) {
-        const result = await decode(bytes);
-        if (result.ok) learner.add(downscaleForBrandMarkLearning(result.source));
+      if (!isPathSources(loadSources)) {
+        const key = cache && sourceSha256s ? hash(PREPARE_MARK_GUARD_CACHE_REVISION + '\n' + [...sourceSha256s].sort().join('\n')) : null;
+        const saved = key ? await cache!.read(`set-${key}.json`).catch(() => null) : null;
+        const restored = saved ? deserializeBrandMarkSet(saved) : null;
+        if (restored) { marks = restored; setKey = key; return; }
+        for await (const bytes of loadSources) {
+          const result = await decode(bytes);
+          if (result.ok) learner.add(downscaleForBrandMarkLearning(result.source));
+        }
+        marks = learner.finish();
+        if (key) { await cache!.write(`set-${key}.json`, serializeBrandMarkSet(marks)); setKey = key; }
+        return;
       }
+
+      const maxSourceBytes = loadSources.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES;
+      const ioConcurrency = Math.max(1, loadSources.ioConcurrency ?? DEFAULT_MARK_LEARN_IO_CONCURRENCY);
+      for (const rawPath of loadSources.paths) refuseHeldOutPath(rawPath);
+
+      // When the caller already supplied source hashes, check the set cache before touching disk at all.
+      let key = cache && sourceSha256s
+        ? hash(PREPARE_MARK_GUARD_CACHE_REVISION + '\n' + [...sourceSha256s].sort().join('\n'))
+        : null;
+      if (key) {
+        const saved = await cache!.read(`set-${key}.json`).catch(() => null);
+        const restored = saved ? deserializeBrandMarkSet(saved) : null;
+        if (restored) {
+          marks = restored;
+          setKey = key;
+          loadSources.onLearnStats?.({
+            cacheHit: true, hashedFiles: 0, workersUsed: 0, workerDecoded: 0, browserFallback: 0, inlineFallback: 0,
+          });
+          return;
+        }
+      }
+
+      // Single bounded async I/O pass: resolve/fence paths and, when caching without precomputed hashes, stream-hash once.
+      const canonicalAssetsRoot = loadSources.assetsRoot
+        ? refuseHeldOutPath(await realpath(refuseHeldOutPath(loadSources.assetsRoot)))
+        : undefined;
+      const needHash = Boolean(cache && !sourceSha256s);
+      let hashedFiles = 0;
+      const entries = await superviseBatch(
+        loadSources.paths,
+        Math.min(ioConcurrency, Math.max(1, loadSources.paths.length)),
+        async rawPath => {
+          try {
+            const resolved = await resolveMarkLearnPath(rawPath, canonicalAssetsRoot);
+            if (needHash) {
+              const sha256 = await hashRegularFile(resolved, maxSourceBytes);
+              if (sha256 === null) return null;
+              hashedFiles++;
+              return { path: resolved, sha256 };
+            }
+            const info = await stat(resolved);
+            if (!info.isFile() || info.size > maxSourceBytes) return null;
+            return { path: resolved, sha256: null as string | null };
+          } catch (error) {
+            if (isHeldOutError(error) || environmentError(error)) throw error;
+            return null;
+          }
+        },
+      );
+
+      const validPaths: string[] = [];
+      const computedShas: string[] = [];
+      for (const entry of entries) {
+        if (!entry) continue;
+        validPaths.push(entry.path);
+        if (entry.sha256 !== null) computedShas.push(entry.sha256);
+      }
+
+      if (needHash) {
+        key = hash(PREPARE_MARK_GUARD_CACHE_REVISION + '\n' + [...computedShas].sort().join('\n'));
+        const saved = await cache!.read(`set-${key}.json`).catch(() => null);
+        const restored = saved ? deserializeBrandMarkSet(saved) : null;
+        if (restored) {
+          marks = restored;
+          setKey = key;
+          loadSources.onLearnStats?.({
+            cacheHit: true, hashedFiles, workersUsed: 0, workerDecoded: 0, browserFallback: 0, inlineFallback: 0,
+          });
+          return;
+        }
+      }
+
+      let workersUsed = 0;
+      let workerDecoded = 0;
+      let browserFallback = 0;
+      let inlineFallback = 0;
+      const desiredWorkers = loadSources.inline
+        ? 1
+        : markLearnWorkerCount(validPaths.length, { requested: loadSources.workerCount });
+      const createdPool = desiredWorkers > 1 ? await createMarkLearnWorkerPool(desiredWorkers) : { slots: null };
+      const pool = createdPool.slots;
+      const workerFallbackReason = desiredWorkers > 1 && !pool ? createdPool.reason : undefined;
+
+      if (pool && pool.length > 0) {
+        workersUsed = pool.length;
+        try {
+          await runOrderedMethodBatch(
+            validPaths,
+            pool,
+            (path, slot) => slot.decode(path, maxSourceBytes),
+            async (outcome, path) => {
+              if (outcome.kind === 'raster') {
+                workerDecoded++;
+                learner.add(outcome.raster);
+              } else if (outcome.kind === 'needs-browser') {
+                browserFallback++;
+                await learnInlinePath(path, maxSourceBytes);
+              } else if (outcome.kind === 'fallback-inline') {
+                inlineFallback++;
+                await learnInlinePath(path, maxSourceBytes);
+              } else if (outcome.kind === 'heldout-error') {
+                throw new Error(outcome.message);
+              } else if (outcome.kind === 'env-error') {
+                rethrowWorkerEnvironmentError(outcome.code, outcome.message);
+              }
+            },
+          );
+        } finally {
+          await Promise.allSettled(pool.map(slot => slot.close()));
+        }
+      } else {
+        for (const path of validPaths) {
+          inlineFallback++;
+          await learnInlinePath(path, maxSourceBytes);
+        }
+      }
+
       marks = learner.finish();
       if (key) { await cache!.write(`set-${key}.json`, serializeBrandMarkSet(marks)); setKey = key; }
+      loadSources.onLearnStats?.({
+        cacheHit: false, hashedFiles, workersUsed, workerDecoded, browserFallback, inlineFallback,
+        ...(workerFallbackReason ? { workerFallbackReason } : {}),
+      });
     },
     async inspect(bytes: Uint8Array): Promise<PrepareMarkFinding[]> {
       const result = await decode(bytes);

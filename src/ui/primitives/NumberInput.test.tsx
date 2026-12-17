@@ -52,7 +52,7 @@ describe('NumberInput visible label', () => {
 });
 
 describe('NumberInput disabled readout', () => {
-  it('drops the empty label span but keeps the spinbutton readout intact', () => {
+  it('drops the empty label span and keeps the same input as the readout', () => {
     render(
       <TooltipProvider>
         <NumberInput aria-label="Exposure value" disabled disabledTooltip="Select an effect first." label="" value={2} />
@@ -60,10 +60,12 @@ describe('NumberInput disabled readout', () => {
     );
     const readout = screen.getByRole('spinbutton', { name: 'Exposure value: 2' });
 
+    expect(readout.tagName).toBe('INPUT');
     expect(readout.getAttribute('aria-valuetext')).toBe('2');
+    expect(readout.getAttribute('aria-disabled')).toBe('true');
     expect(readout.className).toContain('min-w-0');
-    expect(readout.querySelectorAll('span')).toHaveLength(1);
-    expect(readout.textContent).toBe('2');
+    expect(labelRowOf(readout).querySelectorAll('span')).toHaveLength(0);
+    expect((readout as HTMLInputElement).value).toBe('2');
   });
 
   it('still shows a visible label beside the readout when one is supplied', () => {
@@ -74,34 +76,66 @@ describe('NumberInput disabled readout', () => {
     );
     const readout = screen.getByRole('spinbutton', { name: 'W: 1600' });
 
-    expect(readout.querySelectorAll('span')).toHaveLength(2);
-    expect(readout.textContent).toBe('W1600');
+    expect(labelRowOf(readout).querySelectorAll('span')).toHaveLength(1);
+    expect(labelRowOf(readout).textContent).toBe('W');
+    expect((readout as HTMLInputElement).value).toBe('1600');
   });
 
-  it('gives the readout span its own box instead of letting it collapse to inline text', () => {
+  it('keeps the live field box: the readout is the same input with the same class', () => {
     render(
       <TooltipProvider>
         <NumberInput aria-label="Exposure value" disabled disabledTooltip="Select an effect first." label="" value={2} />
       </TooltipProvider>,
     );
-    const standIn = screen
-      .getByRole('spinbutton', { name: 'Exposure value: 2' })
-      .querySelector('span');
+    const readout = screen.getByRole('spinbutton', { name: 'Exposure value: 2' });
 
-    // The stand-in carries the live field's class, but `h-7 w-full` are inert on an inline box:
-    // without a display utility the refusal shrink-wraps its digits where the live field is a
-    // 28px box, and the two states of the same control stop looking like the same control.
-    expect(standIn?.className).toContain('flex');
-    expect(standIn?.className).toContain('justify-end');
+    // The disabled state is the live <input>, so it keeps the 28px field box and the
+    // disabled styling instead of a stand-in that has to re-declare its own box.
+    expect(readout.className).toContain('h-7');
+    expect(readout.className).toContain('w-full');
+    expect(readout.className).toContain('opacity-40');
+    expect(readout.hasAttribute('disabled')).toBe(false);
   });
 
   it('keeps those display utilities off the live input, which shares the same class string', () => {
     render(<NumberInput label="W" readOnly value={1600} />);
     const input = screen.getByRole('spinbutton', { name: 'W' });
 
-    // `display: flex` on an <input> is not a no-op in Chromium, which is why the utilities are
-    // applied at the stand-in rather than added to the shared class.
+    // `display: flex` on an <input> is not a no-op in Chromium, so the shared class never carries it.
     expect(input.className).not.toContain('flex');
     expect(input.className).not.toContain('justify-end');
+  });
+});
+
+describe('NumberInput inline variant sizing', () => {
+  it('gives one- and two-digit values breathing room while keeping the max width and right alignment', () => {
+    render(<NumberInput aria-label="Threshold" label="" max={255} min={0} readOnly value={8} variant="inline" />);
+    const input = screen.getByRole('spinbutton', { name: 'Threshold' });
+    const tokens = input.className.split(/\s+/);
+
+    expect(tokens).toContain('min-w-[4.5ch]');
+    expect(tokens).toContain('px-1.5');
+    expect(tokens).toContain('max-w-[9ch]');
+    expect(tokens).toContain('text-right');
+    expect(tokens).toContain('[field-sizing:content]');
+    expect(tokens).toContain('supports-[field-sizing:content]:w-auto');
+    expect(tokens).not.toContain('min-w-[3ch]');
+    expect(tokens).not.toContain('min-w-0');
+    expect(tokens).not.toContain('px-1');
+  });
+
+  it('leaves the default field variant untouched', () => {
+    render(<NumberInput aria-label="Width" label="W" readOnly value={1600} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+    const tokens = input.className.split(/\s+/);
+
+    expect(tokens).toContain('h-7');
+    expect(tokens).toContain('w-full');
+    expect(tokens).toContain('min-w-0');
+    expect(tokens).toContain('px-2');
+    expect(tokens).toContain('text-right');
+    expect(tokens).not.toContain('min-w-[4.5ch]');
+    expect(tokens).not.toContain('px-1.5');
+    expect(tokens).not.toContain('[field-sizing:content]');
   });
 });

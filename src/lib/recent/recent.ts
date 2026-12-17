@@ -127,7 +127,7 @@ export function filterRecentFiles(entries: RecentFileEntry[], query: string): Re
 
   return entries.filter((entry) =>
     entry.name.toLowerCase().includes(normalizedQuery) ||
-    entry.kind.toLowerCase().includes(normalizedQuery),
+    entry.kind.toLowerCase().startsWith(normalizedQuery),
   );
 }
 
@@ -144,12 +144,10 @@ export function recentFileKindLabel(kind: RecentFileKind): string {
 }
 
 export function recentFilePickAgainMeta(entry: RecentFileEntry): RecentFileActionMeta {
-  const kindLabel = recentFileKindLabel(entry.kind).toLowerCase();
-
   return {
-    ariaLabel: 'Pick ' + kindLabel + ' ' + entry.name + ' again',
-    label: 'Pick',
-    tooltip: 'Open the file picker to select ' + entry.name + ' again',
+    ariaLabel: 'Choose “' + entry.name + '” again',
+    label: 'Choose…',
+    tooltip: 'Find “' + entry.name + '” in your files again',
   };
 }
 
@@ -186,7 +184,7 @@ export function recentFilesEmptyState({
   if (!hasEntries) {
     return {
       actionLabel: null,
-      body: 'Open an image or project and it will appear here for quicker re-picking.',
+      body: 'Open an image or project and it will appear here.',
       kind: 'open-file',
       title: 'No recent files yet',
     };

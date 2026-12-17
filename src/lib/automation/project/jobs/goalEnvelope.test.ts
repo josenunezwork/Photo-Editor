@@ -49,5 +49,9 @@ describe('adaptive goal envelope V1 boundary', () => {
     ['custom array', { ...envelope, operations: Object.assign([envelope.operations[0]], { hidden: true }) }], ['nested accessor', { ...envelope, measurement: Object.defineProperty({}, 'scope', { enumerable: true, get: () => 'document' }) }],
     ['nested prototype', { ...envelope, measurement: Object.assign(Object.create({ scope: 'document' }), { metrics: ['contrast'], maxSamples: 1 }) }], ['effect index range', { ...envelope, operations: [{ operation: 'set-effect-enabled', parameterBounds: [{ key: 'enabledBps', min: 0, max: 10000, unit: 'boolean' }, { key: 'effectIndex', min: 256, max: 256, unit: 'index' }] }] }],
   ])('rejects %s', (_name, value) => expect(parseAdaptiveGoalEnvelopeV1(value)).toBeNull());
-  it('has deterministic domain-separated fingerprints', async () => { await expect(fingerprintAdaptiveGoalEnvelopeV1(envelope)).resolves.toBe(await fingerprintAdaptiveGoalEnvelopeV1(structuredClone(envelope))); });
+  it('has deterministic fingerprints that change with the envelope', async () => {
+    const fingerprint = await fingerprintAdaptiveGoalEnvelopeV1(envelope);
+    expect(await fingerprintAdaptiveGoalEnvelopeV1(structuredClone(envelope))).toBe(fingerprint);
+    expect(await fingerprintAdaptiveGoalEnvelopeV1({ ...envelope, goalDigest: 'b'.repeat(64) })).not.toBe(fingerprint);
+  });
 });

@@ -555,6 +555,21 @@ describe('several photos dropped on the hub', () => {
     expect(created).toHaveLength(0);
     expect(useLibraryStore.getState().projects.map((project) => project.id)).toEqual(['old']);
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, projectScopeId: null });
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    const message = showToast.mock.calls.at(-1)![0] as string;
+    expect(message).not.toContain('Added 0');
+    expect(message).toBe('None of these 2 files could be read (unreadable). Your files are unchanged. Try photos in JPEG, PNG, WebP, HEIC or TIFF.');
+  });
+
+  it('keeps the storage reason when storage stopped the drop before any photo was read', async () => {
+    ingest.mockResolvedValue({ added: 0, skipped: [], total: 2, stopped: true, storageFull: 'Storage is full on this device.' });
+    requestDropProject({ files: photos(2), handles: [null, null], folderName: null, openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    const message = showToast.mock.calls.at(-1)![0] as string;
+    expect(message).toBe(`${START_SECTION_COPY.dropProjectFailedLead} Storage is full on this device.`);
+    expect(created).toHaveLength(0);
   });
 
   it('publishes no project when the person chooses tabs while the photos are still being read', async () => {
@@ -626,8 +641,9 @@ describe('several photos dropped on the hub', () => {
     await waitFor(() => expect(discard).toHaveBeenCalledWith([receipt('tile-a'), receipt('tile-b')]));
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     const message = showToast.mock.calls.at(-1)![0] as string;
-    expect(message).toContain(START_SECTION_COPY.dropProjectFailed);
+    expect(message.startsWith(`${START_SECTION_COPY.dropProjectFailedLead} `)).toBe(true);
     expect(message).toContain('Storage is full');
+    expect(message).not.toContain('Import Folder as Project');
     expect(document.querySelector('[data-hub-drop-project]')).toBeNull();
   });
 

@@ -9,6 +9,7 @@ import {
   createGroupLayer,
   createLayerStyle,
   createRasterLayer,
+  createSmartObjectContent,
   createTextContent,
   layerSourceSize,
 } from '@/model/Layer';
@@ -274,6 +275,88 @@ describe('OpenRaster export', () => {
     expect(perspective).toHaveLength(1);
     expect(perspective[0]).toMatchObject({ severity: 'lossy', path: 'warped' });
     expect(unzipSync(result.archive)['mergedimage.png']).toBeDefined();
+  });
+
+  describe('state the baseline drops is reported, never fidelity full', () => {
+    async function exportDocument(document: ReturnType<typeof createDocument>) {
+      return createOpenRasterArchive({
+        document,
+        encodePng: encoder,
+        readLayerPixels: () => pixels(4, 4),
+        readMergedPixels: () => pixels(4, 4),
+      });
+    }
+
+    it('keeps a plain document at warnings: [] and fidelity full', async () => {
+      const layer = createRasterLayer({ id: 'plain', name: 'Plain', width: 4, height: 4 });
+      const result = await exportDocument(createDocument({ height: 4, layers: [layer], name: 'Plain', width: 4 }));
+
+      expect(result.warnings).toEqual([]);
+      expect(result.fidelity).toBe('full');
+    });
+
+    it('warns when a layer carries a non-default Blend If', async () => {
+      const layer = {
+        ...createRasterLayer({ id: 'blended', name: 'Blended', width: 4, height: 4 }),
+        blendIf: {
+          channel: 'gray' as const,
+          thisLayer: { blackFull: 40, blackFade: 80, whiteFade: 255, whiteFull: 255 },
+          underlying: { blackFull: 0, blackFade: 0, whiteFade: 255, whiteFull: 255 },
+        },
+      };
+      const result = await exportDocument(createDocument({ height: 4, layers: [layer], name: 'Blend If', width: 4 }));
+      const matches = result.warnings.filter((warning) => warning.code === 'blend-if-not-exported');
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toMatchObject({ severity: 'lossy', path: 'blended' });
+      expect(result.fidelity).toBe('lossy');
+    });
+
+    it('warns when a Smart Object layer is rasterized', async () => {
+      const layer = {
+        ...createRasterLayer({ id: 'smart', name: 'Smart', width: 4, height: 4 }),
+        smartObject: createSmartObjectContent('Placed artwork'),
+      };
+      const result = await exportDocument(createDocument({ height: 4, layers: [layer], name: 'Smart Object', width: 4 }));
+      const matches = result.warnings.filter((warning) => warning.code === 'smart-object-rasterized-on-export');
+
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toMatchObject({ severity: 'lossy', path: 'smart' });
+      expect(result.fidelity).toBe('lossy');
+    });
+
+    it('warns when the document carries annotations', async () => {
+      const layer = createRasterLayer({ id: 'base', name: 'Base', width: 4, height: 4 });
+      const result = await exportDocument(createDocument({
+        annotations: [{ id: 'note', x: 1, y: 1, text: 'Check edge', createdAt: 0 }],
+        height: 4,
+        layers: [layer],
+        name: 'Annotated',
+        width: 4,
+      }));
+
+      expect(warningCodes(result.warnings)).toEqual(['annotations-not-exported']);
+      expect(result.warnings[0]?.severity).toBe('lossy');
+      expect(result.fidelity).toBe('lossy');
+    });
+
+    it('warns when the document carries layout frames', async () => {
+      const layer = createRasterLayer({ id: 'base', name: 'Base', width: 4, height: 4 });
+      const inset = { top: 0, right: 0, bottom: 0, left: 0 };
+      const result = await exportDocument(createDocument({
+        height: 4,
+        layers: [layer],
+        layoutFrames: [{
+          id: 'frame', name: 'Square', x: 0, y: 0, width: 4, height: 4, columns: 1, gutter: 0, margin: inset, safeArea: inset, visible: true,
+        }],
+        name: 'Framed',
+        width: 4,
+      }));
+
+      expect(warningCodes(result.warnings)).toEqual(['layout-frames-not-exported']);
+      expect(result.warnings[0]?.severity).toBe('lossy');
+      expect(result.fidelity).toBe('lossy');
+    });
   });
 
   it('returns explicit loss warnings for semantics the baseline cannot preserve', async () => {

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SeriesPutBackJournalV1 } from '@/lib/automation/agent/creativePartner/series/seriesPutBack';
 import type { CreativePartnerSeriesRuntimeV1, CreativePartnerSeriesSnapshotV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
@@ -14,6 +15,15 @@ import { SERIES_COPY as COPY, seriesKeepCopy, seriesTargetLabel, seriesUnknownRe
 import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activity/activityCopy';
 import { HostedAccessContext, type HostedAccessContextValue } from '@/ui/hosted/HostedAccessContext';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const projectPicker = () => screen.getByRole('combobox', { name: COPY.project });
+const examplePicker = () => screen.getByRole('combobox', { name: COPY.example });
+/** The launcher's project list has loaded when the picker stops refusing. */
+const projectsLoaded = () => waitFor(() => {
+  expect(screen.queryByText(COPY.loading)).toBeNull();
+  expect(projectPicker().getAttribute('aria-disabled')).not.toBe('true');
+});
+
 
 const hostedAccess: HostedAccessContextValue = {
   billingBusy: null, config: { enabled: false, supabaseUrl: '', supabaseAnonKey: '', turnstileSiteKey: '', billingPriceLabel: '', supportEmail: null, privacyUrl: '', termsUrl: '' },
@@ -90,12 +100,12 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue(input.project);
     vi.spyOn(contextDb, 'loadProjectContextV1').mockResolvedValue(input.context);
     const mounted = renderWorkspaceMount(input.runtime);
-    await screen.findByRole('option', { name: input.project.name });
-    expect((screen.getByRole('combobox', { name: COPY.project }) as HTMLSelectElement).value).toBe('');
+    await projectsLoaded();
+    expect(projectPicker().textContent).toContain(COPY.chooseProject);
     expect((screen.getByRole('button', { name: COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByRole('combobox', { name: COPY.project }), { target: { value: input.project.id } });
-    expect((screen.getByRole('combobox', { name: COPY.example }) as HTMLSelectElement).value).toBe('');
-    fireEvent.change(screen.getByRole('combobox', { name: COPY.example }), { target: { value: 'example-1' } });
+    chooseSelectOption(projectPicker(), input.project.name);
+    expect(examplePicker().textContent).toContain(COPY.chooseExample);
+    chooseSelectOption(examplePicker(), 'example-1');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.openSeriesReview })); });
     expect(screen.getByRole('heading', { name: COPY.scope })).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: COPY.groupConfirm }));
@@ -133,7 +143,7 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.openActivity })); });
     expect(await screen.findByText(ACTIVITY_COPY.unknown)).toBeTruthy();
     expect(screen.getByText(seriesUnknownRecordsCopy(2))).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ACTIVITY_COPY.openReview} ${ACTIVITY_COPY.savedSeries(journal.manifest.scope.seriesId)}$`) }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${ACTIVITY_COPY.openReview} ${ACTIVITY_COPY.savedSeries}$`) }));
     expect(screen.getByText(COPY.recoveryScope)).toBeTruthy();
     expect(screen.getByRole('heading', { name: COPY.recovered })).toBeTruthy();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
@@ -162,8 +172,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 function chooseProject(project: LibraryProject) {
-  fireEvent.change(screen.getByRole('combobox', { name: COPY.project }), { target: { value: project.id } });
-  fireEvent.change(screen.getByRole('combobox', { name: COPY.example }), { target: { value: 'example-1' } });
+  chooseSelectOption(projectPicker(), project.name);
+  // A refused project read leaves the example picker off (a native select took the change anyway; this one does not).
+  if (examplePicker().getAttribute('aria-disabled') !== 'true') chooseSelectOption(examplePicker(), 'example-1');
   fireEvent.click(screen.getByRole('button', { name: COPY.openSeriesReview }));
 }
 
@@ -175,10 +186,10 @@ describe('Series launcher recovery and departure', () => {
     vi.spyOn(contextDb, 'loadProjectContextV1').mockResolvedValue(input.context);
     renderWorkspaceMount(input.runtime);
     fireEvent.click(await screen.findByRole('button', { name: COPY.retryLibraryRead }));
-    await screen.findByRole('option', { name: input.project.name });
+    await projectsLoaded();
     expect(reads).toHaveBeenCalledTimes(2);
-    expect((screen.getByRole('combobox', { name: COPY.project }) as HTMLSelectElement).value).toBe('');
-    expect((screen.getByRole('combobox', { name: COPY.example }) as HTMLSelectElement).value).toBe('');
+    expect(projectPicker().textContent).toContain(COPY.chooseProject);
+    expect(examplePicker().textContent).toContain(COPY.chooseExample);
     expect((screen.getByRole('button', { name: COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
     expect(input.runtime.prepare).not.toHaveBeenCalled();
     expect(input.runtime.dispose).not.toHaveBeenCalled();
@@ -190,16 +201,16 @@ describe('Series launcher recovery and departure', () => {
     const projectReads = vi.spyOn(libraryDb, 'loadProjectStrict').mockRejectedValueOnce(new Error('project unavailable')).mockRejectedValueOnce(new Error('still unavailable')).mockResolvedValue(input.project);
     vi.spyOn(contextDb, 'loadProjectContextV1').mockResolvedValue(input.context);
     renderWorkspaceMount(input.runtime);
-    await screen.findByRole('option', { name: input.project.name });
-    await act(async () => { chooseProject(input.project); });
+    await projectsLoaded();
+    chooseProject(input.project); await act(async () => {});
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.retryProjectRead })); });
     expect(projectReads).toHaveBeenCalledTimes(2);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseAnotherProject })); });
-    await screen.findByRole('option', { name: input.project.name });
+    await projectsLoaded();
     expect(reads).toHaveBeenCalledTimes(2);
-    expect((screen.getByRole('combobox', { name: COPY.project }) as HTMLSelectElement).value).toBe('');
+    expect(projectPicker().textContent).toContain(COPY.chooseProject);
     expect((screen.getByRole('button', { name: COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => { chooseProject(input.project); });
+    chooseProject(input.project); await act(async () => {});
     expect(screen.getByRole('heading', { name: COPY.scope })).toBeTruthy();
     expect(input.runtime.prepare).not.toHaveBeenCalled();
     expect(input.runtime.stop).not.toHaveBeenCalled();
@@ -213,7 +224,7 @@ describe('Series launcher recovery and departure', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.cancel }));
     expect(onReturn).toHaveBeenCalledOnce();
     await act(async () => { pending.resolve([input.project]); });
-    expect(screen.queryByRole('option', { name: input.project.name })).toBeNull();
+    expect(projectPicker().getAttribute('aria-disabled')).toBe('true');
     expect((screen.getByRole('button', { name: COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
     expect(input.runtime.prepare).not.toHaveBeenCalled();
   });
@@ -226,7 +237,7 @@ describe('Series launcher recovery and departure', () => {
     await screen.findByText(COPY.noProjects);
     await act(async () => { pending.resolve([input.project]); });
     expect(reads).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole('option', { name: input.project.name })).toBeNull();
+    expect(projectPicker().textContent).toContain(COPY.chooseProject);
     expect(screen.getByText(COPY.noProjects)).toBeTruthy();
     expect(input.runtime.dispose).not.toHaveBeenCalled();
     expect(next.runtime.dispose).not.toHaveBeenCalled();

@@ -1,3 +1,5 @@
+import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
+
 /** One line beside the pointer when the active tool cannot act on the selected layer. */
 export const toolPressBlockCopy = {
   'quick-mask': 'Paused while Quick Mask is on',
@@ -8,4 +10,8 @@ export const toolPressBlockCopy = {
   locked: 'The selected layer is locked',
   'not-pixels': 'Select a pixel layer to use this tool',
   mask: 'This tool works on pixels, not masks',
+  'move-locked': 'The selected layer is locked, so it can’t move',
+  'transform-locked': 'The selected layer is locked, so it can’t be transformed',
+  'transform-not-pixels': 'Select a pixel layer to transform',
+  'clone-source': `Set a source first: ${CLONE_SOURCE_ROUTES_BRIEF}`,
 } as const;

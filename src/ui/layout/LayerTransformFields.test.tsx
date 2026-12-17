@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { createBlankDocument, updateLayer } from '@/model/Document';
-import { activeLayerOf, createTextContent } from '@/model/Layer';
+import { activeLayerOf, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
@@ -18,11 +18,11 @@ beforeEach(() => {
   useEditorStore.setState({ hubOpen: false });
 });
 afterEach(cleanup);
-function fields() {
+function fields(inline = false) {
   const layer = activeLayerOf(useEditorStore.getState().document)!;
   function LiveFields() {
     const current = useEditorStore((state) => activeLayerOf(state.document))!;
-    return <LayerTransformFields layer={current} showPosition />;
+    return inline ? <LayerTransformFields inline layer={current} /> : <LayerTransformFields layer={current} showPosition />;
   }
   render(<CanvasActionsProvider><TooltipProvider><LiveFields /></TooltipProvider></CanvasActionsProvider>);
   return layer;
@@ -112,7 +112,7 @@ it('exposes all four corner coordinates after perspective, even in scale mode', 
   expect(activeLayerOf(useEditorStore.getState().document)?.quad?.corners[0].x).toBe(10);
 });
 
-it('rounds only the readout and accumulates arrow steps into one blur commit', () => {
+it('rounds only the readout and accumulates arrow steps from the shown figure into one blur commit', () => {
   const layer = activeLayerOf(useEditorStore.getState().document)!;
   act(() => useEditorStore.getState().setLayerSize(layer.id, { w: 100.12345, h: 80.54321 }));
   fields();
@@ -128,7 +128,8 @@ it('rounds only the readout and accumulates arrow steps into one blur commit', (
   fireEvent.keyDown(width, { key: 'ArrowUp', shiftKey: true });
   expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
   fireEvent.blur(width);
-  expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(111.12345);
+  // Arrows step from the shown 100.1, so the field and the commit agree on 111.1.
+  expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(111.1);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
 });
 it('commits corner Y and Inspector angle once each and preserves exact undo', () => {
@@ -188,4 +189,120 @@ it('scrubs a dimension by its label into one History step, and Escape leaves non
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+function patchActive(patch: Partial<Layer>) {
+  const document = useEditorStore.getState().document!;
+  const layer = activeLayerOf(document)!;
+  act(() => useEditorStore.getState().previewDocument(updateLayer(document, layer.id, (current) => ({ ...current, ...patch }))));
+}
+function status() {
+  return screen.getByRole('status').textContent;
+}
+function expectRefused(name: string, value: string, reason: string) {
+  const before = useEditorStore.getState().document;
+  const depth = useEditorStore.getState().history.undoStack.length;
+  const input = screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+  const shown = input.value;
+  enter(name, value);
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth);
+  expect((screen.getByRole('spinbutton', { name }) as HTMLInputElement).value).toBe(shown);
+  expect(status()).toBe(reason);
+}
+it('says why a locked layer refuses size changes, as a note in the Inspector and on the field', () => {
+  patchActive({ locked: true });
+  fields();
+  expect(screen.getByText(copy.lockedReason)).toBeTruthy();
+  const width = screen.getByRole('spinbutton', { name: new RegExp('^' + copy.width) });
+  expect(width.getAttribute('aria-disabled')).toBe('true');
+  act(() => width.focus());
+  const tip = screen.getByRole('tooltip');
+  expect(tip.textContent).toContain(copy.lockedReason);
+  expect(width.getAttribute('aria-describedby')).toBe(tip.id);
+});
+it('names a non-pixel layer kind in the options bar tooltip without an inline note', () => {
+  patchActive({ type: 'group' });
+  fields(true);
+  const reason = copy.notPixelReason('group');
+  expect(reason).toBe('This is a group layer. These fields work on pixel layers.');
+  expect(screen.queryByText(reason)).toBeNull();
+  const width = screen.getByRole('spinbutton', { name: new RegExp('^' + copy.width) });
+  act(() => width.focus());
+  expect(screen.getByRole('tooltip').textContent).toContain(reason);
+  expect(copy.notPixelReason('adjustment')).toBe('This is an adjustment layer. These fields work on pixel layers.');
+});
+it('keeps the old width below the minimum and says why', () => {
+  fields();
+  expectRefused(copy.width, '0', copy.belowMin(copy.widthName, 1, 'px'));
+  expect(status()).toBe('Width must be at least 1 px.');
+  expectRefused(copy.height, '0.5', 'Height must be at least 1 px.');
+});
+it('keeps the old value while another edit is open and says why', () => {
+  fields();
+  useEditorStore.setState({ opacityDraft: { layerId: 'x', opacity: 0.5 } as never });
+  expectRefused(copy.width, '200', copy.finishEditFirst);
+  expect(status()).toBe('Finish the current edit first.');
+  useEditorStore.setState({ opacityDraft: null as never, effectDraft: {} as never });
+  expectRefused(copy.x, '12', copy.finishEditFirst);
+});
+it('says the layer changed when another edit wins mid-typing, and a valid commit clears the line', () => {
+  const layer = fields();
+  const input = screen.getByRole('spinbutton', { name: copy.width });
+  input.focus();
+  fireEvent.change(input, { target: { value: '200' } });
+  act(() => useEditorStore.getState().setLayerOffset(layer.id, { x: 1, y: 0 }));
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(status()).toBe(copy.layerChanged);
+  enter(copy.width, '200');
+  expect(activeLayerOf(useEditorStore.getState().document)?.size.w).toBe(200);
+  expect(status()).toBe('');
+});
+
+it('marks a refused size field invalid, points it at the reason, and puts the real value back', () => {
+  fields(true);
+  const width = screen.getByRole('spinbutton', { name: copy.width }) as HTMLInputElement;
+  expect(width.getAttribute('aria-invalid')).toBeNull();
+  expectRefused(copy.width, '0', 'Width must be at least 1 px.');
+  const refused = screen.getByRole('spinbutton', { name: copy.width });
+  expect(refused.getAttribute('aria-invalid')).toBe('true');
+  expect(refused.getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
+  expect((refused as HTMLInputElement).value).toBe('100');
+  const scale = screen.getByRole('spinbutton', { name: copy.scalePercent }) as HTMLInputElement;
+  expectRefused(copy.scalePercent, '0', copy.belowMin(copy.scaleName, 1.3, '%'));
+  expect(scale.value).toBe('100');
+  expect(scale.getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getByRole('spinbutton', { name: copy.width }).getAttribute('aria-invalid')).toBeNull();
+});
+
+it('re-syncs the size fields and clears the reason after undo and redo', () => {
+  fields(true);
+  enter(copy.width, '200');
+  const width = () => (screen.getByRole('spinbutton', { name: copy.width }) as HTMLInputElement).value;
+  const scale = () => (screen.getByRole('spinbutton', { name: copy.scalePercent }) as HTMLInputElement).value;
+  expect(width()).toBe('200');
+  expectRefused(copy.width, '0', 'Width must be at least 1 px.');
+  act(() => useEditorStore.getState().undo());
+  expect(width()).toBe('100');
+  expect(scale()).toBe('100');
+  expect(status()).toBe('');
+  expect(screen.getByRole('spinbutton', { name: copy.width }).getAttribute('aria-invalid')).toBeNull();
+  act(() => useEditorStore.getState().redo());
+  expect(width()).toBe('200');
+  expect(scale()).toBe('200');
+});
+
+it('accepts an Inspector angle modulo 360 and shows the normalised value', () => {
+  fields();
+  enter(copy.angle, '400');
+  const layer = activeLayerOf(useEditorStore.getState().document)!;
+  expect(layer.rotation * 180 / Math.PI).toBeCloseTo(40);
+  expect((screen.getByRole('spinbutton', { name: copy.angle }) as HTMLInputElement).value).toBe('40');
+  enter(copy.angle, '-200');
+  expect((screen.getByRole('spinbutton', { name: copy.angle }) as HTMLInputElement).value).toBe('160');
+});
+
+it('normalises degrees into (-180, 180]', async () => {
+  const { normalizedDegrees } = await import('./LayerTransformFields');
+  expect([400, 360, 180, 181, -180, -30, 720.5, Number.NaN].map(normalizedDegrees)).toEqual([40, 0, 180, -179, 180, -30, 0.5, 0]);
 });

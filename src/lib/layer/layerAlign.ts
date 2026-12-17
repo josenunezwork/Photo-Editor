@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
+import { quadCorners } from '@/lib/layer/layerQuad';
 import { layerRectToSourceRect } from '@/lib/layer/layerTransform';
 
 export type LayerAlignTarget = 'canvas' | 'selection';
@@ -155,10 +156,70 @@ export function filledLayerRect(layer: Layer, bounds: LayerAlignBounds): { offse
   return scaledCenteredRect(layer, bounds, Math.max);
 }
 
+/** Why a layer command would leave the layer unchanged. */
+export interface LayerCommandBlock {
+  reason: string;
+  /** The layer is already as the command would leave it, so asking again is not a failure. */
+  alreadySatisfied: boolean;
+}
+
+export const LAYER_STACK_END_REASON = {
+  top: 'Already at the top of this stack',
+  bottom: 'Already at the bottom of this stack',
+} as const;
+
+/** Why a step up (1) or down (-1), or a move to that end, would leave the layer where it is; null when it can move. */
+export function layerMoveEndRefusal(layers: readonly Layer[], layer: Layer, direction: -1 | 1): LayerCommandBlock | null {
+  const siblings = layers.filter((candidate) => candidate.parentId === layer.parentId);
+  const end = direction > 0 ? siblings[siblings.length - 1] : siblings[0];
+  return end?.id === layer.id
+    ? { reason: LAYER_STACK_END_REASON[direction > 0 ? 'top' : 'bottom'], alreadySatisfied: true }
+    : null;
+}
+
+/**
+ * The crop intersects the stored unrotated box with the bounds, so a rotated or
+ * perspective layer would lose the wrong pixels and jump.
+ */
+function cropShapeRefusal(layer: Layer): string | null {
+  if (quadCorners(layer)) return "Layers with perspective can't be cropped; reset the layer transform first";
+  // Quarter turns add up without wrapping, so four of them leave an upright layer stored at a full turn.
+  return Math.abs(Math.sin(layer.rotation / 2)) > 1e-9 ? "Rotated layers can't be cropped; reset the rotation first" : null;
+}
+
+/**
+ * Why Crop Layer would leave this unlocked pixel layer unchanged, or null when it would crop. The store action and
+ * every surface that offers the command read this one answer, so a row cannot be offered that then does nothing.
+ * Missing bounds (no selection) are not named here: each surface already has its own words for that.
+ */
+export function croppedLayerRefusal(layer: Layer, bounds: LayerAlignBounds | null, target: LayerFitTarget): LayerCommandBlock | null {
+  const shapeRefusal = cropShapeRefusal(layer);
+  if (shapeRefusal) return { reason: shapeRefusal, alreadySatisfied: false };
+  if (!bounds) return null;
+
+  const cropped = croppedLayerRect(layer, bounds);
+  if (!cropped) return { reason: 'The layer is outside the ' + target, alreadySatisfied: false };
+
+  const { offset, size, sourceSize, sourceRect } = cropped;
+  const unchanged = layer.offset.x === offset.x && layer.offset.y === offset.y
+    && layer.size.w === size.w && layer.size.h === size.h
+    && layer.sourceSize.w === sourceSize.w && layer.sourceSize.h === sourceSize.h
+    && Math.abs(sourceRect.x) < 1e-6 && Math.abs(sourceRect.y) < 1e-6
+    && Math.abs(sourceRect.w - layer.sourceSize.w) < 1e-6 && Math.abs(sourceRect.h - layer.sourceSize.h) < 1e-6;
+  // A selection is judged by its bounding box, so a layer can be inside that and still cross a round selection's edge.
+  return unchanged
+    ? { reason: 'The layer is already inside the ' + (target === 'selection' ? "selection's bounds" : 'canvas'), alreadySatisfied: true }
+    : null;
+}
+
 export function croppedLayerRect(
   layer: Layer,
   bounds: LayerAlignBounds,
 ): { offset: Point; size: { w: number; h: number }; sourceSize: Size; sourceRect: LayerAlignBounds } | null {
+  if (cropShapeRefusal(layer)) {
+    return null;
+  }
+
   if (layer.size.w <= 0 || layer.size.h <= 0 || bounds.w <= 0 || bounds.h <= 0) {
     return null;
   }

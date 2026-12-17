@@ -5,6 +5,7 @@ import { saveProject, loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
 import { useLibraryStore } from '@/state/libraryStore';
+import { newestProjectChange } from '@/state/projectChangeOrder';
 import { useEditorStore } from '@/state/editorStore';
 import { rememberProjectDocumentLink, projectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { readProjectCollectionSaveReceipt, documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
@@ -75,6 +76,23 @@ describe('project management shared runtime', () => {
     expect((await loadProjectStrict('p'))?.documents.map(ref => ref.title)).toEqual(['Original d', 'Original e']);
     expect((await loadProjectStrict('p'))?.documents[0].rating).toBe(5);
     await expect(run('undo-rename-documents', { projectId: 'p', undoToken: renamed.undoToken! }, null)).rejects.toThrow(/unavailable/);
+  });
+  it('adds each rating, flag and rename request to the project’s undo order as one step', async () => {
+    const newest = () => newestProjectChange('p', project().createdAt);
+    await run('set-document-rating', { projectId: 'p', documentIds: ['d', 'e'], rating: 4 }, null);
+    expect(newest()).toMatchObject({ field: 'rating', changes: [{ id: 'd', after: 4 }, { id: 'e', after: 4 }] });
+    const rated = newest();
+    const renamed = await run('rename-documents', { projectId: 'p', documentIds: ['d'], pattern: 'Named' }, null);
+    expect(newest()).toMatchObject({ field: 'title', changes: [{ id: 'd', after: 'Named' }] });
+    await run('undo-rename-documents', { projectId: 'p', undoToken: renamed.undoToken! }, null);
+    expect(newest()).toBe(rated);
+  });
+  it('keeps a saved rename undoable even when refreshing the page throws', async () => {
+    const { createdAt } = project();
+    const unsubscribe = useLibraryStore.subscribe(state => { if (state.projects[0]?.documents[0]?.title === 'Named') throw new Error('render failed'); });
+    await expect(run('rename-documents', { projectId: 'p', documentIds: ['d'], pattern: 'Named' }, null)).rejects.toThrow('render failed');
+    unsubscribe();
+    expect(newestProjectChange('p', createdAt)).toMatchObject({ field: 'title', changes: [{ id: 'd', after: 'Named' }] });
   });
   it('refuses a stale rename Undo rather than overwriting a later rename', async () => {
     const renamed = await run('rename-documents', { projectId: 'p', documentIds: ['d'], pattern: 'First' }, null);

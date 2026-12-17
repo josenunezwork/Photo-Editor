@@ -14,15 +14,22 @@ async function grantedOnly(handle: FileSystemFileHandle): Promise<boolean> {
   return !!handle.queryPermission && await handle.queryPermission({ mode: 'read' }) === 'granted';
 }
 
+/** Reads an already-granted linked handle without prompting or decoding on the UI thread. */
+async function readGrantedLinkedFile(ref: LibraryDocumentRef): Promise<File | null> {
+  if (ref.source.kind !== 'handle') return null;
+  const read = await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly });
+  if (!read.ok) {
+    if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
+    return null;
+  }
+  return read.file;
+}
+
 /** Only already-granted local files are read; browsing must never prompt or contact a provider. */
 export async function projectPhotoPreviewFile(ref: LibraryDocumentRef): Promise<File | null> {
   if (ref.source.kind === 'handle') {
-    const read = await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly });
-    if (!read.ok) {
-      if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
-      return null;
-    }
-    const { file } = read;
+    const file = await readGrantedLinkedFile(ref);
+    if (!file) return null;
     if (/^image\/(jpeg|png|webp)$/u.test(file.type)) return file;
     return (await import('./bulkIngest')).localProjectFilePreview(file);
   }
@@ -51,9 +58,11 @@ export async function renderSharpGridThumbnail(
   // A missing worker leaves the stored derivative visible instead of decoding a full photo on the UI thread.
   if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
   const targetEdge = achievableGridThumbnailEdge(ref, edge);
+  // Linked files (including TIFF, HEIC, PSD, ORA and GIMPshop) go straight to the worker so
+  // non-browser formats decode and downsample off the UI thread without a full-size PNG round-trip.
   const source = ref.source.kind === 'snapshot'
     ? { kind: 'snapshot' as const, tileDocumentId: ref.source.tileDocumentId }
-    : await projectPhotoPreviewFile(ref).then(file => file ? { kind: 'file' as const, file, width: ref.width, height: ref.height } : null);
+    : await readGrantedLinkedFile(ref).then(file => file ? { kind: 'file' as const, file, width: ref.width, height: ref.height } : null);
   if (!source) return null;
   const rendered = await renderProjectThumbnailInWorker({ source, edge: targetEdge });
   if (rendered) writeCachedProjectThumbnail(ref, rendered.renderedEdge, rendered.displayUrl);
@@ -83,6 +92,11 @@ function drainThumbnailQueue(): void {
     activeThumbnails += 1;
     thumbnailQueue.shift()!();
   }
+}
+
+/** Grid thumbnails rendering or waiting for a slot. Read-only, for test tooling that waits for the grid to settle. */
+export function pendingGridThumbnailCount(): number {
+  return activeThumbnails + thumbnailQueue.length;
 }
 
 export function queueGridThumbnail<T>(work: () => Promise<T>): Promise<T> {

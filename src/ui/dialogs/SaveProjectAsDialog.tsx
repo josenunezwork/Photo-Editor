@@ -1,11 +1,32 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+
+import { FileDown, TriangleAlert } from 'lucide-react';
 
 import { projectFileNamePreview } from '@/lib/project/projectFileKinds';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import { useEditorStore } from '@/state/editorStore';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogChecklist,
+  DialogDetails,
+  type DialogFact,
+  type DialogTone,
+} from '@/ui/primitives/dialogParts';
 
 import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
+
+const FIELD_CLASS =
+  'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:cursor-default read-only:opacity-70 read-only:hover:bg-control-fill [@media(pointer:coarse)]:min-h-[44px]';
+
+const CANCEL_ACTION_CLASS =
+  `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-wait aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`;
+
+const PRIMARY_ACTION_CLASS =
+  `${DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled:cursor-wait aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100`;
 
 export function SaveProjectAsDialog({
   fileName,
@@ -32,6 +53,7 @@ export function SaveProjectAsDialog({
   projectCopy?: boolean;
   copyReason?: string;
 }) {
+  const formId = useId();
   const fileNameInputRef = useRef<HTMLInputElement>(null);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
   const mountedRef = useRef(false);
@@ -41,11 +63,13 @@ export function SaveProjectAsDialog({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Readonly<ProjectSaveOutcome> | null>(null);
+  const liveDocument = useEditorStore((state) => state.document);
   const fileNamePreview = projectFileNamePreview(fileName);
   // The download name is shown only when it differs from what was typed (an
   // added extension, replaced characters, a blank name); otherwise it only
   // repeated the field.
   const showFileNamePreview = fileNamePreview.downloadName !== fileName.trim();
+  const directDownloads = savesGoStraightToDownloads();
 
   useLayoutEffect(() => {
     mountedRef.current = true;
@@ -119,86 +143,188 @@ export function SaveProjectAsDialog({
     }
   };
 
+  const outcomeNeedsAttention = outcome !== null
+    && (outcome.delivery === 'download-unconfirmed' || outcome.editorCompletion === 'needs-review');
+  const tone: DialogTone = outcomeNeedsAttention || Boolean(copyReason)
+    ? 'warn'
+    : outcome !== null
+      ? 'success'
+      : 'tool';
+  const subtitle = liveDocument
+    ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height, '')} · .gimpshop`
+    : 'Editable .gimpshop archive';
+  const noteCopy = copyReason
+    ? SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote
+    : projectCopy
+      ? SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote
+      : SAVE_PROJECT_AS_DIALOG_COPY.copyNote;
+
+  const preSaveFacts: DialogFact[] = copyReason
+    ? [
+      {
+        label: 'Editable project copy',
+        tone: 'success',
+        value: directDownloads ? 'Downloads' : 'Download',
+      },
+    ]
+    : projectCopy
+      ? [
+        {
+          label: 'Editable project copy',
+          tone: 'success',
+          value: directDownloads ? 'Downloads' : 'Download',
+        },
+        {
+          label: 'Photo in your project',
+          tone: 'success',
+          value: 'Unchanged',
+        },
+      ]
+      : [
+        {
+          label: 'Editable project copy',
+          tone: 'success',
+          value: directDownloads ? 'Downloads' : 'Download',
+        },
+        {
+          label: 'Save stops updating opened file',
+          tone: 'warn',
+          value: 'Separate copy',
+        },
+      ];
+
+  const outcomeFacts: DialogFact[] = outcome ? [
+    {
+      label: SAVE_PROJECT_AS_DIALOG_COPY.delivery(outcome),
+      tone: outcome.delivery === 'download-unconfirmed' ? 'warn' : 'success',
+    },
+    ...(outcome.delivery !== 'on-disk' ? [{
+      label: SAVE_PROJECT_AS_DIALOG_COPY.caveatFor(outcome.delivery),
+      tone: outcome.delivery === 'download-unconfirmed'
+        ? 'warn' as const
+        : directDownloads
+          ? 'success' as const
+          : 'muted' as const,
+    }] : []),
+    ...(outcome.editorCompletion === 'needs-review' ? [{
+      label: SAVE_PROJECT_AS_DIALOG_COPY.needsReview,
+      tone: 'warn' as const,
+    }] : []),
+    ...(outcome.reason ? [{
+      label: outcome.reason,
+      tone: outcomeNeedsAttention ? 'warn' as const : 'muted' as const,
+    }] : []),
+  ] : [];
+
+  const footer = (
+    <>
+      <button
+        aria-disabled={saving}
+        className={CANCEL_ACTION_CLASS}
+        onClick={() => handleOpenChange(false)}
+        type="button"
+      >
+        {outcome ? SAVE_PROJECT_AS_DIALOG_COPY.returnAction : SAVE_PROJECT_AS_DIALOG_COPY.cancelAction}
+      </button>
+      <button
+        aria-disabled={saving}
+        className={PRIMARY_ACTION_CLASS}
+        form={formId}
+        ref={saveButtonRef}
+        type="submit"
+      >
+        {saving ? SAVE_PROJECT_AS_DIALOG_COPY.savingAction : outcome ? SAVE_PROJECT_AS_DIALOG_COPY.doneAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction}
+      </button>
+    </>
+  );
+
   return (
     <Dialog
       dismissable={!saving}
+      footer={footer}
+      icon={FileDown}
       initialFocusRef={fileNameInputRef}
       onBlockedInteractOutside={restorePendingFocusAfterOutsideInteraction}
-      open={open}
       onOpenChange={handleOpenChange}
+      open={open}
       showCloseButton={!saving}
+      subtitle={subtitle}
       title={projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.projectCopyTitle : SAVE_PROJECT_AS_DIALOG_COPY.title}
+      tone={tone}
     >
       <form
         aria-busy={saving}
-        className="space-y-4"
+        id={formId}
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
-        {copyReason ? <p className="text-[12px] text-primary">{copyReason}</p> : null}
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <label className="text-[11px] text-muted" htmlFor="save-project-file-name">{SAVE_PROJECT_AS_DIALOG_COPY.fileName}</label>
-          <div className="min-w-0">
+        <div className="space-y-4">
+          {copyReason ? (
+            <div className="flex items-start gap-2.5 rounded-floating bg-warn-surface px-3 py-2.5 text-[12px] leading-5 text-primary">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warn" strokeWidth={2} />
+              <span className="min-w-0 flex-1 break-words">{copyReason}</span>
+            </div>
+          ) : null}
+
+          <div className="space-y-1.5">
+            <label className={`block ${DIALOG_SECTION_LABEL_CLASS}`} htmlFor="save-project-file-name">
+              {SAVE_PROJECT_AS_DIALOG_COPY.fileName}
+            </label>
             <input
               aria-describedby={showFileNamePreview ? 'save-project-file-name-preview' : undefined}
-              className="focus-ring h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
-              readOnly={saving || outcome !== null}
+              className={FIELD_CLASS}
               id="save-project-file-name"
               onChange={(event) => {
                 if (!submissionRef.current && !terminalRef.current && !retiredRef.current && isCurrentVisit()) {
                   onFileNameChange(event.currentTarget.value);
                 }
               }}
+              readOnly={saving || outcome !== null}
               ref={fileNameInputRef}
               value={fileName}
             />
             {showFileNamePreview ? (
-              <div className="mt-1 min-w-0 text-[11px] text-muted" id="save-project-file-name-preview">
-                <span className="numeric block truncate text-secondary">{fileNamePreview.note}</span>
-              </div>
+              <p className="truncate text-[11px] leading-4 text-muted tabular-nums" id="save-project-file-name-preview">
+                {fileNamePreview.note}
+              </p>
             ) : null}
           </div>
-        </div>
-        <p className="text-[11px] leading-5 text-secondary">
-          {copyReason ? SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote
-            : projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote : SAVE_PROJECT_AS_DIALOG_COPY.copyNote}
-        </p>
-        {saveError ? (
-          <div className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary" role="alert">
-            {saveError}
-          </div>
-        ) : null}
-        <div aria-atomic="true" role="status">
-          {saving ? <p className="text-[12px] text-secondary">{SAVE_PROJECT_AS_DIALOG_COPY.savingStatus}</p> : null}
-          {outcome ? (
-            <div className="space-y-2 rounded border border-border bg-input px-3 py-2 text-[12px] text-primary">
-              <p className="break-words">{SAVE_PROJECT_AS_DIALOG_COPY.delivery(outcome)}</p>
-              {outcome.delivery !== 'on-disk' ? <p>{SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat}</p> : null}
-              {outcome.editorCompletion === 'needs-review' ? <p>{SAVE_PROJECT_AS_DIALOG_COPY.needsReview}</p> : null}
-              {outcome.reason ? <p>{outcome.reason}</p> : null}
-              <p className="text-secondary">{projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit : SAVE_PROJECT_AS_DIALOG_COPY.newVisit}</p>
+
+          {outcome === null ? (
+            <div className="space-y-2">
+              <DialogChecklist facts={preSaveFacts} label="What happens" />
+              <DialogDetails summary="Details">
+                <p className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary">
+                  {noteCopy}
+                </p>
+              </DialogDetails>
+            </div>
+          ) : null}
+
+          {saveError ? (
+            <div className="flex items-start gap-2.5 rounded-floating bg-danger-surface px-3 py-2.5 text-[12px] leading-5 text-primary" role="alert">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-danger" strokeWidth={2} />
+              <span className="min-w-0 flex-1 break-words">{saveError}</span>
             </div>
           ) : null}
         </div>
-        <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
-          <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-40`}
-            aria-disabled={saving}
-            onClick={() => handleOpenChange(false)}
-            type="button"
-          >
-            {outcome ? SAVE_PROJECT_AS_DIALOG_COPY.returnAction : SAVE_PROJECT_AS_DIALOG_COPY.cancelAction}
-          </button>
-          <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-wait aria-disabled:opacity-40`}
-            aria-disabled={saving}
-            ref={saveButtonRef}
-            type="submit"
-          >
-            {saving ? SAVE_PROJECT_AS_DIALOG_COPY.savingAction : outcome ? SAVE_PROJECT_AS_DIALOG_COPY.doneAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction}
-          </button>
+
+        <div aria-atomic="true" className={saving || outcome ? 'mt-4 space-y-2' : undefined} role="status">
+          {saving ? (
+            <p className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary">
+              {SAVE_PROJECT_AS_DIALOG_COPY.savingStatus}
+            </p>
+          ) : null}
+          {outcome ? (
+            <div className="space-y-2">
+              <DialogChecklist facts={outcomeFacts} label="Save result" />
+              <p className="text-[11px] leading-4 text-muted">
+                {projectCopy ? SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit : SAVE_PROJECT_AS_DIALOG_COPY.newVisit}
+              </p>
+            </div>
+          ) : null}
         </div>
       </form>
     </Dialog>
