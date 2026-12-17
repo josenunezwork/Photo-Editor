@@ -11,7 +11,10 @@ import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProp
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
 import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
 import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
-import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
+import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
+import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
+import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
+import { useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { readCatalogueCheckSession, rememberCatalogueCheckReturn, rememberCatalogueCheckSession, takeCatalogueCheckReturn, type CatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -177,7 +180,6 @@ import { useProjectDocumentSelection, type ProjectSelectionExport } from './useP
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectTitleRow } from './useProjectTitleRow';
-import { ProjectEngineStatusLazy } from './ProjectEngineStatusLazy';
 import { HotFolderPanel } from './HotFolderPanel';
 import { ScheduleRunDialog } from './ScheduleRunDialog';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
@@ -429,6 +431,19 @@ function backTipWanted(button: HTMLElement | null): boolean {
  * re-open reuse the pre-existing {@link CanvasActions} and library lib modules.
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
+
+const NO_DOCUMENTS: readonly LibraryDocumentRef[] = [];
+
+/**
+ * The photos that need the person, pinned as the grid's first row under a small heading. `pinned` is the row's
+ * content (tiles today); it is one boundary so grouped headers per reason can take its place.
+ */
+function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; columns: string; pinned: ReactNode }) {
+  return <section aria-label={RESULT_GRID_COPY.needYouRegion} className="mt-2" data-project-result-pinned="true">
+    <h3 className="mb-1 px-0.5 text-[12px] font-medium text-secondary" data-project-result-pinned-heading="true">{RESULT_GRID_COPY.needYou(count)}</h3>
+    <div className="grid items-start gap-2" style={{ gridTemplateColumns: columns }}>{pinned}</div>
+  </section>;
+}
 
 export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, importStatus, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
@@ -703,6 +718,32 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     for (const photo of photoQuery.visibleDocuments) if (!shownById.has(photo.id)) shownById.set(photo.id, photo);
     return triageResult.photos.flatMap(pick => { const ref = shownById.get(pick.id); return ref ? [ref] : []; });
   }, [triageResult, photoQuery.visibleDocuments]);
+  // After a Look run the grid is the result: photos that need the person pinned first, then the ready ones, then the
+  // rest. A triage pick list keeps its own order. `gridDocuments` is the order the page shows (and ranges select over).
+  const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
+  const resultGrid = useMemo(() => {
+    if (triageResult) return null;
+    const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal });
+    return resultGridShown(order) ? order : null;
+  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal]);
+  const gridDocuments = resultGrid?.order ?? visibleDocuments;
+  const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
+  // The windowed grid holds everything below the pinned row.
+  const windowedDocuments = useMemo(() => resultGrid ? [...resultGrid.ready, ...resultGrid.rest] : visibleDocuments, [resultGrid, visibleDocuments]);
+  const [showOriginals, setShowOriginals] = useState(false);
+  const holdingOriginals = showOriginals && resultGrid !== null;
+  // Holding B flips the whole grid to its originals while results are on it, like the band's Before.
+  const resultsOnGrid = resultGrid !== null;
+  useEffect(() => {
+    if (!resultsOnGrid) return undefined;
+    const down = (event: KeyboardEvent) => { if (resultBeforeKey(event)) setShowOriginals(true); };
+    const up = (event: KeyboardEvent) => { if (event.key === 'b' || event.key === 'B') setShowOriginals(false); };
+    const release = () => setShowOriginals(false);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', release);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', release); setShowOriginals(false); };
+  }, [resultsOnGrid]);
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const batchExportReview = useProjectBatchExportReview(project.id, project.name);
   const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
@@ -807,7 +848,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen || productList.open;
   const tileCull = useProjectTileCullWorkflow({
-    projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
+    projectId: project.id, shown: gridDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
@@ -815,7 +856,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
   const grid = useProjectGridInteraction({
-    projectId: project.id, documents: project.documents, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
+    projectId: project.id, documents: project.documents, shown: windowedDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
@@ -2199,6 +2240,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
+    needYou: resultPinned.length,
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
   });
@@ -2415,7 +2457,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     gridTileHost.current = {
       activate: (ref, event) => {
         if (working) return;
-        if (event.shiftKey) selection.selectRange(ref.id, visibleDocuments, event.ctrlKey || event.metaKey || selection.enabled);
+        if (event.shiftKey) selection.selectRange(ref.id, gridDocuments, event.ctrlKey || event.metaKey || selection.enabled);
         else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
         else selection.selectOnly(ref.id);
       },
@@ -2424,7 +2466,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       focus: grid.focus,
       blur: grid.blur,
       check: (ref, extendRange) => {
-        if (extendRange) selection.selectRange(ref.id, visibleDocuments, true);
+        if (extendRange) selection.selectRange(ref.id, gridDocuments, true);
         else selection.toggle(ref.id);
       },
       renameFromMenu: ref => grid.beginRename(ref, selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
@@ -2484,6 +2526,341 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
         notice={selection.markNotice} onUndoFocusLost={selection.focusPhotos}
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
+  // One tile, shared by the pinned row and the windowed grid.
+  // A pinned tile sits outside the grid's roving focus, so each one is its own Tab stop.
+  const renderGridTile = (ref: LibraryDocumentRef, pinned = false) => {
+    const session = editSession(ref);
+    const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
+    const edited = projectDocumentHasEdits(ref, session);
+    const lookState = photoResolvedStates.get(ref.id) ?? 'none';
+    const tileThumbnail = projectUnsavedSessionPreview(ref, session);
+    const isPlaceholder = ref.source.kind === 'placeholder';
+    // Revision counts belong only to the exact project/ref captured by this live document.
+    const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
+    const matchesActive = activeLink?.projectId === project.id && activeLink.refId === ref.id;
+    const edits = editsSinceAdded(ref, matchesActive ? activeDocument?.revision : undefined);
+    const detailsOpen = photoDetailsRefId === ref.id;
+    const productLabel = detailsOpen ? projectPhotoProductLabel(ref) : null;
+    const rating = documentRating(ref);
+    const flag = documentFlag(ref);
+    // EXIF capture facts, read locally at ingest; null for non-photos and
+    // every record written before the parser existed.
+    const captured = detailsOpen ? captureLine(ref) : null;
+    // Versions require a snapshot-backed head (handle/placeholder refs have
+    // no tile to copy). Sorted newest-first only for the open details panel.
+    const isSnapshot = ref.source.kind === 'snapshot';
+    const versions = detailsOpen ? [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt) : [];
+    const reviewSourceCount = earlierVersionCount(ref);
+    const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
+    const photoSessions = openSession.sessions.get(ref.id) ?? [];
+    const hasSessionAbove = photoSessions.length > 0;
+
+    return (
+      <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
+        selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
+        working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
+        triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
+        edits={edits} lookState={lookState} detailsOpen={detailsOpen}
+        showProductSlot={hasProductMatches} showOriginal={holdingOriginals}
+        details={detailsOpen ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
+              {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
+              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
+                <button type="button" aria-disabled={working || undefined} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
+                  className="focus-ring mb-1 rounded bg-control-fill px-2 py-1 hover:bg-control-fill-hover text-[12px] text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                  onClick={() => { if (!working) grid.beginRename(ref, [ref]); }}>{PROJECT_GRID_COPY.renameOne}</button>
+              </Tooltip>
+              {productLabel ? (
+                <span className="break-words text-[11px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
+                  SKU {productLabel}
+                </span>
+              ) : null}
+              {ref.product?.title ? (
+                <span className="break-words text-[11px] text-secondary" data-project-doc-detail-product-title={ref.id}>
+                  {ref.product.title}
+                </span>
+              ) : null}
+          <span className="numeric text-[11px] text-muted">
+            {dimensionText(Math.round(ref.width), Math.round(ref.height))} ·{' '}
+            {countNoun(ref.layerCount, 'layer')}
+          </span>
+          {captured ? (
+            <span className="numeric truncate text-[11px] text-muted" data-project-doc-captured={ref.id}>
+              Captured {captured.value}
+            </span>
+          ) : null}
+          {captured?.camera ? (
+            <span className="truncate text-[11px] text-muted" data-project-doc-camera={ref.id}>
+              {captured.camera}
+            </span>
+          ) : null}
+          {typeof ref.lastOpenedAt === 'number' ? (
+            <span className="text-[11px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
+          ) : null}
+          {edits !== null && edits > 0 ? (
+            <span className="text-[11px] text-muted" data-project-doc-edits={ref.id}>
+              {`${countNoun(edits, 'edit')} since added`}
+            </span>
+          ) : null}
+          <div
+            aria-label={`Rate ${ref.title}`}
+            className="mt-1.5 flex items-center gap-0.5"
+            data-project-doc-cull-controls={ref.id}
+            role="group"
+          >
+            {[1, 2, 3, 4, 5].map((star) => {
+              const filled = rating !== null && star <= rating;
+              return (
+                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : star === 1 ? '1 star' : `${star.toString()} stars`} key={star} side="top">
+                <button
+                  aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
+                  aria-pressed={filled}
+                  className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  data-project-doc-rating-star={star.toString()}
+                  aria-disabled={working || undefined}
+                  onClick={event => { if (!working) tileCull.rate(ref.id, star, event); }}
+                  type="button"
+                >
+                  <Star
+                    aria-hidden="true"
+                    className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')}
+                  />
+                </button>
+                </Tooltip>
+              );
+            })}
+            <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Flag as pick, reject, or none'} side="top">
+              <button
+                aria-label={refusedProjectControlName(`Flag ${ref.title}: ${flag ?? 'none'}`, working ? PROJECT_BUSY_REFUSAL : null)}
+                className={
+                  'focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
+                  (flag === 'pick'
+                    ? 'text-accent hover:text-accent-hover'
+                    : flag === 'reject'
+                      ? 'text-danger hover:brightness-110'
+                      : 'text-muted hover:text-primary')
+                }
+                data-project-doc-flag-toggle={ref.id}
+                aria-disabled={working || undefined}
+                onClick={event => { if (!working) tileCull.flag(ref.id, event); }}
+                type="button"
+              >
+                <Flag
+                  aria-hidden="true"
+                  className={'h-3.5 w-3.5 ' + (flag ? 'fill-current' : '')}
+                />
+              </button>
+            </Tooltip>
+          </div>
+          <ProjectOpenSessionActions refId={ref.id} title={ref.title} sessions={photoSessions}
+            blocked={openSessionBlocked || actions === null} workflow={openSession} />
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            <Tooltip content={ref.source.kind === 'placeholder' ? (ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudCopy : PROJECT_SOURCE_RECOVERY_COPY.remoteHandle) : hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionTooltip : PROJECT_OPEN_SESSION_COPY.savedSourceTooltip} side="top">
+              <button
+                aria-label={refusedProjectControlName(hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionLabel(ref.title) : PROJECT_OPEN_SESSION_COPY.savedSourceLabel(ref.title), working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
+                className="focus-ring inline-flex min-h-6 items-center justify-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                data-project-doc-open={ref.id}
+                aria-disabled={working || isPlaceholder || undefined}
+                onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}
+                type="button"
+              >
+                <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                <span>{hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersion : PROJECT_OPEN_SESSION_COPY.savedSource}</span>
+              </button>
+            </Tooltip>
+            {ref.source.kind === 'placeholder' ? (
+              <PlaceholderDownloadButton documentId={ref.id} projectId={project.id} title={ref.title}
+                source={ref.source} busy={working || versionInspectionBlocked || restoreTarget !== null}
+                onRecover={(opener, documentId) => sourceRecovery.begin(sourceRecoveryTriggerRef.current ?? opener, documentId)} />
+            ) : null}
+            {!isPlaceholder ? (
+              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Export this document'} side="top">
+                <button
+                  aria-label={refusedProjectControlName(`Export ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : null)}
+                  aria-disabled={working || undefined}
+                  className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                  data-project-doc-export={ref.id}
+                  onClick={() => { if (!working) void handleExportDocument(ref); }}
+                  type="button"
+                >
+                  <Download aria-hidden="true" className="h-3 w-3" />
+                </button>
+              </Tooltip>
+            ) : null}
+            {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
+              <button type="button" className="focus-ring rounded bg-control-fill px-2 py-1 text-[11px] hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40" aria-disabled={working || undefined}
+                aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
+                onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
+            {isSnapshot ? (
+              <Popover.Root open={versionsOpen}
+                onOpenChange={open => {
+                  if (open) {
+                    if (!documentWorkRef.current && selection.isCurrentView()) setVersionsPopover({ projectId: project.id, refId: ref.id });
+                  } else setVersionsPopover(current => current?.projectId === project.id && current.refId === ref.id ? null : current);
+                }}>
+                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Version history'} side="top">
+                  <Popover.Trigger asChild>
+                    <button
+                      aria-disabled={working}
+                      aria-label={refusedProjectControlName(`Versions of ${ref.title} (${reviewSourceCount.toString()})`, working ? PROJECT_BUSY_REFUSAL : null)}
+                      className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                      data-doc-versions={ref.id}
+                      onClick={event => { versionsTriggerRef.current = event.currentTarget; }}
+                      ref={element => {
+                        if (versionsOpen) versionsTriggerRef.current = element;
+                      }}
+                      type="button"
+                    >
+                      <History aria-hidden="true" className="h-3 w-3" />
+                      <span className="numeric text-[11px] font-medium">{reviewSourceCount.toString()}</span>
+                    </button>
+                  </Popover.Trigger>
+                </Tooltip>
+                <Popover.Portal>
+                  <Popover.Content
+                    align="end"
+                    aria-label={versionHistoryLabel(ref.title)}
+                    className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                    data-doc-versions-popover={ref.id}
+                    onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    ref={element => {
+                      if (element) settlePendingVersionOpen(ref.id);
+                    }}
+                    sideOffset={6}
+                  >
+                    <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold text-secondary">
+                      <History aria-hidden="true" className="h-3.5 w-3.5" />
+                      Versions
+                    </div>
+                    {reviewSourceCount > 0 ? <button
+                      className="focus-ring mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                      data-doc-versions-review={ref.id} aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || undefined}
+                      onClick={() => {
+                        if (working || versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
+                        if (versionReview.begin(ref.id, versionsTriggerRef.current)) setVersionsPopover(null);
+                      }} type="button">{PROJECT_VERSION_REVIEW_COPY.launch}</button> : null}
+                    {reviewSourceCount === 0 ? (
+                      <p
+                        className="rounded bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
+                        data-doc-versions-empty={ref.id}
+                      >
+                        {PROJECT_DETAIL_COPY.noEarlierVersions}
+                      </p>
+                    ) : (
+                      <ul className="flex flex-col gap-1">
+                        {hasLinkedOriginal(ref) ? <li className="rounded bg-input px-2 py-1.5" data-doc-version-original={ref.id}>
+                          <span className="block text-[11px] text-primary">{PROJECT_VERSION_REVIEW_COPY.original}</span>
+                          <span className="text-[11px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
+                        </li> : null}
+                        {versions.map((version, index) => {
+                          const description = projectVersionDescription(version, index + 1, versions.length);
+                          return (
+                            <li
+                              className="flex items-center gap-2 rounded bg-input px-2 py-1.5"
+                              data-doc-version={version.id}
+                              key={version.id}
+                            >
+                              <span className="flex min-w-0 flex-1 flex-col">
+                                <span className="break-words text-[11px] leading-4 text-primary">
+                                  {description}
+                                </span>
+                                <span className="numeric text-[11px] text-muted">
+                                  {formatProjectBytes(version.estimatedBytes)}
+                                </span>
+                                <span className="text-[11px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'} data-doc-version-pinned={version.pinned ? 'true' : undefined}>
+                                  {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
+                                  {version.pinned ? ` · ${PROJECT_DETAIL_COPY.versionPinnedBadge}` : ''}
+                                </span>
+                              </span>
+                              <Tooltip
+                                content={working
+                                  ? PROJECT_BUSY_REFUSAL
+                                  : version.pinned
+                                    ? PROJECT_DETAIL_COPY.unpinVersionTooltip
+                                    : PROJECT_DETAIL_COPY.pinVersionTooltip}
+                                side="top"
+                              >
+                                <button
+                                  aria-label={refusedProjectControlName(
+                                    version.pinned
+                                      ? PROJECT_DETAIL_COPY.unpinVersion(description)
+                                      : PROJECT_DETAIL_COPY.pinVersion(description),
+                                    working ? PROJECT_BUSY_REFUSAL : null,
+                                  )}
+                                  aria-pressed={Boolean(version.pinned)}
+                                  className={`focus-ring inline-flex h-6 w-6 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${
+                                    version.pinned
+                                      ? 'bg-accent-surface text-primary hover:bg-accent-surface-strong'
+                                      : 'text-secondary hover:bg-control-fill-hover hover:text-primary'
+                                  }`}
+                                  aria-disabled={working || undefined}
+                                  data-doc-version-pin={version.id}
+                                  onClick={() => {
+                                    if (working) return;
+                                    void setDocumentVersionPinned(project.id, ref.id, version.id, !version.pinned).catch(() => {
+                                      actions?.showToast(PROJECT_DETAIL_COPY.pinVersionFailed, 'error');
+                                    });
+                                  }}
+                                  type="button"
+                                >
+                                  <Pin aria-hidden="true" className="h-3 w-3" />
+                                </button>
+                              </Tooltip>
+                              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
+                                <button
+                                  aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.openVersionCopy(description), working ? PROJECT_BUSY_REFUSAL : null)}
+                                  aria-disabled={working || undefined}
+                                  className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                                  data-doc-version-open={version.id}
+                                  onClick={() => { if (!working) void handleOpenVersionCopy(ref, version, description); }}
+                                  type="button"
+                                >
+                                  <Copy aria-hidden="true" className="h-3 w-3" />
+                                </button>
+                              </Tooltip>
+                              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
+                                <button
+                                  aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.restoreVersion(description), working ? PROJECT_BUSY_REFUSAL : null)}
+                                  className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                                  data-doc-version-restore={version.id}
+                                  aria-disabled={working || undefined}
+                                  onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
+                                  type="button"
+                                >
+                                  <RotateCcw aria-hidden="true" className="h-3 w-3" />
+                                </button>
+                              </Tooltip>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    <p className="mt-1.5 px-0.5 text-[11px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
+                      Versions are stored on this device only.
+                    </p>
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            ) : null}
+            <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="top">
+              <button
+                aria-label={refusedProjectControlName(`Remove ${ref.title} from project`, working ? PROJECT_BUSY_REFUSAL : null)}
+                className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                data-project-doc-remove={ref.id}
+                aria-disabled={working || undefined}
+                onClick={() => { if (!working) beginRemoveOne(ref); }}
+                type="button"
+              >
+                <X aria-hidden="true" className="h-3 w-3" />
+              </button>
+            </Tooltip>
+          </div>
+            </div>
+        ) : null} />
+    );
+  };
   return (
     <div
       className="relative min-h-0 flex-1 overflow-y-auto p-4"
@@ -2807,9 +3184,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               }}
               triggerRef={archiveExportTriggerRef}
             />
-            {__AGENTIC_PROVIDERS__ ? <span className="inline-flex shrink-0 whitespace-nowrap">
-              <ProjectEngineStatusLazy header />
-            </span> : null}
           </div>
         </div>
 
@@ -2879,8 +3253,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      <CatalogueBand model={stageModel} batch={exportBatch} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
+      <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
+          // Review is no longer the band's destination; it stays one click into Details.
+          'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
+            data-catalogue-band-full-review="true" data-project-method-review-open="true"
+            onClick={event => openWaitingDestination(waiting.destination, event.currentTarget)}>{CATALOGUE_BAND_COPY.fullReview}</button> : null,
           'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
             onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
           import: importNotice ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
@@ -3141,7 +3519,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             working={working}
           />
         </Suspense>
-      ) : (
+      ) : (<>
+        {resultPinned.length > 0 ? <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
+          pinned={resultPinned.map(ref => renderGridTile(ref, true))} /> : null}
         <div
           className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}
@@ -3149,341 +3529,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           data-project-doc-grid="true"
         >
           {/* Only the rows near the viewport are mounted; padding stands in for the rest, and overflow-anchor: none stops browser scroll anchoring from jumping scrollTop when rows swap. */}
-          {grid.window.items.map((ref) => {
-            const session = editSession(ref);
-            const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
-            const edited = projectDocumentHasEdits(ref, session);
-            const lookState = photoResolvedStates.get(ref.id) ?? 'none';
-            const tileThumbnail = projectUnsavedSessionPreview(ref, session);
-            const isPlaceholder = ref.source.kind === 'placeholder';
-            // Revision counts belong only to the exact project/ref captured by this live document.
-            const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
-            const matchesActive = activeLink?.projectId === project.id && activeLink.refId === ref.id;
-            const edits = editsSinceAdded(ref, matchesActive ? activeDocument?.revision : undefined);
-            const detailsOpen = photoDetailsRefId === ref.id;
-            const productLabel = detailsOpen ? projectPhotoProductLabel(ref) : null;
-            const rating = documentRating(ref);
-            const flag = documentFlag(ref);
-            // EXIF capture facts, read locally at ingest; null for non-photos and
-            // every record written before the parser existed.
-            const captured = detailsOpen ? captureLine(ref) : null;
-            // Versions require a snapshot-backed head (handle/placeholder refs have
-            // no tile to copy). Sorted newest-first only for the open details panel.
-            const isSnapshot = ref.source.kind === 'snapshot';
-            const versions = detailsOpen ? [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt) : [];
-            const reviewSourceCount = earlierVersionCount(ref);
-            const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
-            const photoSessions = openSession.sessions.get(ref.id) ?? [];
-            const hasSessionAbove = photoSessions.length > 0;
-
-            return (
-              <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
-                selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={grid.tabStopId === ref.id}
-                working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
-                triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
-                edits={edits} lookState={lookState} detailsOpen={detailsOpen}
-                showProductSlot={hasProductMatches}
-                details={detailsOpen ? (
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
-                      {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
-                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
-                        <button type="button" aria-disabled={working || undefined} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
-                          className="focus-ring mb-1 rounded bg-control-fill px-2 py-1 hover:bg-control-fill-hover text-[12px] text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                          onClick={() => { if (!working) grid.beginRename(ref, [ref]); }}>{PROJECT_GRID_COPY.renameOne}</button>
-                      </Tooltip>
-                      {productLabel ? (
-                        <span className="break-words text-[11px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
-                          SKU {productLabel}
-                        </span>
-                      ) : null}
-                      {ref.product?.title ? (
-                        <span className="break-words text-[11px] text-secondary" data-project-doc-detail-product-title={ref.id}>
-                          {ref.product.title}
-                        </span>
-                      ) : null}
-                  <span className="numeric text-[11px] text-muted">
-                    {dimensionText(Math.round(ref.width), Math.round(ref.height))} ·{' '}
-                    {countNoun(ref.layerCount, 'layer')}
-                  </span>
-                  {captured ? (
-                    <span className="numeric truncate text-[11px] text-muted" data-project-doc-captured={ref.id}>
-                      Captured {captured.value}
-                    </span>
-                  ) : null}
-                  {captured?.camera ? (
-                    <span className="truncate text-[11px] text-muted" data-project-doc-camera={ref.id}>
-                      {captured.camera}
-                    </span>
-                  ) : null}
-                  {typeof ref.lastOpenedAt === 'number' ? (
-                    <span className="text-[11px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
-                  ) : null}
-                  {edits !== null && edits > 0 ? (
-                    <span className="text-[11px] text-muted" data-project-doc-edits={ref.id}>
-                      {`${countNoun(edits, 'edit')} since added`}
-                    </span>
-                  ) : null}
-                  <div
-                    aria-label={`Rate ${ref.title}`}
-                    className="mt-1.5 flex items-center gap-0.5"
-                    data-project-doc-cull-controls={ref.id}
-                    role="group"
-                  >
-                    {[1, 2, 3, 4, 5].map((star) => {
-                      const filled = rating !== null && star <= rating;
-                      return (
-                        <Tooltip content={working ? PROJECT_BUSY_REFUSAL : star === 1 ? '1 star' : `${star.toString()} stars`} key={star} side="top">
-                        <button
-                          aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
-                          aria-pressed={filled}
-                          className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
-                          data-project-doc-rating-star={star.toString()}
-                          aria-disabled={working || undefined}
-                          onClick={event => { if (!working) tileCull.rate(ref.id, star, event); }}
-                          type="button"
-                        >
-                          <Star
-                            aria-hidden="true"
-                            className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')}
-                          />
-                        </button>
-                        </Tooltip>
-                      );
-                    })}
-                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Flag as pick, reject, or none'} side="top">
-                      <button
-                        aria-label={refusedProjectControlName(`Flag ${ref.title}: ${flag ?? 'none'}`, working ? PROJECT_BUSY_REFUSAL : null)}
-                        className={
-                          'focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
-                          (flag === 'pick'
-                            ? 'text-accent hover:text-accent-hover'
-                            : flag === 'reject'
-                              ? 'text-danger hover:brightness-110'
-                              : 'text-muted hover:text-primary')
-                        }
-                        data-project-doc-flag-toggle={ref.id}
-                        aria-disabled={working || undefined}
-                        onClick={event => { if (!working) tileCull.flag(ref.id, event); }}
-                        type="button"
-                      >
-                        <Flag
-                          aria-hidden="true"
-                          className={'h-3.5 w-3.5 ' + (flag ? 'fill-current' : '')}
-                        />
-                      </button>
-                    </Tooltip>
-                  </div>
-                  <ProjectOpenSessionActions refId={ref.id} title={ref.title} sessions={photoSessions}
-                    blocked={openSessionBlocked || actions === null} workflow={openSession} />
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                    <Tooltip content={ref.source.kind === 'placeholder' ? (ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudCopy : PROJECT_SOURCE_RECOVERY_COPY.remoteHandle) : hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionTooltip : PROJECT_OPEN_SESSION_COPY.savedSourceTooltip} side="top">
-                      <button
-                        aria-label={refusedProjectControlName(hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersionLabel(ref.title) : PROJECT_OPEN_SESSION_COPY.savedSourceLabel(ref.title), working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
-                        className="focus-ring inline-flex min-h-6 items-center justify-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                        data-project-doc-open={ref.id}
-                        aria-disabled={working || isPlaceholder || undefined}
-                        onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}
-                        type="button"
-                      >
-                        <ExternalLink aria-hidden="true" className="h-3 w-3" />
-                        <span>{hasSessionAbove ? PROJECT_OPEN_SESSION_COPY.savedVersion : PROJECT_OPEN_SESSION_COPY.savedSource}</span>
-                      </button>
-                    </Tooltip>
-                    {ref.source.kind === 'placeholder' ? (
-                      <PlaceholderDownloadButton documentId={ref.id} projectId={project.id} title={ref.title}
-                        source={ref.source} busy={working || versionInspectionBlocked || restoreTarget !== null}
-                        onRecover={(opener, documentId) => sourceRecovery.begin(sourceRecoveryTriggerRef.current ?? opener, documentId)} />
-                    ) : null}
-                    {!isPlaceholder ? (
-                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Export this document'} side="top">
-                        <button
-                          aria-label={refusedProjectControlName(`Export ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : null)}
-                          aria-disabled={working || undefined}
-                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                          data-project-doc-export={ref.id}
-                          onClick={() => { if (!working) void handleExportDocument(ref); }}
-                          type="button"
-                        >
-                          <Download aria-hidden="true" className="h-3 w-3" />
-                        </button>
-                      </Tooltip>
-                    ) : null}
-                    {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
-                      <button type="button" className="focus-ring rounded bg-control-fill px-2 py-1 text-[11px] hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40" aria-disabled={working || undefined}
-                        aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
-                        onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
-                    {isSnapshot ? (
-                      <Popover.Root open={versionsOpen}
-                        onOpenChange={open => {
-                          if (open) {
-                            if (!documentWorkRef.current && selection.isCurrentView()) setVersionsPopover({ projectId: project.id, refId: ref.id });
-                          } else setVersionsPopover(current => current?.projectId === project.id && current.refId === ref.id ? null : current);
-                        }}>
-                        <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Version history'} side="top">
-                          <Popover.Trigger asChild>
-                            <button
-                              aria-disabled={working}
-                              aria-label={refusedProjectControlName(`Versions of ${ref.title} (${reviewSourceCount.toString()})`, working ? PROJECT_BUSY_REFUSAL : null)}
-                              className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                              data-doc-versions={ref.id}
-                              onClick={event => { versionsTriggerRef.current = event.currentTarget; }}
-                              ref={element => {
-                                if (versionsOpen) versionsTriggerRef.current = element;
-                              }}
-                              type="button"
-                            >
-                              <History aria-hidden="true" className="h-3 w-3" />
-                              <span className="numeric text-[11px] font-medium">{reviewSourceCount.toString()}</span>
-                            </button>
-                          </Popover.Trigger>
-                        </Tooltip>
-                        <Popover.Portal>
-                          <Popover.Content
-                            align="end"
-                            aria-label={versionHistoryLabel(ref.title)}
-                            className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
-                            data-doc-versions-popover={ref.id}
-                            onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
-                            onPointerDown={(event) => event.stopPropagation()}
-                            ref={element => {
-                              if (element) settlePendingVersionOpen(ref.id);
-                            }}
-                            sideOffset={6}
-                          >
-                            <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold text-secondary">
-                              <History aria-hidden="true" className="h-3.5 w-3.5" />
-                              Versions
-                            </div>
-                            {reviewSourceCount > 0 ? <button
-                              className="focus-ring mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                              data-doc-versions-review={ref.id} aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || undefined}
-                              onClick={() => {
-                                if (working || versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
-                                if (versionReview.begin(ref.id, versionsTriggerRef.current)) setVersionsPopover(null);
-                              }} type="button">{PROJECT_VERSION_REVIEW_COPY.launch}</button> : null}
-                            {reviewSourceCount === 0 ? (
-                              <p
-                                className="rounded bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
-                                data-doc-versions-empty={ref.id}
-                              >
-                                {PROJECT_DETAIL_COPY.noEarlierVersions}
-                              </p>
-                            ) : (
-                              <ul className="flex flex-col gap-1">
-                                {hasLinkedOriginal(ref) ? <li className="rounded bg-input px-2 py-1.5" data-doc-version-original={ref.id}>
-                                  <span className="block text-[11px] text-primary">{PROJECT_VERSION_REVIEW_COPY.original}</span>
-                                  <span className="text-[11px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
-                                </li> : null}
-                                {versions.map((version, index) => {
-                                  const description = projectVersionDescription(version, index + 1, versions.length);
-                                  return (
-                                    <li
-                                      className="flex items-center gap-2 rounded bg-input px-2 py-1.5"
-                                      data-doc-version={version.id}
-                                      key={version.id}
-                                    >
-                                      <span className="flex min-w-0 flex-1 flex-col">
-                                        <span className="break-words text-[11px] leading-4 text-primary">
-                                          {description}
-                                        </span>
-                                        <span className="numeric text-[11px] text-muted">
-                                          {formatProjectBytes(version.estimatedBytes)}
-                                        </span>
-                                        <span className="text-[11px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'} data-doc-version-pinned={version.pinned ? 'true' : undefined}>
-                                          {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
-                                          {version.pinned ? ` · ${PROJECT_DETAIL_COPY.versionPinnedBadge}` : ''}
-                                        </span>
-                                      </span>
-                                      <Tooltip
-                                        content={working
-                                          ? PROJECT_BUSY_REFUSAL
-                                          : version.pinned
-                                            ? PROJECT_DETAIL_COPY.unpinVersionTooltip
-                                            : PROJECT_DETAIL_COPY.pinVersionTooltip}
-                                        side="top"
-                                      >
-                                        <button
-                                          aria-label={refusedProjectControlName(
-                                            version.pinned
-                                              ? PROJECT_DETAIL_COPY.unpinVersion(description)
-                                              : PROJECT_DETAIL_COPY.pinVersion(description),
-                                            working ? PROJECT_BUSY_REFUSAL : null,
-                                          )}
-                                          aria-pressed={Boolean(version.pinned)}
-                                          className={`focus-ring inline-flex h-6 w-6 items-center justify-center rounded transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${
-                                            version.pinned
-                                              ? 'bg-accent-surface text-primary hover:bg-accent-surface-strong'
-                                              : 'text-secondary hover:bg-control-fill-hover hover:text-primary'
-                                          }`}
-                                          aria-disabled={working || undefined}
-                                          data-doc-version-pin={version.id}
-                                          onClick={() => {
-                                            if (working) return;
-                                            void setDocumentVersionPinned(project.id, ref.id, version.id, !version.pinned).catch(() => {
-                                              actions?.showToast(PROJECT_DETAIL_COPY.pinVersionFailed, 'error');
-                                            });
-                                          }}
-                                          type="button"
-                                        >
-                                          <Pin aria-hidden="true" className="h-3 w-3" />
-                                        </button>
-                                      </Tooltip>
-                                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
-                                        <button
-                                          aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.openVersionCopy(description), working ? PROJECT_BUSY_REFUSAL : null)}
-                                          aria-disabled={working || undefined}
-                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                                          data-doc-version-open={version.id}
-                                          onClick={() => { if (!working) void handleOpenVersionCopy(ref, version, description); }}
-                                          type="button"
-                                        >
-                                          <Copy aria-hidden="true" className="h-3 w-3" />
-                                        </button>
-                                      </Tooltip>
-                                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
-                                        <button
-                                          aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.restoreVersion(description), working ? PROJECT_BUSY_REFUSAL : null)}
-                                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                                          data-doc-version-restore={version.id}
-                                          aria-disabled={working || undefined}
-                                          onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
-                                          type="button"
-                                        >
-                                          <RotateCcw aria-hidden="true" className="h-3 w-3" />
-                                        </button>
-                                      </Tooltip>
-                                    </li>
-                                  );
-                                })}
-                              </ul>
-                            )}
-                            <p className="mt-1.5 px-0.5 text-[11px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
-                              Versions are stored on this device only.
-                            </p>
-                          </Popover.Content>
-                        </Popover.Portal>
-                      </Popover.Root>
-                    ) : null}
-                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="top">
-                      <button
-                        aria-label={refusedProjectControlName(`Remove ${ref.title} from project`, working ? PROJECT_BUSY_REFUSAL : null)}
-                        className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                        data-project-doc-remove={ref.id}
-                        aria-disabled={working || undefined}
-                        onClick={() => { if (!working) beginRemoveOne(ref); }}
-                        type="button"
-                      >
-                        <X aria-hidden="true" className="h-3 w-3" />
-                      </button>
-                    </Tooltip>
-                  </div>
-                    </div>
-                ) : null} />
-            );
-          })}
+          {grid.window.items.map(ref => renderGridTile(ref))}
         </div>
-      )}
+      </>)}
 
       <ProjectDocumentSelectionToolbar
         onAddToProject={opener => {

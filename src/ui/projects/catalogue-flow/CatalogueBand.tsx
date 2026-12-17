@@ -21,13 +21,13 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { Tooltip } from '@/ui/primitives';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { GHOST, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
+import { GHOST, GHOST_TOGGLE, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
 import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
 import type { ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
-import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+import { CATALOGUE_BAND_COPY as COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
 import { catalogueBandFillsPrimary, catalogueBandShown, type CatalogueDetail, type CatalogueStage } from './catalogueStage';
 
 const subscribeDelivery = (listener: () => void) => {
@@ -227,6 +227,28 @@ export interface CatalogueBandHandlers {
   readonly onQuickExport?: () => void;
 }
 
+/**
+ * The grid-wide Before: while it is held the whole grid shows its originals, the same gesture as the result bar on one
+ * photo. `held` is the page's state (the B key holds it too), so the button reads pressed either way.
+ */
+export interface CatalogueBefore {
+  readonly held: boolean;
+  readonly onHold: (held: boolean) => void;
+}
+
+/** Held by pointer or by Space/Enter; released on lift, leave, cancel or blur, so it never sticks. */
+export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBefore }>) {
+  const { held, onHold } = before;
+  return <Tooltip content={RESULT_GRID_COPY.beforeHint} side="top">
+    <button type="button" className={GHOST_TOGGLE} aria-pressed={held} data-catalogue-band-before="true"
+      onPointerDown={event => { if (event.button === 0) onHold(true); }}
+      onPointerUp={() => onHold(false)} onPointerLeave={() => onHold(false)} onPointerCancel={() => onHold(false)}
+      onBlur={() => onHold(false)}
+      onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); onHold(true); } }}
+      onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') onHold(false); }}>{RESULT_GRID_COPY.before}</button>
+  </Tooltip>;
+}
+
 /** The band's one-click export: how many photos one click exports and the remembered settings it uses. */
 export interface CatalogueQuickExport {
   readonly count: number;
@@ -237,7 +259,7 @@ export interface CatalogueQuickExport {
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, handlers }: {
+export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
@@ -250,6 +272,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   readonly quickExport?: CatalogueQuickExport | null;
   /** The batch to draw when the page knows more than the words (failed photos); else it is read from the band's own count. */
   readonly batch?: CatalogueBatch | null;
+  /** Set while a run's results are on the grid: the Before hold beside the band's Keep. */
+  readonly before?: CatalogueBefore | null;
   readonly handlers: CatalogueBandHandlers;
 }) {
   const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps -- the count comes from these two fields only
@@ -272,9 +296,9 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const stopKind = primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
-  const review = primary?.kind === 'keep-ready' ? primary.review : null;
   const checks = model.secondaryChecks;
-  const line = model.secondary ? `${model.headline} · ${model.secondary}` : model.headline;
+  // Beside the suggested look the band has no headline, only a note or a follow-up.
+  const line = [model.headline, model.secondary].filter(Boolean).join(' · ');
   const quick = exportKind && quickExport && quickExport.count > 0 && model.stage !== 'export-problem' && handlers.onQuickExport
     ? quickExport : null;
   // The filled style follows the one rule the header shares, so the page never shows two filled primaries.
@@ -323,12 +347,12 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       {track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} tone={trackTone.current} /> : null}
       <p aria-atomic="true" aria-live="polite" className={`min-w-0 truncate${checks ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
-        <span>{model.headline}</span>
-        {model.secondary && !checks ? <span className="text-secondary"> · {model.secondary}</span> : null}
+        {model.headline ? <span>{model.headline}</span> : null}
+        {model.secondary && !checks ? <span className="text-secondary">{model.headline ? ' · ' : ''}{model.secondary}</span> : null}
       </p>
       {/* Photos needing a check are one click from the line that names them; the strip opens under the band. */}
       {checks ? <>
-        <span aria-hidden="true" className="-mx-1 text-secondary">·</span>
+        {model.headline ? <span aria-hidden="true" className="-mx-1 text-secondary">·</span> : null}
         <button type="button" aria-label={COPY.openChecks(checks.label)} className={`${GHOST} px-1.5 underline underline-offset-4`}
           data-catalogue-band-checks="true"
           onClick={event => handlers.onOpenWaiting(checks.destination, event.currentTarget)}>{checks.label}</button>
@@ -367,8 +391,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
               onClick={primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport}>{COPY.exportChange}</button>
           </Tooltip>
         </> : null}
-        {review ? <button type="button" className={GHOST} data-catalogue-band-review="true" data-project-method-review-open="true"
-          onClick={event => handlers.onOpenWaiting(review.destination, event.currentTarget)}>{PROJECT_CARD_COPY.reviewWaiting}</button> : null}
+        {before ? <CatalogueBeforeButton before={before} /> : null}
         {button && primary?.kind === 'waiting' && primary.waiting.reviewBatches
           ? <ProjectWaitingReviewMenu batches={primary.waiting.reviewBatches} onOpen={handlers.onOpenWaiting}>{button}</ProjectWaitingReviewMenu>
           : button}
