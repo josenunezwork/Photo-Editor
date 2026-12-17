@@ -1,7 +1,7 @@
 import { checkedRgba16BufferByteLength } from '@/lib/dimensions';
 import type { Zippable } from 'fflate';
 
-import type { ArchiveLimits } from '@/lib/platform/archiveLimits';
+import { ArchiveLimitError, limitedUnzipSync, type ArchiveLimits } from '@/lib/platform/archiveLimits';
 
 /** Binary framing for `.gimpshop` V8 deep raster layer assets (`layers/<id>.deep.bin`). */
 export const DEEP_RASTER_ASSET_MAGIC = [0x47, 0x53, 0x44, 0x50] as const; // 'GSDP'
@@ -72,72 +72,89 @@ export interface DeepRasterCandidate {
   readonly pixels: DeepProjectRasterPixels;
 }
 
-/** Allowance per ZIP entry for its local header, central-directory record and name. */
-const ZIP_ENTRY_FRAMING_BYTES = 1024;
+const VERIFY_LABEL = '.gimpshop ZIP archive';
 
 /**
- * Chooses which deep assets a save may write so `parseGimpshopProject` still opens the file: each must fit the
- * per-entry limit, and together with every other entry (`entrySizes`, plus the manifest at its largest) the
- * entry count, the total expanded limit and the compressed file limit, counting deep bytes as incompressible.
- * Candidates are taken in layer order; one that does not fit is skipped and later smaller ones may still fit.
+ * How far a finished archive is over the reader's limits, read from its own central directory by the same
+ * `limitedUnzipSync` checks `parseGimpshopProject` runs (nothing is inflated). 0 means the reader opens it.
  */
-export function budgetDeepRasterAssets(
-  candidates: readonly DeepRasterCandidate[],
-  entrySizes: readonly number[],
-  manifestBytes: number,
-  limits: Readonly<ArchiveLimits>,
-): { kept: DeepRasterCandidate[]; skipped: DeepRasterCandidate[] } {
-  const budget = Math.min(limits.maxTotalExpandedBytes, limits.maxCompressedBytes);
-  let total = manifestBytes + ZIP_ENTRY_FRAMING_BYTES;
-  for (const size of entrySizes) total += size + ZIP_ENTRY_FRAMING_BYTES;
-  let entries = entrySizes.length + 1;
-  const kept: DeepRasterCandidate[] = [];
-  const skipped: DeepRasterCandidate[] = [];
-  for (const candidate of candidates) {
-    const bytes = deepRasterAssetByteLength(candidate.pixels.width, candidate.pixels.height);
-    if (bytes > limits.maxEntryExpandedBytes || total + bytes + ZIP_ENTRY_FRAMING_BYTES > budget || entries + 1 > limits.maxEntries) {
-      skipped.push(candidate);
-      continue;
-    }
-    kept.push(candidate);
-    total += bytes + ZIP_ENTRY_FRAMING_BYTES;
-    entries += 1;
+function readerOverflowBytes(archive: Uint8Array, limits: Readonly<ArchiveLimits>): number {
+  try {
+    limitedUnzipSync(archive, VERIFY_LABEL, limits, { include: () => false });
+    return 0;
+  } catch (error) {
+    if (!(error instanceof ArchiveLimitError)) throw error;
+    return Math.max(1, error.actual - error.limit);
   }
-  return { kept, skipped };
 }
 
 /**
- * The V8 save step: declares every candidate to measure the largest manifest, budgets the deep assets
- * against the reader's limits, then encodes and declares only the ones that fit. A skipped layer keeps its
- * 8-bit pixels only (already in `files`), and `onSkipped` names it.
+ * The V8 save step, as a verify-and-shrink loop on the real output: declare the kept deep candidates, encode
+ * the final manifest exactly as it will be written, zip the archive, and check it against every limit the
+ * reader enforces. If it is over, drop the largest kept candidates (at least as many bytes as the overflow)
+ * and repeat. Deep entries are stored (`level: 0`), so their size in the file is exact. A manifest that only
+ * overflows with deep fields declared skips deep rather than failing the save. A skipped layer keeps its
+ * 8-bit pixels only (already in `files`), and `onSkipped` names it. With every candidate skipped, the archive
+ * is the plain 8-bit save byte for byte.
  */
-export function writeDeepRasterAssets<M extends { readonly id: string; deepRasterAsset?: string; deepRasterFormat?: DeepProjectRasterFormat }>({
-  candidates, layerManifests, files, encodeManifest, limits, onSkipped,
+export function zipWithDeepRasterAssets<M extends { readonly id: string; deepRasterAsset?: string; deepRasterFormat?: DeepProjectRasterFormat }>({
+  candidates, layerManifests, files, manifestPath, encodeManifest, zip, limits, onSkipped,
 }: {
   readonly candidates: readonly DeepRasterCandidate[];
   readonly layerManifests: M[];
   readonly files: Zippable;
+  readonly manifestPath: string;
   readonly encodeManifest: () => Uint8Array;
+  readonly zip: (files: Zippable) => Uint8Array;
   readonly limits: Readonly<ArchiveLimits>;
   readonly onSkipped?: (layerIds: readonly string[]) => void;
-}): void {
+}): Uint8Array {
   const plain = layerManifests.slice();
-  const declare = (candidate: DeepRasterCandidate): void => {
-    layerManifests[candidate.manifestIndex] = { ...plain[candidate.manifestIndex]!, deepRasterAsset: candidate.asset, deepRasterFormat: candidate.pixels.format };
-  };
-  candidates.forEach(declare);
-  const largestManifestBytes = encodeManifest().byteLength;
-  layerManifests.splice(0, layerManifests.length, ...plain);
-  const entrySizes = Object.values(files).map((entry) => {
-    const data = Array.isArray(entry) ? entry[0] : entry;
-    return data instanceof Uint8Array ? data.byteLength : 0;
-  });
-  const { kept, skipped } = budgetDeepRasterAssets(candidates, entrySizes, largestManifestBytes, limits);
-  for (const candidate of kept) {
-    files[candidate.asset] = encodeDeepRasterAsset(candidate.pixels);
-    declare(candidate);
+  const sizeOf = (candidate: DeepRasterCandidate): number => deepRasterAssetByteLength(candidate.pixels.width, candidate.pixels.height);
+  const skipped = candidates.filter(candidate => sizeOf(candidate) > limits.maxEntryExpandedBytes);
+  const kept = candidates.filter(candidate => !skipped.includes(candidate));
+  const encoded = new Map<DeepRasterCandidate, Uint8Array>();
+  for (;;) {
+    layerManifests.splice(0, layerManifests.length, ...plain);
+    const attempt: Zippable = { ...files };
+    for (const candidate of kept) {
+      let bytes = encoded.get(candidate);
+      if (!bytes) {
+        bytes = encodeDeepRasterAsset(candidate.pixels);
+        encoded.set(candidate, bytes);
+      }
+      attempt[candidate.asset] = [bytes, { level: 0 }];
+      layerManifests[candidate.manifestIndex] = { ...plain[candidate.manifestIndex]!, deepRasterAsset: candidate.asset, deepRasterFormat: candidate.pixels.format };
+    }
+    let manifest: Uint8Array;
+    try {
+      manifest = encodeManifest();
+    } catch (error) {
+      // Only an 8-bit save may fail on its manifest; one that fails only with deep fields skips deep.
+      if (kept.length === 0) throw error;
+      skipped.push(...kept.splice(0));
+      continue;
+    }
+    attempt[manifestPath] = manifest;
+    const archive = zip(attempt);
+    const overflow = kept.length > 0 ? readerOverflowBytes(archive, limits) : 0;
+    if (overflow === 0) {
+      if (skipped.length > 0) {
+        const order = new Map(candidates.map((candidate, index) => [candidate, index]));
+        skipped.sort((a, b) => order.get(a)! - order.get(b)!);
+        onSkipped?.(skipped.map((candidate) => plain[candidate.manifestIndex]!.id));
+      }
+      return archive;
+    }
+    kept.sort((a, b) => sizeOf(b) - sizeOf(a));
+    let removed = 0;
+    while (kept.length > 0 && removed < overflow) {
+      const dropped = kept.shift()!;
+      removed += sizeOf(dropped);
+      skipped.push(dropped);
+    }
+    kept.sort((a, b) => a.manifestIndex - b.manifestIndex);
   }
-  if (skipped.length > 0) onSkipped?.(skipped.map((candidate) => plain[candidate.manifestIndex]!.id));
 }
 
 /** Checks a deep raster asset's framing, version, format and size without copying its samples. */

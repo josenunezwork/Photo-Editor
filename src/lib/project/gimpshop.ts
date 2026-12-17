@@ -50,7 +50,7 @@ import {
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
-import { parseDeepLayerFields, validateDeepLayerAsset, writeDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels, type DeepRasterCandidate } from './deepRasterArchive';
+import { parseDeepLayerFields, validateDeepLayerAsset, zipWithDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels, type DeepRasterCandidate } from './deepRasterArchive';
 export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset, readProjectDeepRasterAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 
 import { reissueRepeatedEntryIds } from './projectEntryIds';
@@ -415,7 +415,7 @@ export async function createGimpshopArchive({
   const carriesAdjustmentSelection = document.layers.some(layer => layer.adjustmentSelection === 'ignore'
     || layer.effects.some(effect => effect.selection === 'ignore'));
   const carriesBlendIf = document.layers.some((layer) => !isDefaultBlendIf(layer.blendIf));
-  // Built on demand: the deep-asset budget below measures the largest manifest this save can write.
+  // Built on demand: the deep-asset step below re-encodes the final manifest each time it shrinks the save.
   const encodeManifest = (): Uint8Array => {
     const carriesDeepRaster = layerManifests.some((layer) => layer.deepRasterAsset !== undefined);
     const manifest: GimpshopManifest = {
@@ -470,13 +470,14 @@ export async function createGimpshopArchive({
     return manifestBytes;
   };
 
+  const zip = (entries: Zippable): Uint8Array => zipSync(entries, { level: 6 });
   // Deep assets must fit the reader's archive limits, or the save would write a file that cannot reopen.
   if (deepCandidates.length > 0) {
-    writeDeepRasterAssets({ candidates: deepCandidates, layerManifests, files, encodeManifest, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: onDeepRasterSkipped });
+    return zipWithDeepRasterAssets({ candidates: deepCandidates, layerManifests, files, manifestPath: MANIFEST_PATH, encodeManifest, zip, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: onDeepRasterSkipped });
   }
 
   files[MANIFEST_PATH] = encodeManifest();
-  return zipSync(files, { level: 6 });
+  return zip(files);
 }
 
 /**
