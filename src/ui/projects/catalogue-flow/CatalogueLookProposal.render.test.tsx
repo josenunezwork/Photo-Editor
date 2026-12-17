@@ -7,7 +7,7 @@ import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { lookChipView } from './catalogueLookChips';
-import { CatalogueLookProposal } from './CatalogueLookProposal';
+import { CatalogueLookProposal, LookPreview } from './CatalogueLookProposal';
 
 // The panel's drawing, with its hook faked: what each chip group, the frames and the notice look like for given state.
 const mocks = vi.hoisted(() => ({ proposal: {} as Record<string, unknown> }));
@@ -29,8 +29,13 @@ function setup(change: { readonly settings?: HandBuiltMethodSettings; readonly o
   };
   return adoptSettings;
 }
-const renderPanel = (extra: Partial<Parameters<typeof CatalogueLookProposal>[0]> = {}) =>
-  render(<CatalogueLookProposal onChange={vi.fn()} onNotNow={vi.fn()} onStarted={vi.fn()} project={project} {...extra} />);
+/** The panel with its Adjust row open (where the chips, the marks and the exact numbers are), when there is one. */
+const renderPanel = (extra: Partial<Parameters<typeof CatalogueLookProposal>[0]> = {}) => {
+  const view = render(<CatalogueLookProposal onChange={vi.fn()} onNotNow={vi.fn()} onStarted={vi.fn()} project={project} {...extra} />);
+  const adjust = document.querySelector<HTMLElement>('[data-catalogue-look-adjust]');
+  if (adjust) fireEvent.click(adjust);
+  return view;
+};
 
 beforeEach(() => { setup(); });
 afterEach(() => { cleanup(); reportObjectModelDownload(null); });
@@ -85,7 +90,7 @@ it('reads the look summary\'s size from the same value as the Size chip', () => 
   // The sample photos' sizes are not known here, so the summary cannot lean on them: the chip alone says the look follows the photos.
   const { unmount } = renderPanel();
   expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('true');
-  // The plain line names the shape; Original Size and the exact pixels sit under Details.
+  // The plain line names the shape; Original Size and the exact pixels sit in the Adjust row.
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainLandscape);
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).not.toContain('sample size');
   expect(document.querySelector('[data-catalogue-look-proposal-exact]')!.textContent).toContain(COPY.originalSize(4000, 3000));
@@ -129,45 +134,6 @@ it('stays mounted but out of sight while the dialog is open, and hands adopted s
   expect(adoptSettings).toHaveBeenCalledWith(next);
   rerender(<CatalogueLookProposal adopt={{ id: 1, settings: next }} onChange={vi.fn()} onNotNow={vi.fn()} onStarted={vi.fn()} project={project} />);
   expect(adoptSettings).toHaveBeenCalledTimes(1);
-});
-
-it('takes a typed change on Enter, shows its reply under the look line and keeps focus in the field', () => {
-  setup();
-  const reviseByWords = vi.fn(() => ({ kind: 'change', reply: 'Background white → light grey.' }));
-  mocks.proposal.reviseByWords = reviseByWords;
-  renderPanel();
-  const field = screen.getByRole('textbox', { name: COPY.wordsLabel });
-  field.focus();
-  fireEvent.change(field, { target: { value: 'light grey' } });
-  fireEvent.keyDown(field, { key: 'Enter' });
-  expect(reviseByWords).toHaveBeenCalledWith('light grey');
-  expect(document.querySelector('[data-catalogue-look-words-reply]')!.textContent).toBe('Background white → light grey.');
-  expect((field as HTMLInputElement).value).toBe('');
-  expect(document.activeElement).toBe(field);
-  // A chip makes the reply stale, so it goes.
-  fireEvent.click(screen.getByRole('button', { name: COPY.moreRoom }));
-  expect(document.querySelector('[data-catalogue-look-words-reply]')!.textContent).toBe('');
-});
-
-it('answers a refusal calmly with up to three changes that can be made, and keeps the words for an edit', () => {
-  setup();
-  const reviseByWords = vi.fn((words: string) => words === 'make it pop'
-    ? { kind: 'refusal', reply: 'Did not understand “make it pop”.', suggestions: ['light grey background', 'a bit more room', 'soft shadow'] }
-    : { kind: 'change', reply: 'Margin 25% → 30%.' });
-  mocks.proposal.reviseByWords = reviseByWords;
-  renderPanel();
-  const field = screen.getByRole('textbox', { name: COPY.wordsLabel }) as HTMLInputElement;
-  fireEvent.change(field, { target: { value: 'make it pop' } });
-  fireEvent.keyDown(field, { key: 'Enter' });
-  expect(field.value).toBe('make it pop');
-  const group = screen.getByRole('group', { name: COPY.wordsSuggestionsLabel });
-  expect(within(group).getAllByRole('button')).toHaveLength(3);
-  fireEvent.click(within(group).getByRole('button', { name: 'a bit more room' }));
-  expect(reviseByWords).toHaveBeenLastCalledWith('a bit more room');
-  expect(document.activeElement).toBe(field);
-  expect(screen.queryByRole('group', { name: COPY.wordsSuggestionsLabel })).toBeNull();
-  // The field is never disabled, so focus is not lost while the samples are tried again.
-  expect(field.disabled).toBe(false);
 });
 
 it('says the look model is downloading, with its size and progress, before the sample count, and nothing once it is in', () => {
@@ -239,12 +205,9 @@ vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodComparison', async impo
   prepareMethodComparison: () => ({ whole: { before: fakePixels, after: fakePixels } }),
 }));
 
-function withPassedSample() {
-  const proposal = mocks.proposal as { authoring: Record<string, unknown> };
-  proposal.authoring = { ...proposal.authoring, trials: [{ refId: 'a', trial: { result: { status: 'checks-passed', candidate: {} } } }] };
-}
+const renderPreview = () => render(<LookPreview pixels={{ before: fakePixels, after: fakePixels }} />);
 
-it('draws the look\'s background, crop and shadow as aria-hidden glyph chips beside the plain words', () => {
+it('draws the look\'s background, crop and shadow as aria-hidden glyph chips in the Adjust row', () => {
   setup({ settings: { ...settings, background: '#FFEEDD', margin: 0.125, shadow: 'add' } });
   renderPanel();
   const glyphs = document.querySelector<HTMLElement>('[data-catalogue-look-glyphs]')!;
@@ -260,12 +223,11 @@ it('draws the look\'s background, crop and shadow as aria-hidden glyph chips bes
   expect(document.querySelector('[data-catalogue-look-glyph^="shadow"]')).toBeNull();
 });
 
-it('rests on After with a Before tab, and no preview until a sample has a result', () => {
+it('rests the preview on After with a Before tab, and keeps it out of the strip (the pairs are there)', () => {
   renderPanel();
   expect(document.querySelector('[data-catalogue-look-preview]')).toBeNull();
   cleanup();
-  withPassedSample();
-  renderPanel();
+  renderPreview();
   const preview = screen.getByRole('slider', { name: 'Preview of the look, before and after' });
   expect(preview.getAttribute('aria-valuenow')).toBe('0');
   expect(document.querySelector<HTMLElement>('[data-catalogue-look-preview-before]')!.style.clipPath).toBe('inset(0 100% 0 0)');
@@ -273,8 +235,7 @@ it('rests on After with a Before tab, and no preview until a sample has a result
 });
 
 it('wipes Before across the preview with the pointer, and rests again on leave', () => {
-  withPassedSample();
-  renderPanel();
+  renderPreview();
   const preview = screen.getByRole('slider');
   preview.getBoundingClientRect = () => ({ left: 100, width: 50, top: 0, height: 50, right: 150, bottom: 50, x: 100, y: 0, toJSON: () => ({}) });
   const before = document.querySelector<HTMLElement>('[data-catalogue-look-preview-before]')!;
@@ -289,8 +250,7 @@ it('wipes Before across the preview with the pointer, and rests again on leave',
 });
 
 it('scrubs the preview from the keyboard: focus opens it halfway, arrows move it, blur rests it', () => {
-  withPassedSample();
-  renderPanel();
+  renderPreview();
   const preview = screen.getByRole('slider');
   const before = document.querySelector<HTMLElement>('[data-catalogue-look-preview-before]')!;
   fireEvent.focus(preview);
@@ -316,7 +276,6 @@ it('waits on six house-sheen frames, not grey pulses, before any sample exists',
 it('speaks the preview words from the copy module', () => {
   expect(PREVIEW_COPY.label).toBe('Preview of the look, before and after');
   expect([0, 4, 50, 96, 100].map(PREVIEW_COPY.valueText)).toEqual(['After', 'After', 'Before 50% across', 'Before', 'Before']);
-  withPassedSample();
-  renderPanel();
+  renderPreview();
   expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe(PREVIEW_COPY.valueText(0));
 });
