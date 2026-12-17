@@ -82,9 +82,11 @@ function retryAfter(response: Response): number {
 
 /** Feature fallbacks share one 90-second deadline and two extra transport attempts; only paired status GETs enter this session. */
 export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal, onTransportFailure?: () => void, onHeaders?: (response: Response) => void): Readonly<{
-  read: (features: string) => Promise<Readonly<{ value: unknown; pasteZone: boolean; glassRelight: boolean; preservationReview: boolean; namedContinuation: boolean; operationPlan: boolean; layerProgram: boolean; layerCandidateRanking: boolean; layerRepairFindings: boolean; layerSources?: readonly GeneralImageWorkerLayerSourceKind[]; layerSourceConcurrency?: number; markRemoval: boolean; localSkills?: 'evaluation' | 'qualified'; enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[]; providerState?: GeneralImageProviderState; newerModels?: readonly string[] }>>;
+  read: (features: string) => Promise<Readonly<{ value: unknown; glassRelight: boolean; preservationReview: boolean; namedContinuation: boolean; operationPlan: boolean; layerProgram: boolean; layerCandidateRanking: boolean; layerRepairFindings: boolean; layerSources?: readonly GeneralImageWorkerLayerSourceKind[]; layerSourceConcurrency?: number; markRemoval: boolean; localSkills?: 'evaluation' | 'qualified'; enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[]; providerState?: GeneralImageProviderState; newerModels?: readonly string[] }>>;
   assertActive: () => void;
   close: () => void;
+  /** Whether the last accepted status announced `pasteZone`. */
+  pasteZone: () => boolean;
 }> {
   const { origin, token } = pairing;
   if (origin !== ORIGIN || !/^[a-f0-9]{64}$/.test(token)) throw new TypeError('Invalid paired status recipient.');
@@ -96,7 +98,7 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
   if (callerSignal.aborted) abort();
   const timer = setTimeout(() => controller.abort(new DOMException('The worker status deadline expired.', 'TimeoutError')), 90_000);
   const signal = controller.signal;
-  let retries = 0, closed = false;
+  let retries = 0, closed = false, pasteZone = false;
   const assertActive = () => {
     if (closed) throw new DOMException('The status request is closed.', 'AbortError');
     if (Date.now() >= deadlineAt && !signal.aborted) controller.abort(new DOMException('The worker status deadline expired.', 'TimeoutError'));
@@ -104,6 +106,7 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
   };
   return Object.freeze({
     assertActive,
+    pasteZone: () => pasteZone,
     close: () => { closed = true; clearTimeout(timer); callerSignal.removeEventListener('abort', abort); },
     async read(features: string) {
       if (features.length > 2000 || !/^[a-z0-9-]+(?:,[a-z0-9-]+)*$/.test(features)) throw new TypeError('Invalid status features.');
@@ -120,6 +123,7 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
           assertActive();
           if (response.ok) {
             onHeaders?.(response);
+            pasteZone = response.headers.get(GENERAL_IMAGE_PASTE_ZONE_HEADER) === GENERAL_IMAGE_PASTE_ZONE_FEATURE;
             const skillHeader = response.headers.get(GENERAL_IMAGE_LOCAL_SKILL_HEADER);
             const localSkills = skillHeader === GENERAL_IMAGE_LOCAL_SKILL_EVALUATION ? 'evaluation' as const
               : skillHeader === GENERAL_IMAGE_LOCAL_SKILL_VERSION ? 'qualified' as const : undefined;
@@ -139,7 +143,6 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
               layerRepairFindings: response.headers.get(GENERAL_IMAGE_REPAIR_FINDINGS_HEADER) === GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE,
               glassRelight: response.headers.get(GENERAL_IMAGE_GLASS_RELIGHT_HEADER) === GENERAL_IMAGE_GLASS_RELIGHT_FEATURE,
               namedContinuation: response.headers.get(GENERAL_IMAGE_NAMED_CONTINUATION_HEADER) === GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE,
-              pasteZone: response.headers.get(GENERAL_IMAGE_PASTE_ZONE_HEADER) === GENERAL_IMAGE_PASTE_ZONE_FEATURE,
               preservationReview: response.headers.get(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER) === GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE };
           }
           const refusal = readExactDataRecord(value, { required: ['code'] });
