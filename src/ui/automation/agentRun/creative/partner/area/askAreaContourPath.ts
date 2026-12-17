@@ -73,6 +73,14 @@ export function askAreaContourRings(
   return rings;
 }
 
+/**
+ * The same trace with no cache, for a caller that builds its own small grid and keeps the answer itself (the composer
+ * chip's silhouette): it must not take the place of the photo outline's cached rings for the same mask.
+ */
+export function traceAskAreaContourRings(weights: Float32Array, width: number, height: number, docWidth = width, docHeight = height): AskAreaContourRing[] {
+  return traceRings(weights, width, height, Math.max(width, height), docWidth, docHeight);
+}
+
 /** The mask's outline as SVG path data per closed ring, in document units (viewBox `0 0 docWidth docHeight`). */
 export function askAreaContourPaths(
   weights: Float32Array,

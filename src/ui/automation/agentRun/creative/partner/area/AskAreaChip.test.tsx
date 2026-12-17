@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { AskAreaChip } from './AskAreaChip';
+import { askAreaChipShape } from './askAreaChipShape';
 import { ASK_AREA_CHIP_COPY } from './askAreaChipCopy';
 import { ASK_AREA_COPY } from './askAreaCopy';
 
@@ -44,7 +45,9 @@ describe('AskAreaChip', () => {
     render(<AskAreaChip mask={square(24, 4, 20)} width={24} height={24} source="ask" onRemove={() => undefined} />);
     const chip = document.querySelector('[data-ask-area-chip="true"]');
     expect(chip?.getAttribute('data-ask-area-source')).toBe('ask');
-    expect(chip?.querySelector('[data-ask-area-chip-shape] path')?.getAttribute('d')).toMatch(/^M0 0h12v1h-12z/u);
+    // A traced outline in curves, never pixel rows.
+    expect(chip?.querySelector('[data-ask-area-chip-shape] path')?.getAttribute('d')).toBe(askAreaChipShape(square(24, 4, 20), 24, 24));
+    expect(chip?.querySelector('[data-ask-area-chip-shape] path')?.getAttribute('d')).toMatch(/^M[\d. ]+Q[^hv]+Z$/u);
     expect(chip?.querySelector('[data-ask-area-chip-dot]')).toBeNull();
     expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy();
     const remove = screen.getByRole('button', { name: ASK_AREA_COPY.removeArea });
@@ -116,9 +119,9 @@ describe('AskAreaChip', () => {
     expect(animate).toHaveBeenCalledTimes(3);
     expect(animate.mock.calls[1]?.[1]).toMatchObject({ duration: 120 });
     const leaving = document.querySelector('[data-ask-area-chip-shape-leaving]') as SVGPathElement;
-    expect(leaving.getAttribute('d')).toMatch(/^M0 0h12/u);
+    expect(leaving.getAttribute('d')).toBe(askAreaChipShape(first, 24, 24));
     expect(leaving.style.opacity).toBe('0');
-    expect(document.querySelector('[data-ask-area-chip-shape] path:last-child')?.getAttribute('d')).toBe('M0 5.5h12v1h-12z');
+    expect(document.querySelector('[data-ask-area-chip-shape] path:last-child')?.getAttribute('d')).toBe(askAreaChipShape(bar, 24, 24));
   });
 
   it('under reduced motion shows the final chip and shape with no animation', () => {
@@ -130,7 +133,7 @@ describe('AskAreaChip', () => {
     expect(animate).not.toHaveBeenCalled();
     expect(document.querySelector('[data-ask-area-chip-shape-leaving]')).toBeNull();
     expect(document.querySelectorAll('[data-ask-area-chip-shape] path')).toHaveLength(1);
-    expect(document.querySelector('[data-ask-area-chip-shape] path')?.getAttribute('d')).toBe('M0 5.5h12v1h-12z');
+    expect(document.querySelector('[data-ask-area-chip-shape] path')?.getAttribute('d')).toBe(askAreaChipShape(bar, 24, 24));
     expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy();
   });
 });
