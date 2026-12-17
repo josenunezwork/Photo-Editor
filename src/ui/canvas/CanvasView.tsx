@@ -474,9 +474,6 @@ import {
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
 } from './overlay/overlayPainters';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { energyView } from '@/ui/primitives/energy';
-const WORKING_VIEW = energyView('working');
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. First-use surface boundaries             — Local selection loading and retry guards defer optional model work until requested.
@@ -10683,7 +10680,7 @@ export function CanvasView() {
       ) : null}
       {busyLabel ? (
         <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel font-medium'}>
-          <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={WORKING_VIEW} ask={false} /></span>
+          <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
           <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{busyWorkAnnouncement(busyLabel)}</span>
           {/* Only work that cooperates with Cancel exposes the control. */}
           {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
@@ -10723,7 +10720,7 @@ export function CanvasView() {
           className={EDITOR_NOTICE_CLASS + ' bg-panel ' + (enginePanel.tone === 'wait' ? 'border-border' : 'border-danger')}
         >
           {enginePanel.tone === 'wait' ? (
-            <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={WORKING_VIEW} ask={false} /></span>
+            <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
           ) : null}
           <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
           <button

@@ -115,7 +115,8 @@ describe('engine error panel wiring', () => {
 
     expect(panel).toContain("role={enginePanel.tone === 'wait' ? 'status' : 'alert'}");
     expect(panel).toContain("enginePanel.tone === 'wait' ? 'border-border' : 'border-danger'");
-    expect(panel).toContain('<EnergyMark view={WORKING_VIEW} ask={false} />');
+    expect(panel).toContain('animate-spin');
+    expect(panel).toContain('motion-reduce:animate-none');
     expect(panel).toContain("enginePanel.reload === 'primary'");
     expect(panel).toContain('{engineError.body}');
   });

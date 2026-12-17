@@ -1,6 +1,6 @@
 import { useCallback, useRef, type ReactNode } from 'react';
 
-import { ImageIcon } from 'lucide-react';
+import { ImageIcon, Loader2 } from 'lucide-react';
 
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -27,9 +27,6 @@ import {
   CULL_PREVIEW_ZOOMED,
   CULL_PREVIEW_ZOOMED_INACTIVE,
 } from './cullPreviewCopy';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { energyView } from '@/ui/primitives/energy';
-const WORKING_VIEW = energyView('working');
 
 export function CullPreviewPane({
   current,
@@ -142,7 +139,7 @@ export function CullPreviewPane({
         <span aria-live="polite" className="text-[12px] text-on-canvas" role="status">
           {preview.loading ? (
             <span className="inline-flex items-center gap-1.5" data-cull-preview-loading="true">
-              <span aria-hidden="true" className="inline-flex"><EnergyMark view={WORKING_VIEW} ask={false} /></span>
+              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
               {CULL_PREVIEW_LOADING}
             </span>
           ) : null}
