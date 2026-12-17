@@ -164,24 +164,41 @@ describe('GeneralImageProgress', () => {
     vi.unstubAllGlobals();
   });
 
-  it('fades in the newest journal entry under the running step, at most once every 1.5 s', () => {
+  it('says what is running in a person\u2019s words under the running step, changing at most once every 1.5 s', () => {
     resetGeneralImageStepTracks();
     vi.useFakeTimers();
     vi.setSystemTime(10_000);
-    const entry = (sequence: number, event: GeneralImageTaskView['journal'][number]['event']) => ({ sequence, at: 9_000 + sequence, event, taskId: 'task-1', step: 1, stage: 'plan' as const, summary: '' });
+    const entry = (sequence: number, event: GeneralImageTaskView['journal'][number]['event']) => ({ sequence, at: Date.now(), event, taskId: 'task-1', step: 1, stage: 'plan' as const, summary: '' });
     const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now() };
-    const rendered = render(<ProgressLine {...props} view={view({ journal: [entry(1, 'task-started')] })} />);
+    const first = entry(1, 'task-started');
+    const rendered = render(<ProgressLine {...props} view={view({ journal: [first] })} />);
     const latest = () => rendered.container.querySelector('[data-general-image-rail-latest]')?.textContent ?? null;
-    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY['task-started']);
-    act(() => { vi.advanceTimersByTime(1_600); });
-    rendered.rerender(<ProgressLine {...props} view={view({ journal: [entry(1, 'task-started'), entry(2, 'worker-checked')] })} />);
+    // The planner started at 1 s: nine quiet seconds show no number, the tenth does, and the ledger's words never appear.
+    expect(latest()).toBe('Working out the steps');
+    expect(latest()).not.toBe(GENERAL_IMAGE_ACTIVITY_COPY['task-started']);
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(latest()).toBe('Working out the steps · 10 s');
+    expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.className).toContain('numeric');
+    const second = entry(2, 'inspect');
+    rendered.rerender(<ProgressLine {...props} view={view({ journal: [first, second] })} />);
     act(() => { vi.advanceTimersByTime(0); });
-    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY['worker-checked']);
-    rendered.rerender(<ProgressLine {...props} view={view({ journal: [entry(1, 'task-started'), entry(2, 'worker-checked'), entry(3, 'plan')] })} />);
+    expect(latest()).toBe('Looking closer');
     act(() => { vi.advanceTimersByTime(500); });
-    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY['worker-checked']);
+    rendered.rerender(<ProgressLine {...props} view={view({ journal: [first, second, entry(3, 'verdict')] })} />);
+    expect(latest()).toBe('Looking closer');
     act(() => { vi.advanceTimersByTime(1_100); });
-    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY.plan);
+    expect(latest()).toBe('Check finished');
+    expect(rendered.container.querySelector('[data-general-image-rail-latest]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(rendered.container.querySelector('[data-general-image-rail-latest]')?.className).toContain('animate-fade-in');
+    rendered.unmount();
+    // Reduced motion: the same sentence, simply there.
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    const calm = render(<ProgressLine {...props} view={view({ journal: [first] })} />);
+    const calmLine = calm.container.querySelector<HTMLElement>('[data-general-image-rail-latest]')!;
+    expect(calmLine.textContent).toBe('Working out the steps · 11 s');
+    expect(calmLine.className).not.toContain('animate-fade-in');
+    expect(calmLine.style.animationDuration).toBe('');
+    vi.unstubAllGlobals();
   });
 
   it('uses plain nouns for attempt outcomes, draft identifiers, notes and review routes', () => {
