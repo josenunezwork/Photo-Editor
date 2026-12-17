@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3d5f47b67ace379acb1b2b634c6fa68502fd9996",
-  "editorRevision": "3d5f47b67ace379acb1b2b634c6fa68502fd9996",
+  "qualifiedBase": "2617c385fa6d4a6bf53986de70f4d00f8a120eb6",
+  "editorRevision": "2617c385fa6d4a6bf53986de70f4d00f8a120eb6",
   "files": [
     {
       "path": "index.html",
@@ -7311,8 +7311,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodFixedPhotos.ts",
-      "sha256": "a7973d3fce49edc0ac42f72ab220ee3db49cfb3104da3017d1a28edc54f6c58e",
-      "bytes": 5222
+      "sha256": "f89c47e7d8f3ad81988756dc36b298b5666f20e591b09f7035980790ac767de5",
+      "bytes": 6017
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodKeep.ts",
@@ -18326,8 +18326,8 @@
     },
     {
       "path": "src/ui/projects/ProjectGridTile.tsx",
-      "sha256": "a4b76af362cb3915411ba6ded15f3e414055cac906276fa0db4c2ee2c9410b28",
-      "bytes": 30484
+      "sha256": "20612fe012cc3b1b4319e4efff1d0e486111334c43e6a6a7da19aafb4341511e",
+      "bytes": 30909
     },
     {
       "path": "src/ui/projects/ProjectGridViewControls.tsx",
@@ -18371,8 +18371,8 @@
     },
     {
       "path": "src/ui/projects/ProjectPhotoFilterBar.tsx",
-      "sha256": "e2a422e54e558da9624ee3a6c1875d93db9445971751fe2c4b407dd3108ee2cd",
-      "bytes": 12879
+      "sha256": "b3cf46325afbe834fab75a014a349cd4d66747474c0606805af01f75022f8f65",
+      "bytes": 12920
     },
     {
       "path": "src/ui/projects/ProjectPhotoQuickFilters.tsx",
@@ -19701,8 +19701,8 @@
     },
     {
       "path": "src/ui/projects/projectGridCopy.ts",
-      "sha256": "f299621d36b8f9392a9d0a48639e204fcc5f99faaa120db7932a63b56388edda",
-      "bytes": 8333
+      "sha256": "bfbf208cf999161380af0d9c93ba01c4a3d24476241c7565066a9e4823f0da32",
+      "bytes": 8351
     },
     {
       "path": "src/ui/projects/projectGridScrollState.ts",
@@ -19791,8 +19791,8 @@
     },
     {
       "path": "src/ui/projects/projectPhotoQueryCopy.ts",
-      "sha256": "3c5a19ec1aadffe3f4be28252c024ff93ed2ec33f129b98b82b85a12e43337c0",
-      "bytes": 5469
+      "sha256": "e231233909449d0515fd51c4a48b0e42e8f444505519e2cbb4c36c939e4667a3",
+      "bytes": 5532
     },
     {
       "path": "src/ui/projects/projectPhotoQueryModel.ts",
@@ -20106,8 +20106,8 @@
     },
     {
       "path": "src/ui/projects/useProjectPhotoLookStates.ts",
-      "sha256": "5c0c4cbe7eb2f704a9100190ba2c2518a181223f43feb15a1067238ba00b071a",
-      "bytes": 12103
+      "sha256": "71c867820200617b3454f50643aac697920ed609900380cbd9fa261184aeb942",
+      "bytes": 14307
     },
     {
       "path": "src/ui/projects/useProjectPhotoQuery.ts",
