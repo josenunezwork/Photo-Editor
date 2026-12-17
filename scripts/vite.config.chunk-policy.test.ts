@@ -71,7 +71,6 @@ import {
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
 } from './check-bundle-budget';
 import { buildPrecacheManifest } from './sw-build';
-import { offlineTier } from './offline-plan';
 
 /**
  * Every chunk name any reviewed registry reserves, plus the one first-use
@@ -800,8 +799,7 @@ describe('the reserved roots agree across all four registration files', () => {
       const manifest = JSON.parse(
         buildPrecacheManifest([`${root}/probe-abc123.js`, 'assets/app.js']),
       ) as string[];
-      // A root scripts/offline-plan.ts installs with the app (Export, the wand host, ...) is listed by that decision alone.
-      expect(manifest.includes(`./${root}/probe-abc123.js`), root).toBe(offlineTier(`${root}/probe-abc123.js`) === 'install');
+      expect(manifest).not.toContain(`./${root}/probe-abc123.js`);
       expect(manifest).toContain('./assets/app.js');
     }
   });

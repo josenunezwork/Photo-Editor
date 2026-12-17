@@ -1896,7 +1896,7 @@ describe('evaluatePrecacheManifest', () => {
 describe('evaluatePrecacheStaticImportBoundary', () => {
   const shell = ['./', './index.html'];
 
-  it('requires the emitted first-open worker and its codec imports in the install manifest, and installs export', () => {
+  it('requires the emitted first-open worker and its codec imports in the install manifest', () => {
     const worker = 'worker-lazy/codec-worker-decode-Dqz0QmXG.js';
     const codec = 'image-codecs-lazy/image-codecs-B82yU20D.js';
     const exportEncoder = 'image-codecs-lazy/export-jpeg-encoder-c833dW91.js';
@@ -1909,8 +1909,8 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
     const installed = { offlineArtifact: true, urls };
     expect(evaluatePrecacheManifest(installed, precachePolicy)).toEqual([]);
     expect(evaluatePrecacheStaticImportBoundary(artifacts, installed, precachePolicy)).toEqual([]);
-    // scripts/offline-plan.ts installs the export encoders, so a first offline export works.
-    expect(urls).toContain(`./${exportEncoder}`);
+    expect(evaluatePrecacheManifest({ ...installed, urls: [...urls, `./${exportEncoder}`] }, precachePolicy))
+      .toEqual([expect.stringContaining(exportEncoder)]);
     expect(evaluatePrecacheStaticImportBoundary(
       artifacts, { ...installed, urls: urls.filter((url) => url !== `./${worker}`) }, precachePolicy,
     )).toEqual([expect.stringContaining(`missing ${worker}`)]);
