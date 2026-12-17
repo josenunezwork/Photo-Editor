@@ -453,7 +453,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/busySceneCutout.ts' },
-  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/pointObjectParts.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/morphology.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/cutoutDetails.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/maskSanity.ts' },

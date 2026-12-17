@@ -1,0 +1,8 @@
+{
+  "lane": "revert-7e3da584d",
+  "files": [
+    "src/lib/marketplace/busySceneCutout.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of 7e3da584d (Merge branch cx/markparts-fin) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}
