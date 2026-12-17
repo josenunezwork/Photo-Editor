@@ -52,7 +52,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     if (!admitted() || !source || ports.read()?.identity !== source.identity || ports.read()?.revision !== source.revision) {
       failure = SUBJECT_BACKGROUND_REFUSAL_COPY['stale-source']; return null;
     }
-    if ((target === 'subject' || target === 'background') && cache.isSubjectLowConfidence()) {
+    if ((target === 'subject' || target === 'background') && cache.subjectNeedsPick()) {
       return null;
     }
     if (!mask) {
@@ -88,7 +88,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         recordMissingMaskFailure(source.sourceTier);
         return null;
       }
-      if (cache.isSubjectLowConfidence()) {
+      if (cache.subjectNeedsPick()) {
         return null;
       }
       const expanded = await askPreparationWorkerClient.expandAndDigestMask({
@@ -194,12 +194,13 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     async prepareProductMatte(signal: AbortSignal) {
       if (disposed || !ports.isLocal() || !admitted()) return null;
       const working = await cache.getWorking(signal);
-      return working && !cache.isSubjectLowConfidence() ? working : null;
+      return working && !cache.subjectNeedsPick() ? working : null;
     },
     getStatus: () => cache.getStatus(),
     getRefusalReason: () => cache.getRefusalReason(),
     hasFace: () => cache.hasFace(),
     isSubjectLowConfidence: () => cache.isSubjectLowConfidence(),
+    subjectNeedsPick: () => cache.subjectNeedsPick(),
     replacementNeedsSubjectConfirmation: () => cache.replacementNeedsSubjectConfirmation(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
     isSourceAlphaCutout: () => cache.isSourceAlphaCutout(),
