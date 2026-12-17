@@ -1,5 +1,6 @@
 import workerUrl from './promptSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
+import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import type {
   PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptSegmentationReply, PromptSegmentationRequest, PromptUnavailableReason,
 } from './promptSegmentationProtocol';
@@ -29,12 +30,15 @@ export class PromptSegmentationClient {
   private started(): WorkerLike {
     if (this.worker) return this.worker;
     const worker = this.createWorker();
-    const failed = () => {
+    // A worker that could not start is the selector's files missing from this device: `offline`, which a later call
+    // tries again with a new worker.
+    const failed = (event?: Pick<ErrorEvent, 'message'> | Event) => {
       if (this.worker !== worker) return;
       this.worker = null;
       worker.terminate();
+      const reason = event && 'message' in event && isModelStartFailure(event.message) ? 'offline' : 'failed';
       const calls = [...this.calls.entries()]; this.calls.clear();
-      for (const [id, call] of calls) call.settle({ id, kind: 'unavailable', reason: 'failed' });
+      for (const [id, call] of calls) call.settle({ id, kind: 'unavailable', reason });
     };
     worker.onmessage = ({ data }) => {
       const call = this.calls.get(data.id);

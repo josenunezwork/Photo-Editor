@@ -6,6 +6,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '@/lib/automation/recipe/executionGate';
 import { isolateRecipeSubject } from './recipeSubjectCutout';
 import { RECIPE_SUBJECT_CUTOUT_COPY as COPY } from './recipeSubjectCutoutCopy';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 const matte = vi.hoisted(() => ({
   working: vi.fn(),
@@ -13,6 +14,7 @@ const matte = vi.hoisted(() => ({
   full: vi.fn(),
   face: vi.fn(),
   refusal: vi.fn(),
+  startFailed: vi.fn(),
   dispose: vi.fn(),
   lastPorts: null as unknown as Parameters<typeof import('@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation').createSubjectBackgroundPreparation>[0],
 }));
@@ -24,6 +26,7 @@ vi.mock('@/lib/automation/agent/creativePartner/regions/subjectBackgroundPrepara
       isSubjectLowConfidence: matte.low,
       hasFace: matte.face,
       getRefusalReason: matte.refusal,
+      modelStartFailed: matte.startFailed,
       getRefined: matte.full,
       dispose: matte.dispose,
     };
@@ -47,9 +50,18 @@ beforeEach(() => {
   matte.low.mockReturnValue(false);
   matte.face.mockReturnValue(false);
   matte.refusal.mockReturnValue(null);
+  matte.startFailed.mockReturnValue(false);
   matte.full.mockResolvedValue(new Uint8Array([0, 0, 0, 0, 0, 128, 255, 0, 0, 0, 0, 0]));
 });
 describe('recipe subject cutout', () => {
+  it('says the model needs a connection once when it could not start, without touching the photo', async () => {
+    const f = fixture(), history = useEditorStore.getState().history;
+    matte.working.mockResolvedValueOnce(null);
+    matte.startFailed.mockReturnValueOnce(true);
+    expect(await isolateRecipeSubject(() => f.renderer)).toEqual({ status: 'needs-check', reason: MODEL_START_COPY.message });
+    expect(f.bridge.createMask).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
+  });
   it('installs only a soft alpha mask with one command and exact Undo/Redo, preserving all source detail', async () => {
     const f = fixture(), original = f.pixels.slice(), history = useEditorStore.getState().history;
     const successor = vi.fn();

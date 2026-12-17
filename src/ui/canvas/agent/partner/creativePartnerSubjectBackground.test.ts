@@ -1,4 +1,6 @@
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
+import { modelStartError } from '@/lib/segmentation/modelStart';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreativePartnerRegionReviewV1 } from './creativePartnerCanvasTypes';
 import { readFloorShadow } from '@/lib/selection/floorShadowMap';
@@ -103,6 +105,19 @@ describe('local subject proposal host', () => {
     expect(f.createReview).not.toHaveBeenCalled();
     f.host.clearFailure(); expect(f.host.getFailure()).toBeNull();
     expect(f.cutout).toHaveBeenCalledOnce();
+  });
+  it('says the model needs a connection once when it could not start, and tries again on the next request', async () => {
+    const f = fixture(); f.cutout.mockRejectedValueOnce(modelStartError('timed-out', 'The model worker did not load in time.'));
+    const pending = f.host.resolve('background', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+    expect(f.host.getFailure()).toBe(MODEL_START_COPY.message);
+    expect(f.createReview).not.toHaveBeenCalled();
+    const again = f.host.resolve('background', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await again).not.toBeNull();
+    expect(f.host.getFailure()).toBeNull();
+    expect(f.cutout).toHaveBeenCalledTimes(2);
   });
   it('prepares without a review and proposes the background visibly without accepting it', async () => {
     const f = fixture(), preparation = f.host.prepare();

@@ -187,6 +187,17 @@ describe('the object selector client', () => {
     expect(counts.downloads).toBe(0);
   });
 
+  it('answers offline when the worker could not start, and starts a fresh worker for the next call', async () => {
+    const { client, handle, createWorker } = await connectedClient();
+    const { modelStartError } = await import('@/lib/segmentation/modelStart');
+    const pending = client.prepare();
+    handle.onerror?.(new ErrorEvent('error', { message: modelStartError('failed', 'Failed to fetch dynamically imported module').message }));
+    expect(await pending).toEqual({ ok: false, reason: 'offline' });
+    expect(handle.terminate).toHaveBeenCalledOnce();
+    await client.isCached();
+    expect(createWorker).toHaveBeenCalledTimes(2);
+  });
+
   it('fails pending calls and starts a fresh worker after a worker crash', async () => {
     const { client, handle, createWorker } = await connectedClient();
     const pending = client.prepare();

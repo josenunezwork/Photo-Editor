@@ -1,7 +1,19 @@
 // Both ends of a LiteRT worker: the page starts it and watches its threads, and the worker loads LiteRT and compiles on them.
+import { asModelStartFailure, modelStartError, type ModelStartEnd } from '@/lib/segmentation/modelStart';
 
 /** How a model worker tells the page that its threads are working, finished, or broken. */
 type LiteRtThreadState = 'busy' | 'idle' | 'failed';
+
+/**
+ * How a model worker tells the page where its start is: its script loaded (`ready`) or did not (`failed`), and its
+ * runtime is loading or its load is over, whichever way it went (`loading`, `loaded`). A runtime that fails to load is
+ * the worker's own answer to give, since some workers fall back without it.
+ */
+type LiteRtStartState = 'ready' | 'failed' | 'loading' | 'loaded';
+interface LiteRtStartMessage { readonly liteRtStart: LiteRtStartState; readonly reason?: string }
+
+/** Each step of a start (the script, then the runtime) has a minute to report. Counted in checks, as threads are. */
+const START_CHECK_MS = 5_000, START_CHECKS = 12;
 
 /** A model run takes seconds. This long without an answer means its threads are stuck. */
 const THREAD_CHECK_MS = 5_000, THREAD_CHECKS = 12;
@@ -33,6 +45,65 @@ function watchThreads(worker: Worker): void {
   worker.terminate = () => { clearInterval(timer); terminate(); };
 }
 
+interface StartScope {
+  onmessage: ((event: MessageEvent) => void) | null;
+  postMessage(message: LiteRtStartMessage): void;
+  close(): void;
+}
+
+/**
+ * The worker's first code, run from its source text, so it names nothing from this module. Messages that arrive while
+ * the script loads wait, then go to the script's handler in order. A script that cannot load (offline before it was
+ * stored, a 404, a damaged file) is reported and the worker closes: a failed import in a worker is not an error event
+ * the page sees, so without the report every request would wait forever.
+ */
+export function startWorkerScript(scope: StartScope, load: () => Promise<unknown>): void {
+  const queued: MessageEvent[] = [];
+  const queue = (event: MessageEvent) => { queued.push(event); };
+  scope.onmessage = queue;
+  load().then(() => {
+    scope.postMessage({ liteRtStart: 'ready' });
+    const handle = scope.onmessage;
+    if (handle && handle !== queue) for (const event of queued) handle(event);
+  }, (error: unknown) => {
+    const reason = error instanceof Error ? error.message || error.name : String(error);
+    scope.postMessage({ liteRtStart: 'failed', reason: reason || 'The model worker did not load.' });
+    scope.close();
+  });
+}
+
+/**
+ * Ends a start the worker reports as failed, or one that goes a minute without reporting its next step, as an `error`
+ * event whose message says why (modelStart.ts). Owners already end their requests and drop the worker on `error`, so
+ * their next request starts a new one: trying again needs no reload.
+ */
+function watchStart(worker: Worker): void {
+  let timer = undefined as ReturnType<typeof setInterval> | undefined, over = false;
+  const stopTimer = () => { clearInterval(timer); timer = undefined; };
+  const fail = (end: ModelStartEnd, reason: string) => {
+    if (over) return;
+    over = true; stopTimer();
+    worker.dispatchEvent(new ErrorEvent('error', { message: modelStartError(end, reason).message }));
+    worker.terminate();
+  };
+  const wait = (what: string) => {
+    stopTimer();
+    let checks = 0;
+    timer = setInterval(() => { if (++checks === START_CHECKS) fail('timed-out', `${what} did not load in time.`); }, START_CHECK_MS);
+  };
+  wait('The model worker');
+  worker.addEventListener('message', (event: MessageEvent<Partial<LiteRtStartMessage> | null>) => {
+    const state = event.data?.liteRtStart;
+    if (!state) return;
+    event.stopImmediatePropagation();
+    if (state === 'failed') fail('failed', event.data?.reason ?? 'The model worker did not load.');
+    else if (state === 'loading') wait('The model runtime');
+    else stopTimer();
+  });
+  const terminate = worker.terminate.bind(worker);
+  worker.terminate = () => { over = true; stopTimer(); terminate(); };
+}
+
 /** `threads` is for a worker whose model runs on the CPU for seconds; it applies on a cross-origin isolated page. */
 export function createLiteRtWorker(workerUrl: string, { threads = false } = {}): Worker {
   // LiteRT uses importScripts; import the shared ESM graph inside a classic worker in both build modes.
@@ -40,10 +111,11 @@ export function createLiteRtWorker(workerUrl: string, { threads = false } = {}):
   const url = new URL(workerUrl, globalThis.location.href).toString();
   const threaded = threads && globalThis.crossOriginIsolated && !threadsRetired;
   const bootstrap = URL.createObjectURL(new Blob([
-    `${threaded ? 'self.gimpshopLiteRtThreads = true; ' : ''}const queued = []; self.onmessage = event => queued.push(event); import(${JSON.stringify(url)}).then(() => { const handle = self.onmessage; for (const event of queued) handle(event); }).catch(error => { throw error; });`,
+    `${threaded ? 'self.gimpshopLiteRtThreads = true; ' : ''}self.gimpshopLiteRtStart = true; (${startWorkerScript.toString()})(self, () => import(${JSON.stringify(url)}));`,
   ], { type: 'text/javascript' }));
   try {
     const worker = new Worker(bootstrap);
+    watchStart(worker);
     if (threaded) watchThreads(worker);
     return worker;
   } finally { URL.revokeObjectURL(bootstrap); }
@@ -61,7 +133,9 @@ interface RuntimeHost {
   Worker: typeof Worker;
   /** Set by `createLiteRtWorker`, and only where a stuck thread can be noticed from outside. */
   gimpshopLiteRtThreads?: boolean;
-  postMessage(message: { liteRtThreads: LiteRtThreadState }): void;
+  /** Set by `createLiteRtWorker`: the page times this worker's runtime load. */
+  gimpshopLiteRtStart?: boolean;
+  postMessage(message: { liteRtThreads: LiteRtThreadState } | LiteRtStartMessage): void;
 }
 
 /** Long enough for the 9.4 MB build on a slow line; the one-thread build takes over after it. */
@@ -180,18 +254,24 @@ async function watched<T>(work: () => Promise<T>): Promise<T> {
   finally { host().postMessage({ liteRtThreads: 'idle' }); }
 }
 
-/** LiteRT itself owns one runtime per page or worker; never ask it to load twice. */
+/**
+ * LiteRT itself owns one runtime per page or worker; never ask it to load twice. A load that fails (a 404, a damaged
+ * file, WebAssembly blocked) rejects with a model-start failure (modelStart.ts) and is tried again on the next call.
+ */
 export function loadWasmOnce(module: LiteRtLoader, wasmUrl: string): Promise<void> {
   let paths = loadedWasm.get(module); if (!paths) { paths = new Map(); loadedWasm.set(module, paths); }
   const existing = paths.get(wasmUrl); if (existing) return existing;
+  const timed = host().gimpshopLiteRtStart === true;
+  if (timed) host().postMessage({ liteRtStart: 'loading' });
   const threads = host().gimpshopLiteRtThreads && globalThis.crossOriginIsolated ? liteRtThreadCount() : 1;
   const loadOne = async () => { prepareModule(wasmUrl); await module.loadLiteRt(wasmUrl); };
-  const attempt = threads === 1 ? loadOne() : watched(() => loadThreaded(module, wasmUrl, threads)).then(
+  const attempt = (threads === 1 ? loadOne() : watched(() => loadThreaded(module, wasmUrl, threads)).then(
     () => { threadPools.set(module, { threads, held: false }); },
     (error: unknown) => { noteOneThread(error); return loadOne(); },
-  );
+  )).catch((error: unknown) => { throw asModelStartFailure(error); });
   paths.set(wasmUrl, attempt);
-  void attempt.catch(() => { if (paths!.get(wasmUrl) === attempt) paths!.delete(wasmUrl); });
+  void attempt.catch(() => { if (paths!.get(wasmUrl) === attempt) paths!.delete(wasmUrl); })
+    .finally(() => { if (timed) host().postMessage({ liteRtStart: 'loaded' }); });
   return attempt;
 }
 

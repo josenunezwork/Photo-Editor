@@ -27,6 +27,8 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const say = (worker: Worker, data: unknown) => worker.dispatchEvent(new MessageEvent('message', { data }));
+/** The worker's script loaded, so its start is no longer timed (createLiteRtWorker.start.test.ts). */
+const started = (...each: Worker[]) => { for (const worker of each) say(worker, { liteRtStart: 'ready' }); };
 
 it('asks for threads only where they were requested, on an isolated page', async () => {
   const create = await page();
@@ -40,6 +42,7 @@ it('ends a worker whose threads are stuck for a minute, and starts the next one 
   const create = await page();
   const worker = create('/w.js', { threads: true }), failed = vi.fn();
   worker.onmessage = vi.fn(); worker.addEventListener('error', failed);
+  started(worker);
   say(worker, { liteRtThreads: 'busy' });
   vi.advanceTimersByTime(59_000);
   expect(failed).not.toHaveBeenCalled();
@@ -54,6 +57,7 @@ it('leaves a worker alone that answers, is idle, or was ended by its owner', asy
   const worker = create('/w.js', { threads: true }), other = create('/w.js', { threads: true }), failed = vi.fn(), heard = vi.fn();
   worker.onmessage = heard;
   for (const each of [worker, other]) each.addEventListener('error', failed);
+  started(worker, other);
   say(worker, { liteRtThreads: 'busy' }); vi.advanceTimersByTime(40_000);
   say(worker, { liteRtThreads: 'idle' }); vi.advanceTimersByTime(90_000);
   say(worker, { id: 1 }); say(worker, null);

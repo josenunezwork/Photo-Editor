@@ -1,5 +1,6 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
+import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import { applyCutoutDetailMask, cutoutDetailMask, trimStudioWhiteMatteSpill, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createSelectionFromNormalizedMask, featherSelection } from '@/model/Selection';
@@ -212,6 +213,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let lowConfidence = false;
   let ambiguousReplacementSubject = false;
   let status: SubjectBackgroundStatus = 'idle';
+  /** Set with 'unavailable' when the model could not start (modelStart.ts), so a caller can say it needs a connection once. */
+  let startFailed = false;
   let disposed = false;
 
   const matches = (a: SubjectBackgroundSource | null, b: SubjectBackgroundSource | null) => !!a && !!b
@@ -221,7 +224,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       : a.identity === b.identity && a.revision === b.revision);
 
   function invalidate() {
-    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; ambiguousReplacementSubject = false; status = 'idle';
+    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; ambiguousReplacementSubject = false; status = 'idle'; startFailed = false;
   }
 
   function prepare() {
@@ -268,7 +271,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
       return;
     }
 
-    const held = source, abort = new AbortController(); controller = abort; status = 'preparing';
+    const held = source, abort = new AbortController(); controller = abort; status = 'preparing'; startFailed = false;
     const isCurrent = () => !disposed && controller === abort && !abort.signal.aborted && matches(held, ports.read());
     pending = new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
       try {
@@ -468,7 +471,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           });
         }
         status = 'ready';
-      } catch { if (isCurrent()) status = 'unavailable'; }
+      } catch (error) { if (isCurrent()) { status = 'unavailable'; startFailed = isModelStartFailure(error); } }
       finally { if (controller === abort && !matches(held, ports.read())) invalidate(); }
     });
   }
@@ -478,6 +481,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     invalidate,
     getStatus(): SubjectBackgroundStatus { if (!matches(source, ports.read())) invalidate(); return status; },
     getRefusalReason(): SubjectCutoutRefusalReason | null { if (!matches(source, ports.read())) invalidate(); return refusalReason; },
+    /** True while the photo is 'unavailable' because its model could not start. */
+    modelStartFailed(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'unavailable' && startFailed; },
     hasFace(): boolean { if (!matches(source, ports.read())) invalidate(); return faceGrid !== null; },
     isSubjectLowConfidence(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && lowConfidence; },
     replacementNeedsSubjectConfirmation(): boolean {

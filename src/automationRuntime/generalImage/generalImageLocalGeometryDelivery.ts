@@ -8,6 +8,8 @@ import type {
   GeneralImageCandidate, GeneralImageDelivery, GeneralImageDeliveryGateResult, GeneralImageJournalEntry, GeneralImageMeasurement,
   GeneralImagePixels, GeneralImageRequirement, GeneralImageTaskInput, GeneralImageTaskPhase, GeneralImageTaskView,
 } from '@/lib/automation/generalImage/types';
+import { isModelStartFailure } from '@/lib/segmentation/modelStart';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleRefusal, issueGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { measureGeneralImageUpscale, type GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import { generalImageDeliveryGateError } from './generalImageBestEffortDelivery';
@@ -251,8 +253,8 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
       if (!current()) return;
       ports.journal('review', delivered.reviewSummary, candidate.id, candidate.measurement);
       ports.recordTask(phase);
-    } catch {
-      if (current()) ports.fail(run, 'planner-unsupported', UPSCALE_COPY.unavailable, 'unsupported');
+    } catch (error) {
+      if (current()) ports.fail(run, 'planner-unsupported', isModelStartFailure(error) ? MODEL_START_COPY.message : UPSCALE_COPY.unavailable, 'unsupported');
     } finally {
       ports.endRequest(active);
     }

@@ -11,6 +11,7 @@ import {
 } from '@/lib/automation/generalImage/upscaleRaster';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { createLiteRtWorker, loadWasmOnce } from './createLiteRtWorker';
+import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import { browserUrl, type LiteRtModule } from './localSegmentationRuntime';
 import type { UpscaleWorkerReply, UpscaleWorkerRequest } from './upscale.worker';
 
@@ -61,14 +62,17 @@ export class LocalUpscaleWorkerClient {
   private started(): UpscaleWorkerLike {
     if (this.worker) return this.worker;
     const worker = this.createWorker();
-    const failed = () => {
+    const failed = (event?: Pick<ErrorEvent, 'message'> | Event) => {
       if (this.worker !== worker) return;
       this.worker = null;
       worker.terminate();
+      // A start that failed or timed out keeps its model-start message (modelStart.ts), so the run can say why.
+      const reason = event && 'message' in event ? event.message : undefined;
+      const message = isModelStartFailure(reason) ? reason! : 'The upscale worker failed.';
       const pending = [...this.calls.entries()];
       this.calls.clear();
       for (const [id, call] of pending) {
-        call.settle({ kind: 'error', id, cancelled: false, message: 'The upscale worker failed.' });
+        call.settle({ kind: 'error', id, cancelled: false, message });
       }
     };
     worker.onmessage = ({ data }) => {

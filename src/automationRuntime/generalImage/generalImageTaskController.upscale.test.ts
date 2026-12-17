@@ -4,6 +4,8 @@ import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, Gen
 import { GENERAL_IMAGE_UPSCALE_COPY, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
+import { modelStartError } from '@/lib/segmentation/modelStart';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 const pixels = (width: number, height: number, value = 255) => encodeGeneralImagePixels(width, height, new Uint8Array(width * height * 4).fill(value))!;
 const source: GeneralImageAsset = { id: 'source', role: 'source', name: 'Locker.jpg', ...pixels(8, 8) };
@@ -69,6 +71,15 @@ describe('on-device upscale delivery', () => {
       expect(fixture.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary });
       expect(fixture.upscale).not.toHaveBeenCalled();
       expect(fixture.remote).not.toHaveBeenCalled();
+    } finally { fixture.controller.dispose(); }
+  });
+
+  it('says the upscaler needs a connection once when its model could not start', async () => {
+    const fixture = setup({ upscale: async () => { throw modelStartError('failed', 'Failed to fetch dynamically imported module'); } });
+    try {
+      await fixture.start();
+      expect(fixture.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: MODEL_START_COPY.message, candidates: [] });
+      expect(fixture.publish).not.toHaveBeenCalled();
     } finally { fixture.controller.dispose(); }
   });
 

@@ -1,5 +1,6 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { asModelStartFailure } from '@/lib/segmentation/modelStart';
 import { assessCutout, chooseMarketplaceCutout, plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import {
@@ -66,7 +67,7 @@ export async function warmSubjectCutoutRuntime(signal: AbortSignal): Promise<voi
     await runtime.initialize(signal);
   } catch (error) {
     if (!signal.aborted && retainedRuntime === runtime) resetRetainedSubjectCutoutRuntime();
-    throw error;
+    throw signal.aborted ? error : asModelStartFailure(error);
   }
 }
 
@@ -174,6 +175,9 @@ export async function computeSubjectCutout(
   let alpha: Uint8Array | null = null;
   let faceGrid: FaceConfidenceGridV1 | null = null;
   let unavailable = false;
+  /** Why the model is unavailable when it never started: said instead of a plain failure if no fallback answers. */
+  let startFailure: Error | null = null;
+  let started = false;
   let refusalReason: SubjectCutoutRefusalReason | null = null;
   const retain = options?.retainRuntime === true;
   try {
@@ -185,6 +189,7 @@ export async function computeSubjectCutout(
     try {
       await runtime.initialize(signal);
       signal.throwIfAborted();
+      started = true;
       const source = Object.freeze({});
       const binding = {
         source,
@@ -216,9 +221,10 @@ export async function computeSubjectCutout(
     } finally {
       if (!retain) runtime.dispose();
     }
-  } catch {
+  } catch (error) {
     signal.throwIfAborted();
     unavailable = true;
+    if (!started) startFailure = asModelStartFailure(error);
   }
   signal.throwIfAborted();
   if (options?.onPersonMatte) {
@@ -266,7 +272,7 @@ export async function computeSubjectCutout(
         const constrained = guided && pixels.hint ? constrainAlphaWithHint(refined, sourceBuffer, pixels.hint) : refined;
         if (constrained && maskSanity(constrained, pixels).sane) return withFace({ alpha: constrained, seedAlpha: constrained, method: 'contrast' }, validRegion && !pixels.hint?.point);
       }
-      if (unavailable) throw new Error('subject-cutout-unavailable');
+      if (unavailable) throw startFailure ?? new Error('subject-cutout-unavailable');
       return null;
     }
     if (guided) {
@@ -291,7 +297,7 @@ export async function computeSubjectCutout(
           return withFace({ alpha: constrained, seedAlpha: constrained, method: 'contrast' });
         }
       }
-      if (unavailable) throw new Error('subject-cutout-unavailable');
+      if (unavailable) throw startFailure ?? new Error('subject-cutout-unavailable');
       return null;
     }
 
@@ -320,7 +326,7 @@ export async function computeSubjectCutout(
       const refined = refine(candidate.alpha, candidate);
       if (maskSanity(refined, pixels).sane) return withFace({ alpha: refined, seedAlpha: refined, method: 'contrast' });
     }
-    if (unavailable) throw new Error('subject-cutout-unavailable');
+    if (unavailable) throw startFailure ?? new Error('subject-cutout-unavailable');
     return null;
   };
 

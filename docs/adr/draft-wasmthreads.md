@@ -36,6 +36,15 @@ cross-origin isolated page.
   start within 30 s, and when a model cannot be prepared with threads. If a run with threads fails or is busy for 60 s,
   the page ends that worker, that request fails with the usual message, and every later worker in the tab uses one
   thread.
+- **Every start ends, and the page hears how.** A model worker's start ends ready, failed with a reason, or timed out.
+  Its first code reports a script that could not load (offline before it was stored, a 404, a damaged file), because a
+  failed import inside a worker never reaches the page as an error and every request would wait forever. The page ends a
+  start that reports nothing for a minute, and times the runtime load the same way. A runtime that does not load (also
+  WebAssembly blocked) is a model-start failure too (`src/lib/segmentation/modelStart.ts`). Callers say "This feature
+  needs to load once while you're online" in their own place: Select Subject and Select Background, Ask's Point mark,
+  Ask's subject and background areas, the subject cut-out step of recipes, and on-device upscale. The next request
+  starts a new worker, so trying again needs no reload. Saved-Look methods that use the object model fail and retry as
+  before; their wording is unchanged because that code is covered by the method digest.
 - **No deadlock on a full pool.** LiteRT normally starts another worker when its pool is empty, and then waits for it
   on the thread that has to start it. After start-up that is refused, so it becomes an error instead.
 - **Service worker.** An isolated page refuses a worker script that lacks the header, and stored files may predate it.
