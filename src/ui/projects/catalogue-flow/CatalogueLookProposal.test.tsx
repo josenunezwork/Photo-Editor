@@ -7,6 +7,7 @@ import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { CatalogueLookProposal, lookSummary, plainLookSummary } from './CatalogueLookProposal';
 import { LOOK_ONE_ROW_MIN_WIDTH } from './lookProposalLayout';
+import { askProjectLookPort } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
 
 const mocks = vi.hoisted(() => ({ proposal: {} as Record<string, unknown> }));
 vi.mock('./useCatalogueLookProposal', () => ({ useCatalogueLookProposal: () => mocks.proposal }));
@@ -164,4 +165,38 @@ it('puts the look into words only once its framing has settled, so the line neve
 it('points at the header\'s Looks… where the old Change… button was the way on', () => {
   expect(COPY.stuck).toContain('Looks…');
   expect(Object.values(COPY).filter(value => typeof value === 'string').join(' ')).not.toMatch(/Change…|Tell it what to change/);
+});
+
+it('gives project Ask the look on the page: look words revise it through the chips\' own path, other words are handed on', () => {
+  strip();
+  const revise = vi.fn(() => true);
+  Object.assign(mocks.proposal.chips as object, { revise });
+  Object.assign(mocks.proposal.authoring as object, { photoDefaults: { size: { width: 4000, height: 3000 } } });
+  const view = render(panel());
+  const port = askProjectLookPort('shop')!;
+  expect(port).not.toBeNull();
+  expect(port.summary?.()).toBe('White · Landscape · Roomy framing');
+  const route = port.route('light grey background')!;
+  expect(route.kind).toBe('revise');
+  if (route.kind !== 'revise') return;
+  expect(route.settings.background.toLowerCase()).toBe('#f2f2f2');
+  expect(route.line).toBe('Light grey background. Trying it on the 3 samples.');
+  expect(port.revise(route)).toBe(true);
+  expect(revise).toHaveBeenCalledWith(route.settings, route.followsPhotos);
+  expect(port.route('remove the price stickers')).toEqual({ kind: 'hand-to-ask', words: 'remove the price stickers' });
+  // While the look cannot change (being saved, or not tried yet) nothing is routed or revised.
+  mocks.proposal = { ...mocks.proposal, canAdjust: false };
+  view.rerender(panel());
+  expect(port.route('light grey background')).toBeNull();
+  expect(port.revise(route)).toBe(false);
+  // The look leaves the page with its strip.
+  view.unmount();
+  expect(askProjectLookPort('shop')).toBeNull();
+});
+
+it('offers project Ask no look on a project the suggestion does not apply to', () => {
+  strip();
+  mocks.proposal = { ...mocks.proposal, availability: 'unavailable' };
+  render(panel());
+  expect(askProjectLookPort('shop')).toBeNull();
 });

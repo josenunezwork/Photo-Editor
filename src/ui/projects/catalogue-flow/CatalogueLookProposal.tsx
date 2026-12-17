@@ -19,6 +19,8 @@ import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCop
 import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
+import { provideAskProjectLook } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
+import { lookRequestRoute } from './lookRequestRoute';
 import { LOOK_ACTION_COLUMN_WIDTH, LOOK_FRAME_EDGE_CSS, LOOK_STRIP_MAX_HEIGHT_CSS } from './lookProposalLayout';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
@@ -481,6 +483,23 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const [settled, setSettled] = useState(false);
   const settlesNow = availability === 'available' && (chips.adjusted || step.kind === 'ready' || step.kind === 'stuck');
   useEffect(() => { if (settlesNow) setSettled(true); }, [settlesNow]);
+  // Project Ask reaches the look through this port: look words typed there revise this look, on this device, instead
+  // of becoming a set request. Without it every look word made set drafts and folded the proposal away. The port reads
+  // the newest render through the ref, so it is given once per project and never while no look applies.
+  const askLook = useRef({ proposal, shown: null as HandBuiltMethodSettings | null });
+  useEffect(() => availability !== 'available' ? undefined : provideAskProjectLook({
+    projectId: project.id,
+    route: words => {
+      const { proposal: now } = askLook.current;
+      return now.canAdjust ? lookRequestRoute({ words, look: { settings: now.authoring.settings, photoSize: now.authoring.photoDefaults.size,
+        sampleCount: now.authoring.samples.length } }) : null;
+    },
+    revise: revision => {
+      const { proposal: now } = askLook.current;
+      return Boolean(now.canAdjust && now.chips.revise(revision.settings, revision.followsPhotos));
+    },
+    summary: () => askLook.current.shown ? plainLookSummary(askLook.current.shown) : null,
+  }), [availability, project.id]);
   // Called before the early return below, so the hook order never changes.
   const sampleSlots = useSampleSlots(proposal.authoring.samples.slice(0, 5));
   if (availability !== 'available') return null;
@@ -494,6 +513,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const tried = chips.adjusted ? authoring.settings : version ? handBuiltSettingsOf(version) : null;
   // The look in words, and the changes to it, once its framing has settled.
   const shown = settled || settlesNow ? tried : null;
+  askLook.current = { proposal, shown };
   const failedCount = samples.filter(id => { const trial = trialFor(id); return trial && trial.trial?.result.status !== 'checks-passed'; }).length;
   // The batch can be the first use of the model too (samples tried elsewhere): the download line stands in for 0 of N.
   const status = starting ? (modelDownload ? COPY.downloadingModel(modelDownload) : COPY.starting(starting.done, starting.total))
