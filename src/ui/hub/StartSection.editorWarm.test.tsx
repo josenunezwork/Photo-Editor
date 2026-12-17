@@ -94,10 +94,10 @@ function flushIdle(): void {
   act(() => queued.forEach((callback) => callback({ didTimeout: false, timeRemaining: () => 50 })));
 }
 
-function setSaveData(saveData: boolean | undefined): void {
+function setSaveData(saveData: boolean | undefined, effectiveType?: string): void {
   Object.defineProperty(navigator, 'connection', {
     configurable: true,
-    value: saveData === undefined ? undefined : { saveData },
+    value: saveData === undefined && effectiveType === undefined ? undefined : { saveData, effectiveType },
   });
 }
 
@@ -193,6 +193,14 @@ describe('StartSection editor warm-up', () => {
 
   it('skips the idle run when Save-Data is on', () => {
     setSaveData(true);
+    renderHub();
+    flushFrames();
+    flushIdle();
+    expect(warmups()).toBe(0);
+  });
+
+  it('skips the idle run on a 2G link', () => {
+    setSaveData(false, '2g');
     renderHub();
     flushFrames();
     flushIdle();

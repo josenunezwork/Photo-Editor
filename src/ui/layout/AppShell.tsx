@@ -80,6 +80,7 @@ import {
 } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskOnEngineLinkArrival } from '@/lib/shell/askEntryRouting';
 import { registerEditorEntryWarmup, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
+import { mayStoreInBackground } from '@/lib/platform/offlineWarm';
 import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
@@ -136,7 +137,7 @@ const AutomationRoot = retryableSurface(async () => ({
 // editor start that import on hover, focus or press while preparing the
 // document, and once the Hub has painted one idle callback starts it too
 // (`scheduleIdleEditorEntryWarmup`), so the first open does not wait on the
-// chunk. Save-Data and background tabs skip the idle run and keep the old
+// chunk. Save-Data, 2G and background tabs skip the idle run and keep the old
 // fetch-on-intent behaviour.
 //
 // Offline cost depends on the build. The offline/static build registers the
@@ -181,15 +182,16 @@ const warmEditorChromeSurfaces = (): void => {
 /** Idle callbacks may wait this long before the browser runs them anyway. */
 const IDLE_EDITOR_WARMUP_TIMEOUT_MS = 3000;
 
+// Same network rule as the offline worker's background download (ADR 0287): nothing under data saver or on 2G.
 function editorWarmupShouldSkip(): boolean {
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-  return connection?.saveData === true || document.visibilityState === 'hidden';
+  const connection = (navigator as Navigator & { connection?: Parameters<typeof mayStoreInBackground>[0] }).connection;
+  return !mayStoreInBackground(connection) || document.visibilityState === 'hidden';
 }
 
 /**
  * After the Hub's first painted frame, one idle callback runs the registered
  * editor-entry warm-ups. Returns a canceller; `onSettled` fires once the run
- * happened or was skipped (Save-Data, hidden page).
+ * happened or was skipped (Save-Data, 2G, hidden page).
  */
 function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
   let frame = null as number | null;
