@@ -74,7 +74,14 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
     if (!snapMarks) return;
     const width = Math.round(barRef.current?.getBoundingClientRect().width ?? 0);
     if (width !== barWidth) setBarWidth(width);
-  });
+  }, [snapMarks, barWidth, value]);
+  useEffect(() => {
+    const element = barRef.current;
+    if (!snapMarks || !element || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => setBarWidth(Math.round(element.getBoundingClientRect().width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [snapMarks]);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const discard = useRef(false);
