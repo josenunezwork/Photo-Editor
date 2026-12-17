@@ -14,7 +14,7 @@ const MO = { swap: 160 } as const;
 const SETTLE_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const SIZE = 12;
 /** The family's 12 px stroke (1.25 px on screen), in the 16-unit grid. */
-const STROKE = Math.round(askGlyphStrokeWidth(SIZE) * 1000) / 1000;
+const STROKE = askGlyphStrokeWidth(SIZE);
 const TINT = { fill: 'currentColor', fillOpacity: 0.22 } as const;
 const FRAME = { x: 2.25, y: 2.25, width: 11.5, height: 11.5, rx: 2.75 } as const;
 const RING = { cx: 8, cy: 8, r: ASK_RING_RADIUS } as const;
