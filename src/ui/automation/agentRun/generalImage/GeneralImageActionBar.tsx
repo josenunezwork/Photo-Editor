@@ -97,9 +97,16 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       releaseBefore?.();
       releaseBefore = undefined;
     };
+    // The result bar's buttons carry tooltips, and an open tooltip spends Escape on closing itself (it marks the key
+    // handled). Escape is Discard's own key, so an Escape that only closed a tooltip still reaches the review keys.
+    // Noted before any document listener runs (window capture), while the tooltip is still open.
+    const tooltipEscapes = new WeakSet<Event>();
+    const noteTooltipEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && document.querySelector('[role="tooltip"]')) tooltipEscapes.add(event);
+    };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const section = sectionRef.current;
-      if (event.defaultPrevented || !section || !(event.target instanceof Element)) return;
+      if ((event.defaultPrevented && !tooltipEscapes.has(event)) || !section || !(event.target instanceof Element)) return;
       const panel = section.closest('[data-ask-experience]') ?? section.closest('[data-automation-workspace-host]') ?? section;
       const current = review.current;
       const canvas = current.props.canvasReviewRef?.current;
@@ -143,10 +150,12 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       event.preventDefault();
       event.stopPropagation();
     };
+    window.addEventListener('keydown', noteTooltipEscape, true);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('blur', endBefore);
     return () => {
+      window.removeEventListener('keydown', noteTooltipEscape, true);
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', endBefore);
