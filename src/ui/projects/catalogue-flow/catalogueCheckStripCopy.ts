@@ -89,6 +89,12 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   groupLeftOut: (count: number) => GROUP.omit(count),
   groupDecided: (count: number, kind: 'original' | 'left-out', skipped: number) =>
     `${count} set to ${kind === 'original' ? GROUP_ORIGINAL_NAME : GROUP_OMIT_NAME}${skipped > 0 ? ` · ${skipped} could not be decided here` : ''}. Press U to undo.`,
+  // The project grid's grouped "need you" row: the same decisions, with no keys.
+  needYouDecided: (count: number, kind: 'original' | 'left-out', skipped: number) =>
+    `${count} set to ${kind === 'original' ? GROUP_ORIGINAL_NAME : GROUP_OMIT_NAME}${skipped > 0 ? ` · ${skipped} could not be decided here` : ''}.`,
+  needYouNothingDecided: 'These photos cannot be decided here yet. Open Full Review in Details.',
+  needYouUndo: 'Undo',
+  needYouAskUnavailable: 'Ask is not available here. Open Full Review in Details to fix this photo.',
   groupUndone: (count: number, changed = 0) => `${countNoun(count, 'photo')} ${count === 1 ? 'needs' : 'need'} a check again.${changed > 0
     ? ` ${countNoun(changed, 'photo')} decided again since ${changed === 1 ? 'was' : 'were'} left as ${changed === 1 ? 'it is' : 'they are'}.` : ''}`,
 } as const;
