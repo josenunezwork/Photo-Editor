@@ -76,7 +76,7 @@ describe('Run Automation glyphs', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.replace }));
     // rec-rundesign: the legend shows a short label; the full sentence stays its screen-reader text and tooltip.
     const legend = (await screen.findByText(COPY.samples)).closest('legend')!;
-    expect(legend.querySelector('svg[aria-hidden="true"][data-glyph="samples"]')).toBeTruthy();
+    expect(legend.querySelector('svg[aria-hidden="true"][data-glyph="samples"]')?.getAttribute('viewBox')).toBe('0 0 16 16');
     expect(legend.querySelector(`[title="${COPY.samples}"]`)).toBeTruthy();
   });
 
@@ -85,7 +85,9 @@ describe('Run Automation glyphs', () => {
     try {
       render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
       const caption = await screen.findByText(COPY.empty);
-      expect(caption.closest('div')!.querySelector('svg[aria-hidden="true"][data-glyph="empty"]')).toBeTruthy();
+      const empty = caption.closest('div')!.querySelector('[data-glyph="empty"] svg[aria-hidden="true"]');
+      expect(empty?.getAttribute('viewBox')).toBe('0 0 16 16');
+      expect(empty?.getAttribute('data-ask-glyph')).toBe('photoSpark');
     } finally { methods.list.push(method); }
   });
 });
