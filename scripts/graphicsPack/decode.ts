@@ -75,7 +75,7 @@ function pngInfo(bytes: Buffer): SourceInfo {
 function jpegInfo(bytes: Buffer): SourceInfo {
   let offset = 2, width = 0, height = 0, components = 0, scans = 0, segments = 0, ended = false;
   let jfif = false;
-  const ids = new Set<number>(), quantization = new Set<number>(), tables = new JpegTables();
+  const scanIds = new Set<number>(), ids = new Set<number>(), quantization = new Set<number>(), tables = new JpegTables();
   while (offset < bytes.length) {
     if (++segments > 4096 || bytes[offset++] !== 255) throw new Error('jpeg-invalid-marker');
     while (offset < bytes.length && bytes[offset] === 255) offset++;
@@ -110,12 +110,13 @@ function jpegInfo(bytes: Buffer): SourceInfo {
       if (components === 3 && [...ids].join(',') !== '1,2,3') throw new Error('jpeg-colour-model-ambiguous');
       if (components === 3 && !jfif) throw new Error('jpeg-jfif-required-for-colour');
     } else if (marker === 0xda) {
-      if (!width || scans || chunk.length < 4 || chunk[0] !== components || chunk.length !== 4 + 2 * chunk[0]!
+      // One interleaved scan, or a sequential baseline split into several scans that
+      // together cover every frame component exactly once (optimised-Huffman output).
+      if (!width || chunk.length < 4 || chunk[0]! < 1 || chunk[0]! > components || chunk.length !== 4 + 2 * chunk[0]!
         || chunk[chunk.length - 3] !== 0 || chunk[chunk.length - 2] !== 63 || chunk[chunk.length - 1] !== 0) {
         throw new Error('jpeg-invalid-scan');
       }
       for (const table of quantization) tables.requireQuantization(table);
-      const scanIds = new Set<number>();
       for (let i = 0; i < chunk[0]!; i++) {
         const id = chunk[1 + i * 2]!;
         const table = chunk[2 + i * 2]!;
@@ -141,6 +142,7 @@ function jpegInfo(bytes: Buffer): SourceInfo {
     offset = next;
   }
   if (!ended || !width) throw new Error('jpeg-missing-end-or-frame');
+  if (scanIds.size !== components) throw new Error('jpeg-invalid-scan-component');
   return { format: 'jpeg', width, height };
 }
 

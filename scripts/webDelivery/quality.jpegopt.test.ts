@@ -38,6 +38,22 @@ const psnr = (a: Uint8Array, b: Uint8Array) => {
   for (let i = 0; i < a.length; i++) if (i % 4 !== 3) { const d = a[i]! - b[i]!; sum += d * d; n++; }
   return sum === 0 ? Infinity : 10 * Math.log10(255 * 255 / (sum / n));
 };
+/** Walk the JPEG segments: frame markers and, per SOS, its component ids, spectral selection and file offset. */
+function scanLayout(bytes: Uint8Array) {
+  const buf = Buffer.from(bytes), frame: number[] = [], scans: { offset: number; ids: number[] }[] = [];
+  for (let p = 2; p + 4 <= buf.length;) {
+    const marker = buf[p + 1]!, length = buf.readUInt16BE(p + 2);
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) frame.push(marker);
+    if (marker === 0xda) {
+      const n = buf[p + 4]!;
+      scans.push({ offset: p, ids: Array.from({ length: n }, (_, i) => buf[p + 5 + i * 2]!) });
+      // Skip entropy-coded data to the next real marker.
+      p += length + 2;
+      while (p + 1 < buf.length && !(buf[p] === 0xff && buf[p + 1] !== 0 && !(buf[p + 1]! >= 0xd0 && buf[p + 1]! <= 0xd7))) p++;
+    } else p += length + 2;
+  }
+  return { frame, scans };
+}
 const decode = (bytes: Uint8Array) => jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true }).data;
 
 async function prepared(policy: ReturnType<typeof policyFor> | typeof POLICY, pixels: Uint8Array, size: number) {
@@ -68,7 +84,7 @@ describe('web-delivery-v3 optimised Huffman tables', () => {
     expect(() => parsePolicy({ ...v3, version: 'web-delivery-v4' })).toThrow('unsupported');
   });
 
-  it('runRow passes the flag for v3 only, writes one interleaved baseline 4:4:4 scan, and decodes to the same pixels as v2', async () => {
+  it('runRow passes the flag for v3 only, writes sequential baseline 4:4:4 (one scan per component), and decodes to the same pixels as v2', async () => {
     const size = 256, table: string[] = ['image | q | v2 bytes | v3 bytes | saved | v2 dB | v3 dB | pixels identical'];
     for (const kind of ['scene', 'product'] as const) {
       const pixels = synthetic(kind, size);
@@ -89,11 +105,9 @@ describe('web-delivery-v3 optimised Huffman tables', () => {
         expect(v1.files[quality]!.equals(before)).toBe(true);
         expect(inspectSource(after).format).toBe('jpeg');
         expect(sampling444(after)).toBe('4:4:4');
-        // One SOS marker (a single interleaved scan) and no progressive frame (SOF2).
-        const markers: number[] = [];
-        for (let p = 2; p + 4 < after.length;) { markers.push(after[p + 1]!); if (after[p + 1] === 0xda) break; p += after.readUInt16BE(p + 2) + 2; }
-        expect(markers).not.toContain(0xc2);
-        expect(markers.filter(m => m === 0xda)).toHaveLength(1);
+        // Sequential baseline frame (never SOF2), three non-interleaved scans of one component each.
+        expect(scanLayout(after).frame).toEqual([0xc0]);
+        expect(scanLayout(after).scans.map(scan => scan.ids)).toEqual([[1], [2], [3]]);
         const a = decode(before), b = decode(after), identical = Buffer.from(a).equals(Buffer.from(b));
         expect(identical).toBe(true);
         expect(after.length).toBeLessThan(before.length);
@@ -119,5 +133,49 @@ describe('web-delivery-v3 optimised Huffman tables', () => {
     const a = exportImage.encodeOutput(pixels, 128, 128, 'jpeg', 92, null, { optimizeHuffman: true }).bytes;
     const b = exportImage.encodeOutput(pixels, 128, 128, 'jpeg', 92, null).bytes;
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
+  });
+
+  describe('inspectSource admission of the optimised-Huffman layout', () => {
+    const real = () => {
+      const wasm = loadJpegWasmEncoder();
+      return Buffer.from(exportImage.encodeOutput(synthetic('scene', 64), 64, 64, 'jpeg', 92, wasm, { optimizeHuffman: true }).bytes);
+    };
+    const reject = (bytes: Buffer, message: string) => expect(() => inspectSource(bytes)).toThrow(message);
+
+    it('accepts the real encoder output: three non-interleaved sequential baseline scans', () => {
+      const bytes = real();
+      expect(scanLayout(bytes).scans.map(scan => scan.ids)).toEqual([[1], [2], [3]]);
+      expect(inspectSource(bytes)).toMatchObject({ format: 'jpeg', width: 64, height: 64 });
+    });
+    it('still accepts a single interleaved baseline scan', () => {
+      const wasm = loadJpegWasmEncoder();
+      const bytes = Buffer.from(exportImage.encodeOutput(synthetic('scene', 64), 64, 64, 'jpeg', 92, wasm).bytes);
+      expect(scanLayout(bytes).scans).toHaveLength(1);
+      expect(inspectSource(bytes).format).toBe('jpeg');
+    });
+    it('refuses a progressive frame', () => {
+      const bytes = real(), at = bytes.indexOf(Buffer.from([0xff, 0xc0]));
+      bytes[at + 1] = 0xc2;
+      reject(bytes, 'jpeg-unsupported-marker');
+    });
+    it('refuses a scan with a spectral selection shorter than 0..63', () => {
+      const bytes = real(), scan = scanLayout(bytes).scans[1]!;
+      bytes[scan.offset + 5 + scan.ids.length * 2 + 1] = 62;
+      reject(bytes, 'jpeg-invalid-scan');
+    });
+    it('refuses successive approximation', () => {
+      const bytes = real(), scan = scanLayout(bytes).scans[0]!;
+      bytes[scan.offset + 5 + scan.ids.length * 2 + 2] = 0x01;
+      reject(bytes, 'jpeg-invalid-scan');
+    });
+    it('refuses a duplicated component', () => {
+      const bytes = real(), scan = scanLayout(bytes).scans[2]!;
+      bytes[scan.offset + 5] = 2;
+      reject(bytes, 'jpeg-invalid-scan-component');
+    });
+    it('refuses a missing component', () => {
+      const bytes = real(), third = scanLayout(bytes).scans[2]!.offset;
+      reject(Buffer.concat([bytes.subarray(0, third), Buffer.from([0xff, 0xd9])]), 'jpeg-invalid-scan-component');
+    });
   });
 });
