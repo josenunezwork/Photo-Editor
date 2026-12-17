@@ -9,6 +9,8 @@ import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host
 import { installPlatformHost, webPlatformHost, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImageSetup } from './GeneralImageSetup';
+import { ENGINE_DOOR_COPY as DOOR_COPY } from './engineDoorCopy';
+import { engineDoorDisplayedCommand } from './engineDoorView';
 import { DESKTOP_ENGINE_COPY } from './desktopEngineStart';
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as COPY, generalImageRoutingSummary, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
@@ -42,7 +44,8 @@ describe('GeneralImageSetup', () => {
     });
     const rendered = render(<GeneralImageSetup {...input} />);
     const button = screen.getByRole('button', { name: COPY.engineReconnect });
-    expect(screen.getByText(COPY.engineStart.command)).toBeTruthy();
+    // A lost pairing is one Reconnect: no Terminal command beside it.
+    expect(document.querySelector('[data-engine-command]')).toBeNull();
     expect(connect).not.toHaveBeenCalled();
     expect(input.onPair).not.toHaveBeenCalled();
     button.focus();
@@ -53,7 +56,7 @@ describe('GeneralImageSetup', () => {
     }
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(button);
-    expect(screen.getByText(COPY.engineReconnecting)).toBeTruthy();
+    expect(screen.getByText(DOOR_COPY.sentence.reconnecting)).toBeTruthy();
     await act(async () => finish());
     const address = generalImageSessionAddress()!;
     expect(input.onPairingAddressChange).toHaveBeenCalledWith(address);
@@ -70,17 +73,19 @@ describe('GeneralImageSetup', () => {
     expect(document.activeElement).toBe(screen.getByRole('status'));
   });
 
-  it('shows one engine line, the request with its attach row, a closed Limits row and the sharing sentence, with no numbered steps', () => { const input = props(); const rendered = render(<GeneralImageSetup {...input} assets={[source]} />);
+  it('shows one engine line, the request with its attach row, a closed Limits row and the sharing sentence, with no numbered steps', () => {
+    vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });
+    const input = props(); const rendered = render(<GeneralImageSetup {...input} assets={[source]} />);
     const steps = [...rendered.container.querySelectorAll('[data-general-image-step]')].map(step => step.getAttribute('data-general-image-step'));
     expect(steps).toEqual(['connect', 'request', 'share']);
     const closed = (selector: string) => { const element = rendered.container.querySelector<HTMLDetailsElement>(selector)!; expect(element.open).toBe(false); return element; };
-    // ASK6 change 2: no address form in the open; one status line says how to start the engine, and Enter Address is the fallback.
+    // The engine door: one sentence and the start command with its folder elided; the address is one closed step away.
     const status = rendered.container.querySelector('[data-general-image-engine-status]')!;
     expect(status.getAttribute('data-general-image-engine-status')).toBe('not-running');
-    expect(status.textContent).toContain(COPY.engineNotRunning);
-    expect(status.querySelector('code')?.textContent).toBe(COPY.engineStart.command);
+    expect(status.textContent).toContain(DOOR_COPY.sentence.offBrowser);
+    expect(status.querySelector('[data-engine-command]')?.textContent).toBe(engineDoorDisplayedCommand(ENGINE_CONNECTION_COPY.command));
     const address = closed('details[data-general-image-address="true"]');
-    expect(address.querySelector('summary')?.textContent).toBe(COPY.enterAddress);
+    expect(address.querySelector('summary')?.textContent).toBe(DOOR_COPY.address);
     expect(address.contains(screen.getByLabelText(COPY.pairingAddress))).toBe(true);
     expect(address.contains(screen.getByRole('button', { name: COPY.checkWorker }))).toBe(true);
     // Change 3: the attach row is in the open; the selection opens from its own row, the limits from one closed row.
@@ -117,7 +122,7 @@ describe('GeneralImageSetup', () => {
     expect(screen.getByText(COPY.workerReady)).toBeTruthy();
   });
   it('says the engine is being connected while it is checked', () => { const rendered = render(<GeneralImageSetup {...props()} pairing />); expect(rendered.container.querySelector('[data-general-image-engine-status]')?.getAttribute('data-general-image-engine-status')).toBe('connecting'); expect(screen.getByText(COPY.engineConnecting)).toBeTruthy(); });
-  it('opens Enter Address when the panel asks for it', () => { const rendered = render(<GeneralImageSetup {...props()} addressOpen />); expect(rendered.container.querySelector<HTMLDetailsElement>('details[data-general-image-address="true"]')!.open).toBe(true); });
+  it('opens the engine address when the panel asks for it', () => { const rendered = render(<GeneralImageSetup {...props()} addressOpen />); expect(rendered.container.querySelector<HTMLDetailsElement>('details[data-general-image-address="true"]')!.open).toBe(true); });
   it('shows a request from Ask as its words, with no second box until Change Request opens it', async () => {
     const goalInputRef = createRef<HTMLTextAreaElement>(); const input = { ...props(), goalInputRef }; const capability = { modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }] };
     const rendered = render(<GeneralImageSetup {...input} requestFromAsk regionCapabilities={[capability]} />);
@@ -319,12 +324,13 @@ describe('GeneralImageSetup on desktop', () => {
     const fake = fakeDesktopEngine('stopped');
     installPlatformHost({ ...webPlatformHost, engine: fake.engine });
     const discover = vi.spyOn(generalImageConnection, 'discover').mockResolvedValue();
+    vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });
     const input = props();
     const rendered = render(<GeneralImageSetup {...input} addressOpen />);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 
     const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
-    expect(connect.textContent).toContain('The image engine isn’t running.');
+    expect(connect.textContent).toContain(DOOR_COPY.sentence.offDesktop);
     expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
     expect(fake.engine.start).not.toHaveBeenCalled();
     expect(fake.engine.stop).not.toHaveBeenCalled();
@@ -356,11 +362,11 @@ describe('GeneralImageSetup on desktop', () => {
   it('shows the desktop missing-engine message and Start Engine without npm when engine is not-configured', async () => {
     const fake = fakeDesktopEngine('not-configured');
     installPlatformHost({ ...webPlatformHost, engine: fake.engine });
+    vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });
     const rendered = render(<GeneralImageSetup {...props()} />);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 
     const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
-    expect(connect.textContent).toContain('The image engine isn’t running.');
     expect(connect.textContent).toContain(DESKTOP_ENGINE_COPY['not-configured']);
     expect(screen.getByRole('button', { name: DESKTOP_ENGINE_COPY.start })).toBeTruthy();
     expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
@@ -368,6 +374,7 @@ describe('GeneralImageSetup on desktop', () => {
 
   it('falls back to Restart GIMPshop to start it on a desktop host without an engine supervisor', () => {
     installPlatformHost({ ...webPlatformHost, files: { dragOut: vi.fn(), takeOpened: vi.fn(), reveal: vi.fn(), onOpened: vi.fn(() => () => undefined) } });
+    vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });
     const rendered = render(<GeneralImageSetup {...props()} addressOpen />);
     const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
     expect(connect.textContent).toContain('The image engine isn’t running.');
@@ -386,7 +393,6 @@ describe('GeneralImageSetup on desktop', () => {
     generalImageConnection.transportFailed();
     const rendered = render(<GeneralImageSetup {...props()} />);
     const reconnect = rendered.container.querySelector<HTMLElement>('[data-general-image-reconnect]')!;
-    expect(reconnect.textContent).toContain('Restart GIMPshop to start it.');
     expect(reconnect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
     expect(screen.getByRole('button', { name: COPY.engineReconnect })).toBeTruthy();
   });
@@ -405,13 +411,13 @@ describe('GeneralImageSetup on desktop', () => {
   it('says the engine is running and offers Connect (not not-running) when the desktop engine is already running unpaired', async () => {
     const fake = fakeDesktopEngine('running');
     installPlatformHost({ ...webPlatformHost, engine: fake.engine });
+    vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null });
     const rendered = render(<GeneralImageSetup {...props()} />);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
     expect(connect.textContent).toContain(DESKTOP_ENGINE_COPY.running);
     expect(connect.textContent).not.toContain('The image engine isn’t running.');
     expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
-    const controls = connect.querySelector<HTMLElement>('[data-desktop-engine="running"]')!;
-    expect(within(controls).getByRole('button', { name: DESKTOP_ENGINE_COPY.connect })).toBeTruthy();
+    expect(connect.querySelector('[data-engine-door-action="start-engine"]')?.textContent).toBe(DESKTOP_ENGINE_COPY.connect);
   });
 });
