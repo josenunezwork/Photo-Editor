@@ -1,0 +1,52 @@
+import { useRef, useState } from 'react';
+
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+
+import { ASK_CONTROL_CLASS } from './askCopy';
+
+// Local copy of the motion tokens until the shared module exists on this base.
+const MO = { swap: 160, ring: 560 } as const;
+
+export type AskStopControlProps = Readonly<{
+  onStop: () => void;
+  label: string;
+  stoppingLabel: string;
+  compact?: boolean;
+  /** Only where Escape already stops; this control adds no key handling. */
+  keyHint?: boolean;
+}>;
+
+/**
+ * One Stop for the rail, the strip and (later) the thread. The press calls `onStop` once, then the
+ * control stays locked and says it is stopping until its parent unmounts it: a second press must
+ * never send a second stop, and a parent that keeps it mounted has not stopped yet. It uses
+ * `aria-disabled` rather than `disabled` so focus stays where the person left it.
+ */
+export function AskStopControl({ onStop, label, stoppingLabel, compact = false, keyHint = false }: AskStopControlProps) {
+  const reduced = usePrefersReducedMotion();
+  const [locked, setLocked] = useState(false);
+  const firedRef = useRef(false);
+  const press = () => {
+    if (firedRef.current) return;
+    firedRef.current = true;
+    onStop();
+    setLocked(true);
+  };
+  const animate = locked && !reduced;
+  const ease = { transitionTimingFunction: 'var(--ease-out)' } as const;
+  return <button type="button" data-ask-stop="true" aria-disabled={locked || undefined} onClick={press}
+    aria-keyshortcuts={keyHint ? 'Escape' : undefined} title={keyHint ? 'Stop (Esc)' : undefined}
+    className={`${ASK_CONTROL_CLASS} group gap-1.5 ${compact ? 'text-[11px]' : ''} ${locked ? 'cursor-default' : ''}`}>
+    <svg data-ask-stop-glyph="true" viewBox="0 0 16 16" width={12} height={12} aria-hidden="true" focusable="false"
+      fill="none" stroke="currentColor" strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round"
+      className={`shrink-0 ${locked ? '' : 'transition-colors group-hover:text-[color-mix(in_srgb,var(--danger)_80%,transparent)] group-focus-visible:text-[color-mix(in_srgb,var(--danger)_80%,transparent)]'}`}
+      style={{ transitionDuration: `${MO.swap}ms`, ...ease }}>
+      <circle cx="8" cy="8" r="5.75" pathLength="1" strokeDasharray="1" strokeDashoffset={animate ? 1 : 0}
+        style={animate ? { transition: `stroke-dashoffset ${MO.ring}ms var(--ease-out)` } : undefined} />
+      <rect x="5.75" y="5.75" width="4.5" height="4.5" rx="1.25" fill="currentColor"
+        className="[transform-box:fill-box] origin-center"
+        style={{ transform: animate ? 'scale(0.4)' : 'scale(1)', transition: animate ? `transform ${MO.swap}ms var(--ease-out)` : undefined }} />
+    </svg>
+    <span>{locked ? stoppingLabel : label}</span>
+  </button>;
+}

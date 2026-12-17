@@ -18,6 +18,7 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, general
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalImage/engineProblem';
 import { engineProblemSentence } from './engineProblemCopy';
+import { EngineProblemFixRow } from './EngineProblemFixRow';
 import { useFreshEngineProblem } from './engineProblemFreshness';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
@@ -682,7 +683,9 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           <span>{ENGINE_CONNECTION_COPY.modelMissing}</span><span>{ENGINE_CONNECTION_COPY.providerSetup}</span>
         </p>
       ) : null}
+      {problemBlocks && engineProblem ? <EngineProblemFixRow problem={engineProblem} blocking={true} /> : null}
       {connected && engineProblem ? <p role="status" data-general-image-send-engine-problem="warning" className="break-words text-[12px] leading-4 text-primary">{engineProblemSentence(engineProblem)}</p> : null}
+      {connected && engineProblem ? <EngineProblemFixRow problem={engineProblem} blocking={false} /> : null}
       {connected && worker.imageProviderRefusal ? <p role="status" className="break-words text-[12px] leading-4 text-primary">
         {PROVIDER_REFUSAL_COPY.declined(worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(service?.provider)}
       </p> : null}

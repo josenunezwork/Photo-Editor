@@ -3,6 +3,7 @@ import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/gene
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImagePerformance } from './generalImagePerformanceSummary';
 import { GENERAL_IMAGE_PERFORMANCE_COPY as PERFORMANCE_COPY } from './generalImagePerformanceCopy';
@@ -119,7 +120,15 @@ describe('GeneralImageProgress', () => {
     // Three spine segments join four dots; none is filled while the first step is live.
     expect(fills(rendered.container)).toEqual(['empty', 'empty', 'empty']);
     expect(marks(rendered.container)).toEqual(['todo', 'todo', 'todo']);
-    expect(rendered.container.querySelector('[data-general-image-rail-halo]')).toBeTruthy();
+    // The live row wears its own step's glyph, moving, with a light on its spine segment and an unseen energy mark
+    // that keeps the top-bar Ask button lit.
+    const liveRow = () => rendered.container.querySelector('[data-general-image-rail-status="live"]')!;
+    expect(liveRow().querySelector('[data-general-image-rail-glyph]')?.getAttribute('data-general-image-rail-glyph')).toBe('reading');
+    expect(liveRow().querySelector('[data-general-image-rail-glyph-status="live"] animate')).toBeTruthy();
+    expect(liveRow().querySelector('[data-energy-mark="working"]')).toBeTruthy();
+    expect(rendered.container.querySelectorAll('[data-general-image-rail-heartbeat]')).toHaveLength(1);
+    expect(liveRow().querySelector('[data-general-image-rail-spine] [data-general-image-rail-heartbeat]')).toBeTruthy();
+    expect([...rendered.container.querySelectorAll('[data-general-image-rail-glyph]')].map(item => item.getAttribute('data-general-image-rail-glyph'))).toEqual(['reading', 'planning', 'painting', 'checking']);
     for (const spine of rendered.container.querySelectorAll('[data-general-image-rail-spine]')) expect(spine.getAttribute('aria-hidden')).toBe('true');
     for (const [at, kind] of [[20_000, 'planner'], [32_000, 'experiment']] as const) {
       act(() => { vi.setSystemTime(at); });
@@ -127,7 +136,14 @@ describe('GeneralImageProgress', () => {
     }
     expect(fills(rendered.container)).toEqual(['full', 'full', 'empty']);
     expect(marks(rendered.container)).toEqual(['done', 'done', 'todo']);
-    expect(rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')!.style.transition).toContain('height 320ms');
+    const filled = rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')!;
+    expect(filled.style.transition).toContain('transform 320ms');
+    expect(filled.style.transform).toBe('scaleY(1)');
+    expect(rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="empty"]')!.style.transform).toBe('scaleY(0)');
+    expect(liveRow().querySelector('[data-general-image-rail-glyph]')?.getAttribute('data-general-image-rail-glyph')).toBe('painting');
+    // No transition in the rail animates a layout property.
+    const source = readFileSync('src/ui/automation/agentRun/generalImage/GeneralImageProgress.tsx', 'utf8');
+    expect(source.match(/transition:[^\n]*?\bheight\b[^\n]*?ms/g)).toBeNull();
     expect(rendered.container.querySelector('[data-general-image-rail-duration]')?.className).toContain('animate-fade-in');
     rendered.unmount();
     // Reduced motion removes every transition and fade.
@@ -141,27 +157,69 @@ describe('GeneralImageProgress', () => {
     }
     expect(calm.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')?.style.transition).toBe('none');
     expect(calm.container.querySelector('[data-general-image-rail-duration]')?.className).not.toContain('animate-fade-in');
+    // The still rail keeps every state by shape and colour: the live glyph is there and lit, and nothing moves.
+    expect(calm.container.querySelector('[data-general-image-rail-status="live"] [data-general-image-rail-glyph-status="live"]')).toBeTruthy();
+    expect(calm.container.querySelector('[data-general-image-rail-status="live"] [data-energy-mark="working"]')).toBeTruthy();
+    expect(calm.container.querySelector('[data-general-image-rail] animate, [data-general-image-rail-glyph] animateTransform, [data-general-image-rail-heartbeat]')).toBeNull();
     vi.unstubAllGlobals();
   });
 
-  it('fades in the newest journal entry under the running step, at most once every 1.5 s', () => {
+  it('gives a fresh draft its sentence even when the critic starts right after it', () => {
     resetGeneralImageStepTracks();
     vi.useFakeTimers();
     vi.setSystemTime(10_000);
-    const entry = (sequence: number, event: GeneralImageTaskView['journal'][number]['event']) => ({ sequence, at: 9_000 + sequence, event, taskId: 'task-1', step: 1, stage: 'plan' as const, summary: '' });
+    const entry = (sequence: number, event: GeneralImageTaskView['journal'][number]['event']) => ({ sequence, at: Date.now(), event, taskId: 'task-1', step: 1, stage: 'plan' as const, summary: '' });
     const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now() };
-    const rendered = render(<ProgressLine {...props} view={view({ journal: [entry(1, 'task-started')] })} />);
+    const first = entry(1, 'task-started');
+    const rendered = render(<ProgressLine {...props} view={view({ deadlineAt: null, journal: [first] })} />);
     const latest = () => rendered.container.querySelector('[data-general-image-rail-latest]')?.textContent ?? null;
-    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY['task-started']);
-    act(() => { vi.advanceTimersByTime(1_600); });
-    rendered.rerender(<ProgressLine {...props} view={view({ journal: [entry(1, 'task-started'), entry(2, 'worker-checked')] })} />);
+    act(() => { vi.advanceTimersByTime(2_000); });
+    const drafted = entry(2, 'candidate');
+    // The critic starts 50 ms after the draft is logged, so the pure sentence already names the critic.
+    rendered.rerender(<ProgressLine {...props} view={view({ deadlineAt: null, phase: 'reviewing', journal: [first, drafted], candidates: [{ id: 'c1' } as GeneralImageTaskView['candidates'][number]], activeRequest: { kind: 'critic', startedAt: Date.now() + 50 } })} />);
     act(() => { vi.advanceTimersByTime(0); });
-    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY['worker-checked']);
-    rendered.rerender(<ProgressLine {...props} view={view({ journal: [entry(1, 'task-started'), entry(2, 'worker-checked'), entry(3, 'plan')] })} />);
+    expect(latest()).toBe('Draft 1 is on the photo');
+    act(() => { vi.advanceTimersByTime(1_200); });
+    expect(latest()).toBe('Draft 1 is on the photo');
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(latest()).toBe('Comparing the draft with what you asked');
+  });
+
+  it('says what is running in a person\u2019s words under the running step, changing at most once every 1.5 s', () => {
+    resetGeneralImageStepTracks();
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000);
+    const entry = (sequence: number, event: GeneralImageTaskView['journal'][number]['event']) => ({ sequence, at: Date.now(), event, taskId: 'task-1', step: 1, stage: 'plan' as const, summary: '' });
+    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now() };
+    const first = entry(1, 'task-started');
+    const rendered = render(<ProgressLine {...props} view={view({ journal: [first] })} />);
+    const latest = () => rendered.container.querySelector('[data-general-image-rail-latest]')?.textContent ?? null;
+    // The planner started at 1 s: nine quiet seconds show no number, the tenth does, and the ledger's words never appear.
+    expect(latest()).toBe('Working out the steps');
+    expect(latest()).not.toBe(GENERAL_IMAGE_ACTIVITY_COPY['task-started']);
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(latest()).toBe('Working out the steps · 10 s');
+    expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.className).toContain('numeric');
+    const second = entry(2, 'inspect');
+    rendered.rerender(<ProgressLine {...props} view={view({ journal: [first, second] })} />);
+    act(() => { vi.advanceTimersByTime(0); });
+    expect(latest()).toBe('Looking closer');
     act(() => { vi.advanceTimersByTime(500); });
-    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY['worker-checked']);
+    rendered.rerender(<ProgressLine {...props} view={view({ journal: [first, second, entry(3, 'verdict')] })} />);
+    expect(latest()).toBe('Looking closer');
     act(() => { vi.advanceTimersByTime(1_100); });
-    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY.plan);
+    expect(latest()).toBe('Check finished');
+    expect(rendered.container.querySelector('[data-general-image-rail-latest]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(rendered.container.querySelector('[data-general-image-rail-latest]')?.className).toContain('animate-fade-in');
+    rendered.unmount();
+    // Reduced motion: the same sentence, simply there.
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    const calm = render(<ProgressLine {...props} view={view({ journal: [first] })} />);
+    const calmLine = calm.container.querySelector<HTMLElement>('[data-general-image-rail-latest]')!;
+    expect(calmLine.textContent).toBe('Working out the steps · 11 s');
+    expect(calmLine.className).not.toContain('animate-fade-in');
+    expect(calmLine.style.animationDuration).toBe('');
+    vi.unstubAllGlobals();
   });
 
   it('uses plain nouns for attempt outcomes, draft identifiers, notes and review routes', () => {

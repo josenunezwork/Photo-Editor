@@ -4,8 +4,9 @@ import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/o
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock3 } from 'lucide-react';
-import { GENERAL_IMAGE_ACTIVITY_COPY } from './generalImageLedgerCopy';
+import { GENERAL_IMAGE_LIVE_EVENT_MS, generalImageDraftLine, generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { GeneralImagePhaseGlyph, GeneralImageRailHeartbeat } from './GeneralImagePhaseGlyph';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
@@ -14,7 +15,9 @@ import { GeneralImageAboutNumbers, GeneralImagePerformance } from './GeneralImag
 import { GeneralImagePaceControl } from './GeneralImagePaceControl';
 import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageAllowanceCopy, generalImageModelAllowanceCopy, generalImageSpendCopy, generalImageModelReceiptCopy, generalImageHoldPointCopy, generalImageTimeLeftCopy, generalImageUsedCountCopy } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askWorkingElapsed } from '@/ui/automation/agentRun/creative/partner/askWorkingCopy';
+import { AskStopControl } from '@/ui/automation/agentRun/creative/partner/AskStopControl';
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 
@@ -56,26 +59,70 @@ function useTaskClock(now: () => number, ticking: boolean): number {
   return current;
 }
 
-const JOURNAL_LINE_INTERVAL_MS = 1_500;
+const LIVE_LINE_HOLD_MS = 1_500;
+/** Motion tokens this line uses: swap (one sentence replaces another) and the entrance rise in px. */
+const LIVE_LINE_MO = { swap: 160, rise: 4 } as const;
+const wallClock = () => Date.now();
 
 /**
- * The newest journal entry of this request, in the activity log's own words, changing at most once every 1.5 s so a
- * burst of entries reads as progress rather than flicker.
+ * The running step's sentence (generalImageLiveLine), changing at most once every 1.5 s so a burst of entries reads as
+ * progress rather than flicker. The render reads the wall clock; a one-second re-render is needed only while a request is
+ * out (its quiet seconds may appear) or an event's sentence is waiting to hand the line back.
  */
-function useLatestJournalLine(view: GeneralImageTaskView): Readonly<{ key: string; text: string }> | null {
-  const newest = view.journal.reduce<GeneralImageTaskView['journal'][number] | null>((latest, entry) => entry.taskId === view.taskId
-    && (!latest || entry.at > latest.at || (entry.at === latest.at && entry.sequence > latest.sequence)) ? entry : latest, null);
-  const next = newest ? { key: `${newest.taskId}:${String(newest.sequence)}`, text: GENERAL_IMAGE_ACTIVITY_COPY[newest.event] } : null;
+function useLiveLine(view: GeneralImageTaskView): GeneralImageLiveLine | null {
+  const live = generalImageLiveLine(view, Date.now());
+  // With a deadline, GeneralImageProgress's own clock already re-renders the rail every second; a second timer here
+  // would only double the wake-ups, so this one runs only for a run without a deadline.
+  useTaskClock(wallClock, view.deadlineAt === null && (view.activeRequest !== null || live?.key.startsWith('event:') === true));
+  // A fresh draft is owed its sentence even when the critic starts at once: it waits its turn, then holds like any line.
+  const draft = generalImageDraftLine(view);
+  const [owedDraft, setOwedDraft] = useState<GeneralImageLiveLine | null>(null);
+  const handledDraft = useRef<string | null>(null);
+  useEffect(() => {
+    if (!draft || draft.line.key === handledDraft.current) return;
+    handledDraft.current = draft.line.key;
+    if (Date.now() - draft.at < GENERAL_IMAGE_LIVE_EVENT_MS) setOwedDraft(draft.line);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the entry and its text follows from it
+  }, [draft?.line.key]);
+  const next = owedDraft ?? live;
   const [shown, setShown] = useState(next);
   const shownAt = useRef(0);
+  useEffect(() => { if (owedDraft && shown?.key === owedDraft.key) setOwedDraft(null); }, [owedDraft, shown?.key]);
   useEffect(() => {
     if (next?.key === shown?.key) return undefined;
-    const wait = Math.max(0, shownAt.current + JOURNAL_LINE_INTERVAL_MS - Date.now());
+    const wait = Math.max(0, shownAt.current + LIVE_LINE_HOLD_MS - Date.now());
     const timer = window.setTimeout(() => { shownAt.current = Date.now(); setShown(next); }, wait);
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the entry and its text follows from it
   }, [next?.key, shown?.key]);
-  return shown;
+  // Seconds belong to the sentence on screen: a held older sentence never borrows the newer call's count.
+  return shown && next?.key === shown.key ? { ...shown, quietSeconds: next.quietSeconds } : shown && { ...shown, quietSeconds: null };
+}
+
+/** The quiet seconds riding on a rail line, when the line carries them (the pending rail's line never does). */
+function railLineQuietSeconds(line: Readonly<{ key: string; text: string }>): number | null {
+  return 'quietSeconds' in line && typeof line.quietSeconds === 'number' ? line.quietSeconds : null;
+}
+
+/**
+ * The sentence under the running step: it fades in and rises 4 px when its source changes, and the quiet seconds after
+ * it count up without re-animating it. aria-hidden: the row's label already speaks the step, and seconds are never
+ * announced. Still under reduced motion.
+ */
+function RailLiveLine({ line, still }: Readonly<{ line: Readonly<{ key: string; text: string }>; still: boolean }>) {
+  const host = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const element = host.current;
+    if (still || !element || typeof element.animate !== 'function') return;
+    // The literal curve is var(--ease-out); the Web Animations API cannot read a CSS variable.
+    const run = element.animate([{ transform: `translateY(${String(LIVE_LINE_MO.rise)}px)` }, { transform: 'none' }], { duration: LIVE_LINE_MO.swap, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    return () => { run.cancel(); };
+  }, [line.key, still]);
+  const quiet = railLineQuietSeconds(line);
+  return <span ref={host} data-general-image-rail-latest="true" aria-hidden="true" title={line.text}
+    className={`col-start-2 col-end-4 truncate text-[11px] font-normal leading-4 text-secondary ${still ? '' : 'animate-fade-in'}`} style={still ? undefined : { animationDuration: `${String(LIVE_LINE_MO.swap)}ms` }}>
+    {line.text}{quiet !== null ? <span data-general-image-rail-quiet="true" className="numeric text-secondary"> · {askWorkingElapsed(quiet)}</span> : null}
+  </span>;
 }
 
 /**
@@ -85,14 +132,17 @@ function useLatestJournalLine(view: GeneralImageTaskView): Readonly<{ key: strin
  */
 function GeneralImageStepRail({ view, paused }: Readonly<{ view: GeneralImageTaskView; paused: boolean }>) {
   const track = generalImageStepTrack(view, Date.now());
-  const journalLine = useLatestJournalLine(view);
+  const journalLine = useLiveLine(view);
   return <RailSteps track={track} paused={paused} journalLine={journalLine} />;
 }
 
-/** The rail between Send and the request's first state: reading the photo is already under way. */
-export function GeneralImagePendingSteps() {
+/**
+ * The rail between Send and the request's first state: reading the photo is already under way. `line` is the setup
+ * sentence (connecting, capturing, starting), shown under Reading so the panel speaks with one voice before the task exists.
+ */
+export function GeneralImagePendingSteps({ line }: Readonly<{ line?: string }> = {}) {
   return <section aria-label={COPY.progress} data-general-image-progress="pending" className="grid gap-1.5 py-1">
-    <RailSteps track={{ taskId: '', current: 'reading', since: 0, totals: {}, seen: ['reading'], drafts: 0, checkedSinceDraft: false, untimed: null }} paused={false} journalLine={null} />
+    <RailSteps track={{ taskId: '', current: 'reading', since: 0, totals: {}, seen: ['reading'], drafts: 0, checkedSinceDraft: false, untimed: null }} paused={false} journalLine={line ? { key: `pending:${line}`, text: line } : null} />
   </section>;
 }
 
@@ -108,27 +158,23 @@ function useReducedMotion(): boolean {
   return useSyncExternalStore(subscribeReducedMotion, () => reducedMotionMedia()?.matches === true, () => false);
 }
 
-const RAIL_EASE = 'var(--ease-out)';
-
-/** A finished step: a ring and a tick that draws itself in once (220 ms) when the step finishes, never on a still page. */
+/**
+ * A finished step: the shared ring and tick. When the step finishes while the rail is on screen the tick draws itself
+ * (220 ms) and the mark swells once to 1.06; a rail that mounts finished, or a still page, shows it simply there.
+ */
 function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolean }>) {
+  const mark = useRef<SVGSVGElement>(null);
   const tick = useRef<SVGPathElement>(null);
   useEffect(() => {
     const path = tick.current;
     if (still || !drawn || !path || typeof path.animate !== 'function') return;
-    const run = path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
-    return () => { run.cancel(); };
+    const runs = [path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' }),
+      mark.current?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' })];
+    return () => { for (const run of runs) run?.cancel(); };
   }, [still, drawn]);
-  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-success" data-general-image-rail-mark="done">
-    <circle cx="8" cy="8" r="6.25" />
+  return <svg ref={mark} viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="text-success" data-general-image-rail-mark="done">
+    <circle cx="8" cy="8" r="5.75" />
     <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
-  </svg>;
-}
-
-/** A step still to come: a hollow ring on the 16-unit grid. */
-function RailTodoMark() {
-  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-secondary" data-general-image-rail-mark="todo">
-    <circle cx="8" cy="8" r="3.25" />
   </svg>;
 }
 
@@ -145,26 +191,25 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
       const ms = track?.totals[step];
       const duration = status === 'done' && ms !== undefined && ms >= 500 ? COPY.stepDuration(ms) : null;
       const round = step === 'painting' && (track?.drafts ?? 0) > 1 ? COPY.repairRound(track!.drafts) : null;
-      const nextTodo = index < lastIndex && generalImageRailStatus(track, GENERAL_IMAGE_RAIL_STEPS[index + 1]!) === 'todo';
       const spoken = status === 'done' ? COPY.stepDone(word, duration) : status === 'live' ? COPY.stepLive(word) : COPY.stepTodo(word);
       return <li key={step} data-general-image-rail-step={step} data-general-image-rail-status={status} aria-label={spoken}
-        className={`relative grid grid-cols-[1rem_1fr_auto] items-center gap-x-2 text-[12px] leading-4 ${status === 'todo' ? 'text-muted' : status === 'live' ? 'font-medium text-primary' : 'text-secondary'}`}>
-        {index < lastIndex ? <span aria-hidden="true" data-general-image-rail-spine="true" className="pointer-events-none absolute left-[7.5px] w-px overflow-hidden" style={{ top: status === 'done' ? 15 : status === 'live' ? 14 : 12, height: `calc(100% + 10px + ${nextTodo ? 4 : 1}px - ${status === 'done' ? 15 : status === 'live' ? 14 : 12}px)`, background: 'var(--text-secondary)' }}>
-          <span data-general-image-rail-fill={status === 'done' ? 'full' : 'empty'} className="block w-full bg-ask"
-            style={{ height: status === 'done' ? '100%' : '0%', transition: still ? 'none' : `height 320ms ${RAIL_EASE}` }} />
+        className={`relative grid grid-cols-[1rem_1fr_auto] items-center gap-x-2 text-[12px] leading-4 ${status === 'todo' ? 'text-muted' : status === 'live' ? 'font-medium text-primary' : 'text-secondary'}${still ? '' : ' transition-colors duration-[160ms]'}`}>
+        {index < lastIndex ? <span aria-hidden="true" data-general-image-rail-spine="true" className="pointer-events-none absolute left-[7.5px] w-px overflow-hidden" style={{ top: status === 'done' ? 15 : 13, height: `calc(100% + 11px - ${status === 'done' ? 15 : 13}px)`, background: 'var(--text-secondary)' }}>
+          <span data-general-image-rail-fill={status === 'done' ? 'full' : 'empty'} className="block h-full w-full bg-ask"
+            style={{ transform: `scaleY(${status === 'done' ? 1 : 0})`, transformOrigin: 'top', transition: still ? 'none' : 'transform 320ms var(--ease-ai-settle)' }} />
+          {status === 'live' && !paused && !still ? <GeneralImageRailHeartbeat /> : null}
         </span> : null}
         <span aria-hidden="true" className="relative flex h-4 w-4 items-center justify-center">
           {status === 'done' ? <RailDoneMark still={still} drawn={mounted.current} />
-            : status === 'live' ? <>
-              <span data-general-image-rail-halo="true" className="absolute inset-0 rounded-full" style={{ border: '1px solid color-mix(in srgb, var(--ask) 60%, transparent)' }} />
-              <span className="relative flex items-center justify-center"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span>
-            </>
-            : <RailTodoMark />}
+            : <span data-general-image-rail-mark={status === 'todo' ? 'todo' : undefined} className="relative flex items-center justify-center">
+              <GeneralImagePhaseGlyph step={step} status={status} paused={paused} still={still} />
+              {/* Mounting a lit energy mark is what lights the top-bar Ask button, so one stays here unseen. */}
+              {status === 'live' ? <span className="pointer-events-none absolute opacity-0"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span> : null}
+            </span>}
         </span>
         <span aria-hidden="true" className="flex min-w-0 items-center gap-1.5"><span className="truncate">{word}</span>{round ? <span data-general-image-rail-round="true" className="shrink-0 rounded-full border border-border px-1.5 text-[10px] font-normal leading-4 text-secondary">{round}</span> : null}</span>
         {duration ? <span aria-hidden="true" data-general-image-rail-duration="true" className={`numeric shrink-0 text-[11px] text-secondary ${still ? '' : 'animate-fade-in'}`}>{duration}</span> : <span />}
-        {status === 'live' && journalLine && !paused ? <span key={journalLine.key} data-general-image-rail-latest="true" aria-hidden="true"
-          className="col-start-2 col-end-4 truncate text-[11px] font-normal leading-4 text-secondary animate-fade-in" title={journalLine.text}>{journalLine.text}</span> : null}
+        {status === 'live' && journalLine && !paused ? <RailLiveLine key={journalLine.key} line={journalLine} still={still} /> : null}
       </li>;
     })}
   </ol>;
@@ -212,7 +257,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
         {running && view.holdRequested ? <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.pausing}</p> : null}
       </div>
       {stopShown || (running && onHold && stage !== 'saving') ? <div data-general-image-run-controls="true" className="grid shrink-0 justify-items-end gap-1">
-        {stopShown ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>{RESULT_COPY.stop}</button> : null}
+        {stopShown ? <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={onStop} /> : null}
         {running && onHold && stage !== 'saving' ? <button type="button" className={`${ASK_CONTROL_CLASS} text-[11px]`} disabled={view.transitionPending}
           onClick={view.holdRequested ? onCancelHold : onHold}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
       </div> : null}
