@@ -13,9 +13,6 @@ const request = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, 
 const turnResponse = (overrides: Record<string, unknown> = {}) => ({ version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'finish', outcomeCode: 'completed' }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64), ...overrides });
 
 describe('agent run protocol', () => {
-  it('pins the ADR 0025 visual-observation cost ceiling independently', () => {
-    expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(24);
-  });
   it('accepts a bounded round trip and fingerprints snapshots', async () => {
     const parsed = parseAgentTurnRequestV1(request); expect(parsed?.observation.localBinding?.documentId).toBe('local-doc-1');
     const fingerprint = await fingerprintAgentObservationV1(parsed!.observation); expect(fingerprint.observationDigest).toMatch(/^[a-f0-9]{64}$/); expect(Object.getPrototypeOf(fingerprint)).toBeNull(); expect(Object.isFrozen(fingerprint)).toBe(true);

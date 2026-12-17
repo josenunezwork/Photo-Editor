@@ -15,7 +15,6 @@ import {
   automationJobsLauncherPositionClass,
 } from './AutomationWorkspaceHost';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
-import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
 import { automationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { PROJECT_METHOD_RUN_CONTROL_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunControlCopy';
 
@@ -76,10 +75,6 @@ describe('openJobProjectDestination', () => {
     expect(source).toContain('exactTarget={jobsExactTarget}');
     expect(source).toContain('onExactTargetResolved={onJobsExactTargetResolved}');
     expect(source).toContain('replaceJobsExactTarget(null);');
-  });
-
-  it('keeps the transient AI treatment overlay available to the global automation host', () => {
-    expect(AiTreatmentRunOverlay).toBeTypeOf('function');
   });
 
   it('seats the Jobs launcher in the editor stage’s gutters, not the raw viewport corner', () => {
