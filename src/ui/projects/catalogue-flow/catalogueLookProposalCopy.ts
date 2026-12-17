@@ -83,6 +83,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   originalSizeChip: 'Original Size',
   squareChip: (edge: number) => `Square ${edge}`,
   portraitChip: (width: number, height: number) => `Portrait ${width} × ${height}`,
+  portraitChipShort: 'Portrait',
   softShadow: 'Soft Shadow',
   undoChange: 'Undo Change',
   /** Between a click and its try starting; the previous samples stay on screen, dimmed. */

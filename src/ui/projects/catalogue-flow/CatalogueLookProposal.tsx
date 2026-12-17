@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { holdLoopWhileHidden } from '@/ui/primitives/askLoopPause';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
@@ -29,8 +31,9 @@ const PAIR_EDGE = 420;
 /** Pixels on the long side of the larger view, which fits a 1280 x 720 window beside its title bar. */
 const LARGE_EDGE = 960;
 // A frame is half its pair's column, capped by the window height so one full tile row stays visible under the panel
-// at 1280 x 720; the pair never grows past two frames of the cap.
-const FRAME_CAP = 'clamp(120px,20vh,210px)';
+// at 1280 x 720; the pair never grows past two frames of the cap. Under 760 px of window height the cap is 132 px
+// (the second term is 132 px there and far past the first from 760 px up).
+const FRAME_CAP = 'min(clamp(120px,20vh,210px),max(132px,calc((100vh - 760px) * 999)))';
 /** A sample being tried on this device: unknown progress, so the light travels. */
 const TRYING_ENERGY = energyView('working');
 // Both frames of a pair carry the same hairline and radius, and the picture's own edge gets the hairline too, so a
@@ -94,8 +97,9 @@ function WorkingAfter({ photo, title, active }: {
   const band = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!active || reducedMotion() || typeof band.current?.animate !== 'function') return;
-    const animation = band.current.animate([{ left: '-45%' }, { left: '105%' }], { duration: 2400, iterations: Infinity, easing: 'ease-in-out' });
-    return () => animation.cancel();
+    const animation = band.current.animate([{ left: '-45%' }, { left: '105%' }], { duration: MOTION_MS.tempo, iterations: Infinity, easing: MOTION_EASE.ai });
+    const release = holdLoopWhileHidden(animation);
+    return () => { release(); animation.cancel(); };
   }, [active]);
   // Drawn exactly as the Before frame draws its thumbnail, so the two frames line up and only the dimming differs.
   return <div aria-label={active ? COPY.afterWorking(title) : COPY.afterQueued(title)} className="absolute inset-0 overflow-hidden"
@@ -387,6 +391,25 @@ function sizeChipLabel(choice: LookSizeChoice): string {
   return width === height ? COPY.squareChip(width) : COPY.portraitChip(width, height);
 }
 
+/** Under this window width the chips' row has no room for the portrait chip's numbers; the chip keeps them in its name and tooltip. */
+const NARROW_CHIPS_QUERY = '(max-width: 1359px)';
+function subscribeNarrowChips(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
+  const query = window.matchMedia(NARROW_CHIPS_QUERY);
+  query.addEventListener?.('change', onChange);
+  return () => query.removeEventListener?.('change', onChange);
+}
+function narrowChipsNow(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(NARROW_CHIPS_QUERY).matches;
+}
+
+/** A size chip: in a narrow window the one portrait size shows as its shape alone, so the four groups stay on one row. */
+function sizeChipItem(choice: LookSizeChoice, narrow: boolean, disabled: boolean) {
+  const label = sizeChipLabel(choice);
+  const portrait = choice !== 'photos' && HAND_BUILT_SIZES[choice].width !== HAND_BUILT_SIZES[choice].height;
+  return narrow && portrait ? { value: choice, label: COPY.portraitChipShort, ariaLabel: label, tooltip: label, disabled } : { value: choice, label, disabled };
+}
+
 /** One row of one-click changes; the chosen chips always read from the look's real settings. */
 function LookChips({ chips, disabled, onChip }: {
   readonly chips: CatalogueLookChips;
@@ -394,12 +417,13 @@ function LookChips({ chips, disabled, onChip }: {
   readonly onChip: (chip: LookChip) => void;
 }) {
   const { view } = chips;
+  const narrow = useSyncExternalStore(subscribeNarrowChips, narrowChipsNow, () => false);
   // Each group names itself in a small muted caption beside it, so the row stays one line tall. Measured at 1280x720
   // with four size chips, a Custom background and "37.5%": 1037 of 1046 px, so gaps stay 10 px.
   const caption = (text: string) => <span aria-hidden="true" className="text-[11px] text-secondary">{text}</span>;
   return <div aria-label={COPY.chipsLabel} className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5" data-catalogue-look-chips role="group">
     <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="size">{caption(COPY.chipSizeCaption)}
-      <ToggleGroup items={view.sizes.map(value => ({ value, label: sizeChipLabel(value), disabled }))} label={COPY.chipSize}
+      <ToggleGroup items={view.sizes.map(value => sizeChipItem(value, narrow, disabled))} label={COPY.chipSize}
         onValueChange={value => onChip({ kind: 'size', value: value as LookSizeChoice })} value={view.size ?? ''} /></div>
     <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="background">{caption(COPY.chipBackgroundCaption)}
       {/* A colour picked in the dialog is a third, chosen chip; White or Light grey replaces it. No picker here. */}
@@ -549,7 +573,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
         <div className="flex min-h-4 basis-full flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
           {/* A typed change's reply leads the line; a refusal offers up to three changes that are understood as written. */}
-          <p aria-live="polite" className="empty:-mr-3 text-primary" data-catalogue-look-words-reply={reply?.kind ?? ''}>{reply?.reply}</p>
+          {/* An understood change is shown once, under the field that asked for it; here it is only announced. */}
+          <p aria-live="polite" className={reply && reply.kind !== 'refusal' ? 'sr-only' : 'empty:-mr-3 text-primary'} data-catalogue-look-words-reply={reply?.kind ?? ''}>{reply?.reply}</p>
           {reply?.kind === 'refusal' ? <span aria-label={COPY.wordsSuggestionsLabel} className="flex flex-wrap gap-1" role="group">
             {reply.suggestions.slice(0, 3).map(words => <button className={SUGGESTION} data-catalogue-look-words-suggestion
               disabled={!proposal.canAdjust} key={words} onClick={() => { submitWords(words); wordsRef.current?.focus(); }} type="button">{words}</button>)}
@@ -569,7 +594,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         </div>
         {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
         {modelDownload ? <span aria-hidden="true" className="relative block h-0.5 basis-full overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
-          <span className="absolute inset-0 origin-left bg-[var(--accent)] transition-transform duration-[240ms] ease-linear motion-reduce:transition-none"
+          <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[240ms] ease-linear motion-reduce:transition-none"
             data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
         </span> : null}
       </div>
