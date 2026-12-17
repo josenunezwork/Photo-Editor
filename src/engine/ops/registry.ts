@@ -62,7 +62,7 @@ export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | 
 
 /**
  * Hidden versioned setting of Sharpen and Clarity: `1` selects the edge-safe rule (`edgeSafeDetail.ts`,
- * docs/adr/draft-mb-sharpen.md); absent is the older per-channel rule.
+ * docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md); absent is the older per-channel rule.
  */
 export const EDGE_SAFE_DETAIL_PARAM = 'edgeSafe';
 
@@ -321,7 +321,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'scale', label: 'Strength', kind: 'slider', min: 0, max: 3, step: 0.05, defaultValue: 0.6 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
-    // Edge-safe rule (docs/adr/draft-mb-sharpen.md): Oklab lightness only, limited by the neighbours.
+    // Edge-safe rule (docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md): Oklab lightness only, limited by the neighbours.
     versionedParams: { [EDGE_SAFE_DETAIL_PARAM]: 1 },
   },
   'noise-rgb': {
@@ -649,7 +649,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'amount', label: 'Amount', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0.3 },
       { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 100, step: 1, defaultValue: 40 },
     ],
-    // Edge-safe rule (docs/adr/draft-mb-sharpen.md): an edge-aware base, so strong edges draw no glow or dark band.
+    // Edge-safe rule (docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md): an edge-aware base, so strong edges draw no glow or dark band.
     versionedParams: { [EDGE_SAFE_DETAIL_PARAM]: 1 },
   },
   'split-toning': {

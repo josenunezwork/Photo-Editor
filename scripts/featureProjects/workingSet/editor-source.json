@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4e19c47a8b40b976fc6289835b19ee6c62399d13",
-  "editorRevision": "4e19c47a8b40b976fc6289835b19ee6c62399d13",
+  "qualifiedBase": "da41def61a5bf736a73a073ed113175905f1c14b",
+  "editorRevision": "da41def61a5bf736a73a073ed113175905f1c14b",
   "files": [
     {
       "path": "index.html",
@@ -3296,8 +3296,8 @@
     },
     {
       "path": "src/engine/ops/edgeSafeDetail.ts",
-      "sha256": "21aa63ddddf62c5422e727710f3825fea3ac3ed3ea502d5ba8a7d42e4139cd3a",
-      "bytes": 8450
+      "sha256": "62b2dce43c29c1e0e4e963cb619866551704b80d7005088f379d491281e86414",
+      "bytes": 8493
     },
     {
       "path": "src/engine/ops/executor.ts",
@@ -3331,8 +3331,8 @@
     },
     {
       "path": "src/engine/ops/registry.ts",
-      "sha256": "c7a9c1858831efb43b4ee818c268c2acbb9abebf5d0cb243d7cd31a11279d46a",
-      "bytes": 42273
+      "sha256": "21504e92388d4fa2987f66446c6db3959f2f0bd7eccf55f047a799415f375e49",
+      "bytes": 42402
     },
     {
       "path": "src/engine/ops/shadowsHighlights.ts",

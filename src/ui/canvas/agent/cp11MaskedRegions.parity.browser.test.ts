@@ -260,7 +260,7 @@ async function qualify(page: Page, fallback: boolean) {
         globalMinimum = Math.min(globalMinimum, globalRaw.data[index]); globalMaximum = Math.max(globalMaximum, globalRaw.data[index]);
       }
       // Temperature clamps exposure's HDR input, so this fixture's out-of-range channels came only from the old per-channel
-      // sharpening. Ask's sharpening is now edge-safe (docs/adr/draft-mb-sharpen.md) and stays inside the displayable range.
+      // sharpening. Ask's sharpening is now edge-safe (docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md) and stays inside the displayable range.
       if (!fallback) assert(globalMinimum >= 0 && globalMaximum <= 1, `Edge-safe global stage left the native range (${globalMinimum}, ${globalMaximum})`);
       const a = await adopt('a', 1, initial.result.frame), b = await adopt('b', 1, initial.result.frame), c = await adopt('c', 1, initial.result.frame);
       let fractionalTripleOverlap = 0;

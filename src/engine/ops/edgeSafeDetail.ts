@@ -1,5 +1,5 @@
 /**
- * Edge-safe detail: the rule behind Sharpen and Clarity nodes that carry `edgeSafe: 1` (docs/adr/draft-mb-sharpen.md).
+ * Edge-safe detail: the rule behind Sharpen and Clarity nodes that carry `edgeSafe: 1` (docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md).
  *
  * Both effects move Oklab lightness only and keep Oklab a and b, so hue and colourfulness stay. Both keep each pixel
  * near the lightest and darkest of its eight neighbours, so no dark or bright rim is drawn, and both roll highlights
