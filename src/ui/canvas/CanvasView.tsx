@@ -24,6 +24,7 @@ import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpoin
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
+import { windowTitle } from '@/lib/shell/windowTitle';
 import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
@@ -2940,10 +2941,11 @@ export function CanvasView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not rerun clone-mode cleanup on every render and dispose the active clone backup.
   }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
+  const hubProjectName = useLibraryStore((state) => state.hubProjectId === null ? null : state.projects.find(project => project.id === state.hubProjectId)?.name ?? null);
   useEffect(() => {
     const titleName = labeledDocumentTabs(documentTabs).find(tab => tab.id === activeDocumentTabId)?.title ?? document?.name ?? 'GIMPshop Web';
-    window.document.title = document ? `${titleName}${dirty ? '*' : ''} — GIMPshop Web` : 'GIMPshop Web';
-  }, [activeDocumentTabId, dirty, document, documentTabs]);
+    window.document.title = windowTitle({ hubOpen, hubProjectName, photoTitle: document ? titleName : null, dirty });
+  }, [activeDocumentTabId, dirty, document, documentTabs, hubOpen, hubProjectName]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
