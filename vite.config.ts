@@ -1515,6 +1515,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // GeneralImageSetup and GeneralImageTaskEntry (agent-run) render the reconnect control; on the generalImage/
     // prefix it closed agent-run -> agent-image-task -> agent-run, a TDZ that crashed History on desktop.
     'src/ui/automation/agentRun/generalImage/GeneralImageReconnect.tsx',
+    // The connection status and the reconnect control draw these; on the generalImage/ prefix they closed the same
+    // agent-run -> agent-image-task -> agent-run cycle and put the whole image task in Ask's static closure.
+    'src/ui/automation/agentRun/generalImage/EngineCopyCommand.tsx',
+    'src/ui/automation/agentRun/generalImage/EngineSignal.tsx',
     // The engine panel's desktop Start button reads the shell's engine state before any image task exists.
     'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts',
     // Ask reads the engine fail-fast pause and its line before any image task exists.
