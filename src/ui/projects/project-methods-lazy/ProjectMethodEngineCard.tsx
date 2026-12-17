@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties }
 import { createPortal } from 'react-dom';
 import { PROJECT_METHOD_AUTHORING, projectMethodAuthoringReserveMicros, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
+import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -10,6 +11,7 @@ import { prepareProjectMethodPreviews, type ProjectMethodPreview } from './proje
 import { createPairedProjectMethodAuthoringClient, projectMethodRunPending, readLastProjectMethodRun, rememberProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { ProjectMethodEngineSteps, ProjectMethodEngineStop, ProjectMethodSampleSkeletons } from './ProjectMethodEngineSteps';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
 type AuthoringClient = ReturnType<typeof import('@/lib/automation/generalImage/client').createProjectMethodAuthoringClient>;
@@ -87,7 +89,7 @@ const prefersStillNow = () => typeof window !== 'undefined' && typeof window.mat
 /**
  * Shows the engine learning from the samples: a small fan of the sample thumbnails (tinted squares until the
  * previews exist) with thin lines converging on a method glyph. While work runs, light travels along the lines
- * into the glyph; when it is done the glyph settles with a check; when it failed the glyph warns and the lines
+ * into the glyph every half loop beat and the glyph breathes on the loop tempo (both paused in a hidden tab); when it is done the glyph settles with a check; when it failed the glyph warns and the lines
  * go dashed. Decoration only: the words beside it carry the state. Under reduced motion nothing moves.
  */
 export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state: LearningState; previews: readonly ProjectMethodPreview[] | null; count: number }>) {
@@ -95,7 +97,7 @@ export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state
   const settle = useRef<SVGGElement>(null);
   useEffect(() => {
     if (state !== 'done' || still) return;
-    settle.current?.animate?.([{ opacity: 0, transform: 'scale(0.8)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 240, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    settle.current?.animate?.([{ opacity: 0, transform: 'scale(0.8)' }, { opacity: 1, transform: 'scale(1)' }], { duration: MOTION_MS.enter, easing: MOTION_EASE.out });
   }, [state, still]);
   const n = Math.max(1, Math.min(4, count));
   const rows = Array.from({ length: n }, (_, index) => {
@@ -105,10 +107,12 @@ export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state
     return { index, cx, y, tilt: offset * 7, d: `M${String(cx + 7)} ${String(y)}C${String(cx + 40)} ${String(y)} 78 24 104 24`, preview: previews?.[index] ?? null };
   });
   const moving = state === 'working' && !still;
+  const frame = useRef<SVGSVGElement>(null);
+  useSvgLoopsPauseWhenHidden(frame, moving);
   const lineStyle: CSSProperties = { stroke: state === 'failed' ? 'var(--warn)' : 'var(--ask)', opacity: state === 'idle' ? 0.35 : 0.55, transition: 'opacity 240ms var(--ease-ai-settle)' };
   const glyphHue = state === 'failed' ? 'var(--warn)' : 'var(--ask)';
   return <span aria-hidden="true" className="inline-flex" data-engine-learning={state} data-engine-learning-motion={moving ? 'moving' : 'still'}>
-    <svg viewBox="0 0 132 48" width="132" height="48" focusable="false">
+    <svg ref={frame} viewBox="0 0 132 48" width="132" height="48" focusable="false">
       {rows.map(row => <path d={row.d} data-engine-learning-line="true" fill="none" id={`engine-line-${String(row.index)}`} key={`line-${String(row.index)}`}
         strokeDasharray={state === 'failed' ? '2 3' : undefined} strokeLinecap="round" strokeWidth="1" style={lineStyle} />)}
       {rows.map(row => <g key={`thumb-${String(row.index)}`} transform={`rotate(${String(row.tilt)} ${String(row.cx)} ${String(row.y)})`}>
@@ -118,8 +122,8 @@ export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state
         <rect fill="none" height="14" rx="2" stroke="var(--border-control)" strokeWidth="1" width="14" x={row.cx - 7} y={row.y - 7} />
       </g>)}
       {moving ? rows.map(row => <circle data-engine-learning-light="true" fill="var(--ask)" key={`light-${String(row.index)}`} opacity="0" r="1.6">
-        <animateMotion begin={`${String(row.index * 0.25)}s`} dur="1.4s" keyPoints="0;1" keySplines="0.2 0 0 1" keyTimes="0;1" calcMode="spline" repeatCount="indefinite" path={row.d} />
-        <animate attributeName="opacity" begin={`${String(row.index * 0.25)}s`} dur="1.4s" keyTimes="0;0.15;0.85;1" repeatCount="indefinite" values="0;1;1;0" />
+        <animateMotion begin={`${String(row.index * 0.25)}s`} dur={MOTION_LOOP_DUR.half} keyPoints="0;1" keySplines="0.2 0 0 1" keyTimes="0;1" calcMode="spline" repeatCount="indefinite" path={row.d} />
+        <animate attributeName="opacity" begin={`${String(row.index * 0.25)}s`} dur={MOTION_LOOP_DUR.half} keyTimes="0;0.15;0.85;1" repeatCount="indefinite" values="0;1;1;0" />
       </circle>) : null}
       <rect fill={`color-mix(in srgb, ${glyphHue} 14%, var(--bg-input))`} height="24" rx="6" stroke={glyphHue} strokeWidth="1.5" width="24" x="104" y="12"
         style={{ transition: 'stroke 240ms var(--ease-ai-settle)' }} />
@@ -135,7 +139,7 @@ export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state
             </g>
             : <g transform="scale(1.5)">
               <path d={SPARK_PATH} fill="var(--ask)" />
-              {moving ? <animateTransform attributeName="transform" calcMode="spline" dur="1.6s" keySplines="0.2 0 0 1;0.2 0 0 1" keyTimes="0;0.5;1" repeatCount="indefinite" type="scale" values="1.5;1.25;1.5" /> : null}
+              {moving ? <animateTransform attributeName="transform" calcMode="spline" dur={MOTION_LOOP_DUR.tempo} keySplines="0.2 0 0 1;0.2 0 0 1" keyTimes="0;0.5;1" repeatCount="indefinite" type="scale" values="1.5;1.25;1.5" /> : null}
             </g>}
       </g>
     </svg>
@@ -277,17 +281,18 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
     : activity === 'trial' ? COPY.enginePreparingTrial : refusal;
   return <div className={showTerms ? 'grid content-start gap-2 rounded border border-border bg-panel-raised p-3' : 'grid gap-2 border-t border-border pt-3'}
     data-project-method-engine-choice={showTerms ? 'true' : 'idle'}>
-    {showTerms || activity ? <div className="flex items-center justify-between gap-3">
-      <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
+    {showTerms || activity ? <div className="flex min-h-6 items-center justify-between gap-3">
+      <p className="mr-auto text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
+      {activity === 'writing' ? <ProjectMethodEngineStop onStop={stop} /> : null}
       <EngineLearningGlyph count={samples.length} previews={previewsMatch ? previews : null}
         state={refusal && !activity ? 'failed' : working || activity === 'preparing' ? 'working' : authoredOk ? 'done' : 'idle'} />
     </div> : null}
+    {showTerms || activity ? <ProjectMethodEngineSteps activity={activity} call={call} done={authoredOk} failed={Boolean(refusal) && !activity} ready={previewsMatch} /> : null}
     {!client && !activity ? <ProjectEngineStatusLazy active={false}
       methodStatus={checkingAuthoring ? 'checking' : connection.phase === 'connected' ? 'unavailable' : undefined}
       onUseOnDevice={showFallback ? undefined : onUseOnDevice} /> : null}
     {pending ? <p className="text-[11px] text-primary" role="status">{COPY.engineRunPending}</p> : null}
     {status ? <p className="text-[11px] text-primary" role="status">{status}</p> : null}
-    {activity === 'writing' ? <button className={`${BUTTON} w-fit`} onClick={stop} type="button">{COPY.engineStop}</button> : null}
     {client && !canReserve && !working ? <p className="text-[11px] text-secondary">{recipientCopy.noBudget}</p> : null}
     {showFallback ? <button className={`${BUTTON} w-fit`} onClick={onUseOnDevice} type="button">{canUseAuthoredSettings ? COPY.engineUseAuthoredSettings : COPY.engineOnDevice}</button> : null}
     {showTerms ? <>
@@ -297,7 +302,8 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
           <img alt={preview.title} className="aspect-square w-full rounded bg-input object-contain" src={preview.copy.dataUrl} />
           <span className="truncate" title={preview.title}>{preview.title}</span>
         </li>)}
-      </ul> : <ul className="list-disc pl-4 text-[11px] text-primary">
+      </ul> : activity === 'preparing' ? <ProjectMethodSampleSkeletons titles={samples.map(id => project.documents.find(ref => ref.id === id)?.title ?? id)} />
+        : <ul className="list-disc pl-4 text-[11px] text-primary">
         {samples.map(id => <li key={id}>{project.documents.find(ref => ref.id === id)?.title ?? id}</li>)}
       </ul>}
       <p className="text-[11px] text-primary">{recipientCopy.cap(capMicros)}</p>

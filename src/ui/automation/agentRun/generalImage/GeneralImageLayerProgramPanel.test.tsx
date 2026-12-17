@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Doubt, LayerProgram, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -30,8 +31,15 @@ describe('GeneralImageLayerProgramPanel', () => {
     const verdict: Verdict = { state: 'clean', doubts: [] };
     render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} />);
 
-    expect(screen.getByText(COPY.planTitle)).toBeTruthy();
+    // The verdict is in, so the heading is in the past tense like its Done rows.
+    expect(screen.getByRole('heading', { name: COPY.planTitleDone })).toBeTruthy();
+    expect(screen.queryByText(COPY.planTitle)).toBeNull();
     expect(screen.getByText(COPY.verdictClean)).toBeTruthy();
+    cleanup();
+    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking />);
+    expect(screen.getByRole('heading', { name: COPY.planTitle })).toBeTruthy();
+    cleanup();
+    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} />);
     expect(screen.getByText('Remove the corner badge cleanly.')).toBeTruthy();
     expect(screen.getByText('Center the locker in a square frame.')).toBeTruthy();
     expect(screen.queryByText(COPY.doubtsHeading)).toBeNull();
@@ -399,5 +407,27 @@ describe('GeneralImageLayerProgramPanel custom steering controls', () => {
     expect(opacity.getAttribute('aria-valuetext')).toBe('80%');
     fireEvent.keyDown(opacity, { key: 'Home' });
     expect(onSteer).toHaveBeenLastCalledWith({ kind: 'adjust-opacity', layerId: 'l-blur', opacity: 0 });
+  });
+
+  it('shows a ticked ring when clean and a half-dashed ring when a draft is unchecked', () => {
+    const { container, rerender } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'clean', doubts: [] }} />);
+    expect(container.querySelector('[data-general-image-verdict-badge] [data-ask-status-glyph="met"]')).not.toBeNull();
+    rerender(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} hasDraft />);
+    expect(container.querySelector('[data-general-image-verdict-badge] [data-ask-status-glyph="review"]')).not.toBeNull();
+    expect(container.querySelector('[data-ask-status-glyph="pending"]')).toBeNull();
+  });
+
+  it('draws drafting as a pending ring, not the same glyph as an unchecked row', () => {
+    const { container } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking />);
+    expect(container.querySelector('[data-ask-status-glyph="pending"]')).not.toBeNull();
+    expect(container.querySelector('[data-ask-status-glyph="review"]')).toBeNull();
+  });
+
+  it('imports no lucide status icons in the panel or the ledger', () => {
+    for (const file of ['GeneralImageLayerProgramPanel.tsx', 'GeneralImageAssignmentLedger.tsx']) {
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(source).not.toMatch(/\b(Clock3|CircleDashed|CheckCircle2|AlertTriangle|AlertCircle)\b/);
+      expect(source).not.toMatch(/import \{[^}]*\bCircle\b[^}]*\} from 'lucide-react'/);
+    }
   });
 });

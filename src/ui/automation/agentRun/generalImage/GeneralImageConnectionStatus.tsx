@@ -1,6 +1,6 @@
-import { Suspense, lazy, useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, Copy, X } from 'lucide-react';
+import { ChevronRight, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
@@ -12,15 +12,18 @@ import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine, type DesktopEngineView } from './desktopEngineStart';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { SANDBOX_COPY } from '@/ui/dialogs/accounts/sandboxCopy';
+import { EngineSignal, type EngineConnectionTone } from './EngineSignal';
+import { EngineCopyCommand } from './EngineCopyCommand';
 
 // The desktop Accounts dialog loads only when a person opens it from a desktop engine panel; the web never loads it.
+/** The shortest time a check the person started shows as checking; the fix row's Check Again holds the same 400 ms. */
+export const ENGINE_CHECK_MIN_MS = 400;
+
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
 
-/** How long a Copy button shows its check after a successful copy. */
-export const ENGINE_COPY_CONFIRM_MS = 2_000;
+export { ENGINE_COPY_CONFIRM_MS } from './EngineCopyCommand';
+export type { EngineConnectionTone } from './EngineSignal';
 
-/** The status dot's three looks: the engine is ready, it needs the person to act, or it is being checked. */
-export type EngineConnectionTone = 'ready' | 'action' | 'checking';
 export function engineConnectionTone(phase: EngineConnectionState, methodUnavailable = false): EngineConnectionTone {
   if (phase === 'checking') return 'checking';
   if (methodUnavailable) return 'action';
@@ -124,10 +127,13 @@ export function GeneralImageConnectionStatus({
 
   const hostMismatch = !compact && (phase === 'proof-required' || phase === 'origin-refused') ? engineHostMismatch() : null;
 
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const check = async (connect = false) => {
     statusRef.current?.focus();
     setChecking(true);
     setChecked(true);
+    const started = Date.now();
     try {
       if (connect) {
         await generalImageConnection.connect();
@@ -135,19 +141,26 @@ export function GeneralImageConnectionStatus({
       } else {
         await generalImageConnection.discover();
       }
-    } finally { setChecking(false); }
+    } finally {
+      // A local probe answers in about 20 ms and often with the same sentence; the checking look holds long enough to
+      // be seen, so a press shows that something was checked. Connect settles at once: its result is the news.
+      const left = connect ? 0 : ENGINE_CHECK_MIN_MS - (Date.now() - started);
+      if (left > 0) await new Promise(resolve => window.setTimeout(resolve, left));
+      if (mounted.current) setChecking(false);
+    }
   };
 
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
   // An icon close whose tooltip and accessible name are the same words, like Ask's own close.
   const dismissButton = onDismiss ? <Tooltip content={COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
-    aria-label={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} aria-hidden="true" /></button></Tooltip> : null;
+    aria-label={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></Tooltip> : null;
   // Three looks for thirteen states, drawn as a small signal glyph: ready (success hue, never Ask's orange, which reads as
   // an error at this size), needs action (warning hue) and checking (muted, lighting in turn). Hovering the dot reads the status sentence.
   const tone = engineConnectionTone(phase, unavailable);
   const dotTitle = compact && imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence;
   const dot = <Tooltip content={dotTitle} side="top"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
-    <EngineSignal tone={tone} live={info.live && !unavailable} />
+    {/* The header badge checks nothing until it is opened: its resting "checking" is a still glyph, never a loop. */}
+    <EngineSignal tone={tone} live={info.live && !unavailable} still={header && !checked && !checking && state.phase === 'checking'} />
   </span></Tooltip>;
   // A ready engine is the dot alone; its sentence stays for assistive technology and in the dot's tooltip.
   // A working engine is the dot as well: the engine panel's step rail already says what it is doing, so the sentence
@@ -155,7 +168,7 @@ export function GeneralImageConnectionStatus({
   const sentenceHidden = (phase === 'connected' || (phase === 'working' && variant !== 'project')) && sentence === info.sentence;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
-      <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
+      <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5 outline-none"
         aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
         {dot}{compact ? <Tooltip content={imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence} side="top"><span className={sentenceHidden ? 'sr-only' : 'truncate'}>{sentence}</span></Tooltip>
           : <span className={sentenceHidden ? 'sr-only' : undefined}>{sentence}</span>}
@@ -181,7 +194,7 @@ export function GeneralImageConnectionStatus({
       </div> : null}
       {fix ? <div className="grid gap-1" data-engine-fix={fix.kind}>
         <p className="font-medium text-primary">{COPY.fixIt}</p>
-        <CopyCommand command={fix.command} label={fix.label} onOutcome={copied} />
+        <EngineCopyCommand command={fix.command} label={fix.label} onOutcome={copied} />
       </div> : null}
       {showSetup && phase !== 'origin-refused' && !(setupRequest > 0 && setupOpen) ? <button
         type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-controls={setupVisible ? setupId : undefined} aria-expanded={setupOpen}
@@ -192,16 +205,18 @@ export function GeneralImageConnectionStatus({
           {dismissButton}
         </div> : dismissButton ? <div className="flex justify-end">{dismissButton}</div> : null}
         {COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}
-        <CopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={copied}>
+        <EngineCopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={copied}>
           {checkConnection}
-        </CopyCommand>
-        {variant !== 'project' ? <details className="min-w-0">
-          <summary className="focus-ring w-fit cursor-pointer text-primary">{COPY.troubleshooting}</summary>
+        </EngineCopyCommand>
+        {variant !== 'project' ? <details className="group min-w-0">
+          <summary className="focus-ring inline-flex w-fit cursor-pointer list-none items-center gap-1 rounded text-primary [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 text-secondary transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{COPY.troubleshooting}
+          </summary>
           <div className="mt-2 grid gap-2">
             <p>{COPY.imageServiceSetup}</p>
             {fixKind === 'doctor' ? null : <>
               <p>{COPY.doctor}</p>
-              <CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={copied} />
+              <EngineCopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={copied} />
             </>}
           </div>
         </details> : null}
@@ -234,60 +249,6 @@ export function GeneralImageConnectionStatus({
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>{accounts}</>;
-}
-
-const SIGNAL_EASE = 'var(--ease-out, cubic-bezier(0.2, 0, 0, 1))';
-const SIGNAL_PING_MS = 320;
-// Three arcs over a source point on a 16-unit grid: radius 3, 6 and 9 about (8, 13), 50 degrees either side of up.
-const SIGNAL_ARCS = [3, 6, 9].map(r => {
-  const dx = Math.round(r * Math.sin(Math.PI * 50 / 180) * 100) / 100;
-  const dy = Math.round(r * Math.cos(Math.PI * 50 / 180) * 100) / 100;
-  return `M${8 - dx} ${13 - dy}A${r} ${r} 0 0 1 ${8 + dx} ${13 - dy}`;
-});
-
-function subscribeReducedMotion(notify: () => void): () => void {
-  if (typeof window.matchMedia !== 'function') return () => undefined;
-  const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-  query.addEventListener?.('change', notify);
-  return () => query.removeEventListener?.('change', notify);
-}
-const reducedMotionNow = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-function useStill(): boolean {
-  return useSyncExternalStore(subscribeReducedMotion, reducedMotionNow, () => false);
-}
-
-/**
- * The engine's status as a 12px signal glyph: ready = three solid arcs (one soft ping when it becomes ready), checking =
- * arcs lighting in turn, needs action = dashed warn arcs over a "!". Decorative: the sentence beside it carries the words.
- * Under reduced motion nothing moves; the state still reads by shape and colour.
- */
-function EngineSignal({ tone, live }: Readonly<{ tone: EngineConnectionTone; live: boolean }>) {
-  const still = useStill();
-  const ring = useRef<SVGCircleElement>(null);
-  const previous = useRef(tone);
-  useEffect(() => {
-    const was = previous.current;
-    previous.current = tone;
-    const node = ring.current;
-    if (tone !== 'ready' || was === 'ready' || still || !node || typeof node.animate !== 'function') return;
-    node.animate([{ opacity: 0.55, transform: 'scale(0.4)' }, { opacity: 0, transform: 'scale(1)' }], { duration: SIGNAL_PING_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
-  }, [tone, still]);
-  const colour = tone === 'ready' ? 'text-success' : tone === 'action' ? 'text-warn' : 'text-muted';
-  return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className={`shrink-0 ${colour}`}
-    data-engine-connection-dot={live ? 'live' : 'idle'} data-engine-connection-tone={tone} data-engine-signal-motion={still ? 'still' : 'live'}
-    fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" style={{ transition: `color 200ms ${SIGNAL_EASE}` }}>
-    {tone === 'ready' ? <circle ref={ring} data-engine-signal-ping="true" cx="8" cy="13" r="7" stroke="none" fill="currentColor"
-      style={{ opacity: 0, transformBox: 'fill-box', transformOrigin: 'center' }} /> : null}
-    {SIGNAL_ARCS.map((d, index) => <path key={d} d={d} data-engine-signal-arc={index}
-      strokeDasharray={tone === 'action' ? '1.6 2.2' : undefined} opacity={tone === 'checking' ? (still ? 0.5 : 0.25) : 1}>
-      {tone === 'checking' && !still ? <animate attributeName="opacity" values="0.25;1;1;0.25" keyTimes="0;0.25;0.6;1" calcMode="spline"
-        keySplines="0.2 0 0 1;0 0 1 1;0.4 0 1 1" dur="1.2s" begin={`${index * 0.2}s`} repeatCount="indefinite" /> : null}
-    </path>)}
-    {tone === 'action' ? <>
-      <path d="M8 9.5V12" data-engine-signal-bang="true" />
-      <circle cx="8" cy="14.5" r="0.4" fill="currentColor" stroke="currentColor" strokeWidth="1" />
-    </> : <circle cx="8" cy="13.5" r="1.2" fill="currentColor" stroke="none" />}
-  </svg>;
 }
 
 /** Whether the desktop host can show the Accounts dialog (it reports keys or AI tool accounts). */
@@ -351,29 +312,5 @@ function DesktopEngineRestart({ view, runActive, onRestart }: Readonly<{
         onRestart(event);
       }}>{confirm ? DESKTOP_ENGINE_COPY.restartConfirm : DESKTOP_ENGINE_COPY.restart}</button>
     </>}
-  </div>;
-}
-
-function CopyCommand({ command, label, onOutcome, children }: Readonly<{ command: string; label: string; onOutcome: (outcome: 'copied' | 'failed') => void; children?: ReactNode }>) {
-  // The outcome lives on the button: a check for a moment after a copy, or the way forward beside it when the
-  // clipboard refuses. Assistive technology hears "Copied" from a visually hidden status.
-  const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null);
-  const timer = useRef<number | null>(null);
-  useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
-  const settle = (next: 'copied' | 'failed') => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-    setOutcome(next);
-    if (next === 'copied') timer.current = window.setTimeout(() => { timer.current = null; setOutcome(null); }, ENGINE_COPY_CONFIRM_MS);
-    onOutcome(next);
-  };
-  const Icon = outcome === 'copied' ? Check : Copy;
-  return <div className="grid min-w-0 gap-1">
-    <code className="break-words whitespace-pre-wrap text-primary">{command}</code>
-    <div className="flex flex-wrap items-center gap-2"><button type="button" className={`${ASK_CONTROL_CLASS} inline-flex w-fit items-center gap-1.5`} onClick={async () => {
-      try { await navigator.clipboard.writeText(command); settle('copied'); }
-      catch { settle('failed'); }
-    }}><Icon aria-hidden="true" data-engine-copy-icon={outcome === 'copied' ? 'check' : 'copy'} className={`h-3.5 w-3.5 shrink-0 ${outcome === 'copied' ? 'text-success' : ''}`} />{label}</button>{children}
-      {outcome ? <span role="status" className={outcome === 'failed' ? 'basis-full' : 'sr-only'}>{outcome === 'copied' ? COPY.copied : COPY.copyFailed}</span> : null}</div>
   </div>;
 }

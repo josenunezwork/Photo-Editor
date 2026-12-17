@@ -1,5 +1,6 @@
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import { GENERAL_IMAGE_COPY as TASK_COPY } from './generalImageCopy';
 import { generalImagePlainNote } from './generalImagePlainNotes';
@@ -43,10 +44,10 @@ export function GeneralImageRecovery({ view, selected, error, onSelect, canRetry
     {cause ? <p className="break-words text-[13px] font-medium leading-5 text-primary">{cause}</p> : null}
     {guidance ? <p className="break-words text-[12px] leading-4 text-primary">{guidance}</p> : null}
     <dl className="grid gap-1 break-words text-[12px] leading-4 text-secondary">
-      {summary ? <><dt className="font-medium text-primary">{COPY.taskSummary}</dt><dd>{summary}</dd></> : null}
-      {unmet.length ? <><dt className="font-medium text-primary">{COPY.unmet}</dt><dd><ul className="list-disc pl-4">{unmet.map((text, index) => <li key={index}>{text}</li>)}</ul></dd></> : null}
-      {reviewStatus ? <><dt className="font-medium text-primary">{COPY.reviewStatus}</dt><dd>{reviewStatus}</dd></> : null}
-      {selected?.reviewSummary ? <><dt className="font-medium text-primary">{COPY.candidateCritique}</dt><dd>{hasEarlierGeneralImageCritique(selected, view) ? <p>{COPY.earlierDirectionReview}</p> : selected.review === 'accepted' && !isCurrentGeneralImageReview(selected, view) ? <p>{TASK_COPY.reviewOutdated}</p> : null}{selected.reviewSummary}</dd></> : null}
+      {summary ? <><dt className="text-[11px] leading-4 text-secondary">{COPY.taskSummary}</dt><dd>{summary}</dd></> : null}
+      {unmet.length ? <><dt className="text-[11px] leading-4 text-secondary">{COPY.unmet}</dt><dd><ul role="list" className="grid gap-1">{unmet.map((text, index) => <li key={index} className="flex items-start gap-1.5"><AskStatusGlyph state="open" size={12} className="mt-0.5 shrink-0 text-muted" />{text}</li>)}</ul></dd></> : null}
+      {reviewStatus ? <><dt className="text-[11px] leading-4 text-secondary">{COPY.reviewStatus}</dt><dd>{reviewStatus}</dd></> : null}
+      {selected?.reviewSummary ? <><dt className="text-[11px] leading-4 text-secondary">{COPY.candidateCritique}</dt><dd>{hasEarlierGeneralImageCritique(selected, view) ? <p>{COPY.earlierDirectionReview}</p> : selected.review === 'accepted' && !isCurrentGeneralImageReview(selected, view) ? <p>{TASK_COPY.reviewOutdated}</p> : null}{selected.reviewSummary}</dd></> : null}
     </dl>
     {hasUnmetGeneralImageMethodRequirements(view) ? <p className="text-[12px] leading-4 text-secondary">{COPY.methodRequirementsUnmet}</p> : null}
     {working && hasUnmetGeneralImageRequirements(view) ? <p className="text-[12px] leading-4 text-secondary">{COPY.workingResultPartial}</p> : null}

@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 
 import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
-import { usePrefersReducedMotion } from './compareSplit';
 import { energyIsLit, type EnergyTints, type EnergyView } from './energy';
+import { MOTION_MS, usePresence, motionStill, useMotionStill, watchMotionVisibility } from './motion';
 
 /** While a request runs, the photo's tone is also published here so chrome outside the canvas can borrow it. */
 const PHOTO_TONE = '--energy-photo-a';
@@ -34,7 +34,9 @@ function useEnergyPresence(lit: boolean): void {
     if (!lit) return undefined;
     liveCount += 1;
     if (liveCount === 1) for (const listener of [...liveListeners]) listener();
+    const release = watchMotionVisibility();
     return () => {
+      release();
       liveCount -= 1;
       if (liveCount === 0) for (const listener of [...liveListeners]) listener();
     };
@@ -174,8 +176,8 @@ export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', 
     data-energy-tone={shown.tints?.source ?? 'accent'} data-energy-on={shown.on} data-energy-shape={shown.outline ? 'outline' : shown.shape} data-energy-size={shown.size === 'small' ? 'small' : undefined}
     className={className ? `energy-edge ${className}` : 'energy-edge'} style={{ ...shown.style, ...energyEdgeStyle(shown.view, shown.tints), ...outlined }}>
     <span className="energy-edge-halo" />
-    <span className="energy-edge-ring" data-energy-ring="bloom"><span className="energy-edge-light" /></span>
-    <span className="energy-edge-ring" data-energy-ring="core"><span className="energy-edge-light" /></span>
+    <span className="energy-edge-ring" data-energy-ring="bloom"><span className="energy-edge-light" data-mo-loop /></span>
+    <span className="energy-edge-ring" data-energy-ring="core"><span className="energy-edge-light" data-mo-loop /></span>
   </span>;
 }
 
@@ -193,30 +195,53 @@ const ARC_PATH_LENGTH = 100;
 export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; ask?: boolean }>) {
   const lit = energyIsLit(view);
   useEnergyPresence(lit && ask);
-  const still = usePrefersReducedMotion();
-  const known = lit && view.progress !== null;
-  const moving = lit && !known && !still;
-  const hue = lit ? 'var(--ask)' : 'var(--border-control)';
-  const fill = Math.min(1, Math.max(0, view.progress ?? 0)) * ARC_PATH_LENGTH;
+  const still = useMotionStill() || motionStill(); // the hook is false on its first render; the sync read keeps a reduced-motion first paint still
+  // The lit drawing stays for one swap after work stops, fading out over the drained ring, so the mark never blinks off.
+  const { leaving } = usePresence(lit, MOTION_MS.swap);
+  const [last, setLast] = useState<EnergyView | null>(lit ? view : null);
+  if (lit && (last?.state !== view.state || last.progress !== view.progress)) setLast(view);
+  const fading = leaving && last !== null;
+  const shown = lit || !fading ? view : last;
+  const drawn = lit || fading;
+  const known = drawn && shown.progress !== null;
+  const moving = drawn && !known && !still;
+  const fill = Math.min(1, Math.max(0, shown.progress ?? 0)) * ARC_PATH_LENGTH;
   const stroke = { fill: 'none', strokeWidth: 1.5, strokeLinecap: 'round', pathLength: ARC_PATH_LENGTH, cx: 8, cy: 8, r: MARK_RING } as const;
-  return <span aria-hidden="true" data-energy-mark={view.state} data-energy={lit ? view.state : 'drained'} className="energy-mark"
-    data-energy-progress={known ? 'known' : undefined} style={known ? { '--energy-arc': String(view.progress) } as CSSProperties : undefined}>
-    <svg viewBox="0 0 16 16" width="14" height="14" focusable="false" data-energy-mark-svg="true">
-      <circle {...stroke} data-energy-mark-track="true" style={{ stroke: known ? 'var(--border-control)' : lit ? 'color-mix(in srgb, var(--ask) 22%, transparent)' : 'var(--border-control)' }} />
-      {known && <circle {...stroke} data-energy-mark-fill="true" transform="rotate(-90 8 8)" strokeDasharray={`${String(fill)} ${String(ARC_PATH_LENGTH)}`}
-        style={{ stroke: 'var(--ask)', transition: 'stroke-dasharray 240ms var(--ease-ai-settle)' }} />}
-      {moving && <g data-energy-mark-comet="true">
-        <circle {...stroke} strokeDasharray="14 86" strokeDashoffset="9" style={{ stroke: 'var(--ask)', opacity: 0.35 }} />
-        <circle {...stroke} strokeDasharray="7 93" style={{ stroke: 'var(--ask)' }} />
-        <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur="1.2s" repeatCount="indefinite" />
-      </g>}
-      <g transform="translate(8 8)">
-        <g data-energy-mark-spark={moving ? 'breathing' : 'still'}>
-          <path d={SPARK} style={{ fill: hue }} />
-          {moving && <animateTransform attributeName="transform" type="scale" values="1;0.85;1" keyTimes="0;0.5;1" calcMode="spline"
-            keySplines="0.2 0 0 1;0.2 0 0 1" dur="1.6s" repeatCount="indefinite" />}
+  const rest = { stroke: 'var(--border-control)' } as const;
+  const svg = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    // SMIL ignores the CSS pause rule: hold the comet and the breath while the tab is hidden.
+    const root = svg.current;
+    if (!moving || !root?.pauseAnimations) return undefined;
+    const sync = () => { if (document.visibilityState === 'hidden') root.pauseAnimations(); else root.unpauseAnimations(); };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => { document.removeEventListener('visibilitychange', sync); };
+  }, [moving]);
+  return <span aria-hidden="true" data-energy-mark={shown.state} data-energy={drawn ? shown.state : 'drained'} className="energy-mark"
+    data-energy-progress={known ? 'known' : undefined} style={known ? { '--energy-arc': String(shown.progress) } as CSSProperties : undefined}>
+    <svg ref={svg} viewBox="0 0 16 16" width="14" height="14" focusable="false" data-energy-mark-svg="true">
+      {!lit && <>
+        <circle {...stroke} data-energy-mark-track={fading ? undefined : 'true'} style={rest} />
+        <g transform="translate(8 8)"><g data-energy-mark-spark={fading ? undefined : 'still'}><path d={SPARK} style={{ fill: 'var(--border-control)' }} /></g></g>
+      </>}
+      {drawn && <g data-energy-mark-lit="true" style={fading ? { opacity: 0, transition: `opacity ${String(MOTION_MS.swap)}ms var(--ease-out)` } : undefined}>
+        <circle {...stroke} data-energy-mark-track="true" style={{ stroke: known ? 'var(--border-control)' : 'color-mix(in srgb, var(--ask) 22%, transparent)' }} />
+        {known && <circle {...stroke} data-energy-mark-fill="true" transform="rotate(-90 8 8)" strokeDasharray={`${String(fill)} ${String(ARC_PATH_LENGTH)}`}
+          style={{ stroke: 'var(--ask)', transition: 'stroke-dasharray 240ms var(--ease-ai-settle)' }} />}
+        {moving && <g data-energy-mark-comet="true">
+          <circle {...stroke} strokeDasharray="14 86" strokeDashoffset="9" style={{ stroke: 'var(--ask)', opacity: 0.35 }} />
+          <circle {...stroke} strokeDasharray="7 93" style={{ stroke: 'var(--ask)' }} />
+          <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MOTION_MS.tempo / 2000)}s`} repeatCount="indefinite" />
+        </g>}
+        <g transform="translate(8 8)">
+          <g data-energy-mark-spark={moving ? 'breathing' : 'still'}>
+            <path d={SPARK} style={{ fill: 'var(--ask)' }} />
+            {moving && <animateTransform attributeName="transform" type="scale" values="1;0.88;1" keyTimes="0;0.5;1" calcMode="spline"
+              keySplines="0.2 0 0 1;0.2 0 0 1" dur={`${String(MOTION_MS.tempo / 1000)}s`} repeatCount="indefinite" />}
+          </g>
         </g>
-      </g>
+      </g>}
     </svg>
   </span>;
 }

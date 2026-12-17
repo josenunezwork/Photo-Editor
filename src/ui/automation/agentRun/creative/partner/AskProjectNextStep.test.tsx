@@ -75,7 +75,10 @@ describe('AskProjectNextStep', () => {
     const onLeave = vi.fn();
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={onLeave} sources={sources()} />);
     expect(await screen.findByText('4 more photos in this run are held for size.')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Back to Review' }));
+    // The same return arrow as the arrival row's Back, so the two read as one control; the words carry the name.
+    const back = screen.getByRole('button', { name: 'Back to Review' });
+    expect(back.querySelector('svg[data-ask-glyph="return"]')?.getAttribute('aria-hidden')).toBe('true');
+    await userEvent.click(back);
     // The hub is on the project page, and the Review request is waiting for it: ProjectDetail takes it on mount
     // (`takeProjectMethodReview`) or through its listener when it is already mounted.
     expect(useEditorStore.getState().hubOpen).toBe(true);

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -424,6 +425,22 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(shortcut).toBeTruthy();
     await user.click(shortcut!);
     expect(onChangeLookSettings).toHaveBeenCalledOnce();
+  });
+
+  it('draws the Ask spark tile, the 16-grid step-kind glyphs and the on-device glyph, with no stock icons for them', () => {
+    connectionState = { phase: 'absent', worker: null };
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture();
+    const { container } = render(<ProjectMethodTeachStep
+      group={group} onCancel={vi.fn()} onSaved={vi.fn()} project={project} readSource={readSource} readyPhotoIds={readyPhotoIds} savedMethod={savedMethod}
+    />);
+    expect(container.querySelector('[data-dialog-icon-tile="ask"] [data-ask-mark]')).toBeTruthy();
+    const kinds = within(screen.getByRole('radiogroup', { name: COPY.kindHeading })).getAllByRole('radio');
+    expect(kinds.map(radio => radio.querySelector('[data-project-method-step-glyph]')?.getAttribute('data-project-method-step-glyph')))
+      .toEqual(['verdict', 'exclusion-mask', 'subject-mask']);
+    expect(container.querySelector('[data-project-method-teach-engine] [data-ask-glyph="onDevice"]')).toBeTruthy();
+    const source = readFileSync('src/ui/projects/project-methods-lazy/ProjectMethodTeachStep.tsx', 'utf8');
+    const lucide = /import\s*\{([^}]*)\}\s*from 'lucide-react'/.exec(source)?.[1] ?? '';
+    for (const name of ['Sparkles', 'Cpu', 'Eraser', 'ScanSearch', 'Hand', 'CircleCheck', 'TriangleAlert']) expect(lucide).not.toMatch(new RegExp(`\\b${name}\\b`));
   });
 
   it('disables Teach a Step… when project has < 6 photos and enables it at >= 6 photos in agentic builds', async () => {

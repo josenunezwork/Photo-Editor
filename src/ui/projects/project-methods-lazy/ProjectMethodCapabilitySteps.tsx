@@ -14,11 +14,12 @@ import {
   type GeneralImageMethodCapabilityBinding,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, marginMarkPreviewStyle } from './projectMethodsStyles';
 
-type StepKind = GeneralImageMethodCapabilityBinding['outputKind'];
+export type StepKind = GeneralImageMethodCapabilityBinding['outputKind'];
 
 /** Crisp 1.5px strokes on a 16-unit grid, one idea per kind. Decorative: the kind label carries the meaning. */
 const GLYPH_PATHS: Readonly<Record<StepKind, ReactElement>> = {
@@ -42,13 +43,13 @@ const GLYPH_PATHS: Readonly<Record<StepKind, ReactElement>> = {
   ),
   verdict: (
     <>
-      <circle cx="8" cy="8" r="5.25" />
-      <path d="M5.5 8.25l1.75 1.75 3.25-3.5" />
+      <circle cx="8" cy="8" r={ASK_RING_RADIUS} />
+      <path d={ASK_TICK_PATH} />
     </>
   ),
 };
 
-function StepGlyph({ kind }: { readonly kind: StepKind }) {
+export function StepGlyph({ kind }: { readonly kind: StepKind }) {
   return (
     <svg
       aria-hidden="true"
