@@ -5,7 +5,7 @@ import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import type { LayoutTransform } from './layout';
 import { dilate, erode, nearestSiteIndex, squaredDistanceTransform } from './morphology';
-import { estimateStudioSweepField, studioSweepCutout } from './plainBackgroundCutout';
+import { estimateStudioSweepField, studioSweepCutout, type StudioSweepField } from './plainBackgroundCutout';
 import { maskSanity } from './subject';
 import type { Rect, RgbaImage, Size } from './types';
 
@@ -307,17 +307,19 @@ export function inspectEncodedContainerSrgb(
 /**
  * Independently estimates the whole non-backdrop object silhouette on a studio-sweep source sample
  * so qualification catches any cutout that shrank a pale or clear container down to its label.
+ * `measuredSweep`, when given, must be `estimateStudioSweepField(source)` (default options) on these same
+ * unchanged bytes, `null` included; a caller that already measured it skips the second fit lookup.
  */
 export function measureSourceObjectEnvelope(source: {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8Array;
-}): SourceObjectEnvelope | null {
+}, measuredSweep?: StudioSweepField | null): SourceObjectEnvelope | null {
   const { width, height, data } = source;
   if (width < 160 || height < 160 || data.length !== width * height * 4) return null;
 
   // One field serves both arms: `studioSweepCutout`'s default argument is this same call and never mutates the field.
-  const sweep = estimateStudioSweepField(source);
+  const sweep = measuredSweep !== undefined ? measuredSweep : estimateStudioSweepField(source);
   const sweepCutout = studioSweepCutout(source, sweep);
   if (sweepCutout) {
     const sanity = maskSanity(sweepCutout.alpha, { width, height });

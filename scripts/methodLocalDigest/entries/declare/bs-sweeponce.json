@@ -1,0 +1,6 @@
+{
+  "lane": "bs-sweeponce",
+  "files": ["src/lib/marketplace/qualification.ts"],
+  "kind": "equivalent",
+  "reason": "measureSourceObjectEnvelope takes an optional already-measured default-option studio-sweep field (null included) for the same bytes and skips its own estimateStudioSweepField lookup; without the argument it is unchanged. Envelopes are deep-equal to main with and without the passed field on every synthetic cell in scripts/catalogue/editorRuntime.sweepOnce.test.ts. Other exports are byte-identical."
+}

@@ -270,6 +270,18 @@ async function fetchSourceDocument(
   };
 }
 
+/**
+ * The analyze step's studio-sweep field and source envelope on one working raster: the field is measured once and
+ * handed to the envelope, which would otherwise look it up again on the same bytes.
+ */
+export function measureWorkingSweepAndEnvelope(working: { width: number; height: number; data: Uint8Array }): {
+  sweep: ReturnType<typeof estimateStudioSweepField>;
+  sourceEnvelope: SourceObjectEnvelope | null;
+} {
+  const sweep = estimateStudioSweepField(working);
+  return { sweep, sourceEnvelope: measureSourceObjectEnvelope(working, sweep) };
+}
+
 async function computeWorkingAnalysisForDocument(
   compositor: Compositor,
   doc: Document,
@@ -340,8 +352,7 @@ async function computeWorkingAnalysisForDocument(
   const workingRgba = sample.data;
   for (let i = 3; i < workingRgba.length; i += 4) workingRgba[i] = 255;
 
-  const sweep = estimateStudioSweepField({ width: workingW, height: workingH, data: workingRgba });
-  const sourceEnvelope = measureSourceObjectEnvelope({ width: workingW, height: workingH, data: workingRgba });
+  const { sweep, sourceEnvelope } = measureWorkingSweepAndEnvelope({ width: workingW, height: workingH, data: workingRgba });
   let refusalReason: SubjectCutoutRefusalReason | null = null;
   let busyScene = null as BusySubjectSceneEvidence | null;
   let hasPerson = false;
