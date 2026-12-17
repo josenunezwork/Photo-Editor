@@ -2954,7 +2954,7 @@ export function AutomationJobsDialog({
 
             {loading ? (
               <div className="flex min-h-44 flex-col items-center justify-center gap-3 text-secondary">
-                <BusyMark size={20} />
+                <BusyMark size={24} />
                 <p>Loading activity…</p>
               </div>
             ) : null}

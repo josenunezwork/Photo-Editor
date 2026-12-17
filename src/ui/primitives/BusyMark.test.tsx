@@ -1,31 +1,60 @@
 // @vitest-environment jsdom
-import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { BusyMark } from './BusyMark';
-import { useEnergyLive } from '@/ui/primitives/energyEdge';
+import { BUSY_MARK_STROKE_PX, BusyMark, type BusyMarkSize } from './BusyMark';
 
-function Probe() { return <span data-live={String(useEnergyLive())} />; }
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+const mark = (view: { container: HTMLElement }) => view.container.querySelector('[data-busy-mark]') as HTMLElement;
 
 describe('BusyMark', () => {
-  it('draws the house energy mark, not the border spinner, and never lights Ask', () => {
-    const view = render(<><Probe /><BusyMark /></>);
-    expect(view.container.querySelector('[data-energy-mark]')).not.toBeNull();
+  it('is a ring with no spark, no energy mark and no border spinner', () => {
+    const view = render(<BusyMark />);
+    expect(view.container.querySelector('[data-energy-mark]')).toBeNull();
     expect(view.container.querySelector('.animate-spin')).toBeNull();
-    expect(view.container.querySelector('[data-busy-mark="unknown"]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(view.container.querySelector('[data-live]')?.getAttribute('data-live')).toBe('false');
-    expect((view.container.querySelector('[data-busy-mark]') as HTMLElement).style.getPropertyValue('--ask')).toBe('var(--accent)');
+    expect(view.container.querySelectorAll('path')).toHaveLength(0);
+    expect(view.container.querySelectorAll('circle')).toHaveLength(2);
+    expect(mark(view).getAttribute('aria-hidden')).toBe('true');
+    expect(view.container.querySelector('[data-busy-mark-svg]')?.getAttribute('viewBox')).toBe('0 0 16 16');
   });
 
-  it('fills a ring when the fraction is known and scales to the spinner it replaces', () => {
-    const view = render(<BusyMark size={20} progress={0.5} />);
-    expect(view.container.querySelector('[data-busy-mark="known"]')).not.toBeNull();
-    expect(view.container.querySelector('[data-energy-mark-fill]')?.getAttribute('stroke-dasharray')).toBe('50 100');
-    expect((view.container.querySelector('[data-busy-mark]') as HTMLElement).style.width).toBe('20px');
+  it('turns a 90 degree arc when the fraction is unknown', () => {
+    const view = render(<BusyMark />);
+    expect(mark(view).getAttribute('data-busy-mark')).toBe('unknown');
+    expect(view.container.querySelector('[data-busy-mark-arc]')?.getAttribute('stroke-dasharray')).toBe('25 100');
+    expect(view.container.querySelector('animateTransform')).not.toBeNull();
   });
 
-  it('is white on a filled action button', () => {
-    const view = render(<BusyMark onFill />);
-    expect((view.container.querySelector('[data-busy-mark]') as HTMLElement).style.getPropertyValue('--ask')).toBe('#fff');
+  it('is a still quarter arc under reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    const view = render(<BusyMark />);
+    expect(view.container.querySelector('animateTransform')).toBeNull();
+    expect(view.container.querySelector('[data-busy-mark-arc]')?.getAttribute('stroke-dasharray')).toBe('25 100');
+  });
+
+  it('fills the arc to the fraction and takes the size asked for', () => {
+    const view = render(<BusyMark size={24} progress={0.4} />);
+    expect(mark(view).getAttribute('data-busy-mark')).toBe('known');
+    expect(view.container.querySelector('[data-busy-mark-arc]')?.getAttribute('stroke-dasharray')).toBe('40 100');
+    expect(mark(view).style.width).toBe('24px');
+    expect(view.container.querySelector('animateTransform')).toBeNull();
+  });
+
+  it('uses the accent, and white on a filled action button', () => {
+    expect(mark(render(<BusyMark />)).style.color).toBe('var(--accent)');
+    cleanup();
+    expect(mark(render(<BusyMark onFill />)).style.color).toBe('rgb(255, 255, 255)');
+  });
+
+  it('draws 1.25 px at 12, 1.5 px at 14 and 16, 2 px at 24, and defaults to 14', () => {
+    for (const size of [12, 14, 16, 24] as BusyMarkSize[]) {
+      const view = render(<BusyMark size={size} />);
+      const circle = view.container.querySelector('[data-busy-mark-arc]') as SVGElement;
+      expect(mark(view).style.width).toBe(`${String(size)}px`);
+      expect(Number(circle.getAttribute('stroke-width')) * size / 16).toBeCloseTo(BUSY_MARK_STROKE_PX[size]);
+      cleanup();
+    }
+    expect([BUSY_MARK_STROKE_PX[12], BUSY_MARK_STROKE_PX[14], BUSY_MARK_STROKE_PX[16], BUSY_MARK_STROKE_PX[24]]).toEqual([1.25, 1.5, 1.5, 2]);
+    expect(mark(render(<BusyMark />)).style.width).toBe('14px');
   });
 });
