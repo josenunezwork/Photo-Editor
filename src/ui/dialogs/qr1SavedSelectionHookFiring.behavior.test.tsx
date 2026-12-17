@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface SelectStubProps {
+  readonly disabled?: boolean;
   readonly label: string;
   readonly onChange?: (value: string) => void;
   readonly options: ReadonlyArray<{ label: string; value: string }>;
@@ -19,13 +20,17 @@ interface ToggleGroupStubProps {
 }
 
 vi.mock('@/ui/primitives', () => ({
+  Checkbox: ({ label, ...props }: { label: ReactNode; checked?: boolean; disabled?: boolean; id?: string; onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void }) => (
+    <label><input {...props} type="checkbox" />{label}</label>
+  ),
   Dialog: ({ children }: { children?: ReactNode }) => <div role="dialog">{children}</div>,
   DialogButtons: ({ actionLabel }: { actionLabel: string }) => (
     <button type="submit">{actionLabel}</button>
   ),
-  Select: ({ label, onChange, options, value }: SelectStubProps) => (
+  Select: ({ disabled, label, onChange, options, value }: SelectStubProps) => (
     <select
       aria-label={label}
+      disabled={disabled}
       onChange={(event) => onChange?.(event.currentTarget.value)}
       value={value}
     >

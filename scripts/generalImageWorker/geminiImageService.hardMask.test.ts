@@ -65,7 +65,7 @@ async function run(options: {
   let result: Run['result'] = null, error: unknown = null;
   try {
     result = await adapter.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: `hm-${kind}`, intentEpoch: 0,
-      prompt: kind === 'add-integrate' ? 'a matte black recessed door handle' : paidPatchPrompt('Remove the red sticker.', { kind, width: 1024, height: 1024 }),
+      prompt: kind === 'add-integrate' ? 'a matte black recessed door handle' : paidPatchPrompt('the surface continuing unbroken where the red sticker was', { kind, width: 1024, height: 1024 }),
       source: asset('source', width, height, fixture.rgba), mask: asset('mask', width, height, fixture.mask),
       imageService, cropOnly: true, quality: 'low', patchKind: kind, maxCostMicros: cap, ...options.extra }, signal());
   } catch (caught) { error = caught; }
@@ -142,9 +142,9 @@ describe('Nano Banana 3 hard-mask regional request', () => {
     const held = await at('hard-mask', 135_000), envelopeHeld = await at('envelope', 135_000);
     expect(JSON.stringify(held.body)).toBe(JSON.stringify(envelopeHeld.body));
     expect(String(held.error)).toBe(String(envelopeHeld.error));
-    expect(String(held.error)).toContain('needs 148578 micro-dollars');
+    expect(String(held.error)).toContain('needs 148719 micro-dollars');
     const between = await at('hard-mask', 140_000);
-    expect(String((await at('envelope', 140_000)).error)).toContain('needs 148578 micro-dollars');
+    expect(String((await at('envelope', 140_000)).error)).toContain('needs 148719 micro-dollars');
     expect(between.body!.response_format).toMatchObject({ mime_type: 'image/png', image_size: '2K' });
     for (const roomy of [await at('hard-mask', 150_000), await at('hard-mask', 250_000)]) {
       const geometry = readGeminiPngGeometry(Buffer.from(images(roomy.body!)[0]!.data!, 'base64'))!;

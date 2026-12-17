@@ -29,14 +29,16 @@ const mocks = vi.hoisted(() => ({
 
 function TestDialog({
   children,
+  footer,
   open,
   title,
 }: {
   children: ReactNode;
+  footer?: ReactNode;
   open: boolean;
   title: string;
 }) {
-  return open ? <div aria-label={title} role="dialog">{children}</div> : null;
+  return open ? <div aria-label={title} role="dialog">{children}{footer}</div> : null;
 }
 
 function TestConfirmDialog({
@@ -78,7 +80,9 @@ function TestConfirmDialog({
   );
 }
 
-vi.mock('@/ui/primitives', () => ({
+vi.mock('@/ui/primitives', async () => ({
+  Dropdown: (await import('@/ui/primitives/Dropdown')).Dropdown,
+  IconButton: (await import('@/ui/primitives/IconButton')).IconButton,
   ConfirmDialog: TestConfirmDialog,
   Dialog: TestDialog,
   DialogButtons: ({
@@ -139,6 +143,12 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { PROJECT_RENAME_COPY } from '@/ui/projects/projectRenameCopy';
+
+/** The row's secondary actions live in its "…" menu: open it, then choose the item. */
+async function chooseFromMenu(user: ReturnType<typeof userEvent.setup>, name: string | RegExp, project = 'Campaign'): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'More actions for ' + project }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
 
 const originalLibraryActions = {
   addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -334,7 +344,7 @@ describe('ProjectPanel', () => {
     expect(within(createDialog).getByLabelText(PROJECT_CREATE_COPY.name).getAttribute('readonly')).not.toBeNull();
     expect(createProject).toHaveBeenCalledOnce();
     await user.click(within(createDialog).getByRole('button', { name: PROJECT_CREATE_COPY.close }));
-    await user.click(screen.getByRole('button', { name: 'Rename project Campaign' }));
+    await chooseFromMenu(user, 'Rename project Campaign');
     const renameDialog = screen.getByRole('dialog', { name: 'Rename Project' });
     const renameInput = within(renameDialog).getByLabelText('Name');
     await user.clear(renameInput);
@@ -368,10 +378,16 @@ describe('ProjectPanel', () => {
     // H8-3: the caption used to promise "durable" over an origin the app never
     // asked the browser to keep. It now reads from the one shared sentence.
     expect(screen.getByText(LIBRARY_STORAGE_COPY.bestEffort)).not.toBeNull();
+    // The storage sentence sits in a collapsed disclosure, not a prose wall beside New Project.
+    const storage = screen.getByText(LIBRARY_STORAGE_COPY.bestEffort).closest('details');
+    expect(storage?.open).toBe(false);
+    expect(storage?.querySelector('summary')?.textContent).toBe('How local projects are stored');
     expect(screen.getByText('0 documents')).not.toBeNull();
     expect(screen.getByText('No documents yet. Open a document, then use “Add current document”.')).not.toBeNull();
-    expect((screen.getByRole('button', { name: 'Add current document to Campaign — ' + PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Export all documents in Campaign — ' + PROJECT_NO_DOCUMENTS_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More actions for Campaign' }));
+    expect((await screen.findByRole('menuitem', { name: 'Add current document to Campaign, unavailable: ' + PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL })).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Export all documents in Campaign, unavailable: ' + PROJECT_NO_DOCUMENTS_REFUSAL }).getAttribute('aria-disabled')).toBe('true');
+    await userEvent.setup().keyboard('{Escape}');
 
     await user.click(screen.getByRole('button', { name: 'New Project' }));
     const createDialog = screen.getByRole('dialog', { name: 'New Project' });
@@ -384,7 +400,7 @@ describe('ProjectPanel', () => {
     expect(createProject).toHaveBeenCalledWith('Launch');
     expect(screen.queryByRole('dialog', { name: 'New Project' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Rename project Campaign' }));
+    await chooseFromMenu(user, 'Rename project Campaign');
     const renameDialog = screen.getByRole('dialog', { name: 'Rename Project' });
     const renameInput = renameDialog.querySelector<HTMLInputElement>('input[data-project-rename-name="true"]');
     expect(renameInput?.value).toBe('Campaign');
@@ -401,7 +417,7 @@ describe('ProjectPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Open Campaign in the Projects browser' }));
     expect(mocks.openProjectHub).toHaveBeenCalledWith({ projectId: 'project-1', section: 'projects' });
 
-    await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
+    await chooseFromMenu(user, 'Delete project Campaign');
     const deleteDialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
     expect(deleteDialog.textContent).toContain(projectDeleteConfirmationBody({ name: 'Campaign', documents: [] }));
     await user.click(within(deleteDialog).getByRole('button', { name: 'Delete Project' }));
@@ -457,9 +473,9 @@ describe('ProjectPanel', () => {
     useLibraryStore.setState({ projects: [campaign] });
     const user = userEvent.setup();
     render(<ProjectPanel />);
-    const add = screen.getByRole('button', { name: 'Add current document to Campaign' });
+    const trigger = screen.getByRole('button', { name: 'More actions for Campaign' });
 
-    await user.click(add);
+    await chooseFromMenu(user, 'Add current document to Campaign');
     await waitFor(() => expect(mocks.addCurrentDocument).toHaveBeenCalledTimes(1));
     expect(mocks.addCurrentDocument).toHaveBeenCalledWith(expect.objectContaining({
       actions,
@@ -468,15 +484,28 @@ describe('ProjectPanel', () => {
       fidelity: 'editable',
       projectId: 'project-1',
     }));
-    expect((add as HTMLButtonElement).disabled).toBe(true);
+    // Focus came back to the "…" trigger when the menu closed.
+    await waitFor(() => expect(window.document.activeElement).toBe(trigger));
+    await user.click(trigger);
+    const add = await screen.findByRole('menuitem', { name: 'Add current document to Campaign, unavailable: ' + PROJECT_BUSY_REFUSAL });
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    await user.click(add);
+    expect(mocks.addCurrentDocument).toHaveBeenCalledTimes(1);
+    const refusedExport = screen.getByRole('menuitem', { name: 'Export all documents in Campaign, unavailable: ' + PROJECT_BUSY_REFUSAL });
+    expect(refusedExport.getAttribute('aria-disabled')).toBe('true');
+    await user.click(refusedExport);
+    expect(mocks.downloadBlob).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(window.document.activeElement).toBe(trigger));
     const refusedOpen = screen.getByRole('button', { name: 'Open Hero retouch.psd — ' + PROJECT_BUSY_REFUSAL });
     expect(refusedOpen.getAttribute('aria-disabled')).toBe('true');
     await user.click(refusedOpen);
     expect(actions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
-    expect((screen.getByRole('button', { name: 'Export all documents in Campaign — ' + PROJECT_BUSY_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
 
     act(() => resolveAdd?.(snapshotRef({ id: 'new-ref', title: 'Current edit' })));
-    await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+    await user.click(trigger);
+    expect((await screen.findByRole('menuitem', { name: 'Add current document to Campaign' })).getAttribute('aria-disabled')).toBeNull();
+    await user.keyboard('{Escape}');
     expect(actions.showToast).toHaveBeenCalledWith('Added “Current edit” to Campaign.', 'success');
   });
 
@@ -491,12 +520,12 @@ describe('ProjectPanel', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Add current document to Campaign' }));
-    const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Snapshot?' });
+    await chooseFromMenu(user, 'Add current document to Campaign');
+    const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Version?' });
     expect(mocks.addCurrentDocument).not.toHaveBeenCalled();
-    expect(fallback.textContent).toContain('The original layers, masks, and effects will not remain separately editable');
+    expect(fallback.textContent).toContain('layers, masks, and effects won’t stay separately editable');
 
-    await user.click(within(fallback).getByRole('button', { name: 'Save Flattened Snapshot' }));
+    await user.click(within(fallback).getByRole('button', { name: 'Save Flattened' }));
     await waitFor(() => expect(mocks.addCurrentDocument).toHaveBeenCalledWith(expect.objectContaining({
       fidelity: 'flattened',
       projectId: 'project-1',
@@ -532,8 +561,8 @@ describe('ProjectPanel', () => {
       projectCreatedAt: 1, head: { tileDocumentId: 'tiles/snapshot-ref', revisionAtAdd: null } });
     expect(touchProjectOpened).toHaveBeenCalledWith('project-1', 'snapshot-ref');
 
-    const saveVersion = await screen.findByRole('button', { name: 'Save a new version of Hero retouch.psd' });
-    await user.click(saveVersion);
+    await user.click(await screen.findByRole('button', { name: 'More actions for Campaign' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Save a new version of Hero retouch.psd' }));
     await waitFor(() => expect(pushDocumentVersionIfCapacity).toHaveBeenCalledWith(
       'project-1',
       'snapshot-ref',
@@ -590,7 +619,7 @@ describe('ProjectPanel', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Export all documents in Campaign' }));
+    await chooseFromMenu(user, 'Export all documents in Campaign');
 
     await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledWith(ref));
     expect(mocks.downloadBlob).toHaveBeenCalledWith(file, 'Hero final.png');
@@ -607,7 +636,7 @@ describe('ProjectPanel', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Export all documents in Campaign' }));
+    await chooseFromMenu(user, 'Export all documents in Campaign');
 
     await waitFor(() => expect(mocks.readLinkedFile).toHaveBeenCalledExactlyOnceWith(ref.source, { prompt: true }));
     await waitFor(() => expect(source.handle.getFile).toHaveBeenCalledTimes(reads));
@@ -623,7 +652,7 @@ describe('ProjectPanel deletion disposition', () => {
     useLibraryStore.setState({ projects: [project()] });
     deleteProject.mockRejectedValue(new Error(PROJECT_CLEANUP_COPY.deleteFailed));
     render(<ProjectPanel />);
-    await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
+    await chooseFromMenu(user, 'Delete project Campaign');
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete Project' }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(PROJECT_CLEANUP_COPY.deleteFailed));
     expect(screen.getByRole('alertdialog')).toBeTruthy();
@@ -637,7 +666,7 @@ describe('ProjectPanel deletion disposition', () => {
       useLibraryStore.setState({ projects: [], pendingProjectCleanup: [{ operationId: 'cleanup-1', projectId: 'project-1' }] });
     });
     render(<ProjectPanel />);
-    await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
+    await chooseFromMenu(user, 'Delete project Campaign');
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete Project' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(screen.getByRole('status').textContent).toBe(PROJECT_CLEANUP_COPY.pending(1));

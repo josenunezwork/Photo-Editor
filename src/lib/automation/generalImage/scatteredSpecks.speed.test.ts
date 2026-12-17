@@ -74,6 +74,10 @@ function lcg(seed: number) {
   let s = seed >>> 0;
   return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
 }
+// w-yieldtests: the long cases below are synchronous loops of tens of seconds under load, which starves the vitest
+// worker's event loop past vitest's fixed 60 s RPC timeout ('Timeout calling "onTaskUpdate"') and fails a green run.
+// Each loop yields here between iterations; the inputs, the checks and the timings are unchanged.
+const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
 type Rgb = readonly [number, number, number];
 const lumaOf = (c: Rgb) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -198,10 +202,11 @@ describe('tl4-speckfast: 20 seeded synthetic tables', () => {
   const cases = Array.from({ length: 20 }, (_, k) => ({
     seed: 101 + k, kind: kinds[k % 4]!, base: bases[k % 5]!, shape: k % 4, polarity: ([null, null, null, 'light', 'dark'] as const)[k % 5]!,
   }));
-  it('gives byte-identical output to the full-frame reference on every table, surface shape and polarity', () => {
+  it('gives byte-identical output to the full-frame reference on every table, surface shape and polarity', async () => {
     const w = 420, h = 300;
     const tally = { found: 0, cropped: 0, secondSign: 0, pairs: 0 };
     for (const c of cases) {
+      await yieldToEventLoop();
       const allowed = surface(c.shape, c.seed, w, h);
       const data = table(c.kind, c.seed, w, h, c.base);
       plantEdgeCrumbs(data, allowed, w, h, c.base);
@@ -245,11 +250,12 @@ describe('tl4-speckfast: 20 seeded synthetic tables', () => {
 });
 
 describe('tl4-speckfast: each cropped response equals the full-frame one inside its box', () => {
-  it('matches the reference squareTopHat, directionalTopHat and chromaTopHat at every pixel of the box', () => {
+  it('matches the reference squareTopHat, directionalTopHat and chromaTopHat at every pixel of the box', async () => {
     const { maskBox, squareTopHatWithin, directionalTopHatWithin, chromaTopHat } = actual.scatteredSpeckResponsesForTest;
     const w = 300, h = 200;
     let pixels = 0, boxes = 0;
     for (let k = 0; k < 12; k++) {
+      await yieldToEventLoop();
       const rand = lcg(900 + k);
       const data = table((['wood', 'fabric', 'stone', 'plain'] as const)[k % 4], 900 + k, w, h, [[150, 112, 80], [205, 200, 192], [96, 72, 56]][k % 3] as unknown as Rgb);
       // Speckle the whole frame with strong colour and brightness spots, so every window edge has something to see.
@@ -266,6 +272,7 @@ describe('tl4-speckfast: each cropped response equals the full-frame one inside 
       const box = maskBox(allowed, w, h)!;
       boxes++;
       for (const r of [3, 6, 11]) for (const light of [true, false]) {
+        await yieldToEventLoop();
         const pairs: [Uint8Array, Uint8Array, string][] = [
           [squareTopHatWithin(luma, w, h, r, light, box), squareTopHat(luma, w, h, r, light), 'square'],
           [directionalTopHatWithin(luma, w, h, r, light, box), directionalTopHat(luma, w, h, r, light), 'directional'],
@@ -286,7 +293,7 @@ describe('tl4-speckfast: each cropped response equals the full-frame one inside 
 });
 
 describe('tl4-speckfast: speed at 1536x1024', () => {
-  it('runs clearly faster than the full-frame reference with the surface on 40% of the frame', () => {
+  it('runs clearly faster than the full-frame reference with the surface on 40% of the frame', async () => {
     const w = 1536, h = 1024;
     // A centred 0.632 x 0.632 box: 40% of the frame.
     const allowed = new Uint8Array(w * h);
@@ -303,7 +310,8 @@ describe('tl4-speckfast: speed at 1536x1024', () => {
           () => { const t = performance.now(); want = referenceDetect({ source, allowed, polarity: null, plural: true }); before.push(performance.now() - t); },
           () => { const t = performance.now(); got = actual.detectScatteredSpecks({ source, allowed, polarity: null, plural: true }); after.push(performance.now() - t); },
         ];
-        for (const arm of run % 2 ? arms.reverse() : arms) arm();
+        // Yield between timed arms (never inside one), so the measurements are unchanged.
+        for (const arm of run % 2 ? arms.reverse() : arms) { await yieldToEventLoop(); arm(); }
       }
       expect(got!.status).toBe(want!.status);
       if (got!.status === 'found' && want!.status === 'found') expect(Buffer.from(got!.core).equals(Buffer.from(want!.core))).toBe(true);

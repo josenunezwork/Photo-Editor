@@ -1,7 +1,7 @@
 import { createServer } from 'node:net';
 import { afterEach, expect, it } from 'vitest';
 import { parseGeneralImageWorkerStatus } from '@/lib/automation/generalImage/protocol';
-import { GENERAL_IMAGE_PROVIDER_STATE_HEADER, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
+import { GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
@@ -18,11 +18,11 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 let service: GeneralImageWorkerService | null = null;
 afterEach(async () => { await service?.close(); service = null; });
 
-async function statusWith(providerState: GeneralImageProviderState | undefined) {
+async function statusWith(providerState: GeneralImageProviderState | undefined, newerModels?: readonly string[]) {
   const [port, pagePort] = [await freePort(), await freePort()];
   const origin = `http://127.0.0.1:${pagePort}`;
   service = createGeneralImageWorkerService({ origin, port, token: 'a'.repeat(64), backend: {
-    status: async () => ({ ...candidateFixtureStatus, imageService: null, ...(providerState ? { providerState } : {}) }),
+    status: async () => ({ ...candidateFixtureStatus, imageService: null, ...(providerState ? { providerState } : {}), ...(newerModels ? { newerModels } : {}) }),
     propose: async () => { throw new Error('No provider calls'); },
     imageEdit: async () => { throw new Error('No provider calls'); },
   }, runner: { available: async () => true, experiment: async () => { throw new Error('No compute'); }, cancel: async () => {} } });
@@ -46,4 +46,14 @@ it('sends no provider state header when the backend reports none', async () => {
   expect(parseGeneralImageWorkerStatus(body)).not.toBeNull();
   expect(response.headers.get(GENERAL_IMAGE_PROVIDER_STATE_HEADER)).toBeNull();
   expect(response.headers.get('Access-Control-Expose-Headers') ?? '').not.toContain(GENERAL_IMAGE_PROVIDER_STATE_HEADER);
+});
+
+it('sends newer models as an exposed header, never in the exact status body, and drops a name that is not a plain id', async () => {
+  const { response, body } = await statusWith(undefined, ['gemini-5-carbon', 'gemini-nano-banana-4']);
+  expect(body).not.toHaveProperty('newerModels');
+  expect(parseGeneralImageWorkerStatus(body)).not.toBeNull();
+  expect(response.headers.get(GENERAL_IMAGE_NEWER_MODELS_HEADER)).toBe('gemini-5-carbon,gemini-nano-banana-4');
+  expect((response.headers.get('Access-Control-Expose-Headers') ?? '')).toContain(GENERAL_IMAGE_NEWER_MODELS_HEADER);
+  await service?.close();
+  expect((await statusWith(undefined, ['bad name'])).response.headers.get(GENERAL_IMAGE_NEWER_MODELS_HEADER)).toBeNull();
 });

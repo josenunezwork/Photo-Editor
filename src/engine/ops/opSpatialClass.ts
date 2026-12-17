@@ -4,6 +4,8 @@ import type { Size } from '@/model/types';
 import { gaussianHalf, numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { shadowsHighlightsRadius } from './shadowsHighlights';
+import { clarityGuideSigma } from './edgeSafeDetail';
+import { usesEdgeSafeDetail } from './registry';
 
 /**
  * Spatial-reach classification for every adjustment op, consumed by the
@@ -141,7 +143,8 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   }),
   'sharpen': spatial((node, layerSize) => {
     const sigma = numberParam(node, 'stdDev', 0.75);
-    return gaussianPad(sigma, sigma, layerSize);
+    // The edge-safe rule also reads the 3x3 neighbours of the unblurred layer.
+    return gaussianPad(sigma, sigma, layerSize) + (usesEdgeSafeDetail(node.type, node.params) ? 1 : 0);
   }),
   'spread': spatial((node) =>
     Math.ceil(Math.max(0, numberParam(node, 'amountX', 5), numberParam(node, 'amountY', 5))) + 1),
@@ -178,7 +181,10 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   }),
   'clarity': spatial((node, layerSize) => {
     const radius = Math.max(1, numberParam(node, 'radius', 40));
-    return gaussianPad(radius, radius, layerSize);
+    if (!usesEdgeSafeDetail(node.type, node.params)) return gaussianPad(radius, radius, layerSize);
+    // The guided filter blurs twice (moments, then coefficients) and the rule reads the 3x3 neighbours.
+    const sigma = clarityGuideSigma(radius);
+    return 2 * gaussianPad(sigma, sigma, layerSize) + 1;
   }),
 
   // Warp-domain / image-proportional ops.

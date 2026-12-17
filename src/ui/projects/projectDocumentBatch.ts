@@ -1,6 +1,8 @@
 import type { ProjectExportDeliveryKind, ProjectExportManifestIssue } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
-import type { BatchExportResume } from '@/lib/library/batchExportNamePlanner';
+import type { BatchExportNamingPlan, BatchExportResume } from '@/lib/library/batchExportNamePlanner';
+import type { BatchExportPlanEntry } from '@/lib/library/batchExportNames';
+import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
@@ -17,6 +19,32 @@ export type ProjectDocumentBatchOperation =
   | { kind: 'clear-product' }
   | { kind: 'remove' }
   | { kind: 'export'; scope: string; keptOnly?: true; resume?: BatchExportResume };
+/**
+ * The resume record of a confirmed export, for "Finish this export". An export with one setting records exactly the
+ * three fields it always has; a several-preset export adds each preset as it ran, so the resume reopens them.
+ */
+export function batchExportResumeOf(review: BatchExportNamingPlan & {
+  readonly destination: { readonly kind: BatchExportDestination['kind'] };
+  readonly presetRuns?: readonly {
+    readonly presetId: string;
+    readonly presetName: string;
+    readonly folderName: string;
+    readonly settings: BatchExportSettings;
+    readonly names: readonly BatchExportPlanEntry[];
+  }[];
+}): BatchExportResume {
+  const runs = review.presetRuns;
+  return {
+    settings: review.settings,
+    names: review.names,
+    destination: review.destination.kind,
+    ...(runs && runs.length > 1
+      ? { presets: runs.map(run => ({
+        id: run.presetId, name: run.presetName, folderName: run.folderName, settings: run.settings, names: run.names,
+      })) }
+      : {}),
+  };
+}
 export type ProjectDocumentOutcomeStatus = 'changed' | 'no-op' | 'absent' | 'missing' | 'unconfirmed' | 'not-attempted' | 'download-requested' | 'written' | 'skipped';
 export interface ProjectDocumentOutcome {
   target: ProjectDocumentTarget;

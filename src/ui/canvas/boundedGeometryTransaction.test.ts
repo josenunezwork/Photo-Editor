@@ -10,7 +10,8 @@ import type { Compositor } from '@/engine/Compositor';
 import { geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage } from './geometryEditCopy';
 
 const command = vi.hoisted(() => ({ label: 'Geometry', do: vi.fn(), undo: vi.fn() }));
-vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() }, commandPublishedForWitness: () => command }));
+vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() }, commandPublishedForWitness: () => command,
+  commandPublishedForDocument: () => null }));
 
 function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', width: 900, height: 750 }, layerCount = 1) {
   const layers = Array.from({ length: layerCount }, (_, index) =>

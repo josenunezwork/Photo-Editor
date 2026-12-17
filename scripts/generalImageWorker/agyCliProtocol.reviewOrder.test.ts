@@ -81,7 +81,7 @@ const sharedBlocks = (a: readonly AgyPromptBlock[], b: readonly AgyPromptBlock[]
 
 /** Main (28c1189629): digests of each projected request's (systemAppend + ordered blocks), multiset of blocks, and previews. */
 const MAIN: Record<Name, { ordered: string; multiset: string; previews: string }> = {
-  plan: { ordered: 'c5dd8cce0f8f779e', multiset: '359d76740ed2ecc6', previews: '7ea428e288d70c4d' }, // plan re-pinned by ag-partialdecline2 (optional declined list in schema + hint)
+  plan: { ordered: '779e55ba393d5a0f', multiset: '359d76740ed2ecc6', previews: '7ea428e288d70c4d' }, // plan re-pinned by ag-partialdecline2 (optional declined list in schema + hint), then ag-mirrorplan (frame mirror keys in schema)
   repair: { ordered: '841d1384f377ba3c', multiset: 'a8a95dd587e9d891', previews: '7ea428e288d70c4d' },
   nonLayerPlanner: { ordered: 'e16bec246bf6f750', multiset: '56ab7bf333fdeb5d', previews: '9e9d085f10a3f2ba' },
   nonLayerCritic: { ordered: '22d711b29914f1cc', multiset: '4c7b0a21e143121b', previews: 'be64550b5e56cd02' },

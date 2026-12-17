@@ -76,7 +76,7 @@ describe('refining the marked area in place', () => {
     expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('selection');
 
     fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolLabel }));
-    expect(screen.getByText(ASK_AREA_COPY.brushRefineHint)).toBeTruthy();
+    expect(document.querySelector('[data-ask-area-hint]')).toBeNull();
     drag(workspace.querySelector<HTMLElement>('[data-ask-area-surface="brush"]')!, [110, 80], [130, 90]);
 
     expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('ask');

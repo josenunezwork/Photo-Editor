@@ -24,7 +24,7 @@ cd "$crate"
 sysroot="$(rustc --print sysroot)"
 registry="${CARGO_HOME:-$HOME/.cargo}/registry/src"
 # Remap every absolute path the compiler could embed, so the bytes do not depend on who builds or where.
-export RUSTFLAGS="--remap-path-prefix=$crate=/raw-wasm --remap-path-prefix=$registry=/registry --remap-path-prefix=$sysroot=/rust"
+export RUSTFLAGS="-C target-feature=+simd128 --remap-path-prefix=$crate=/raw-wasm --remap-path-prefix=$registry=/registry --remap-path-prefix=$sysroot=/rust"
 export SOURCE_DATE_EPOCH=0
 cargo build --release --locked --target wasm32-unknown-unknown
 cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/raw_wasm.wasm" "$out"

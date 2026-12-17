@@ -31,6 +31,16 @@ function safeScale(scale: number): number {
   return Number.isFinite(scale) && scale > 0 ? scale : 1;
 }
 
+/**
+ * The queue's two-decimal percent rule (`exportScaleLabel` in ./workspace),
+ * inlined because ./workspace already imports this module.
+ */
+function scalePercentText(scale: number): string {
+  const percent = Math.round(scale * 10_000) / 100;
+
+  return Number.isInteger(percent) ? percent.toFixed(0) : percent.toFixed(2).replace(/0+$/, '');
+}
+
 function qualityPercent(quality: number): number {
   if (!Number.isFinite(quality)) {
     return 92;
@@ -78,7 +88,7 @@ export function exportFileNamePreview(fileName: string, format: ExportFormat): E
 
 export function exportSummary(input: ExportSummaryInput): ExportSummary {
   const resolvedScale = safeScale(input.scale);
-  const scaleText = resolvedScale === 1 ? 'Native size' : Math.round(resolvedScale * 100).toString() + '% scale';
+  const scaleText = resolvedScale === 1 ? 'Native size' : scalePercentText(resolvedScale) + '% scale';
   const alphaText = input.format === 'jpeg' || input.format === 'bmp'
     ? 'Alpha flattens to ' + backgroundLabel(input.background)
     : input.background === 'transparent'

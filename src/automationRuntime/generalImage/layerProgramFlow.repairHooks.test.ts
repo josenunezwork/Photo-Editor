@@ -6,12 +6,14 @@ import { GROUND_CONTACT_RUNG, RESIDUE_MATTE_RUNG, residueMattePartId } from '@/l
 import { contactShadowBoxesFor, hostPartsAtlas, runLayerProgramFlow, type LayerProgramFlowInput } from './layerProgramFlow';
 
 // Counts every call the flow's ladder makes into the two host hooks (rule 12: the guard shows it reaches them).
-const hooks = vi.hoisted(() => ({ ladder: 0, recolorResidue: 0, contactShadowBoxes: 0, residue: [] as (false | 'measured')[] }));
+const hooks = vi.hoisted(() => ({ ladder: 0, recolorResidue: 0, recolorResidueInBox: 0, contactShadowBoxes: 0,
+  residue: [] as (false | 'measured')[], inBox: [] as (number | null)[] }));
 vi.mock('@/lib/automation/generalImage/layerProgramRepair', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/layerProgramRepair')>();
   const nextRepairWithContext: typeof actual.nextRepairWithContext = (program, doubt, context) => {
     hooks.ladder++;
     const recolorResidue = context?.recolorResidue;
+    const recolorResidueInBox = context?.recolorResidueInBox;
     const contactShadowBoxes = context?.contactShadowBoxes;
     return actual.nextRepairWithContext(program, doubt, context && {
       ...context,
@@ -19,6 +21,12 @@ vi.mock('@/lib/automation/generalImage/layerProgramRepair', async importOriginal
         hooks.recolorResidue++;
         const answer = recolorResidue(id);
         hooks.residue.push(answer);
+        return answer;
+      } } : {}),
+      ...(recolorResidueInBox ? { recolorResidueInBox: (id: string, box: Parameters<typeof recolorResidueInBox>[1]) => {
+        hooks.recolorResidueInBox++;
+        const answer = recolorResidueInBox(id, box);
+        hooks.inBox.push(answer);
         return answer;
       } } : {}),
       ...(contactShadowBoxes ? { contactShadowBoxes: (id: string) => { hooks.contactShadowBoxes++; return contactShadowBoxes(id); } } : {}),
@@ -74,7 +82,8 @@ const at = (raster: Raster, x: number, y: number) => {
 };
 
 type Case = 'r06' | 'r01';
-async function run(kind: Case, firstTryPasses = false) {
+async function run(kind: Case, firstTryPasses = false, r06Doubt: Doubt = residueDoubt) {
+  let reviews = 0;
   const ops: string[] = [];
   const touchUpWrites: number[] = [];
   let attempts: string[] = [];
@@ -94,10 +103,11 @@ async function run(kind: Case, firstTryPasses = false) {
       : { kind: 'layer-program-repair', targetLayerId: plan.id, queries: [], reframe: null, summary: 'Retry the same op.',
           replacementLayers: [kind === 'r06' ? recolorLayer(130) : shadowLayer(0.8)] },
     review: async overview => {
+      reviews++;
       if (firstTryPasses) return { state: 'clean', doubts: [] };
       if (kind === 'r06') {
         const [r, , b] = at(overview.after, 45, 41);
-        return Math.abs(r - b) < 20 ? { state: 'partial', doubts: [residueDoubt] } : { state: 'clean', doubts: [] };
+        return Math.abs(r - b) < 20 ? { state: 'partial', doubts: [r06Doubt] } : { state: 'clean', doubts: [] };
       }
       const [r] = at(overview.after, 48, 82);
       return r > 200 ? { state: 'partial', doubts: [shadowDoubt] } : { state: 'clean', doubts: [] };
@@ -127,16 +137,18 @@ async function run(kind: Case, firstTryPasses = false) {
     },
   };
   const outcome = await runLayerProgramFlow(input);
-  return { outcome, ops, attempts, touchUpWrites, program: finalProgram as LayerProgram | null };
+  return { outcome, ops, attempts, touchUpWrites, reviews, program: finalProgram as LayerProgram | null };
 }
 
 beforeEach(() => {
-  hooks.ladder = 0; hooks.recolorResidue = 0; hooks.contactShadowBoxes = 0; hooks.residue = [];
+  hooks.ladder = 0; hooks.recolorResidue = 0; hooks.recolorResidueInBox = 0; hooks.contactShadowBoxes = 0; hooks.residue = []; hooks.inBox = [];
 });
 
 describe('repair ladder host hooks are wired into the flow', () => {
   it('R06: after the same recolour failed twice the ladder measures the residue and the residue-matte touch-up clears it', async () => {
     const { outcome, attempts, touchUpWrites, program } = await run('r06');
+    // The residue sits inside the critic's box: the residue-first choice declines and the ladder keeps main's order.
+    expect(hooks.inBox[0], attempts.join(',')).toBeGreaterThan(0);
     expect(hooks.recolorResidue, attempts.join(',')).toBeGreaterThanOrEqual(1);
     expect(hooks.residue).toContain('measured');
     expect(hooks.contactShadowBoxes).toBe(0);
@@ -148,6 +160,19 @@ describe('repair ladder host hooks are wired into the flow', () => {
     const touch = program?.pre.find(layer => layer.kind === 'patch' && layer.over === 'recolor'
       && 'part' in layer.where && layer.where.part === residueMattePartId('recolor'));
     expect(touch, JSON.stringify(program?.pre)).toBeDefined();
+    expect(touchUpWrites.at(-1)).toBe(36);
+    expect(outcome.status, attempts.join(',')).toBe('completed');
+  });
+
+  it('R06 with the critic box beside the residue (live R06-r1): the residue-matte rung comes first, no rolled-back rungs', async () => {
+    // The critic boxes the lower door seam; the measured residue (the island) is above it, inside the matte.
+    const besideDoubt: Doubt = { ...residueDoubt, findingId: 'f-beside', box: { left: 4400, top: 6000, right: 5200, bottom: 6800 } };
+    const { outcome, attempts, touchUpWrites, reviews } = await run('r06', false, besideDoubt);
+    expect(hooks.recolorResidueInBox, attempts.join(',')).toBe(1);
+    expect(hooks.inBox).toEqual([0]);
+    // main: ring-expand, touch-up-over and a model repair turn before the residue rung (three reviewed drafts more).
+    expect(attempts, attempts.join(',')).toEqual([`${RESIDUE_MATTE_RUNG}/applied`]);
+    expect(reviews).toBe(2);
     expect(touchUpWrites.at(-1)).toBe(36);
     expect(outcome.status, attempts.join(',')).toBe('completed');
   });
@@ -169,6 +194,7 @@ describe('repair ladder host hooks are wired into the flow', () => {
     expect(attempts).toEqual([]);
     expect(hooks.ladder).toBe(0);
     expect(hooks.recolorResidue).toBe(0);
+    expect(hooks.recolorResidueInBox).toBe(0);
     expect(hooks.contactShadowBoxes).toBe(0);
   });
 });

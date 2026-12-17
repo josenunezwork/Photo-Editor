@@ -1,7 +1,8 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import type { PixelBuffer } from './encode';
+import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
+import { MAX_WEBP_DIMENSION } from './resolution';
 
-const MAX_WEBP_EDGE = 16_384;
 const MAX_COPY_LENGTH = 4_096;
 const LITERAL_COUNT = 256;
 const GREEN_ALPHABET_SIZE = LITERAL_COUNT + 24;
@@ -173,7 +174,7 @@ function extraLengthBits(prefix: number): number {
 /** Write VP8L from straight RGBA. Browser canvases can quantize low-alpha colors before encoding. */
 export function encodeWebpLossless(pixels: PixelBuffer): Uint8Array<ArrayBuffer> {
   const { width, height, data } = pixels;
-  if (width > MAX_WEBP_EDGE || height > MAX_WEBP_EDGE) throw new Error('WebP supports up to 16384 pixels per side.');
+  if (Math.max(width, height) > MAX_WEBP_DIMENSION) throw new Error(EXPORT_DELIVERY_COPY.webpTooLarge);
   if (data.length !== checkedRgba8BufferByteLength(width, height, 'WebP export')) throw new Error('Invalid WebP export pixels.');
 
   const green = new Uint32Array(GREEN_ALPHABET_SIZE);

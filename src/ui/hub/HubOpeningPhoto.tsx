@@ -65,12 +65,18 @@ export function HubOpeningPhoto({ photo }: Readonly<{ photo: HubOpeningPhotoStat
   }, []);
 
   // The Hub's own controls keep keyboard focus otherwise: Enter on the button that opened the picker started a
-  // second open over this one. Only siblings this layer made inert are restored.
+  // second open over this one. Only siblings this layer made inert are restored. Going inert blurs the control that
+  // started the open, so when the layer goes with focus left on the page (a failed open) it returns to that control.
   useEffect(() => {
     const root = rootRef.current;
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     const siblings = root?.parentElement ? [...root.parentElement.children].filter((node) => node !== root && !node.hasAttribute('inert')) : [];
     for (const node of siblings) node.setAttribute('inert', '');
-    return () => { for (const node of siblings) node.removeAttribute('inert'); };
+    return () => {
+      for (const node of siblings) node.removeAttribute('inert');
+      const focused = document.activeElement;
+      if (opener?.isConnected && (focused === null || focused === document.body)) opener.focus();
+    };
   }, []);
 
   return (

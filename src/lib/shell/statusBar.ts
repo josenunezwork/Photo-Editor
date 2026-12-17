@@ -89,14 +89,14 @@ export function statusBarColorPipelineMeta(
         : renderPrecision === 'float16'
           ? 'RGB/Linear F16'
           : 'RGB/Linear',
-      tooltip: summary + ' - an embedded document-source profile is browser-converted to sRGB on import and retained in native project metadata; placed-layer originals are not retained',
+      tooltip: summary + ' · an embedded document-source profile is browser-converted to sRGB on import and retained in native project metadata; placed-layer originals are not retained',
     };
   }
 
   return {
     ariaLabel: 'Color pipeline: RGB linear-light compositing, sRGB display',
     label: 'RGB/Linear',
-    tooltip: 'RGB pipeline - compositing and filters use linear-light RGB, then convert to sRGB for display',
+    tooltip: 'RGB pipeline · compositing and filters use linear-light RGB, then convert to sRGB for display',
   };
 }
 
@@ -113,7 +113,7 @@ export function statusBarEffectComparisonMeta(
     return {
       ariaLabel: 'Before effects preview is active',
       label: 'Before effects',
-      tooltip: 'Before effects preview - eligible effects and layer styles are temporarily bypassed',
+      tooltip: 'Before effects preview · eligible effects and layer styles are temporarily bypassed',
     };
   }
 
@@ -122,7 +122,7 @@ export function statusBarEffectComparisonMeta(
   return {
     ariaLabel: 'Before and After effects comparison, split at ' + splitPercent,
     label: 'Before ' + splitPercent + ' · After',
-    tooltip: 'Before effects on the left and After on the right - split at ' + splitPercent,
+    tooltip: 'Before effects on the left and After on the right · split at ' + splitPercent,
   };
 }
 
@@ -150,14 +150,14 @@ export function statusBarLayerMeta(layer: Layer | null, groupChildCount?: number
   const fullLabel = layer.name + ' · ' + kind + ' · ' + rowMeta;
   const label = layer.name + ' · ' + kind + ' · ' + visibleMeta;
   const detailAriaSuffix = groupDetail ? ', ' + groupDetail : '';
-  const detailTooltipSuffix = groupDetail ? ' - ' + groupDetail : '';
+  const detailTooltipSuffix = groupDetail ? ' · ' + groupDetail : '';
 
   return {
     // From `fullLabel`, not `label`: the announcement has no width to run out of,
     // and building it from the shortened label would silently shorten it too.
     ariaLabel: 'Active layer: ' + fullLabel + ', ' + visibility + ', ' + lockState + detailAriaSuffix,
     label,
-    tooltip: 'Active layer ' + layer.name + ' - ' + kind + ' - ' + rowMeta + ' - ' + visibility + ' - ' + lockState + detailTooltipSuffix,
+    tooltip: 'Active layer ' + layer.name + ' · ' + kind + ' · ' + rowMeta + ' · ' + visibility + ' · ' + lockState + detailTooltipSuffix,
   };
 }
 
@@ -187,7 +187,7 @@ export function statusBarTargetMeta(
       return {
         ariaLabel: 'Editing disabled layer mask for ' + layer.name,
         label: 'Mask off',
-        tooltip: 'Editing disabled layer mask for ' + layer.name + ' - enable the mask to affect compositing',
+        tooltip: 'Editing disabled layer mask for ' + layer.name + ' · enable the mask to affect compositing',
       };
     }
 
@@ -218,20 +218,20 @@ export function statusBarGeometryMeta(layer: Layer | null): StatusBarMeta | null
     return {
       ariaLabel: 'Perspective bounds for ' + layer.name + ': ' + position + ', ' + size,
       label: 'Perspective bounds · ' + position + ' · ' + size,
-      tooltip: 'Perspective bounds for ' + layer.name + ' - ' + position + ' - ' + size,
+      tooltip: 'Perspective bounds for ' + layer.name + ' · ' + position + ' · ' + size,
     };
   }
 
   const rotationDegrees = layer.rotation * RAD_TO_DEG;
   const position = 'x ' + rounded(layer.offset.x) + ', y ' + rounded(layer.offset.y);
   const size = dimensionText(rounded(layer.size.w), rounded(layer.size.h));
-  const rotation = Math.abs(rotationDegrees) > 1e-6 ? ' · ' + rounded(rotationDegrees, 1) + ' deg' : '';
+  const rotation = Math.abs(rotationDegrees) > 1e-6 ? ' · ' + rounded(rotationDegrees, 1) + '°' : '';
   const label = position + ' · ' + size + rotation;
 
   return {
     ariaLabel: 'Layer geometry for ' + layer.name + ': ' + label,
     label,
-    tooltip: 'Layer geometry for ' + layer.name + ' - ' + label,
+    tooltip: 'Layer geometry for ' + layer.name + ' · ' + label,
   };
 }
 
@@ -261,8 +261,8 @@ export function statusBarSelectionMeta(selection: Selection | null | undefined):
       (selection.feather > 0 ? ', feather ' + rounded(selection.feather, 1) + ' px' : '') +
       ' at ' + origin,
     label,
-    tooltip: 'Selection bounds ' + origin + ' - ' + size + ' - bounding box covers ' + footprintPercent + ' of the canvas' +
-      (selection.feather > 0 ? ' - feather ' + rounded(selection.feather, 1) + ' px' : ''),
+    tooltip: 'Selection bounds ' + origin + ' · ' + size + ' · bounding box covers ' + footprintPercent + ' of the canvas' +
+      (selection.feather > 0 ? ' · feather ' + rounded(selection.feather, 1) + ' px' : ''),
   };
 }
 
@@ -287,8 +287,8 @@ export function statusBarPickerMeta(
       label,
       swatchHex: targetColor,
       tooltip: 'Next pick: ' + targetLongLabel +
-        ' - ' + pickerSourceLongLabel(configuredSource) +
-        ' - ' + pickerSampleSizeLongLabel(options.pickerSampleSize),
+        ' · ' + pickerSourceLongLabel(configuredSource) +
+        ' · ' + pickerSampleSizeLongLabel(options.pickerSampleSize),
     };
   }
 
@@ -306,9 +306,9 @@ export function statusBarPickerMeta(
     label,
     swatchHex: hex,
     tooltip: 'Last pick: ' + hex +
-      ' - ' + pickerTargetLongLabel(lastPickedColor.target) +
-      ' - ' + pickerSourceLongLabel(lastPickedColor.source) +
-      ' - ' + pickerSampleSizeLongLabel(lastPickedColor.sampleSize) +
-      ' - x ' + lastPickedColor.x.toString() + ', y ' + lastPickedColor.y.toString(),
+      ' · ' + pickerTargetLongLabel(lastPickedColor.target) +
+      ' · ' + pickerSourceLongLabel(lastPickedColor.source) +
+      ' · ' + pickerSampleSizeLongLabel(lastPickedColor.sampleSize) +
+      ' · x ' + lastPickedColor.x.toString() + ', y ' + lastPickedColor.y.toString(),
   };
 }

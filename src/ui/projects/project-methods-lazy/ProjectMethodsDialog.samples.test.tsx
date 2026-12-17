@@ -48,9 +48,13 @@ const ids = ['a', 'b', 'c', 'd'];
 const project = { id: 'catalogue', documents: ids.map(id => ({ id, title: `Photo ${id}`, width: 2, height: 2,
   source: { kind: 'snapshot', tileDocumentId: id } })) } as LibraryProject;
 let release: (() => void)[] = [];
+let cores: { mockRestore(): void } | null = null;
 
 beforeEach(() => {
   release = [];
+  // The picker checks up to three photos at once (sampleSubjectCheckConcurrency); these tests drive one check at a
+  // time through a single fake worker, so report 3 cores (one check at once). Parallel checks: useProjectSampleSubjectChecks.parallel.test.ts.
+  cores = vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(3);
   mocks.readSaved.mockResolvedValue({ methods: [] });
   mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));
   mocks.learnBrandMarks.mockResolvedValue(null);
@@ -66,7 +70,7 @@ beforeEach(() => {
     return trials;
   });
 });
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.resetAllMocks(); vi.unstubAllGlobals(); cores?.mockRestore(); cores = null; });
 
 const cards = () => [...document.querySelectorAll('[data-project-method-sample]')].map(node => node.getAttribute('data-project-method-sample'));
 const chosen = () => [...document.querySelectorAll('[data-project-method-sample-option][aria-pressed="true"]')].map(node => node.getAttribute('data-project-method-sample-option')!);
@@ -428,7 +432,8 @@ it('rechecks transparent photos against the flush-edge choice when returning to 
   expect(suggestions()).toContain('d');
   fireEvent.click(tile('d'));
   const latest = workers.at(-1)!;
-  while (latest.reads().at(-1) !== 'd') latest.finish(found);
+  for (let index = 0; index < 10 && latest.reads().at(-1) !== 'd'; index++) latest.finish(found);
+  expect(latest.reads().at(-1)).toBe('d');
   expect(latest.postMessage.mock.lastCall?.[0]).toMatchObject({ id: 'd', anchorClipped: true });
 });
 
@@ -464,10 +469,11 @@ it('carries the local check count into settings and updates the measured margin'
   expect(screen.getByText(COPY.sampleCheckProgress(0, 3))).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
 
-  while (!screen.queryByText(COPY.sampleCheckProgress(3, 3))) {
-    workers.at(-1)!.finish({ ...found, framing });
-  }
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '12');
+  // Bounded: an unbounded synchronous poll here never yields, so a copy change hung the gate's worker for 29 h.
+  const done = () => screen.queryByText(COPY.sampleCheckProgress(3, 3), { exact: false });
+  for (let index = 0; index < 10 && !done(); index++) workers.at(-1)!.finish({ ...found, framing });
+  expect(done()).toBeTruthy();
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('12');
   expect(screen.getByText(new RegExp(COPY.measuredMargin))).toBeTruthy();
   expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
 });
@@ -762,10 +768,11 @@ it('uses original subject bounds for defaults and retries only the enlargement r
     for (let index = 0; index < 3; index++) workers[0]!.finish({ ...found, framing });
     fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
     expect(selectValueText(COPY.resultSizeLabel)).toContain(COPY.sameAsPhotos(1000, 1000));
-    expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '12');
+    expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('12');
     expect(screen.getByText(new RegExp(COPY.measuredMargin))).toBeTruthy();
 
-    fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '5' } });
+    const marginThumb = screen.getByRole('slider', { name: COPY.margin });
+    for (let step = 0; step < Math.round((12 - 5) / 0.5); step += 1) fireEvent.keyDown(marginThumb, { key: 'ArrowLeft' });
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
     fireEvent.click(await screen.findByRole('button', { name: COPY.fixSampleMargin(12) }));
     await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
@@ -1255,7 +1262,9 @@ it('keeps the logo when the person chose Keep it and then changed the margin', a
   await continueToLookSettings(true);
   const group = within(await screen.findByRole('group', { name: COPY.logoSectionTitle }));
   fireEvent.click(group.getByRole('radio', { name: COPY.logoKeep }));
-  fireEvent.change(screen.getByRole('slider', { name: new RegExp(COPY.margin) }), { target: { value: '12' } });
+  const marginThumb = screen.getByRole('slider', { name: new RegExp(COPY.margin) });
+  const marginSteps = Math.round((12 - Number(marginThumb.getAttribute('aria-valuenow'))) / 0.5);
+  for (let step = 0; step < Math.abs(marginSteps); step += 1) fireEvent.keyDown(marginThumb, { key: marginSteps > 0 ? 'ArrowRight' : 'ArrowLeft' });
   fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
   await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
   expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'keep' });

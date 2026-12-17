@@ -353,17 +353,18 @@ describe('LayerProgram shared schema definitions', () => {
 // background repairs offer the five tone adjust ops; the reframe repair also drops fill and inpaint.
 // tl11-personselgate (2026-12-08): this scene has no person's mark, so plan, plan-narrow, plan-starting, tone and shadow
 // (background) repairs leave out the person-selection query; every other turn is identical to main 88a6443f5.
+// ag-mirrorplan (2026-12-11): plan, diff and the reframe repair offer mirror and keepReadable on a frame reframe.
 const INLINED_SCHEMA_SHA256: Record<string, string> = {
-  'plan': '49ac050a728a8477', 'plan strict': '96c82e417ba34981', 'plan no-image': 'fbeaacee5a5ca312', 'plan no-image strict': 'c1c7d40abfbafad9',
-  'plan-narrow': '326b5357efcfafe9', 'plan-narrow strict': '194a5063b8261ecd', 'plan-narrow no-image': 'd1c307ad403758d6', 'plan-narrow no-image strict': '6cfe4ab4ea1956ff',
-  'plan-starting': '318ba7ea8287b390', 'plan-starting strict': 'ba929c22f54591f2', 'plan-starting no-image': '75673cecea5fb03e', 'plan-starting no-image strict': '712ee841b4baa558',
-  'diff': 'c0bbaef44b363ca4', 'diff strict': 'd61af0783233e177', 'diff no-image': '964c5148de406180', 'diff no-image strict': '6f25f5e023731fb6',
+  'plan': '3c5484ac501b4866', 'plan strict': 'cb2d2673ed368840', 'plan no-image': '7762f87b036c51ad', 'plan no-image strict': '9e198eaf04a373bc',
+  'plan-narrow': 'df7c25952f28c827', 'plan-narrow strict': '79bd0bb3d89a7c1c', 'plan-narrow no-image': '46519c375733bfba', 'plan-narrow no-image strict': '567aadc255612dcc',
+  'plan-starting': '01fe2ec3f0e77e65', 'plan-starting strict': '17a946bcda675dd3', 'plan-starting no-image': '2c937f319221663b', 'plan-starting no-image strict': '6298a9e18eca391e',
+  'diff': 'f920981e9385aa6a', 'diff strict': 'e72239063f34d135', 'diff no-image': 'fa463a919100b434', 'diff no-image strict': 'e24a5c4037e811a1',
   'repair:fix': 'b0329d26fc2c803a', 'repair:fix strict': 'e4a600a96cb1b782', 'repair:fix no-image': 'ea58ace91bda8069', 'repair:fix no-image strict': '5526b0c5d39dc726',
   'repair:tone': '01957c95ee526048', 'repair:tone strict': '46a0927fdee57820', 'repair:tone no-image': 'f82261ec7fa37af6', 'repair:tone no-image strict': '0b782b539a72dd40',
   'repair:logo': '59eb16b46b7010e7', 'repair:logo strict': '770320ad4c1b7476', 'repair:logo no-image': 'a6766d2c51322370', 'repair:logo no-image strict': '79f3a0073e280b16',
   'repair:shadow': '9867839fd3a60f1e', 'repair:shadow strict': 'fec2236b2336ed6e', 'repair:shadow no-image': 'd13e9418c195e58b', 'repair:shadow no-image strict': '6c0c742a00d99e4e',
-  'repair:gen': 'fe0a3b388e9ad78e', 'repair:gen strict': '9330df1540c5ee88', 'repair:gen no-image': '25e2556d3f42d8f3', 'repair:gen no-image strict': '607e3e0809e99ab5',
-  'repair:geometry': '978f2edf7316acd7', 'repair:geometry strict': '92ee795db6ce65df', 'repair:geometry no-image': 'd63d03f74d157df7', 'repair:geometry no-image strict': '09f2602ad93a3875',
+  'repair:gen': '9373fdd8595027ed', 'repair:gen strict': '2f78a9040e9f57f4', 'repair:gen no-image': '40749acc2e98b45f', 'repair:gen no-image strict': 'c75903873d58e892',
+  'repair:geometry': '20d8aab3f6eb82d9', 'repair:geometry strict': '283956abeea088b3', 'repair:geometry no-image': '1677340f11f0ec65', 'repair:geometry no-image strict': '57284913c5cd983d',
   'repair-findings': '03788900442f45b4', 'repair-findings strict': 'cc50a26a72b3b725', 'repair-findings no-image': 'dc53ae280bbd4767', 'repair-findings no-image strict': 'd3d1b10302e2b29f',
   'point': '33e85c97a27803fe', 'point strict': '33e85c97a27803fe', 'point no-image': '33e85c97a27803fe', 'point no-image strict': '33e85c97a27803fe',
   'review': '3b40b5c6ab0eb93c', 'review strict': 'dbb67f0d30cbb958', 'review no-image': '3b40b5c6ab0eb93c', 'review no-image strict': 'dbb67f0d30cbb958',
@@ -643,4 +644,6 @@ describe('LayerProgram schema and admission agreement on reframes, adjust nodes,
 // Captured on main 71b913c93 before this lane's rules: every generated reply that parses to a sensible program, its
 // parsed form and its admission verdict. The lane only refuses degenerate replies (with a reason) and admits the
 // in-place upsert order, so neither digest may move.
-const MAIN_SENSIBLE_REPLIES = { sensible: 1517, parsedDigest: 'ab876d96086b9463', verdictDigest: 'dd36b60cf7b93e3d' };
+// ag-mirrorplan (2026-12-11) re-pinned: the frame now offers mirror and keepReadable, which adds 379 mirrored instances and
+// changes which bounded variations are generated; the 1,159 instances both trees generate parse and admit identically.
+const MAIN_SENSIBLE_REPLIES = { sensible: 1538, parsedDigest: 'afe1b2b8607e4894', verdictDigest: '6abe2087a47ef072' };

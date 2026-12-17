@@ -1,24 +1,43 @@
-import { useId, type RefObject } from 'react';
+import { useId, useRef, type RefObject, type SyntheticEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, Plus } from 'lucide-react';
 
+import type { PersonEvent } from '@/lib/platform/photosLibraryImport';
 import type { ProjectOptionsAction } from './ProjectOptionsMenu';
 
 const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-secondary outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
 
 /**
- * The project header's one **Add** menu: Add Photos… and, where folders can be picked, Add Folder….
- * Each item keeps the accessible name and `data-*` hook it had as a header button, and a refused
+ * An Add item. `onSelect` receives the person's own event that chose it: Radix's select event is
+ * script-made (`isTrusted` false), so an action that answers a person only (Import from Photos)
+ * needs the pointer, key or click event that produced the choice.
+ */
+export interface ProjectAddAction extends Omit<ProjectOptionsAction, 'onSelect'> {
+  onSelect: (trigger: PersonEvent) => void;
+}
+
+/**
+ * The project header's one **Add** menu: Add Photos…, where folders can be picked Add Folder…, and on
+ * the desktop app Import from Photos…. Each item keeps the accessible name and `data-*` hook it had as a header button, and a refused
  * item stays focusable with `aria-disabled` so its reason is still read; choosing it does nothing.
  */
 export function ProjectAddMenu({ label, items, triggerClassName, triggerRef }: {
   label: string;
-  items: readonly ProjectOptionsAction[];
+  items: readonly ProjectAddAction[];
   triggerClassName: string;
   triggerRef: RefObject<HTMLButtonElement>;
 }) {
   const detailIdPrefix = useId();
+  // The trusted event that is choosing an item. Radix selects inside the same dispatch (a click, or the
+  // click it makes from Enter/Space or a pointer release), so the record is dropped once that dispatch ends.
+  const personEventRef = useRef<Event | null>(null);
+  const notePersonEvent = (event: SyntheticEvent) => {
+    const native = event.nativeEvent;
+    if (!native.isTrusted) return;
+    personEventRef.current = native;
+    queueMicrotask(() => { if (personEventRef.current === native) personEventRef.current = null; });
+  };
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>
@@ -41,12 +60,17 @@ export function ProjectAddMenu({ label, items, triggerClassName, triggerRef }: {
               aria-label={item.ariaLabel ?? item.label}
               className={ITEM}
               key={item.key}
+              onClick={notePersonEvent}
+              onKeyDown={notePersonEvent}
+              onPointerUp={notePersonEvent}
               onSelect={(event) => {
+                const trigger = personEventRef.current ?? event;
+                personEventRef.current = null;
                 if (item.refused) {
                   event.preventDefault();
                   return;
                 }
-                item.onSelect();
+                item.onSelect(trigger);
               }}
               {...{ [item.dataAttribute]: 'true' }}
             >

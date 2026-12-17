@@ -33,25 +33,6 @@
             "label": "-"
           },
           {
-            "label": "Try Sample",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Editable Type",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Live Stack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Try Sample: Handoff",
-            "sideEffect": "external"
-          },
-          {
-            "label": "-"
-          },
-          {
             "label": "Open Recent…",
             "sideEffect": "external",
             "opensDialog": true
@@ -109,32 +90,6 @@
           },
           {
             "label": "-"
-          },
-          {
-            "label": "Layered Interchange",
-            "children": [
-              {
-                "label": "Export OpenRaster (.ora)…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "external",
-                "opensDialog": true
-              },
-              {
-                "label": "Export OpenRaster — Flattened (.ora)…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "external",
-                "opensDialog": true
-              },
-              {
-                "label": "Export Photoshop (.psd)…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "external",
-                "opensDialog": true
-              }
-            ]
           },
           {
             "label": "Quick Export",
@@ -197,7 +152,43 @@
             ]
           }
         ],
-        "label": "File"
+        "label": "File",
+        "paletteOnly": [
+          {
+            "label": "Try Sample",
+            "commandId": "editor.file.try-sample"
+          },
+          {
+            "label": "Try Sample: Editable Type",
+            "commandId": "editor.file.try-sample-editable-type"
+          },
+          {
+            "label": "Try Sample: Live Stack",
+            "commandId": "editor.file.try-sample-live-stack"
+          },
+          {
+            "label": "Try Sample: Handoff",
+            "commandId": "editor.file.try-sample-handoff"
+          },
+          {
+            "label": "Export OpenRaster (.ora)",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.export-openraster-ora"
+          },
+          {
+            "label": "Export OpenRaster — Flattened (.ora)",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.export-openraster-flattened-ora"
+          },
+          {
+            "label": "Export Photoshop (.psd)",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.export-photoshop-psd"
+          }
+        ]
       },
       {
         "items": [
@@ -258,21 +249,21 @@
               {
                 "label": "Cut Pixels at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-75-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-50-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-25-percent",
                 "sideEffect": "destructive"
               }
@@ -282,7 +273,7 @@
             "label": "Copy Composite",
             "shortcut": "Ctrl+C",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state",
+            "disabledReason": "Open or create a document first",
             "commandId": "editor.edit.copy-composite",
             "sideEffect": "external"
           },
@@ -293,21 +284,21 @@
               {
                 "label": "Copy Composite at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-75-percent",
                 "sideEffect": "external"
               },
               {
                 "label": "Copy Composite at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-50-percent",
                 "sideEffect": "external"
               },
               {
                 "label": "Copy Composite at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-25-percent",
                 "sideEffect": "external"
               }
@@ -323,21 +314,25 @@
             "label": "Share Details",
             "children": [
               {
-                "label": "Copy Editor Handoff Pack",
+                "label": "Copy Full Editor Report",
                 "shortcut": "Shift+Ctrl+H",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Copy Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy LLM Automation Prompt",
-                "sideEffect": "external"
+                "label": "Copy AI Prompt",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Download Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Download Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
                 "label": "-"
@@ -517,7 +512,7 @@
             "label": "Free Transform",
             "shortcut": "Ctrl+T",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state"
+            "disabledReason": "Select a layer first"
           },
           {
             "label": "-"
@@ -527,7 +522,25 @@
             "opensDialog": true
           }
         ],
-        "label": "Edit"
+        "label": "Edit",
+        "paletteOnly": [
+          {
+            "label": "Copy Editor Handoff Pack",
+            "commandId": "editor.edit.copy-editor-handoff-pack"
+          },
+          {
+            "label": "Copy Automation Recipe Pack",
+            "commandId": "editor.edit.copy-automation-recipe-pack"
+          },
+          {
+            "label": "Copy LLM Automation Prompt",
+            "commandId": "editor.edit.copy-llm-automation-prompt"
+          },
+          {
+            "label": "Download Automation Recipe Pack",
+            "commandId": "editor.edit.download-automation-recipe-pack"
+          }
+        ]
       },
       {
         "items": [
@@ -764,10 +777,11 @@
             "label": "Repair & Detail",
             "children": [
               {
-                "label": "Adaptive Equalize (CLAHE)…",
+                "label": "Local Contrast…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Dehaze…",
@@ -795,34 +809,39 @@
                 "opensDialog": true
               },
               {
-                "label": "Denoise (Non-Local Means)…",
+                "label": "Denoise…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Retinex (MSRCR)…",
+                "label": "Even Out Lighting…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "label": "Edge-Preserving Smooth…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Total Variation Denoise…",
+                "label": "Flatten Noise…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Median Filter…",
+                "label": "Remove Specks…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Equalize",
@@ -841,22 +860,18 @@
                 "opensDialog": true
               },
               {
-                "label": "Quantize Colors…",
+                "label": "Reduce Colors…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Dither (Floyd–Steinberg)…",
+                "label": "Cell Mosaic…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
-              },
-              {
-                "label": "Superpixel Mosaic…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Low Poly…",
@@ -865,22 +880,25 @@
                 "opensDialog": true
               },
               {
-                "label": "Ink Sketch (XDoG)…",
+                "label": "Ink Sketch…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Stipple (Weighted Voronoi)…",
+                "label": "Stipple…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Painterly (Anisotropic Kuwahara)…",
+                "label": "Painterly…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "CMYK Halftone…",
@@ -901,21 +919,95 @@
                 "opensDialog": true
               }
             ]
-          },
-          {
-            "label": "Canny Edges…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Normal Map…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
           }
         ],
-        "label": "Image"
+        "label": "Image",
+        "paletteOnly": [
+          {
+            "label": "Dither (Floyd–Steinberg)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Adaptive Equalize (CLAHE)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.adaptive-equalize-clahe"
+          },
+          {
+            "label": "Denoise (Non-Local Means)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.denoise-non-local-means"
+          },
+          {
+            "label": "Retinex (MSRCR)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.retinex-msrcr"
+          },
+          {
+            "label": "Edge-Preserving Smooth (Anisotropic)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.edge-preserving-smooth-anisotropic"
+          },
+          {
+            "label": "Total Variation Denoise",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.total-variation-denoise"
+          },
+          {
+            "label": "Median Filter",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.median-filter"
+          },
+          {
+            "label": "Quantize Colors",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.quantize-colors"
+          },
+          {
+            "label": "Superpixel Mosaic",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.superpixel-mosaic"
+          },
+          {
+            "label": "Ink Sketch (XDoG)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.ink-sketch-xdog"
+          },
+          {
+            "label": "Stipple (Weighted Voronoi)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.stipple-weighted-voronoi"
+          },
+          {
+            "label": "Painterly (Anisotropic Kuwahara)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.painterly-anisotropic-kuwahara"
+          },
+          {
+            "label": "Canny Edges",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.canny-edges"
+          },
+          {
+            "label": "Normal Map",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.normal-map"
+          }
+        ]
       },
       {
         "items": [
@@ -1114,13 +1206,8 @@
             "label": "Merge Down",
             "shortcut": "Ctrl+E",
             "disabled": true,
-            "disabledReason": "Open a document and select a layer first",
+            "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
-          },
-          {
-            "label": "Stamp Visible",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
           },
           {
             "label": "-"
@@ -1179,27 +1266,29 @@
               {
                 "label": "Reset Layer Transform",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Flip Layer Horizontal",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Flip Layer Vertical",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Rotate Layer 90° CCW",
+                "label": "Rotate Layer 90° Left",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Rotate Layer 90° CW",
+                "label": "Rotate Layer 90° Right",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -1413,197 +1502,6 @@
                 "label": "Intersect Layer Bounds with Selection",
                 "disabled": true,
                 "disabledReason": "Open or create a document before intersecting layer bounds with a selection"
-              }
-            ]
-          },
-          {
-            "label": "Specialist Tools",
-            "children": [
-              {
-                "label": "Text",
-                "children": [
-                  {
-                    "label": "Center Text in Canvas",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first"
-                  },
-                  {
-                    "label": "Center Text Horizontally",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first"
-                  },
-                  {
-                    "label": "Center Text Vertically",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first"
-                  },
-                  {
-                    "label": "Fit Text to Canvas",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "reversible-edit"
-                  },
-                  {
-                    "label": "Fit Text to Selection",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "reversible-edit"
-                  },
-                  {
-                    "label": "Fit Text to Canvas Width",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "reversible-edit"
-                  },
-                  {
-                    "label": "Fit Text to Selection Width",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "reversible-edit"
-                  },
-                  {
-                    "label": "-"
-                  },
-                  {
-                    "label": "Text to Selection",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first"
-                  },
-                  {
-                    "label": "Add Text to Selection",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first"
-                  },
-                  {
-                    "label": "Subtract Text from Selection",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first"
-                  },
-                  {
-                    "label": "Intersect Text with Selection",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first"
-                  },
-                  {
-                    "label": "-"
-                  },
-                  {
-                    "label": "Rasterize Text Layer",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "destructive"
-                  }
-                ]
-              },
-              {
-                "label": "Smart Object",
-                "children": [
-                  {
-                    "label": "Convert to Smart Object",
-                    "disabled": true,
-                    "disabledReason": "Select a layer first",
-                    "sideEffect": "reversible-edit"
-                  },
-                  {
-                    "label": "Edit Contents",
-                    "disabled": true,
-                    "disabledReason": "The selected layer is not a Smart Object",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Commit Contents…",
-                    "disabled": true,
-                    "disabledReason": "This tab is not editing Smart Object contents",
-                    "commandId": "editor.layer.commit-contents",
-                    "sideEffect": "reversible-edit",
-                    "opensDialog": true
-                  },
-                  {
-                    "label": "Rasterize Smart Object",
-                    "disabled": true,
-                    "disabledReason": "The selected layer is not a Smart Object",
-                    "sideEffect": "reversible-edit"
-                  }
-                ]
-              },
-              {
-                "label": "Vector",
-                "children": [
-                  {
-                    "label": "Vector Path to Selection",
-                    "disabled": true,
-                    "disabledReason": "Select a shape or path layer first",
-                    "sideEffect": "reversible-edit"
-                  },
-                  {
-                    "label": "Rasterize Vector Layer",
-                    "disabled": true,
-                    "disabledReason": "Select a shape or path layer first",
-                    "sideEffect": "reversible-edit"
-                  }
-                ]
-              },
-              {
-                "label": "Handoff",
-                "children": [
-                  {
-                    "label": "Copy Layer Stack Summary",
-                    "disabled": true,
-                    "disabledReason": "Open or create a document before copying layer stack summary",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Copy Layer Position CSS",
-                    "disabled": true,
-                    "disabledReason": "Select a layer before copying layer CSS",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Copy Layer Position HTML",
-                    "disabled": true,
-                    "disabledReason": "Select a layer before copying layer HTML",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Copy Layer Position HTML and CSS",
-                    "disabled": true,
-                    "disabledReason": "Select a layer before copying layer HTML and CSS",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "-"
-                  },
-                  {
-                    "label": "Copy Text Content",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Copy Text CSS",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Copy Text HTML",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Copy Text HTML and CSS",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "external"
-                  },
-                  {
-                    "label": "Copy Text SVG",
-                    "disabled": true,
-                    "disabledReason": "Select an editable text layer first",
-                    "sideEffect": "external"
-                  }
-                ]
               }
             ]
           },
@@ -1866,7 +1764,189 @@
             ]
           }
         ],
-        "label": "Layer"
+        "label": "Layer",
+        "paletteOnly": [
+          {
+            "label": "Stamp Visible",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.stamp-visible"
+          },
+          {
+            "label": "Rotate Layer 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.rotate-layer-90-ccw"
+          },
+          {
+            "label": "Rotate Layer 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.rotate-layer-90-cw"
+          },
+          {
+            "label": "Center Text in Canvas",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.center-text-in-canvas"
+          },
+          {
+            "label": "Center Text Horizontally",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.center-text-horizontally"
+          },
+          {
+            "label": "Center Text Vertically",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.center-text-vertically"
+          },
+          {
+            "label": "Fit Text to Canvas",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.fit-text-to-canvas"
+          },
+          {
+            "label": "Fit Text to Selection",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.fit-text-to-selection"
+          },
+          {
+            "label": "Fit Text to Canvas Width",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.fit-text-to-canvas-width"
+          },
+          {
+            "label": "Fit Text to Selection Width",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.fit-text-to-selection-width"
+          },
+          {
+            "label": "Text to Selection",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.text-to-selection"
+          },
+          {
+            "label": "Add Text to Selection",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.add-text-to-selection"
+          },
+          {
+            "label": "Subtract Text from Selection",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.subtract-text-from-selection"
+          },
+          {
+            "label": "Intersect Text with Selection",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.intersect-text-with-selection"
+          },
+          {
+            "label": "Rasterize Text Layer",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.rasterize-text-layer"
+          },
+          {
+            "label": "Convert to Smart Object",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.convert-to-smart-object"
+          },
+          {
+            "label": "Edit Contents",
+            "disabled": true,
+            "disabledReason": "The selected layer is not a Smart Object",
+            "commandId": "editor.layer.edit-contents"
+          },
+          {
+            "label": "Commit Contents",
+            "disabled": true,
+            "disabledReason": "This tab is not editing Smart Object contents",
+            "commandId": "editor.layer.commit-contents"
+          },
+          {
+            "label": "Rasterize Smart Object",
+            "disabled": true,
+            "disabledReason": "The selected layer is not a Smart Object",
+            "commandId": "editor.layer.rasterize-smart-object"
+          },
+          {
+            "label": "Vector Path to Selection",
+            "disabled": true,
+            "disabledReason": "Select a shape or path layer first",
+            "commandId": "editor.layer.vector-path-to-selection"
+          },
+          {
+            "label": "Rasterize Vector Layer",
+            "disabled": true,
+            "disabledReason": "Select a shape or path layer first",
+            "commandId": "editor.layer.rasterize-vector-layer"
+          },
+          {
+            "label": "Copy Layer Stack Summary",
+            "disabled": true,
+            "disabledReason": "Open or create a document before copying layer stack summary",
+            "commandId": "editor.layer.copy-layer-stack-summary"
+          },
+          {
+            "label": "Copy Layer Position CSS",
+            "disabled": true,
+            "disabledReason": "Select a layer before copying layer CSS",
+            "commandId": "editor.layer.copy-layer-position-css"
+          },
+          {
+            "label": "Copy Layer Position HTML",
+            "disabled": true,
+            "disabledReason": "Select a layer before copying layer HTML",
+            "commandId": "editor.layer.copy-layer-position-html"
+          },
+          {
+            "label": "Copy Layer Position HTML and CSS",
+            "disabled": true,
+            "disabledReason": "Select a layer before copying layer HTML and CSS",
+            "commandId": "editor.layer.copy-layer-position-html-and-css"
+          },
+          {
+            "label": "Copy Text Content",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.copy-text-content"
+          },
+          {
+            "label": "Copy Text CSS",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.copy-text-css"
+          },
+          {
+            "label": "Copy Text HTML",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.copy-text-html"
+          },
+          {
+            "label": "Copy Text HTML and CSS",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.copy-text-html-and-css"
+          },
+          {
+            "label": "Copy Text SVG",
+            "disabled": true,
+            "disabledReason": "Select an editable text layer first",
+            "commandId": "editor.layer.copy-text-svg"
+          }
+        ]
       },
       {
         "items": [
@@ -1934,12 +2014,13 @@
             "opensDialog": true
           },
           {
-            "label": "SAM 3.1 Object…",
+            "label": "Select Object…",
             "disabled": true,
-            "disabledReason": "Open or create a document to select an object with SAM 3.1",
+            "disabledReason": "Open or create a document to select an object",
             "commandId": "editor.select.sam2",
             "sideEffect": "reversible-edit",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -2105,13 +2186,6 @@
                 "label": "Film Grain",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Denoise (Non-Local Means)…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true,
-                "menuOnly": true
               }
             ]
           },
@@ -2154,9 +2228,10 @@
                 "disabledReason": "Select a layer first"
               },
               {
-                "label": "Scanlines (CRT)",
+                "label": "CRT Scanlines",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
                 "label": "Comic",
@@ -2246,7 +2321,15 @@
             ]
           }
         ],
-        "label": "Filter"
+        "label": "Filter",
+        "paletteOnly": [
+          {
+            "label": "Scanlines (CRT)",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.filter.scanlines-crt"
+          }
+        ]
       },
       {
         "items": [
@@ -2275,12 +2358,6 @@
             "disabledReason": "Open or create a document first"
           },
           {
-            "label": "Copy Navigator View Summary",
-            "disabled": true,
-            "disabledReason": "Open or create a document before copying Navigator view summary",
-            "sideEffect": "external"
-          },
-          {
             "label": "Fit Selection",
             "disabled": true,
             "disabledReason": "Open or create a document before fitting the view to a selection"
@@ -2294,8 +2371,9 @@
             "label": "-"
           },
           {
-            "label": "Hide Rulers",
+            "label": "Rulers",
             "shortcut": "Ctrl+R",
+            "checked": true,
             "commandId": "editor.view.toggle-rulers"
           },
           {
@@ -2306,14 +2384,8 @@
             "humanOnly": true
           },
           {
-            "label": "Inspect Pixel Provenance",
-            "disabled": true,
-            "disabledReason": "Open or create a document before inspecting pixel provenance",
-            "commandId": "editor.view.inspect-pixel-provenance",
-            "humanOnly": true
-          },
-          {
-            "label": "Hide Annotations",
+            "label": "Annotations",
+            "checked": true,
             "disabled": true,
             "disabledReason": "Open or create a document before showing annotations",
             "commandId": "editor.view.toggle-annotations",
@@ -2323,14 +2395,16 @@
             "label": "Guides",
             "children": [
               {
-                "label": "Hide Guides",
+                "label": "Show Guides",
                 "shortcut": "Ctrl+;",
+                "checked": true,
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.view.toggle-guides"
               },
               {
-                "label": "Disable Snap to Guides",
+                "label": "Snap to Guides",
+                "checked": true,
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.view.toggle-snap-to-guides"
@@ -2349,30 +2423,30 @@
             ]
           },
           {
-            "label": "Show Pixel Grid",
+            "label": "Pixel Grid",
             "shortcut": "Ctrl+'",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
-            "label": "Show Before and After",
+            "label": "Before and After",
             "shortcut": "Y",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document before comparing effects",
             "commandId": "editor.view.toggle-before-after-compare"
           },
           {
-            "label": "Hide Panels",
+            "label": "Panels",
+            "checked": true,
             "commandId": "editor.view.toggle-panels"
-          },
-          {
-            "label": "Show Performance HUD",
-            "commandId": "editor.view.toggle-performance-hud"
           },
           {
             "label": "Zen Mode",
             "shortcut": "F",
+            "checked": false,
             "commandId": "editor.view.toggle-zen-mode"
           },
           {
@@ -2412,13 +2486,25 @@
                 "humanOnly": true
               }
             ]
-          },
+          }
+        ],
+        "label": "View",
+        "paletteOnly": [
           {
             "label": "Switch to Light Theme",
             "commandId": "editor.view.toggle-theme"
+          },
+          {
+            "label": "Copy Navigator View Summary",
+            "disabled": true,
+            "disabledReason": "Open or create a document before copying Navigator view summary",
+            "commandId": "editor.view.copy-navigator-view-summary"
+          },
+          {
+            "label": "Show Performance HUD",
+            "commandId": "editor.view.toggle-performance-hud"
           }
-        ],
-        "label": "View"
+        ]
       },
       {
         "items": [
@@ -2472,66 +2558,29 @@
                 "commandId": "editor.window.agent-run"
               },
               {
-                "label": "Open Automation Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-automation-panel"
+                "label": "Open Automation in Pro",
+                "commandId": "editor.window.toggle-automation-panel",
+                "menuOnly": true
               },
               {
-                "label": "Open Scopes Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-scopes-panel"
+                "label": "Open Scopes in Pro",
+                "commandId": "editor.window.toggle-scopes-panel",
+                "menuOnly": true
               },
               {
-                "label": "Open Navigator Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-navigator-panel"
+                "label": "Open Navigator in Pro",
+                "commandId": "editor.window.toggle-navigator-panel",
+                "menuOnly": true
               },
               {
-                "label": "Open Channels Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-channels-panel"
+                "label": "Open Channels in Pro",
+                "commandId": "editor.window.toggle-channels-panel",
+                "menuOnly": true
               },
               {
-                "label": "Open Project Panel in Pro Workspace",
-                "commandId": "editor.window.toggle-project-panel"
-              }
-            ]
-          },
-          {
-            "label": "Focus Panel",
-            "children": [
-              {
-                "label": "Focus Layers Panel",
-                "commandId": "editor.window.focus-layers-panel"
-              },
-              {
-                "label": "Focus Inspector Panel",
-                "commandId": "editor.window.focus-properties-panel"
-              },
-              {
-                "label": "Focus History Panel",
-                "commandId": "editor.window.focus-history-panel"
-              },
-              {
-                "label": "Focus Color Panel",
-                "commandId": "editor.window.focus-color-panel"
-              },
-              {
-                "label": "Focus Scopes Panel in Pro Workspace",
-                "commandId": "editor.window.focus-scopes-panel"
-              },
-              {
-                "label": "Focus Navigator Panel in Pro Workspace",
-                "commandId": "editor.window.focus-navigator-panel"
-              },
-              {
-                "label": "Focus Channels Panel in Pro Workspace",
-                "commandId": "editor.window.focus-channels-panel"
-              },
-              {
-                "label": "Focus Project Panel in Pro Workspace",
-                "commandId": "editor.window.focus-project-panel"
-              },
-              {
-                "label": "Focus Automation Panel in Pro Workspace",
-                "disabled": false,
-                "commandId": "editor.window.focus-automation-panel"
+                "label": "Open Project in Pro",
+                "commandId": "editor.window.toggle-project-panel",
+                "menuOnly": true
               }
             ]
           },
@@ -2559,24 +2608,28 @@
                 "sideEffect": "view"
               },
               {
-                "label": "Go to Scopes Panel in Pro Workspace",
+                "label": "Go to Scopes in Pro",
                 "commandId": "editor.window.go-to-scopes-panel",
-                "sideEffect": "view"
+                "sideEffect": "view",
+                "menuOnly": true
               },
               {
-                "label": "Go to Navigator Panel in Pro Workspace",
+                "label": "Go to Navigator in Pro",
                 "commandId": "editor.window.go-to-navigator-panel",
-                "sideEffect": "view"
+                "sideEffect": "view",
+                "menuOnly": true
               },
               {
-                "label": "Go to Channels Panel in Pro Workspace",
+                "label": "Go to Channels in Pro",
                 "commandId": "editor.window.go-to-channels-panel",
-                "sideEffect": "view"
+                "sideEffect": "view",
+                "menuOnly": true
               },
               {
-                "label": "Go to Project Panel in Pro Workspace",
+                "label": "Go to Project in Pro",
                 "commandId": "editor.window.go-to-project-panel",
-                "sideEffect": "view"
+                "sideEffect": "view",
+                "menuOnly": true
               }
             ]
           },
@@ -2594,10 +2647,6 @@
             "disabledReason": "Essentials focuses one panel"
           },
           {
-            "label": "Copy Workspace Summary",
-            "sideEffect": "external"
-          },
-          {
             "label": "-"
           },
           {
@@ -2607,7 +2656,49 @@
             "sideEffect": "destructive"
           }
         ],
-        "label": "Window"
+        "label": "Window",
+        "paletteOnly": [
+          {
+            "label": "Focus Layers Panel",
+            "commandId": "editor.window.focus-layers-panel"
+          },
+          {
+            "label": "Focus Inspector Panel",
+            "commandId": "editor.window.focus-properties-panel"
+          },
+          {
+            "label": "Focus History Panel",
+            "commandId": "editor.window.focus-history-panel"
+          },
+          {
+            "label": "Focus Color Panel",
+            "commandId": "editor.window.focus-color-panel"
+          },
+          {
+            "label": "Focus Scopes Panel in Pro Workspace",
+            "commandId": "editor.window.focus-scopes-panel"
+          },
+          {
+            "label": "Focus Navigator Panel in Pro Workspace",
+            "commandId": "editor.window.focus-navigator-panel"
+          },
+          {
+            "label": "Focus Channels Panel in Pro Workspace",
+            "commandId": "editor.window.focus-channels-panel"
+          },
+          {
+            "label": "Focus Project Panel in Pro Workspace",
+            "commandId": "editor.window.focus-project-panel"
+          },
+          {
+            "label": "Focus Automation Panel in Pro Workspace",
+            "commandId": "editor.window.focus-automation-panel"
+          },
+          {
+            "label": "Copy Workspace Summary",
+            "commandId": "editor.window.copy-workspace-summary"
+          }
+        ]
       },
       {
         "items": [
@@ -2672,8 +2763,9 @@
             "sideEffect": "external"
           },
           {
-            "label": "Try Sample: Handoff",
-            "sideEffect": "external"
+            "label": "Try Sample: Text as Code",
+            "sideEffect": "external",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -2824,7 +2916,13 @@
             ]
           }
         ],
-        "label": "File"
+        "label": "File",
+        "paletteOnly": [
+          {
+            "label": "Try Sample: Handoff",
+            "commandId": "editor.file.try-sample-handoff"
+          }
+        ]
       },
       {
         "items": [
@@ -2885,21 +2983,21 @@
               {
                 "label": "Cut Pixels at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-75-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-50-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-25-percent",
                 "sideEffect": "destructive"
               }
@@ -2909,7 +3007,7 @@
             "label": "Copy Composite",
             "shortcut": "Ctrl+C",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state",
+            "disabledReason": "Open or create a document first",
             "commandId": "editor.edit.copy-composite",
             "sideEffect": "external"
           },
@@ -2920,21 +3018,21 @@
               {
                 "label": "Copy Composite at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-75-percent",
                 "sideEffect": "external"
               },
               {
                 "label": "Copy Composite at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-50-percent",
                 "sideEffect": "external"
               },
               {
                 "label": "Copy Composite at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Open or create a document first",
                 "commandId": "editor.edit.copy-composite-at-25-percent",
                 "sideEffect": "external"
               }
@@ -2950,21 +3048,25 @@
             "label": "Share Details",
             "children": [
               {
-                "label": "Copy Editor Handoff Pack",
+                "label": "Copy Full Editor Report",
                 "shortcut": "Shift+Ctrl+H",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Copy Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy LLM Automation Prompt",
-                "sideEffect": "external"
+                "label": "Copy AI Prompt",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Download Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Download Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
                 "label": "-"
@@ -3144,7 +3246,7 @@
             "label": "Free Transform",
             "shortcut": "Ctrl+T",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state"
+            "disabledReason": "Select a layer first"
           },
           {
             "label": "-"
@@ -3154,7 +3256,25 @@
             "opensDialog": true
           }
         ],
-        "label": "Edit"
+        "label": "Edit",
+        "paletteOnly": [
+          {
+            "label": "Copy Editor Handoff Pack",
+            "commandId": "editor.edit.copy-editor-handoff-pack"
+          },
+          {
+            "label": "Copy Automation Recipe Pack",
+            "commandId": "editor.edit.copy-automation-recipe-pack"
+          },
+          {
+            "label": "Copy LLM Automation Prompt",
+            "commandId": "editor.edit.copy-llm-automation-prompt"
+          },
+          {
+            "label": "Download Automation Recipe Pack",
+            "commandId": "editor.edit.download-automation-recipe-pack"
+          }
+        ]
       },
       {
         "items": [
@@ -3391,10 +3511,11 @@
             "label": "Repair & Detail",
             "children": [
               {
-                "label": "Adaptive Equalize (CLAHE)…",
+                "label": "Local Contrast…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Dehaze…",
@@ -3422,34 +3543,39 @@
                 "opensDialog": true
               },
               {
-                "label": "Denoise (Non-Local Means)…",
+                "label": "Denoise…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Retinex (MSRCR)…",
+                "label": "Even Out Lighting…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "label": "Edge-Preserving Smooth…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Total Variation Denoise…",
+                "label": "Flatten Noise…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Median Filter…",
+                "label": "Remove Specks…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Equalize",
@@ -3468,22 +3594,18 @@
                 "opensDialog": true
               },
               {
-                "label": "Quantize Colors…",
+                "label": "Reduce Colors…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Dither (Floyd–Steinberg)…",
+                "label": "Cell Mosaic…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
-              },
-              {
-                "label": "Superpixel Mosaic…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Low Poly…",
@@ -3492,22 +3614,25 @@
                 "opensDialog": true
               },
               {
-                "label": "Ink Sketch (XDoG)…",
+                "label": "Ink Sketch…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Stipple (Weighted Voronoi)…",
+                "label": "Stipple…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Painterly (Anisotropic Kuwahara)…",
+                "label": "Painterly…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "CMYK Halftone…",
@@ -3542,7 +3667,81 @@
             "opensDialog": true
           }
         ],
-        "label": "Image"
+        "label": "Image",
+        "paletteOnly": [
+          {
+            "label": "Dither (Floyd–Steinberg)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Adaptive Equalize (CLAHE)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.adaptive-equalize-clahe"
+          },
+          {
+            "label": "Denoise (Non-Local Means)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.denoise-non-local-means"
+          },
+          {
+            "label": "Retinex (MSRCR)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.retinex-msrcr"
+          },
+          {
+            "label": "Edge-Preserving Smooth (Anisotropic)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.edge-preserving-smooth-anisotropic"
+          },
+          {
+            "label": "Total Variation Denoise",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.total-variation-denoise"
+          },
+          {
+            "label": "Median Filter",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.median-filter"
+          },
+          {
+            "label": "Quantize Colors",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.quantize-colors"
+          },
+          {
+            "label": "Superpixel Mosaic",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.superpixel-mosaic"
+          },
+          {
+            "label": "Ink Sketch (XDoG)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.ink-sketch-xdog"
+          },
+          {
+            "label": "Stipple (Weighted Voronoi)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.stipple-weighted-voronoi"
+          },
+          {
+            "label": "Painterly (Anisotropic Kuwahara)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.painterly-anisotropic-kuwahara"
+          }
+        ]
       },
       {
         "items": [
@@ -3741,7 +3940,7 @@
             "label": "Merge Down",
             "shortcut": "Ctrl+E",
             "disabled": true,
-            "disabledReason": "Open a document and select a layer first",
+            "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
           },
           {
@@ -3806,27 +4005,29 @@
               {
                 "label": "Reset Layer Transform",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Flip Layer Horizontal",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
                 "label": "Flip Layer Vertical",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Rotate Layer 90° CCW",
+                "label": "Rotate Layer 90° Left",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               },
               {
-                "label": "Rotate Layer 90° CW",
+                "label": "Rotate Layer 90° Right",
                 "disabled": true,
-                "disabledReason": "Open or create a document before aligning a layer"
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
               }
             ]
           },
@@ -4493,7 +4694,21 @@
             ]
           }
         ],
-        "label": "Layer"
+        "label": "Layer",
+        "paletteOnly": [
+          {
+            "label": "Rotate Layer 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.rotate-layer-90-ccw"
+          },
+          {
+            "label": "Rotate Layer 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.rotate-layer-90-cw"
+          }
+        ]
       },
       {
         "items": [
@@ -4732,13 +4947,6 @@
                 "label": "Film Grain",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Denoise (Non-Local Means)…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true,
-                "menuOnly": true
               }
             ]
           },
@@ -4781,9 +4989,10 @@
                 "disabledReason": "Select a layer first"
               },
               {
-                "label": "Scanlines (CRT)",
+                "label": "CRT Scanlines",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
                 "label": "Comic",
@@ -4873,7 +5082,15 @@
             ]
           }
         ],
-        "label": "Filter"
+        "label": "Filter",
+        "paletteOnly": [
+          {
+            "label": "Scanlines (CRT)",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.filter.scanlines-crt"
+          }
+        ]
       },
       {
         "items": [
@@ -4921,8 +5138,9 @@
             "label": "-"
           },
           {
-            "label": "Hide Rulers",
+            "label": "Rulers",
             "shortcut": "Ctrl+R",
+            "checked": true,
             "commandId": "editor.view.toggle-rulers"
           },
           {
@@ -4940,7 +5158,8 @@
             "humanOnly": true
           },
           {
-            "label": "Hide Annotations",
+            "label": "Annotations",
+            "checked": true,
             "disabled": true,
             "disabledReason": "Open or create a document before showing annotations",
             "commandId": "editor.view.toggle-annotations",
@@ -4950,14 +5169,16 @@
             "label": "Guides",
             "children": [
               {
-                "label": "Hide Guides",
+                "label": "Show Guides",
                 "shortcut": "Ctrl+;",
+                "checked": true,
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.view.toggle-guides"
               },
               {
-                "label": "Disable Snap to Guides",
+                "label": "Snap to Guides",
+                "checked": true,
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "commandId": "editor.view.toggle-snap-to-guides"
@@ -4976,30 +5197,35 @@
             ]
           },
           {
-            "label": "Show Pixel Grid",
+            "label": "Pixel Grid",
             "shortcut": "Ctrl+'",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
-            "label": "Show Before and After",
+            "label": "Before and After",
             "shortcut": "Y",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Open or create a document before comparing effects",
             "commandId": "editor.view.toggle-before-after-compare"
           },
           {
-            "label": "Hide Panels",
+            "label": "Panels",
+            "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
           {
-            "label": "Show Performance HUD",
+            "label": "Performance HUD",
+            "checked": false,
             "commandId": "editor.view.toggle-performance-hud"
           },
           {
             "label": "Zen Mode",
             "shortcut": "F",
+            "checked": false,
             "commandId": "editor.view.toggle-zen-mode"
           },
           {
@@ -5039,13 +5265,15 @@
                 "humanOnly": true
               }
             ]
-          },
+          }
+        ],
+        "label": "View",
+        "paletteOnly": [
           {
             "label": "Switch to Light Theme",
             "commandId": "editor.view.toggle-theme"
           }
-        ],
-        "label": "View"
+        ]
       },
       {
         "items": [
@@ -5073,19 +5301,23 @@
             "label": "Panels",
             "children": [
               {
-                "label": "Hide Layers Panel",
+                "label": "Layers Panel",
+                "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Hide Inspector Panel",
+                "label": "Inspector Panel",
+                "checked": true,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
-                "label": "Show History Panel",
+                "label": "History Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
-                "label": "Show Color Panel",
+                "label": "Color Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
@@ -5094,66 +5326,29 @@
                 "commandId": "editor.window.agent-run"
               },
               {
-                "label": "Show Automation Panel",
+                "label": "Automation Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-automation-panel"
               },
               {
-                "label": "Show Scopes Panel",
+                "label": "Scopes Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-scopes-panel"
               },
               {
-                "label": "Show Navigator Panel",
+                "label": "Navigator Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-navigator-panel"
               },
               {
-                "label": "Show Channels Panel",
+                "label": "Channels Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-channels-panel"
               },
               {
-                "label": "Show Project Panel",
+                "label": "Project Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-project-panel"
-              }
-            ]
-          },
-          {
-            "label": "Focus Panel",
-            "children": [
-              {
-                "label": "Focus Layers Panel",
-                "commandId": "editor.window.focus-layers-panel"
-              },
-              {
-                "label": "Focus Inspector Panel",
-                "commandId": "editor.window.focus-properties-panel"
-              },
-              {
-                "label": "Focus History Panel",
-                "commandId": "editor.window.focus-history-panel"
-              },
-              {
-                "label": "Focus Color Panel",
-                "commandId": "editor.window.focus-color-panel"
-              },
-              {
-                "label": "Focus Scopes Panel",
-                "commandId": "editor.window.focus-scopes-panel"
-              },
-              {
-                "label": "Focus Navigator Panel",
-                "commandId": "editor.window.focus-navigator-panel"
-              },
-              {
-                "label": "Focus Channels Panel",
-                "commandId": "editor.window.focus-channels-panel"
-              },
-              {
-                "label": "Focus Project Panel",
-                "commandId": "editor.window.focus-project-panel"
-              },
-              {
-                "label": "Focus Automation Panel",
-                "disabled": false,
-                "commandId": "editor.window.focus-automation-panel"
               }
             ]
           },
@@ -5227,7 +5422,45 @@
             "sideEffect": "destructive"
           }
         ],
-        "label": "Window"
+        "label": "Window",
+        "paletteOnly": [
+          {
+            "label": "Focus Layers Panel",
+            "commandId": "editor.window.focus-layers-panel"
+          },
+          {
+            "label": "Focus Inspector Panel",
+            "commandId": "editor.window.focus-properties-panel"
+          },
+          {
+            "label": "Focus History Panel",
+            "commandId": "editor.window.focus-history-panel"
+          },
+          {
+            "label": "Focus Color Panel",
+            "commandId": "editor.window.focus-color-panel"
+          },
+          {
+            "label": "Focus Scopes Panel",
+            "commandId": "editor.window.focus-scopes-panel"
+          },
+          {
+            "label": "Focus Navigator Panel",
+            "commandId": "editor.window.focus-navigator-panel"
+          },
+          {
+            "label": "Focus Channels Panel",
+            "commandId": "editor.window.focus-channels-panel"
+          },
+          {
+            "label": "Focus Project Panel",
+            "commandId": "editor.window.focus-project-panel"
+          },
+          {
+            "label": "Focus Automation Panel",
+            "commandId": "editor.window.focus-automation-panel"
+          }
+        ]
       },
       {
         "items": [
@@ -5291,8 +5524,9 @@
             "sideEffect": "external"
           },
           {
-            "label": "Try Sample: Handoff",
-            "sideEffect": "external"
+            "label": "Try Sample: Text as Code",
+            "sideEffect": "external",
+            "menuOnly": true
           },
           {
             "label": "-"
@@ -5429,7 +5663,13 @@
             ]
           }
         ],
-        "label": "File"
+        "label": "File",
+        "paletteOnly": [
+          {
+            "label": "Try Sample: Handoff",
+            "commandId": "editor.file.try-sample-handoff"
+          }
+        ]
       },
       {
         "items": [
@@ -5490,21 +5730,21 @@
               {
                 "label": "Cut Pixels at 75%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-75-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 50%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-50-percent",
                 "sideEffect": "destructive"
               },
               {
                 "label": "Cut Pixels at 25%",
                 "disabled": true,
-                "disabledReason": "Unavailable in the current document state",
+                "disabledReason": "Select an unlocked raster layer first",
                 "commandId": "editor.edit.cut-pixels-at-25-percent",
                 "sideEffect": "destructive"
               }
@@ -5551,21 +5791,25 @@
             "label": "Share Details",
             "children": [
               {
-                "label": "Copy Editor Handoff Pack",
+                "label": "Copy Full Editor Report",
                 "shortcut": "Shift+Ctrl+H",
-                "sideEffect": "external"
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Copy Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Copy LLM Automation Prompt",
-                "sideEffect": "external"
+                "label": "Copy AI Prompt",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
-                "label": "Download Automation Recipe Pack",
-                "sideEffect": "external"
+                "label": "Download Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
               },
               {
                 "label": "-"
@@ -5745,7 +5989,7 @@
             "label": "Free Transform",
             "shortcut": "Ctrl+T",
             "disabled": true,
-            "disabledReason": "Unavailable in the current document state"
+            "disabledReason": "Select a layer first"
           },
           {
             "label": "-"
@@ -5755,7 +5999,25 @@
             "opensDialog": true
           }
         ],
-        "label": "Edit"
+        "label": "Edit",
+        "paletteOnly": [
+          {
+            "label": "Copy Editor Handoff Pack",
+            "commandId": "editor.edit.copy-editor-handoff-pack"
+          },
+          {
+            "label": "Copy Automation Recipe Pack",
+            "commandId": "editor.edit.copy-automation-recipe-pack"
+          },
+          {
+            "label": "Copy LLM Automation Prompt",
+            "commandId": "editor.edit.copy-llm-automation-prompt"
+          },
+          {
+            "label": "Download Automation Recipe Pack",
+            "commandId": "editor.edit.download-automation-recipe-pack"
+          }
+        ]
       },
       {
         "items": [
@@ -5788,66 +6050,66 @@
               {
                 "label": "Brightness-Contrast",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Levels",
                 "shortcut": "Ctrl+L",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Curves",
                 "shortcut": "Ctrl+M",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Shadows-Highlights",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Exposure",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Threshold",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Invert",
                 "shortcut": "Ctrl+I",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Linear Invert",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Desaturate",
                 "shortcut": "Shift+Ctrl+U",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Posterize",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Solarize",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Clarity",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               }
             ]
           },
@@ -5858,68 +6120,68 @@
                 "label": "Hue-Saturation",
                 "shortcut": "Ctrl+U",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Color Balance",
                 "shortcut": "Ctrl+B",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Selective Color",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Vibrance",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Color Temperature",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Black & White",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Channel Mixer",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Gradient Map",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Tritone",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Sepia",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Photo Filter",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Color Fill",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               },
               {
                 "label": "Split Toning",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Select a layer first"
               }
             ]
           },
@@ -5968,7 +6230,7 @@
           {
             "label": "Crop to Selection",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "sideEffect": "destructive"
           },
           {
@@ -5983,10 +6245,11 @@
             "label": "Repair & Detail",
             "children": [
               {
-                "label": "Adaptive Equalize (CLAHE)…",
+                "label": "Local Contrast…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Dehaze…",
@@ -6014,34 +6277,39 @@
                 "opensDialog": true
               },
               {
-                "label": "Denoise (Non-Local Means)…",
+                "label": "Denoise…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Retinex (MSRCR)…",
+                "label": "Even Out Lighting…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "label": "Edge-Preserving Smooth…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Total Variation Denoise…",
+                "label": "Flatten Noise…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Median Filter…",
+                "label": "Remove Specks…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Equalize",
@@ -6060,22 +6328,18 @@
                 "opensDialog": true
               },
               {
-                "label": "Quantize Colors…",
+                "label": "Reduce Colors…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Dither (Floyd–Steinberg)…",
+                "label": "Cell Mosaic…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
-              },
-              {
-                "label": "Superpixel Mosaic…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "Low Poly…",
@@ -6084,22 +6348,25 @@
                 "opensDialog": true
               },
               {
-                "label": "Ink Sketch (XDoG)…",
+                "label": "Ink Sketch…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Stipple (Weighted Voronoi)…",
+                "label": "Stipple…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
-                "label": "Painterly (Anisotropic Kuwahara)…",
+                "label": "Painterly…",
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
-                "opensDialog": true
+                "opensDialog": true,
+                "menuOnly": true
               },
               {
                 "label": "CMYK Halftone…",
@@ -6134,7 +6401,81 @@
             "opensDialog": true
           }
         ],
-        "label": "Image"
+        "label": "Image",
+        "paletteOnly": [
+          {
+            "label": "Dither (Floyd–Steinberg)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Adaptive Equalize (CLAHE)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.adaptive-equalize-clahe"
+          },
+          {
+            "label": "Denoise (Non-Local Means)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.denoise-non-local-means"
+          },
+          {
+            "label": "Retinex (MSRCR)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.retinex-msrcr"
+          },
+          {
+            "label": "Edge-Preserving Smooth (Anisotropic)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.edge-preserving-smooth-anisotropic"
+          },
+          {
+            "label": "Total Variation Denoise",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.total-variation-denoise"
+          },
+          {
+            "label": "Median Filter",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.median-filter"
+          },
+          {
+            "label": "Quantize Colors",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.quantize-colors"
+          },
+          {
+            "label": "Superpixel Mosaic",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.superpixel-mosaic"
+          },
+          {
+            "label": "Ink Sketch (XDoG)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.ink-sketch-xdog"
+          },
+          {
+            "label": "Stipple (Weighted Voronoi)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.stipple-weighted-voronoi"
+          },
+          {
+            "label": "Painterly (Anisotropic Kuwahara)",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.image.painterly-anisotropic-kuwahara"
+          }
+        ]
       },
       {
         "items": [
@@ -6324,7 +6665,7 @@
             "label": "Merge Down",
             "shortcut": "Ctrl+E",
             "disabled": true,
-            "disabledReason": "Open a document and select a layer first",
+            "disabledReason": "Select a layer first",
             "sideEffect": "destructive"
           },
           {
@@ -6389,27 +6730,29 @@
               {
                 "label": "Reset Layer Transform",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first"
               },
               {
                 "label": "Flip Layer Horizontal",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first"
               },
               {
                 "label": "Flip Layer Vertical",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first"
               },
               {
-                "label": "Rotate Layer 90° CCW",
+                "label": "Rotate Layer 90° Left",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first",
+                "menuOnly": true
               },
               {
-                "label": "Rotate Layer 90° CW",
+                "label": "Rotate Layer 90° Right",
                 "disabled": true,
-                "disabledReason": "Select a raster or text layer before aligning it"
+                "disabledReason": "Select a raster or text layer first",
+                "menuOnly": true
               }
             ]
           },
@@ -7076,7 +7419,21 @@
             ]
           }
         ],
-        "label": "Layer"
+        "label": "Layer",
+        "paletteOnly": [
+          {
+            "label": "Rotate Layer 90° CCW",
+            "disabled": true,
+            "disabledReason": "Select a raster or text layer first",
+            "commandId": "editor.layer.rotate-layer-90-ccw"
+          },
+          {
+            "label": "Rotate Layer 90° CW",
+            "disabled": true,
+            "disabledReason": "Select a raster or text layer first",
+            "commandId": "editor.layer.rotate-layer-90-cw"
+          }
+        ]
       },
       {
         "items": [
@@ -7162,25 +7519,25 @@
           {
             "label": "Feather…",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
             "label": "Grow…",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
             "label": "Shrink…",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
             "label": "Border…",
             "disabled": true,
-            "disabledReason": "Press M and drag over the photo to select the area you want to edit",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
@@ -7312,13 +7669,6 @@
                 "label": "Film Grain",
                 "disabled": true,
                 "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Denoise (Non-Local Means)…",
-                "disabled": true,
-                "disabledReason": "Select a raster layer first",
-                "opensDialog": true,
-                "menuOnly": true
               }
             ]
           },
@@ -7361,9 +7711,10 @@
                 "disabledReason": "Select a layer first"
               },
               {
-                "label": "Scanlines (CRT)",
+                "label": "CRT Scanlines",
                 "disabled": true,
-                "disabledReason": "Select a layer first"
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
               },
               {
                 "label": "Comic",
@@ -7453,7 +7804,15 @@
             ]
           }
         ],
-        "label": "Filter"
+        "label": "Filter",
+        "paletteOnly": [
+          {
+            "label": "Scanlines (CRT)",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.filter.scanlines-crt"
+          }
+        ]
       },
       {
         "items": [
@@ -7497,8 +7856,9 @@
             "label": "-"
           },
           {
-            "label": "Hide Rulers",
+            "label": "Rulers",
             "shortcut": "Ctrl+R",
+            "checked": true,
             "commandId": "editor.view.toggle-rulers"
           },
           {
@@ -7516,7 +7876,8 @@
             "humanOnly": true
           },
           {
-            "label": "Hide Annotations",
+            "label": "Annotations",
+            "checked": true,
             "disabled": false,
             "disabledReason": "Open or create a document before showing annotations",
             "commandId": "editor.view.toggle-annotations",
@@ -7526,13 +7887,15 @@
             "label": "Guides",
             "children": [
               {
-                "label": "Hide Guides",
+                "label": "Show Guides",
                 "shortcut": "Ctrl+;",
+                "checked": true,
                 "disabled": false,
                 "commandId": "editor.view.toggle-guides"
               },
               {
-                "label": "Disable Snap to Guides",
+                "label": "Snap to Guides",
+                "checked": true,
                 "disabled": false,
                 "commandId": "editor.view.toggle-snap-to-guides"
               },
@@ -7549,29 +7912,34 @@
             ]
           },
           {
-            "label": "Show Pixel Grid",
+            "label": "Pixel Grid",
             "shortcut": "Ctrl+'",
+            "checked": false,
             "disabled": false,
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
-            "label": "Show Before and After",
+            "label": "Before and After",
             "shortcut": "Y",
+            "checked": false,
             "disabled": true,
             "disabledReason": "Add or enable an effect, layer style, or adjustment layer to compare",
             "commandId": "editor.view.toggle-before-after-compare"
           },
           {
-            "label": "Hide Panels",
+            "label": "Panels",
+            "checked": true,
             "commandId": "editor.view.toggle-panels"
           },
           {
-            "label": "Show Performance HUD",
+            "label": "Performance HUD",
+            "checked": false,
             "commandId": "editor.view.toggle-performance-hud"
           },
           {
             "label": "Zen Mode",
             "shortcut": "F",
+            "checked": false,
             "commandId": "editor.view.toggle-zen-mode"
           },
           {
@@ -7611,13 +7979,15 @@
                 "humanOnly": true
               }
             ]
-          },
+          }
+        ],
+        "label": "View",
+        "paletteOnly": [
           {
             "label": "Switch to Light Theme",
             "commandId": "editor.view.toggle-theme"
           }
-        ],
-        "label": "View"
+        ]
       },
       {
         "items": [
@@ -7644,19 +8014,23 @@
             "label": "Panels",
             "children": [
               {
-                "label": "Hide Layers Panel",
+                "label": "Layers Panel",
+                "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
-                "label": "Hide Inspector Panel",
+                "label": "Inspector Panel",
+                "checked": true,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
-                "label": "Show History Panel",
+                "label": "History Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
-                "label": "Show Color Panel",
+                "label": "Color Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
@@ -7665,66 +8039,29 @@
                 "commandId": "editor.window.agent-run"
               },
               {
-                "label": "Show Automation Panel",
+                "label": "Automation Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-automation-panel"
               },
               {
-                "label": "Show Scopes Panel",
+                "label": "Scopes Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-scopes-panel"
               },
               {
-                "label": "Show Navigator Panel",
+                "label": "Navigator Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-navigator-panel"
               },
               {
-                "label": "Show Channels Panel",
+                "label": "Channels Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-channels-panel"
               },
               {
-                "label": "Show Project Panel",
+                "label": "Project Panel",
+                "checked": false,
                 "commandId": "editor.window.toggle-project-panel"
-              }
-            ]
-          },
-          {
-            "label": "Focus Panel",
-            "children": [
-              {
-                "label": "Focus Layers Panel",
-                "commandId": "editor.window.focus-layers-panel"
-              },
-              {
-                "label": "Focus Inspector Panel",
-                "commandId": "editor.window.focus-properties-panel"
-              },
-              {
-                "label": "Focus History Panel",
-                "commandId": "editor.window.focus-history-panel"
-              },
-              {
-                "label": "Focus Color Panel",
-                "commandId": "editor.window.focus-color-panel"
-              },
-              {
-                "label": "Focus Scopes Panel",
-                "commandId": "editor.window.focus-scopes-panel"
-              },
-              {
-                "label": "Focus Navigator Panel",
-                "commandId": "editor.window.focus-navigator-panel"
-              },
-              {
-                "label": "Focus Channels Panel",
-                "commandId": "editor.window.focus-channels-panel"
-              },
-              {
-                "label": "Focus Project Panel",
-                "commandId": "editor.window.focus-project-panel"
-              },
-              {
-                "label": "Focus Automation Panel",
-                "disabled": false,
-                "commandId": "editor.window.focus-automation-panel"
               }
             ]
           },
@@ -7798,7 +8135,45 @@
             "sideEffect": "destructive"
           }
         ],
-        "label": "Window"
+        "label": "Window",
+        "paletteOnly": [
+          {
+            "label": "Focus Layers Panel",
+            "commandId": "editor.window.focus-layers-panel"
+          },
+          {
+            "label": "Focus Inspector Panel",
+            "commandId": "editor.window.focus-properties-panel"
+          },
+          {
+            "label": "Focus History Panel",
+            "commandId": "editor.window.focus-history-panel"
+          },
+          {
+            "label": "Focus Color Panel",
+            "commandId": "editor.window.focus-color-panel"
+          },
+          {
+            "label": "Focus Scopes Panel",
+            "commandId": "editor.window.focus-scopes-panel"
+          },
+          {
+            "label": "Focus Navigator Panel",
+            "commandId": "editor.window.focus-navigator-panel"
+          },
+          {
+            "label": "Focus Channels Panel",
+            "commandId": "editor.window.focus-channels-panel"
+          },
+          {
+            "label": "Focus Project Panel",
+            "commandId": "editor.window.focus-project-panel"
+          },
+          {
+            "label": "Focus Automation Panel",
+            "commandId": "editor.window.focus-automation-panel"
+          }
+        ]
       },
       {
         "items": [

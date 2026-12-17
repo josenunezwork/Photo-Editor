@@ -97,7 +97,7 @@ describe('Compositor.drawTextureLayer without a quad', () => {
 
     expect(uniformNames(compositor)).toEqual([
       'uBase', 'uLayer', 'uDocumentSize', 'uLayerOffset', 'uLayerSize', 'uLayerRotation',
-      'uUseHomography',
+      'uUseHomography', 'uPremultiplied',
       'uOpacity', 'uLayerIsDocument', 'uFIndex', 'uBlendSpace', 'uCompositeAtop',
       'uLegacyComposite', 'uClampBlend', 'uHasBlendIf', 'uMask', 'uHasMask', 'uClipBase', 'uHasClipBase',
     ]);

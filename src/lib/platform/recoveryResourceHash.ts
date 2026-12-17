@@ -1,8 +1,22 @@
 import { MAX_IMAGE_DATA_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 
-export type RecoveryPixelResourceFormat = 'rgba8' | 'mask8';
+export const RECOVERY_RESOURCE_RECORD_VERSION = 1 as const;
+export type RecoveryPixelResourceFormat = 'rgba8' | 'mask8' | 'rgba16f-half';
 export type RecoveryPixelResourceCompression = 'deflate' | 'raw';
-export type RecoveryPixelEncodeInputKind = 'rgba8' | 'mask-rgba8' | 'mask8';
+export type RecoveryPixelEncodeInputKind = 'rgba8' | 'mask-rgba8' | 'mask8' | 'rgba16f-half';
+
+export function isRecoveryPixelResourceFormat(value: unknown): value is RecoveryPixelResourceFormat {
+  return value === 'rgba8' || value === 'mask8' || value === 'rgba16f-half';
+}
+
+export function recoveryPixelResourceBytesPerPixel(format: RecoveryPixelResourceFormat): number {
+  return format === 'mask8' ? 1 : format === 'rgba16f-half' ? 8 : 4;
+}
+
+/** Absent version matches legacy v1 records; only explicit version 1 is accepted. */
+export function isSupportedRecoveryRecordVersion(version: unknown): boolean {
+  return version === undefined || version === RECOVERY_RESOURCE_RECORD_VERSION;
+}
 
 function fmix32(value: number): number {
   let h = value | 0;
@@ -29,7 +43,7 @@ export function computeRecoveryResourceHash(
   height: number,
   raw: Uint8Array,
 ): string {
-  const formatSeed = format === 'mask8' ? 0x6d61736b : 0x72676261;
+  const formatSeed = format === 'mask8' ? 0x6d61736b : format === 'rgba16f-half' ? 0x72673136 : 0x72676261;
   let h0 = (0x243f6a88 ^ formatSeed ^ width) | 0;
   let h1 = (0x85a308d3 ^ height) | 0;
   let h2 = (0x13198a2e ^ raw.byteLength) | 0;
@@ -116,6 +130,13 @@ export function computeRecoveryResourceHash(
   return `${format}:${size}:${hex32(h0)}-${hex32(h1)}-${hex32(h2)}-${hex32(h3)}`;
 }
 
+/**
+ * `compressedChecksum` stored for a 'raw' resource written by the fast path: no byte-wise FNV-1a was computed,
+ * because `contentHash` already covers every raw byte and is verified at decode. It is above 0xffffffff, so it
+ * can never equal a real FNV-1a value, and it still satisfies the stored-record admission (a non-negative integer).
+ */
+export const RAW_PAYLOAD_CHECKSUM_VERIFIED_BY_CONTENT_HASH = 0x100000000;
+
 /** Fast integrity check over compressed bytes before retaining a recovery snapshot. */
 export function computeCompressedPayloadChecksum(data: Uint8Array): number {
   let hash = 0x811c9dc5;
@@ -139,8 +160,19 @@ export function quantizeSelectionToMask8(width: number, height: number, data: Fl
   return out;
 }
 
+const LITTLE_ENDIAN_HOST = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 export function expandMask8ToRgba8(mask8: Uint8Array): Uint8Array {
   const rgba = new Uint8Array(mask8.byteLength * 4);
+  if (LITTLE_ENDIAN_HOST) {
+    // One 32-bit store per pixel: r, g, b = value, a = 255 (little-endian byte order).
+    const words = new Uint32Array(rgba.buffer);
+    for (let index = 0; index < mask8.byteLength; index += 1) {
+      const value = mask8[index]!;
+      words[index] = (value | (value << 8) | (value << 16) | 0xff000000) >>> 0;
+    }
+    return rgba;
+  }
   for (let index = 0; index < mask8.byteLength; index += 1) {
     const value = mask8[index]!;
     const offset = index * 4;

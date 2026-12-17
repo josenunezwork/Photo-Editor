@@ -7,10 +7,14 @@ const source = readFileSync(resolve(import.meta.dirname, 'AutomationPanel.tsx'),
 
 describe('AutomationPanel execution availability', () => {
   it('natively disables every execution entry point when coordination is unavailable', () => {
-    expect(source).toMatch(/disabled=\{!automationExecution\.available \|\| !hasDocument \|\| running\}\s+onClick=\{\(\) => void runVariants\(\)\}/);
-    expect(source).toMatch(/disabled=\{!automationExecution\.available \|\| !hasDocument \|\| running\}\s+onClick=\{\(\) => void runRecipe\(\)\}/);
-    expect(source).toMatch(/disabled=\{!automationExecution\.available \|\| batchProjectDocumentCount === 0 \|\| running\}\s+onClick=\{\(\) => void runProjectBatch\(\)\}/);
-    expect(source).toMatch(/disabled=\{!automationExecution\.available \|\| batchFiles\.length === 0 \|\| running\}\s+onClick=\{\(\) => void runBatch\(\)\}/);
+    // Native `disabled` carries only the non-busy reasons; a run in flight is
+    // aria-disabled so a focused button keeps focus, and each onClick refuses
+    // while the synchronous busy latch is held.
+    expect(source).toMatch(/aria-disabled=\{!automationExecution\.available \|\| !hasDocument \|\| running\}\s+disabled=\{!automationExecution\.available \|\| !hasDocument\}\s+onClick=\{\(\) => \{ if \(!runningRef\.current\) void runVariants\(\); \}\}/);
+    expect(source).toMatch(/aria-disabled=\{!automationExecution\.available \|\| !hasDocument \|\| running\}\s+disabled=\{!automationExecution\.available \|\| !hasDocument\}\s+onClick=\{\(\) => \{ if \(!runningRef\.current\) void runRecipe\(\); \}\}/);
+    expect(source).toMatch(/aria-disabled=\{!automationExecution\.available \|\| batchProjectDocumentCount === 0 \|\| running\}\s+disabled=\{!automationExecution\.available \|\| batchProjectDocumentCount === 0\}\s+onClick=\{\(\) => \{ if \(!runningRef\.current\) void runProjectBatch\(\); \}\}/);
+    expect(source).toMatch(/aria-disabled=\{!automationExecution\.available \|\| batchFiles\.length === 0 \|\| running\}\s+disabled=\{!automationExecution\.available \|\| batchFiles\.length === 0\}\s+onClick=\{\(\) => \{ if \(!runningRef\.current\) void runBatch\(\); \}\}/);
+    expect(source).not.toMatch(/(?<![-\w])disabled=\{[^}]*\brunning\b/);
   });
 
   it('keeps unavailable controls tied to their accessible explanation', () => {

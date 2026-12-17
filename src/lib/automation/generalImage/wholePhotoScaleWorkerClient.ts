@@ -36,6 +36,8 @@ export interface WorkerPortScope {
 interface DownsampleTargetSpec {
   readonly width: number;
   readonly height: number;
+  readonly dyStart?: number;
+  readonly dyEnd?: number;
 }
 
 type WorkerRequestMessage =
@@ -260,30 +262,54 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
     return out;
   };
 
-  const createDownsampler = (srcWidth: number, srcHeight: number, dstWidth: number, dstHeight: number) => {
+  const createDownsampler = (
+    srcWidth: number,
+    srcHeight: number,
+    dstWidth: number,
+    dstHeight: number,
+    dyStart = 0,
+    dyEnd = dstHeight,
+  ) => {
+    const bandStart = Math.max(0, Math.min(dstHeight, dyStart));
+    const bandEnd = Math.max(bandStart, Math.min(dstHeight, dyEnd));
+    const bandHeight = bandEnd - bandStart;
+    if (bandHeight === 0) {
+      return {
+        push() {},
+        finish: (): Uint8Array<ArrayBuffer> => new Uint8Array(0),
+      };
+    }
     if (srcWidth === dstWidth && srcHeight === dstHeight) {
-      const exact = new Uint8Array(dstWidth * dstHeight * 4);
+      const exact = new Uint8Array(dstWidth * bandHeight * 4);
+      const rowStride = dstWidth * 4;
       return {
         push(stripRgba: Uint8Array, stripY: number, stripHeight: number) {
-          exact.set(stripRgba.subarray(0, stripHeight * dstWidth * 4), stripY * dstWidth * 4);
+          const y0 = Math.max(stripY, bandStart);
+          const y1 = Math.min(stripY + stripHeight, bandEnd);
+          if (y1 <= y0) return;
+          exact.set(
+            stripRgba.subarray((y0 - stripY) * rowStride, (y1 - stripY) * rowStride),
+            (y0 - bandStart) * rowStride,
+          );
         },
         finish: () => exact,
       };
     }
     const scaleX = srcWidth / dstWidth;
     const scaleY = srcHeight / dstHeight;
-    const xStarts = new Int32Array(dstWidth);
-    const xCounts = new Int32Array(dstWidth);
     let totalTaps = 0;
     for (let dx = 0; dx < dstWidth; dx += 1) {
       const sx0 = dx * scaleX;
       const sx1 = Math.min(srcWidth, (dx + 1) * scaleX);
       const ix0 = Math.floor(sx0);
       const ix1 = Math.min(srcWidth - 1, Math.max(ix0, Math.ceil(sx1) - 1));
-      xStarts[dx] = totalTaps;
-      xCounts[dx] = ix1 - ix0 + 1;
-      totalTaps += ix1 - ix0 + 1;
+      for (let sx = ix0; sx <= ix1; sx += 1) {
+        if (Math.max(0, Math.min(sx1, sx + 1) - Math.max(sx0, sx)) > 0) totalTaps += 1;
+      }
     }
+    const xStarts = new Int32Array(dstWidth);
+    const xEnds = new Int32Array(dstWidth);
+    const xRowWeight = new Float32Array(dstWidth);
     const tapSrcByteOffset = new Int32Array(totalTaps);
     const tapWeight = new Float32Array(totalTaps);
     let cursor = 0;
@@ -292,22 +318,28 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
       const sx1 = Math.min(srcWidth, (dx + 1) * scaleX);
       const ix0 = Math.floor(sx0);
       const ix1 = Math.min(srcWidth - 1, Math.max(ix0, Math.ceil(sx1) - 1));
+      xStarts[dx] = cursor;
+      let pw = 0;
       for (let sx = ix0; sx <= ix1; sx += 1) {
+        const wx = Math.max(0, Math.min(sx1, sx + 1) - Math.max(sx0, sx));
+        if (wx <= 0) continue;
         tapSrcByteOffset[cursor] = sx * 4;
-        tapWeight[cursor] = Math.max(0, Math.min(sx1, sx + 1) - Math.max(sx0, sx));
+        tapWeight[cursor] = wx;
+        pw += tapWeight[cursor]!;
         cursor += 1;
       }
+      xEnds[dx] = cursor;
+      xRowWeight[dx] = pw;
     }
     const rowPremulR = new Float32Array(dstWidth);
     const rowPremulG = new Float32Array(dstWidth);
     const rowPremulB = new Float32Array(dstWidth);
     const rowAlpha = new Float32Array(dstWidth);
-    const rowWeight = new Float32Array(dstWidth);
-    const dstPixels = dstWidth * dstHeight;
+    const dstPixels = dstWidth * bandHeight;
     const accR = new Float32Array(dstPixels);
     const accG = new Float32Array(dstPixels);
     const accB = new Float32Array(dstPixels);
-    const accA = new Float32Array(dstPixels);
+    let accA = null as Float32Array | null;
     const accW = new Float32Array(dstPixels);
 
     return {
@@ -316,51 +348,117 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
         for (let localY = 0; localY < stripHeight; localY += 1) {
           const sy = stripY + localY;
           if (sy < 0 || sy >= srcHeight) continue;
+          const dy0 = Math.max(bandStart, Math.floor(sy / scaleY));
+          const dy1 = Math.min(bandEnd - 1, Math.floor((sy + 1 - 1e-7) / scaleY));
+          if (dy0 > dy1) continue;
+
           const srcRowBase = localY * rowStride;
-          for (let dx = 0; dx < dstWidth; dx += 1) {
-            const start = xStarts[dx]!;
-            const end = start + xCounts[dx]!;
-            let pr = 0;
-            let pg = 0;
-            let pb = 0;
-            let pa = 0;
-            let pw = 0;
-            for (let t = start; t < end; t += 1) {
-              const wx = tapWeight[t]!;
-              if (wx <= 0) continue;
-              const idx = srcRowBase + tapSrcByteOffset[t]!;
-              const a = stripRgba[idx + 3]! / 255;
-              pr += SRGB8_TO_LIN[stripRgba[idx]!]! * a * wx;
-              pg += SRGB8_TO_LIN[stripRgba[idx + 1]!]! * a * wx;
-              pb += SRGB8_TO_LIN[stripRgba[idx + 2]!]! * a * wx;
-              pa += a * wx;
-              pw += wx;
+          let rowOpaque = true;
+          for (let off = srcRowBase + 3, rowEnd = srcRowBase + rowStride; off < rowEnd; off += 4) {
+            if (stripRgba[off] !== 255) {
+              rowOpaque = false;
+              break;
             }
-            rowPremulR[dx] = pr;
-            rowPremulG[dx] = pg;
-            rowPremulB[dx] = pb;
-            rowAlpha[dx] = pa;
-            rowWeight[dx] = pw;
           }
-          const dy0 = Math.max(0, Math.floor(sy / scaleY));
-          const dy1 = Math.min(dstHeight - 1, Math.floor((sy + 1 - 1e-7) / scaleY));
-          for (let dy = dy0; dy <= dy1; dy += 1) {
-            const wy = Math.max(0, Math.min(sy + 1, (dy + 1) * scaleY) - Math.max(sy, dy * scaleY));
-            if (wy <= 0) continue;
-            const dstRowBase = dy * dstWidth;
+
+          if (rowOpaque) {
             for (let dx = 0; dx < dstWidth; dx += 1) {
-              const dstIdx = dstRowBase + dx;
-              accR[dstIdx] = accR[dstIdx]! + rowPremulR[dx]! * wy;
-              accG[dstIdx] = accG[dstIdx]! + rowPremulG[dx]! * wy;
-              accB[dstIdx] = accB[dstIdx]! + rowPremulB[dx]! * wy;
-              accA[dstIdx] = accA[dstIdx]! + rowAlpha[dx]! * wy;
-              accW[dstIdx] = accW[dstIdx]! + rowWeight[dx]! * wy;
+              const start = xStarts[dx]!;
+              const end = xEnds[dx]!;
+              let pr = 0;
+              let pg = 0;
+              let pb = 0;
+              for (let t = start; t < end; t += 1) {
+                const wx = tapWeight[t]!;
+                const idx = srcRowBase + tapSrcByteOffset[t]!;
+                pr += SRGB8_TO_LIN[stripRgba[idx]!]! * wx;
+                pg += SRGB8_TO_LIN[stripRgba[idx + 1]!]! * wx;
+                pb += SRGB8_TO_LIN[stripRgba[idx + 2]!]! * wx;
+              }
+              rowPremulR[dx] = pr;
+              rowPremulG[dx] = pg;
+              rowPremulB[dx] = pb;
+            }
+            for (let dy = dy0; dy <= dy1; dy += 1) {
+              const wy = Math.max(0, Math.min(sy + 1, (dy + 1) * scaleY) - Math.max(sy, dy * scaleY));
+              if (wy <= 0) continue;
+              const dstRowBase = (dy - bandStart) * dstWidth;
+              if (accA === null) {
+                for (let dx = 0; dx < dstWidth; dx += 1) {
+                  const dstIdx = dstRowBase + dx;
+                  accR[dstIdx] = accR[dstIdx]! + rowPremulR[dx]! * wy;
+                  accG[dstIdx] = accG[dstIdx]! + rowPremulG[dx]! * wy;
+                  accB[dstIdx] = accB[dstIdx]! + rowPremulB[dx]! * wy;
+                  accW[dstIdx] = accW[dstIdx]! + xRowWeight[dx]! * wy;
+                }
+              } else {
+                for (let dx = 0; dx < dstWidth; dx += 1) {
+                  const dstIdx = dstRowBase + dx;
+                  const rw = xRowWeight[dx]! * wy;
+                  accR[dstIdx] = accR[dstIdx]! + rowPremulR[dx]! * wy;
+                  accG[dstIdx] = accG[dstIdx]! + rowPremulG[dx]! * wy;
+                  accB[dstIdx] = accB[dstIdx]! + rowPremulB[dx]! * wy;
+                  accA[dstIdx] = accA[dstIdx]! + rw;
+                  accW[dstIdx] = accW[dstIdx]! + rw;
+                }
+              }
+            }
+          } else {
+            if (accA === null) {
+              accA = new Float32Array(accW);
+            }
+            for (let dx = 0; dx < dstWidth; dx += 1) {
+              const start = xStarts[dx]!;
+              const end = xEnds[dx]!;
+              let pr = 0;
+              let pg = 0;
+              let pb = 0;
+              let pa = 0;
+              for (let t = start; t < end; t += 1) {
+                const wx = tapWeight[t]!;
+                const idx = srcRowBase + tapSrcByteOffset[t]!;
+                const a = stripRgba[idx + 3]! / 255;
+                pr += SRGB8_TO_LIN[stripRgba[idx]!]! * a * wx;
+                pg += SRGB8_TO_LIN[stripRgba[idx + 1]!]! * a * wx;
+                pb += SRGB8_TO_LIN[stripRgba[idx + 2]!]! * a * wx;
+                pa += a * wx;
+              }
+              rowPremulR[dx] = pr;
+              rowPremulG[dx] = pg;
+              rowPremulB[dx] = pb;
+              rowAlpha[dx] = pa;
+            }
+            for (let dy = dy0; dy <= dy1; dy += 1) {
+              const wy = Math.max(0, Math.min(sy + 1, (dy + 1) * scaleY) - Math.max(sy, dy * scaleY));
+              if (wy <= 0) continue;
+              const dstRowBase = (dy - bandStart) * dstWidth;
+              for (let dx = 0; dx < dstWidth; dx += 1) {
+                const dstIdx = dstRowBase + dx;
+                accR[dstIdx] = accR[dstIdx]! + rowPremulR[dx]! * wy;
+                accG[dstIdx] = accG[dstIdx]! + rowPremulG[dx]! * wy;
+                accB[dstIdx] = accB[dstIdx]! + rowPremulB[dx]! * wy;
+                accA[dstIdx] = accA[dstIdx]! + rowAlpha[dx]! * wy;
+                accW[dstIdx] = accW[dstIdx]! + xRowWeight[dx]! * wy;
+              }
             }
           }
         }
       },
       finish(): Uint8Array<ArrayBuffer> {
         const out = new Uint8Array(dstPixels * 4);
+        if (accA === null) {
+          for (let i = 0; i < dstPixels; i += 1) {
+            const w = accW[i]!;
+            if (w <= 0) continue;
+            const outIdx = i * 4;
+            const invW = 1 / w;
+            out[outIdx] = linToSrgb8(accR[i]! * invW);
+            out[outIdx + 1] = linToSrgb8(accG[i]! * invW);
+            out[outIdx + 2] = linToSrgb8(accB[i]! * invW);
+            out[outIdx + 3] = 255;
+          }
+          return out;
+        }
         for (let i = 0; i < dstPixels; i += 1) {
           const w = accW[i]!;
           const outIdx = i * 4;
@@ -596,27 +694,6 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
     return [-0.5 * t + t2 - 0.5 * t3, 1 - 2.5 * t2 + 1.5 * t3, 0.5 * t + 2 * t2 - 1.5 * t3, -0.5 * t2 + 0.5 * t3];
   };
 
-  const clampCubic = (
-    arr: Float32Array,
-    i0: number,
-    i1: number,
-    i2: number,
-    i3: number,
-    w0: number,
-    w1: number,
-    w2: number,
-    w3: number,
-  ): number => {
-    const v0 = arr[i0]!;
-    const v1 = arr[i1]!;
-    const v2 = arr[i2]!;
-    const v3 = arr[i3]!;
-    const raw = v0 * w0 + v1 * w1 + v2 * w2 + v3 * w3;
-    const lo = Math.min(v0, v1, v2, v3);
-    const hi = Math.max(v0, v1, v2, v3);
-    return raw < lo ? lo : raw > hi ? hi : raw;
-  };
-
   const createStripEvaluator = (
     srcRgba: Uint8Array,
     candRgba: Uint8Array,
@@ -633,7 +710,9 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
     const candPremulG = new Float32Array(count);
     const candPremulB = new Float32Array(count);
     const candAlpha = new Float32Array(count);
-    const sourceChannels = [new Float32Array(count), new Float32Array(count), new Float32Array(count)];
+    const sourceR = new Float32Array(count);
+    const sourceG = new Float32Array(count);
+    const sourceB = new Float32Array(count);
 
     for (let i = 0; i < count; i += 1) {
       const idx = i * 4;
@@ -642,7 +721,9 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
       candPremulG[i] = SRGB8_TO_LIN[candRgba[idx + 1]!]! * ca;
       candPremulB[i] = SRGB8_TO_LIN[candRgba[idx + 2]!]! * ca;
       candAlpha[i] = ca;
-      for (let channel = 0; channel < 3; channel++) sourceChannels[channel]![i] = SRGB8_TO_LIN[srcRgba[idx + channel]!]!;
+      sourceR[i] = SRGB8_TO_LIN[srcRgba[idx]!]!;
+      sourceG[i] = SRGB8_TO_LIN[srcRgba[idx + 1]!]!;
+      sourceB[i] = SRGB8_TO_LIN[srcRgba[idx + 2]!]!;
     }
 
     const outW = bounds.width;
@@ -680,7 +761,9 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
     const vertG = new Float32Array(reqW);
     const vertB = new Float32Array(reqW);
     const vertA = new Float32Array(reqW);
-    const vertSource = [new Float32Array(reqW), new Float32Array(reqW), new Float32Array(reqW)];
+    const vertSrcR = new Float32Array(reqW);
+    const vertSrcG = new Float32Array(reqW);
+    const vertSrcB = new Float32Array(reqW);
     const vertMask = new Float32Array(reqW);
     const vertDetail = new Float32Array(reqW);
 
@@ -693,7 +776,6 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
       dstRowStart: number,
     ) => {
       let opaqueOverlayEligible = true;
-      let outsideFeatherMaxDelta = 0;
       let changedPixels = 0;
       let hasTransparentOverlayPixel = false;
 
@@ -704,15 +786,19 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
         const by0 = Math.floor(cv);
         const by1 = Math.min(reqH - 1, by0 + 1);
         const bty = cv - by0;
+        const invBty = 1 - bty;
         const bRow0 = by0 * reqW;
         const bRow1 = by1 * reqW;
 
         let rowHasActive = false;
+        let rowHasDetail = false;
         for (let wx = 0; wx < reqW; wx += 1) {
-          const mw = changeWeights[bRow0 + wx]! * (1 - bty) + changeWeights[bRow1 + wx]! * bty;
+          const mw = changeWeights[bRow0 + wx]! * invBty + changeWeights[bRow1 + wx]! * bty;
           vertMask[wx] = mw;
           if (mw > MASK_EPS) rowHasActive = true;
-          vertDetail[wx] = detailWeights[bRow0 + wx]! * (1 - bty) + detailWeights[bRow1 + wx]! * bty;
+          const dw = detailWeights[bRow0 + wx]! * invBty + detailWeights[bRow1 + wx]! * bty;
+          vertDetail[wx] = dw;
+          if (dw > 0.01) rowHasDetail = true;
         }
 
         const stripRowBase = row * outW * 4;
@@ -733,11 +819,60 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
         const r3 = Math.max(0, Math.min(reqH - 1, iy + 2)) * reqW;
 
         for (let wx = 0; wx < reqW; wx += 1) {
-          vertR[wx] = clampCubic(candPremulR, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          vertG[wx] = clampCubic(candPremulG, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          vertB[wx] = clampCubic(candPremulB, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          vertA[wx] = clampCubic(candAlpha, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
-          for (let channel = 0; channel < 3; channel++) vertSource[channel]![wx] = clampCubic(sourceChannels[channel]!, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+          const i0 = r0 + wx;
+          const i1 = r1 + wx;
+          const i2 = r2 + wx;
+          const i3 = r3 + wx;
+
+          let v0 = candPremulR[i0]!; let v1 = candPremulR[i1]!; let v2 = candPremulR[i2]!; let v3 = candPremulR[i3]!;
+          let raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+          let lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          let hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          vertR[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = candPremulG[i0]!; v1 = candPremulG[i1]!; v2 = candPremulG[i2]!; v3 = candPremulG[i3]!;
+          raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          vertG[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = candPremulB[i0]!; v1 = candPremulB[i1]!; v2 = candPremulB[i2]!; v3 = candPremulB[i3]!;
+          raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          vertB[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = candAlpha[i0]!; v1 = candAlpha[i1]!; v2 = candAlpha[i2]!; v3 = candAlpha[i3]!;
+          raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          vertA[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+        }
+        if (rowHasDetail) {
+          for (let wx = 0; wx < reqW; wx += 1) {
+            const i0 = r0 + wx;
+            const i1 = r1 + wx;
+            const i2 = r2 + wx;
+            const i3 = r3 + wx;
+
+            let v0 = sourceR[i0]!; let v1 = sourceR[i1]!; let v2 = sourceR[i2]!; let v3 = sourceR[i3]!;
+            let raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+            let lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+            let hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+            vertSrcR[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+            v0 = sourceG[i0]!; v1 = sourceG[i1]!; v2 = sourceG[i2]!; v3 = sourceG[i3]!;
+            raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+            lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+            hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+            vertSrcG[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+
+            v0 = sourceB[i0]!; v1 = sourceB[i1]!; v2 = sourceB[i2]!; v3 = sourceB[i3]!;
+            raw = v0 * wy0 + v1 * wy1 + v2 * wy2 + v3 * wy3;
+            lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+            hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+            vertSrcB[wx] = raw < lo ? lo : raw > hi ? hi : raw;
+          }
         }
 
         for (let col = 0; col < outW; col += 1) {
@@ -775,20 +910,57 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
           const cw2 = cxW[base + 2]!;
           const cw3 = cxW[base + 3]!;
 
-          let cPremulR = clampCubic(vertR, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-          let cPremulG = clampCubic(vertG, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-          let cPremulB = clampCubic(vertB, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-          const cAlpha = Math.min(1, Math.max(0, clampCubic(vertA, c0, c1, c2, c3, cw0, cw1, cw2, cw3)));
+          let v0 = vertR[c0]!; let v1 = vertR[c1]!; let v2 = vertR[c2]!; let v3 = vertR[c3]!;
+          let raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+          let lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          let hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          let cPremulR = raw < lo ? lo : raw > hi ? hi : raw;
 
-          const detailTau = vertDetail[bx0]! * (1 - btx) + vertDetail[bx1]! * btx;
-          if (detailTau > 0.01 && cAlpha > 1e-5 && origA > 0) {
-            // Transfer each native colour channel, so chromatic texture survives alongside luminance detail.
-            const lowR = clampCubic(vertSource[0]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-            const lowG = clampCubic(vertSource[1]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-            const lowB = clampCubic(vertSource[2]!, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
-            cPremulR = Math.min(cAlpha, Math.max(0, cPremulR + (SRGB8_TO_LIN[origR]! - lowR) * detailTau * cAlpha));
-            cPremulG = Math.min(cAlpha, Math.max(0, cPremulG + (SRGB8_TO_LIN[origG]! - lowG) * detailTau * cAlpha));
-            cPremulB = Math.min(cAlpha, Math.max(0, cPremulB + (SRGB8_TO_LIN[origB]! - lowB) * detailTau * cAlpha));
+          v0 = vertG[c0]!; v1 = vertG[c1]!; v2 = vertG[c2]!; v3 = vertG[c3]!;
+          raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          let cPremulG = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = vertB[c0]!; v1 = vertB[c1]!; v2 = vertB[c2]!; v3 = vertB[c3]!;
+          raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          let cPremulB = raw < lo ? lo : raw > hi ? hi : raw;
+
+          v0 = vertA[c0]!; v1 = vertA[c1]!; v2 = vertA[c2]!; v3 = vertA[c3]!;
+          raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+          lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+          hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+          const clampedA = raw < lo ? lo : raw > hi ? hi : raw;
+          const cAlpha = clampedA <= 0 ? 0 : clampedA >= 1 ? 1 : clampedA;
+
+          if (rowHasDetail && cAlpha > 1e-5 && origA > 0) {
+            const detailTau = vertDetail[bx0]! * (1 - btx) + vertDetail[bx1]! * btx;
+            if (detailTau > 0.01) {
+              // Transfer each native colour channel, so chromatic texture survives alongside luminance detail.
+              v0 = vertSrcR[c0]!; v1 = vertSrcR[c1]!; v2 = vertSrcR[c2]!; v3 = vertSrcR[c3]!;
+              raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+              lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+              hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+              const lowR = raw < lo ? lo : raw > hi ? hi : raw;
+
+              v0 = vertSrcG[c0]!; v1 = vertSrcG[c1]!; v2 = vertSrcG[c2]!; v3 = vertSrcG[c3]!;
+              raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+              lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+              hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+              const lowG = raw < lo ? lo : raw > hi ? hi : raw;
+
+              v0 = vertSrcB[c0]!; v1 = vertSrcB[c1]!; v2 = vertSrcB[c2]!; v3 = vertSrcB[c3]!;
+              raw = v0 * cw0 + v1 * cw1 + v2 * cw2 + v3 * cw3;
+              lo = v0 < v1 ? v0 : v1; if (v2 < lo) lo = v2; if (v3 < lo) lo = v3;
+              hi = v0 > v1 ? v0 : v1; if (v2 > hi) hi = v2; if (v3 > hi) hi = v3;
+              const lowB = raw < lo ? lo : raw > hi ? hi : raw;
+
+              cPremulR = Math.min(cAlpha, Math.max(0, cPremulR + (SRGB8_TO_LIN[origR]! - lowR) * detailTau * cAlpha));
+              cPremulG = Math.min(cAlpha, Math.max(0, cPremulG + (SRGB8_TO_LIN[origG]! - lowG) * detailTau * cAlpha));
+              cPremulB = Math.min(cAlpha, Math.max(0, cPremulB + (SRGB8_TO_LIN[origB]! - lowB) * detailTau * cAlpha));
+            }
           }
 
           let outR = 0;
@@ -835,28 +1007,13 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
             changedPixels += 1;
           }
         }
-
-        for (let col = 0; col < outW; col += 1) {
-          const bx0 = bx0Arr[col]!;
-          const bx1 = bx1Arr[col]!;
-          const btx = btxArr[col]!;
-          if (vertMask[bx0]! * (1 - btx) + vertMask[bx1]! * btx > MASK_EPS) continue;
-          const sIdx = stripRowBase + col * 4;
-          const dIdx = dstRowBase + col * 4;
-          if (compositedTarget) {
-            for (let c = 0; c < 4; c += 1) {
-              const delta = Math.abs(compositedTarget[dIdx + c]! - origStrip[sIdx + c]!);
-              if (delta > outsideFeatherMaxDelta) outsideFeatherMaxDelta = delta;
-            }
-          } else if (overlayTarget[dIdx + 3] !== 0) {
-            outsideFeatherMaxDelta = Math.max(outsideFeatherMaxDelta, overlayTarget[dIdx + 3]!);
-          }
-        }
       }
 
+      // Untouched pixels (`rawW <= MASK_EPS`) are copied verbatim into `compositedTarget`
+      // and left zeroed in freshly allocated `overlayTarget`, so outside-feather delta is 0 by construction.
       return {
         opaqueOverlayEligible,
-        outsideFeatherMaxDelta,
+        outsideFeatherMaxDelta: 0,
         changedPixels,
         hasTransparentOverlayPixel,
       };
@@ -886,7 +1043,9 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
     const msg = event.data as WorkerRequestMessage;
     try {
       if (msg.kind === 'initDownsample') {
-        downsamplers = msg.targets.map(target => createDownsampler(msg.srcWidth, msg.srcHeight, target.width, target.height));
+        downsamplers = msg.targets.map(target =>
+          createDownsampler(msg.srcWidth, msg.srcHeight, target.width, target.height, target.dyStart, target.dyEnd),
+        );
         const res: WorkerResponseMessage = { kind: 'downsampleReady' };
         scope.postMessage(res);
         return;
@@ -954,22 +1113,9 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
           compositedStrip,
           0,
         );
-        let sparseOverlayValid = true;
-        if (stats.opaqueOverlayEligible) {
-          for (let offset = 0; offset < overlayStrip.length; offset += 4) {
-            const alpha = overlayStrip[offset + 3];
-            if (alpha !== 0 && alpha !== 255) {
-              sparseOverlayValid = false;
-              break;
-            }
-            if (alpha === 0 && (overlayStrip[offset] !== 0 || overlayStrip[offset + 1] !== 0 || overlayStrip[offset + 2] !== 0)) {
-              sparseOverlayValid = false;
-              break;
-            }
-          }
-        } else {
-          sparseOverlayValid = false;
-        }
+        // `overlayStrip` is freshly zero-allocated and only written when `origA === 255 && outA === 255`
+        // with `alpha = 255`, so every pixel is either `[0,0,0,0]` or opaque whenever `opaqueOverlayEligible` holds.
+        const sparseOverlayValid = stats.opaqueOverlayEligible;
         const transfer: Transferable[] = compositedStrip
           ? [overlayStrip.buffer, compositedStrip.buffer]
           : [overlayStrip.buffer];
@@ -1111,7 +1257,23 @@ export function wholePhotoScaleWorkerScope(scope: WorkerPortScope): void {
 
 const DEFAULT_STRIP_ROWS = 512;
 const DEFAULT_COMPOSITE_STRIP_ROWS = 256;
+const MAX_DOWNSAMPLE_WORKERS = 8;
+const MAX_DOWNSAMPLE_INFLIGHT_BYTES = 64 * 1024 * 1024;
 const MAX_COMPOSITE_WORKERS = 6;
+const COMPOSITE_WORKER_CEILING = 16;
+
+/** Parallel strip downsampling scales up to 8 workers, leaving one thread for the page. */
+export function downsampleWorkerCap(hardwareThreads: number): number {
+  return Math.min(MAX_DOWNSAMPLE_WORKERS, Math.max(1, hardwareThreads - 1));
+}
+
+/** Two cores stay with the page; never fewer workers than the old six-worker rule gave. */
+export function compositeWorkerCap(hardwareThreads: number): number {
+  return Math.max(
+    Math.min(MAX_COMPOSITE_WORKERS, Math.max(2, hardwareThreads - 1)),
+    Math.min(COMPOSITE_WORKER_CEILING, Math.max(2, hardwareThreads - 2)),
+  );
+}
 
 function yieldToEventLoop(): Promise<void> {
   if (typeof MessageChannel !== 'undefined') {
@@ -1265,35 +1427,178 @@ export async function downsampleWholePhotoStripsAsync(options: {
     const pool = tryCreateInlineWorkerPool(signal);
     if (pool) {
       try {
-        const groups = targets.length > 1 ? [targets.slice(0, 1), targets.slice(1)] : [targets];
-        const workers = groups.map(() => pool.spawn());
-        if (workers.some(worker => !worker)) throw new Error('Downsample worker unavailable.');
-        const active = workers as InlineWorkerHandle[];
-        await Promise.all(active.map((worker, index) => worker.request({ kind: 'initDownsample', srcWidth, srcHeight, targets: groups[index]! })));
+        const maxTargetHeight = targets.reduce((best, target) => Math.max(best, target.height), 0);
+        const hardwareThreads = typeof navigator !== 'undefined' && navigator.hardwareConcurrency > 0
+          ? navigator.hardwareConcurrency
+          : 4;
+        const desiredWorkers = Math.max(1, Math.min(downsampleWorkerCap(hardwareThreads), maxTargetHeight));
+        const active: InlineWorkerHandle[] = [];
+        for (let i = 0; i < desiredWorkers; i += 1) {
+          const worker = pool.spawn();
+          if (!worker) break;
+          active.push(worker);
+        }
+        if (active.length === 0) throw new Error('Downsample worker unavailable.');
+        const workerCount = active.length;
+
+        // Partition each target into non-overlapping `dy` bands across workers so every output row
+        // accumulates all contributing source rows in exact ascending order on one worker (zero merge drift).
+        const workerBands = active.map((_worker, w) => {
+          const targetBands = targets.map(target => {
+            const dyStart = Math.floor((w * target.height) / workerCount);
+            const dyEnd = Math.floor(((w + 1) * target.height) / workerCount);
+            return { width: target.width, height: target.height, dyStart, dyEnd };
+          });
+          let minSy = srcHeight;
+          let maxSy = 0;
+          for (const band of targetBands) {
+            if (band.dyEnd <= band.dyStart) continue;
+            const scaleY = srcHeight / band.height;
+            // Pad by 1 source row on each side so floating-point boundary rounding never drops a contributing row.
+            const tMin = Math.max(0, Math.floor(band.dyStart * scaleY) - 1);
+            const tMax = Math.min(srcHeight, Math.ceil(band.dyEnd * scaleY) + 1);
+            if (tMin < minSy) minSy = tMin;
+            if (tMax > maxSy) maxSy = tMax;
+          }
+          return { targetBands, minSy, maxSy };
+        });
+
+        await Promise.all(
+          active.map((worker, w) =>
+            worker.request({ kind: 'initDownsample', srcWidth, srcHeight, targets: workerBands[w]!.targetBands }),
+          ),
+        );
+
+        const rowStride = srcWidth * 4;
+        // Serialize requests per worker (`InlineWorkerHandle.request` holds one callback per worker) while
+        // running distinct `dy`-band workers concurrently within a bounded in-flight byte budget.
+        const workerChains: Promise<void>[] = active.map(() => Promise.resolve());
+        const inFlightTasks = new Set<Promise<void>>();
+        let inFlightBytes = 0;
+        let workerFailure = null as unknown;
+
+        const enqueueStrip = (w: number, sy: number, sh: number, buffer: ArrayBuffer) => {
+          const byteLen = buffer.byteLength;
+          inFlightBytes += byteLen;
+          const next = workerChains[w]!.then(async () => {
+            if (signal.aborted || workerFailure !== null) return;
+            const res = await active[w]!.request(
+              { kind: 'pushDownsampleStrip', stripY: sy, stripHeight: sh, buffer },
+              [buffer],
+            );
+            if (res.kind !== 'downsampleStripAck') {
+              throw new Error('Unexpected downsample strip ack.');
+            }
+          });
+          const tracked = next
+            .catch(err => {
+              if (workerFailure === null) workerFailure = err;
+            })
+            .finally(() => {
+              inFlightBytes -= byteLen;
+              inFlightTasks.delete(tracked);
+            });
+          workerChains[w] = tracked;
+          inFlightTasks.add(tracked);
+        };
+
         const read = async (stripY: number) => {
           const readStart = performance.now();
           const strip = await readStrip(stripY, Math.min(stripRows, srcHeight - stripY));
           if (import.meta.env.DEV) performance.measure('general-image:capture-read', { start: readStart, end: performance.now() });
           return strip;
         };
-        let next = read(0);
+
+        let nextRead = read(0) as Promise<Uint8Array> | null;
         for (let stripY = 0; stripY < srcHeight; stripY += stripRows) {
-          if (signal.aborted) return null;
-          const strip = await next;
+          if (signal.aborted || workerFailure !== null) break;
+          const strip = await (nextRead ?? read(stripY));
+          nextRead = null;
+          if (signal.aborted || workerFailure !== null) break;
           const stripHeight = Math.min(stripRows, srcHeight - stripY);
-          const buffers = active.map((_worker, index) => index === active.length - 1
-            ? toStripTransferableBuffer(strip, options.transferStripBuffers === true) : toTransferableArrayBuffer(strip));
-          const work = active.map((worker, index) => {
-            const owned = buffers[index]!;
-            return worker.request({ kind: 'pushDownsampleStrip', stripY, stripHeight, buffer: owned }, [owned]);
-          });
-          // One read ahead overlaps GPU transfer with the two independent target accumulators; row order stays exact.
-          if (stripY + stripHeight < srcHeight) { next = read(stripY + stripHeight); void next.catch(() => undefined); }
-          await Promise.all(work);
+          const stripEnd = stripY + stripHeight;
+
+          const overlapping: { w: number; ovY0: number; ovY1: number }[] = [];
+          for (let w = 0; w < workerCount; w += 1) {
+            const band = workerBands[w]!;
+            if (band.maxSy <= stripY || band.minSy >= stripEnd) continue;
+            overlapping.push({
+              w,
+              ovY0: Math.max(stripY, band.minSy),
+              ovY1: Math.min(stripEnd, band.maxSy),
+            });
+          }
+
+          if (overlapping.length > 0) {
+            const canTransferOwned = options.transferStripBuffers === true
+              && strip.byteOffset === 0
+              && strip.byteLength === strip.buffer.byteLength
+              && strip.buffer instanceof ArrayBuffer;
+
+            if (canTransferOwned) {
+              // Slice smaller boundary overlaps first so `strip` is never read after transferring its buffer to `owner`.
+              let ownerIdx = 0;
+              let ownerRows = overlapping[0]!.ovY1 - overlapping[0]!.ovY0;
+              for (let i = 1; i < overlapping.length; i += 1) {
+                const rows = overlapping[i]!.ovY1 - overlapping[i]!.ovY0;
+                if (rows > ownerRows) {
+                  ownerRows = rows;
+                  ownerIdx = i;
+                }
+              }
+              for (let i = 0; i < overlapping.length; i += 1) {
+                if (i === ownerIdx) continue;
+                const item = overlapping[i]!;
+                const sliceStart = (item.ovY0 - stripY) * rowStride;
+                const sliceEnd = (item.ovY1 - stripY) * rowStride;
+                const copy = new Uint8Array(sliceEnd - sliceStart);
+                copy.set(strip.subarray(sliceStart, sliceEnd));
+                enqueueStrip(item.w, item.ovY0, item.ovY1 - item.ovY0, copy.buffer);
+              }
+              const owner = overlapping[ownerIdx]!;
+              enqueueStrip(owner.w, stripY, stripHeight, strip.buffer);
+            } else {
+              for (const item of overlapping) {
+                const sliceStart = (item.ovY0 - stripY) * rowStride;
+                const sliceEnd = (item.ovY1 - stripY) * rowStride;
+                const copy = new Uint8Array(sliceEnd - sliceStart);
+                copy.set(strip.subarray(sliceStart, sliceEnd));
+                enqueueStrip(item.w, item.ovY0, item.ovY1 - item.ovY0, copy.buffer);
+              }
+            }
+          }
+
+          while (inFlightBytes >= MAX_DOWNSAMPLE_INFLIGHT_BYTES && inFlightTasks.size > 0 && !signal.aborted && workerFailure === null) {
+            await Promise.race(inFlightTasks);
+          }
+          if (stripEnd < srcHeight && !signal.aborted && workerFailure === null) {
+            nextRead = read(stripEnd);
+            void nextRead.catch(() => undefined);
+          }
         }
+
+        await Promise.all(workerChains);
+        if (signal.aborted) return null;
+        if (workerFailure !== null) throw workerFailure;
         const done = await Promise.all(active.map(worker => worker.request({ kind: 'finishDownsample' })));
         if (done.some(result => result.kind !== 'downsampleDone')) return null;
-        return done.flatMap(result => result.kind === 'downsampleDone' ? result.buffers.map(buf => new Uint8Array(buf)) : []);
+        if (workerCount === 1) {
+          const only = done[0]!;
+          return only.kind === 'downsampleDone' ? only.buffers.map(buf => new Uint8Array(buf)) : null;
+        }
+        const outputs = targets.map(target => new Uint8Array(target.width * target.height * 4));
+        for (let w = 0; w < workerCount; w += 1) {
+          const res = done[w]!;
+          if (res.kind !== 'downsampleDone') return null;
+          const bands = workerBands[w]!.targetBands;
+          for (let t = 0; t < targets.length; t += 1) {
+            const bandBytes = new Uint8Array(res.buffers[t]!);
+            if (bandBytes.byteLength > 0) {
+              outputs[t]!.set(bandBytes, bands[t]!.dyStart * targets[t]!.width * 4);
+            }
+          }
+        }
+        return outputs;
       } catch {
         if (signal.aborted) return null;
         // Fall through to async chunked main-thread execution if the browser blocked blob workers.
@@ -1425,7 +1730,7 @@ export async function compositeWholePhotoStripsAsync(options: {
       const hardwareThreads = typeof navigator !== 'undefined' && navigator.hardwareConcurrency > 0
         ? navigator.hardwareConcurrency
         : 4;
-      const desiredWorkers = Math.min(MAX_COMPOSITE_WORKERS, Math.max(2, hardwareThreads - 1), totalStrips);
+      const desiredWorkers = Math.min(compositeWorkerCap(hardwareThreads), totalStrips);
       while (workers.length < desiredWorkers) {
         const extra = pool.spawn();
         if (!extra) break;

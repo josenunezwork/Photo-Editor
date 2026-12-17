@@ -96,11 +96,12 @@ export function editsSinceAdded(ref: LibraryDocumentRef, currentRevision?: numbe
   return delta >= 0 ? delta : null;
 }
 
-/** Formats a summed pixel count as a megapixel figure, e.g. `12.0 MP`. */
+/** Formats a summed pixel count as a megapixel figure, e.g. `1.5 MP` or `12 MP`. */
 export function formatMegapixels(totalPixels: number): string {
   const pixels = Number.isFinite(totalPixels) && totalPixels > 0 ? totalPixels : 0;
   const megapixels = pixels / 1_000_000;
-  const label = megapixels >= 10 || megapixels === 0 ? Math.round(megapixels).toString() : megapixels.toFixed(1);
+  const tenths = Math.round(megapixels * 10) / 10;
+  const label = tenths >= 10 || tenths === 0 ? Math.round(megapixels).toString() : tenths.toFixed(1);
   return `${label} MP`;
 }
 

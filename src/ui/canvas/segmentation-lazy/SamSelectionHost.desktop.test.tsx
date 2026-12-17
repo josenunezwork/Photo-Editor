@@ -60,11 +60,11 @@ describe('SAM selection on the desktop shell', () => {
     const user = await checkAndMark();
     expect(screen.queryByLabelText(copy.pairing)).toBeNull();
     await user.click(screen.getByRole('button', { name: copy.generate }));
-    await screen.findByRole('button', { name: copy.candidate(3) });
+    await screen.findByRole('radio', { name: new RegExp(`^${copy.candidate(3)}`) });
     expect(desktopCalls.created).toBe(1);
     expect(createSamSelectionClient).not.toHaveBeenCalled();
     expect(segment).toHaveBeenCalledWith(expect.objectContaining({ model: 'sam31', width: W, height: H, points: [{ x: 1, y: 1, positive: true }] }));
-    expect(screen.getByRole('button', { name: copy.candidate(2) }).getAttribute('title')).toBe(copy.score['predicted-iou'](0.3));
+    expect(screen.getByRole('radio', { name: new RegExp(`^${copy.candidate(2)}`) }).textContent).toContain('30% predicted quality');
     await user.click(screen.getByRole('button', { name: copy.use }));
     expect(publishAcceptedSelection).toHaveBeenCalledOnce();
   });

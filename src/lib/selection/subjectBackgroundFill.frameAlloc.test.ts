@@ -1,11 +1,9 @@
 // Guards the allocation-free `findEnclosedBackdrop` (explicit neighbour checks, one Int32 plane for queue and stack,
-// sweep rows read once per row): its mask must equal, byte for byte, the pre-change search kept below as the reference.
+// sweep rows read once per row): its mask must equal, byte for byte, the plain search kept below as the reference, which follows later rule changes.
 import { describe, expect, it } from 'vitest';
 import { estimateStudioSweepField, sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { findEnclosedBackdrop } from './subjectBackgroundFill';
+import { findEnclosedBackdrop, frameRenderHelpersForTest } from './subjectBackgroundFill';
 
-const ENCLOSED_BACKDROP_CONTRAST = 0.75;
-const ENCLOSED_BACKDROP_OPEN = 0.1;
 
 /** The search as it was before this change (array literal per neighbour, `number[]` stack, sampler call per pixel). */
 function referenceEnclosedBackdrop(input: {
@@ -51,7 +49,9 @@ function referenceEnclosedBackdrop(input: {
     }
   }
   if (!labels) return null;
-  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1);
+  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1), size = new Uint32Array(labels + 1);
+  const productArea = subjectAlpha.reduce((sum, a) => sum + (a >= 200 ? 1 : 0), 0);
+  for (let i = 0; i < tail; i += 1) size[label[queue[i]!]!]! += 1;
   for (let head = 0; head < tail; head += 1) {
     const i = queue[head]!, step = dist[i]!;
     if (step === reach) {
@@ -69,13 +69,14 @@ function referenceEnclosedBackdrop(input: {
     }
   }
   // `diff` is not read again, so the result mask reuses it instead of a fifth plane.
+  const verdict = frameRenderHelpersForTest.judgeBackdropPatches({ w: width, h: height, threshold: sweep.sweepThreshold, productArea, reach, diff, label, dist, queue, tail, ring, open, product, size });
   const enclosed = diff.fill(0);
   let any = false;
   for (let i = 0; i < n; i += 1) {
     const l = label[i]!;
-    if (!l || dist[i] === 255 || !ring[l]) continue;
-    if (open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
-    enclosed[i] = 1;
+    // 3 is a blank plate that may be a gap: kept, so not reported here. 4 is the soft edge of a gap to open.
+    if (!l || dist[i] === 255 || !verdict[l] || verdict[l] === 3) continue;
+    enclosed[i] = dist[i] && verdict[l] === 2 ? 4 : verdict[l]!;
     any = true;
   }
   return any ? enclosed : null;

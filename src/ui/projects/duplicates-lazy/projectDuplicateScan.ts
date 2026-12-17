@@ -77,7 +77,7 @@ export async function photoDetails(ref: LibraryDocumentRef, signal: AbortSignal)
       exact: header.compositeResource ? 'snapshot:' + header.compositeResource.contentHash : 'tile:' + ref.source.tileDocumentId,
       fileBytes: null,
       notes: header.document.annotations.map(note => JSON.stringify([note.text, note.x, note.y])),
-      edits: ref.layerCount > 1 || !!ref.originalHandle || !!ref.versions?.length
+      edits: ref.layerCount > 1 || !!ref.originalHandle || !!ref.originalFolder || !!ref.versions?.length
         || header.document.layers.some(layer => layer.type !== 'raster' || layer.hasMask),
     };
   }

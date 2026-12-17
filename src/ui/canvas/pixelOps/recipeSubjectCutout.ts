@@ -8,6 +8,7 @@ import { activeLayerOf } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { RECIPE_SUBJECT_CUTOUT_COPY as COPY } from './recipeSubjectCutoutCopy';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 function sampleSelectionRegionMask(selection: Selection | null, docW: number, docH: number, dstW: number, dstH: number): Uint8Array | null {
   if (!selection || !selection.bounds || selection.width !== docW || selection.height !== docH || selection.data.length !== docW * docH) {
@@ -114,7 +115,8 @@ export async function isolateRecipeSubject(
     check();
     if (!isCurrent()) throw new Error('The photo changed during subject isolation.');
     if (!working) {
-      return needsCheck(preparation.getRefusalReason?.() === 'more-than-one-product' ? COPY.moreThanOneProduct : COPY.needsCheck);
+      return needsCheck(preparation.getRefusalReason?.() === 'more-than-one-product' ? COPY.moreThanOneProduct
+        : preparation.needsConnection() ? MODEL_START_COPY.message : COPY.needsCheck);
     }
     if (preparation.isSubjectLowConfidence()) return needsCheck(COPY.needsCheck);
     // A catalogue recipe cannot infer whether the person or a carried/displayed product is the intended subject.

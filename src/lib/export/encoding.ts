@@ -1,9 +1,10 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
+import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
 import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
-import { normalizeImageDpi } from './resolution';
+import { MAX_WEBP_DIMENSION, normalizeImageDpi } from './resolution';
 import {
   blobMatchesExportFormat,
   exportMimeType,
@@ -186,19 +187,32 @@ async function finalizePngExport(
   return finalizeRasterExport(new Blob([bytes as BlobPart], { type }), 'png', metadata, resolution, omitColorProfile);
 }
 
+type MozjpegEncoderFn = (
+  data: Uint8Array | Uint8ClampedArray, width: number, height: number, quality: number, mode: 'progressive' | 'baseline',
+) => Promise<Uint8Array | null>;
+let mozjpegEncoder = null as MozjpegEncoderFn | null;
+/** Called once by `mozjpegRegister.ts`; passing null restores the standard-encoder-only path. */
+export function setMozjpegEncoder(encoder: MozjpegEncoderFn | null): void { mozjpegEncoder = encoder; }
+
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
   options = resolveExportOptions(pixels, options);
   const dimensions = exportOutputDimensions(pixels.width, pixels.height, options);
   if (dimensions.width !== pixels.width || dimensions.height !== pixels.height) {
-    const { resizeExportPixels } = await import('./resize');
+    const { preloadExportResizeWasm, resizeExportPixels } = await import('./resize');
+    await preloadExportResizeWasm();
     pixels = resizeExportPixels(pixels, dimensions.width, dimensions.height);
     options = { ...options, resize: undefined, scale: 1 };
   }
-  if (options.squareSize !== undefined) {
-    const { squareExportPixels } = await import('./resize');
-    pixels = squareExportPixels(pixels, options.squareSize, options.matte ?? [255, 255, 255]);
-  }
   const flatten = options.format === 'jpeg' || options.format === 'bmp' || options.flattenAlpha === true;
+  if (options.squareSize !== undefined) {
+    // Formats that keep alpha get transparent bars; flattening formats get matte bars.
+    const { preloadExportResizeWasm, squareExportPixels } = await import('./resize');
+    if (Number.isSafeInteger(options.squareSize) && options.squareSize >= 1 && options.squareSize <= 32768
+      && Math.max(pixels.width, pixels.height) !== options.squareSize) {
+      await preloadExportResizeWasm();
+    }
+    pixels = squareExportPixels(pixels, options.squareSize, flatten ? options.matte ?? [255, 255, 255] : undefined);
+  }
   if (options.padToSquare !== undefined) {
     const { padExportPixelsToSquare } = await import('./resize');
     pixels = padExportPixelsToSquare(pixels, options.padToSquare, flatten ? options.matte ?? [255, 255, 255] : undefined);
@@ -262,15 +276,30 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // path, so the canvas was pure loss. Resizing uses a linear-light,
     // alpha-aware resampler before this native-size writer.
     const { encodeRgba8PngFastBytes } = await import('./pngWriter');
+    // The pinned png-wasm encoder writes the same pixels faster and smaller; any failure keeps the JS writer.
+    const { encodePngWasm, PNG_WASM_EXPORT_MODE } = await import('./pngWasmEncode');
+    const wasmBytes = await encodePngWasm(sourceData, pixels.width, pixels.height, PNG_WASM_EXPORT_MODE);
     return finalizePngExport(
-      encodeRgba8PngFastBytes({ data: sourceData, height: pixels.height, width: pixels.width }),
+      wasmBytes ?? encodeRgba8PngFastBytes({ data: sourceData, height: pixels.height, width: pixels.width }),
       metadata, options.resolution, options.omitColorProfile,
     );
   }
 
   const raster = { ...pixels, data: sourceData };
   let encoded: Blob;
-  if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
+  const useMozjpeg = options.format === 'jpeg'
+    && (options.jpegCompression === 'mozjpeg' || options.jpegCompression === 'mozjpeg-baseline');
+  let mozjpegBytes = null as Uint8Array | null;
+  if (useMozjpeg && quality !== undefined) {
+    // The encoder is registered by the one caller that ships it (see mozjpegRegister.ts), never imported here:
+    // a dynamic import in this file would inline the glue into every IIFE worker that reaches encoding.ts.
+    // No registration, a load failure, a digest mismatch or a trap return null, so the standard encoders below stay the fallback.
+    const mozMode = options.jpegCompression === 'mozjpeg-baseline' ? 'baseline' : 'progressive';
+    mozjpegBytes = await mozjpegEncoder?.(raster.data, raster.width, raster.height, Math.round(quality * 100), mozMode) ?? null;
+  }
+  if (mozjpegBytes) {
+    encoded = new Blob([mozjpegBytes as BlobPart], { type: mimeType });
+  } else if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
     // Browser JPEG quality does not control chroma sampling. The full-chroma
     // writer preserves colored detail at high quality; lower settings favor size.
     // The pinned WASM encoder (the CLI's, same mode) writes it about 2x faster; jpeg-js
@@ -289,6 +318,10 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     encoded = await encodeFullQualityWebp(raster, alpha);
   } else {
     encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
+    // A canvas that cannot write the format silently hands back PNG; never ship those bytes under this name.
+    if (!(await blobMatchesExportFormat(encoded, options.format))) {
+      throw new Error(`This browser cannot save as ${options.format.toUpperCase()}. Choose ${options.format === 'jpeg' ? 'PNG' : 'PNG or JPEG'}.`);
+    }
   }
   return finalizeRasterExport(encoded, options.format, metadata, options.resolution, options.omitColorProfile);
 }
@@ -341,6 +374,8 @@ async function encodeBrowserRaster(
   quality: number | undefined,
   alpha: boolean,
 ): Promise<Blob> {
+  // The browser would write a cropped picture and report success.
+  if (mimeType === 'image/webp' && Math.max(width, height) > MAX_WEBP_DIMENSION) throw new Error(EXPORT_DELIVERY_COPY.webpTooLarge);
   // putImageData consumes the bytes synchronously. A clamped view of an ordinary
   // buffer preserves the same RGBA bytes without allocating another full raster.
   const imageBytes = data.buffer instanceof ArrayBuffer

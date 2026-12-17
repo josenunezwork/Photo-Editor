@@ -319,17 +319,16 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(workspace.querySelector<HTMLCanvasElement>('[data-ask-area-wash]')!.style.opacity).toBe('1');
   });
 
-  it('keeps a marked area visible as a quiet outline while a draft shows, and the wash returns after', () => {
+  it('draws no mark over a draft (its edge read as a halo on the result), and the wash returns on Discard', () => {
     const w = 40;
     const h = 30;
     const doc = createBlankDocument(w, h, 'Product');
     const mask = new Float32Array(w * h);
     for (let y = 10; y < 20; y += 1) for (let x = 10; x < 30; x += 1) mask[y * w + x] = 1;
-    const putImageData = vi.fn();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
       (() => ({
         createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
-        putImageData,
+        putImageData: vi.fn(),
         clearRect: vi.fn(),
       })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
     );
@@ -338,13 +337,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     try {
       act(() => publishCanvasDraftPresence(true));
       render(<AskAreaCanvasOverlay active />);
-      const outline = workspace.querySelector('[data-ask-area-wash]');
-      expect(outline?.getAttribute('data-ask-area-wash')).toBe('outline');
-      const painted = putImageData.mock.calls.at(-1)![0] as { data: Uint8ClampedArray; width: number };
-      const alphaAt = (x: number, y: number) => painted.data[(y * painted.width + x) * 4 + 3]!;
-      expect(alphaAt(20, 15)).toBe(0); // inside: no wash over the draft
-      expect(alphaAt(10, 15)).toBeGreaterThan(0); // the edge is drawn
-      expect(alphaAt(2, 2)).toBe(0);
+      expect(workspace.querySelector('[data-ask-area-wash]')).toBeNull();
       act(() => publishCanvasDraftPresence(false));
       expect(workspace.querySelector('[data-ask-area-wash]')?.getAttribute('data-ask-area-wash')).toBe('true');
     } finally {

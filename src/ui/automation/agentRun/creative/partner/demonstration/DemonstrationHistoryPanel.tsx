@@ -2,6 +2,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useSyncExternalStore } fro
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { DemonstrationRangeV1, DemonstrationWorkspaceControllerV1 } from './demonstrationWorkspaceController';
 import { FollowThisEditReview } from './FollowThisEditReview';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { DemonstrationRangeReview } from './DemonstrationRangeReview';
 import { useDemonstrationForeground } from './useDemonstrationForeground';
 import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_FAILURE_COPY } from './followThisEditCopy';
@@ -100,14 +101,12 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady, foregr
     <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.historyTitle}</h3>
     <p id={`${id}-description`} className="text-[12px] leading-5 text-secondary">{COPY.historyInstruction}</p>
     {view.history?.rows.length ? <div role="radiogroup" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} className="grid gap-2">
-      {view.history.rows.map(row => <label key={row.commandId} className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer items-center gap-2 rounded border border-control px-3 py-1 text-[12px] text-primary hover:bg-hover">
-        <input type="radio" className="focus-ring" name={`${id}-start`} checked={view.stagedRange?.count === row.count}
-          onChange={() => {
-            if (!ownership.current() || controller.getView().history !== view.history || !view.history) return;
-            retireFocus(); controller.stage(view.history.listId, row.count);
-          }} disabled={disabled} />
-        <span className="min-w-0 break-words">{COPY.historyStart(row.count, row.label)}</span>
-      </label>)}
+      {view.history.rows.map(row => <ChoiceControl key={row.commandId} type="radio" rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" name={`${id}-start`}
+        label={COPY.historyStart(row.count, row.label)} checked={view.stagedRange?.count === row.count} disabled={disabled}
+        onChange={() => {
+          if (!ownership.current() || controller.getView().history !== view.history || !view.history) return;
+          retireFocus(); controller.stage(view.history.listId, row.count);
+        }} />)}
     </div> : historyRefusal ? null : <p className="text-[12px] leading-5 text-secondary">{COPY.noHistory}</p>}
     <DemonstrationRangeReview view={view} disabled={disabled} onCheck={(range, origin) => {
       if (!ownership.current() || composing.current || controller.getView() !== view || view.stagedRange !== range) return;

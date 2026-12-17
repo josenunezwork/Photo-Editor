@@ -1,4 +1,8 @@
-import type { TextMetric } from './textMetricEntryModel';
+import { useCallback, useRef } from 'react';
+
+import { useLabelScrub } from '@/ui/primitives/labelScrub';
+
+import { parseTextMetricEntry, type TextMetric } from './textMetricEntryModel';
 import type { useTextMetricEntry } from './useTextMetricEntry';
 
 /** The Inspector's one Enter/Escape line; every metric field names it as its description. */
@@ -11,20 +15,35 @@ export function TextMetricField({ field, label, value, min, max, step, disabled,
   const { controller, snapshot } = entry;
   const drafting = snapshot.field === field && snapshot.drafting;
   const invalid = snapshot.field === field && snapshot.invalid;
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  // The field is a text input (the draft owner keeps the typed text), so the label scrub reads its figure through
+  // the same parser Enter uses; an unfinished draft is not a number and the scrub then declines to start.
+  const bindInput = useCallback((input: HTMLInputElement | null) => {
+    inputRef.current = input;
+    if (input) Object.defineProperty(input, 'valueAsNumber', { configurable: true, get: () => parseTextMetricEntry(input.value) ?? Number.NaN });
+    controller.bind(field, input, value);
+  }, [controller, field, value]);
+  const labelScrub = useLabelScrub(inputRef, !disabled);
   return (
     <label className="flex min-w-0 items-center gap-2 text-[11px] text-secondary">
-      <span className="min-w-[24px] shrink-0 whitespace-nowrap text-secondary">{label}</span>
+      <span
+        className={'min-w-[24px] shrink-0 whitespace-nowrap text-secondary' + (labelScrub ? ' cursor-ew-resize touch-none select-none' : '')}
+        data-scrub-label={labelScrub ? '' : undefined}
+        {...labelScrub}
+      >{label}</span>
       <input
         aria-describedby={textMetricHintId(entry.statusId) + ' ' + entry.statusId}
         aria-invalid={invalid || undefined}
         aria-valuemax={max}
         aria-valuemin={min}
-        className={'focus-ring numeric h-7 min-w-0 w-full rounded border bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 '
-          + (invalid ? 'border-danger' : 'border-control')}
+        className={'focus-ring numeric min-h-8 w-full min-w-0 rounded bg-control-fill px-2 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-control-fill [@media(pointer:coarse)]:min-h-11'
+          + (invalid ? ' ring-1 ring-inset ring-danger' : '')}
         data-draft-active={drafting ? 'true' : undefined}
         defaultValue={value}
         disabled={disabled}
         inputMode="decimal"
+        max={max}
+        min={min}
         onBlur={event => controller.settle(event.currentTarget, true)}
         onChange={event => controller.change(event.currentTarget)}
         onCompositionStart={event => controller.compose(event.currentTarget, true)}
@@ -48,9 +67,10 @@ export function TextMetricField({ field, label, value, min, max, step, disabled,
             controller.step(event.currentTarget, direction * (event.key.startsWith('Page') ? 10 : 1));
           }
         }}
-        ref={input => controller.bind(field, input, value)}
+        ref={bindInput}
         role="spinbutton"
         spellCheck={false}
+        step={step}
         type="text"
       />
     </label>

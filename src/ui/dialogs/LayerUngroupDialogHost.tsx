@@ -1,3 +1,4 @@
+import { Ungroup } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -6,6 +7,7 @@ import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { layerPanelOwnsControl } from '@/ui/panels/layerPanelControl';
 import { Dialog } from '@/ui/primitives';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { LAYER_UNGROUP_COPY as COPY } from './layerUngroupCopy';
 import { closeLayerUngroupReview, confirmLayerUngroupReview, requestLayerUngroupReview, ungroupFocusPublicationIsCurrent,
@@ -110,15 +112,15 @@ export function LayerUngroupDialogHost() {
   });
   if (!review) return null;
   const { impact } = review;
-  return <Dialog open={true} title={COPY.title} description={COPY.meaning} initialFocusRef={cancelRef}
+  return <Dialog open={true} title={COPY.title} description={COPY.meaning} icon={Ungroup} tone="warn" initialFocusRef={cancelRef}
     onOpenChange={(open) => { if (!open) closeLayerUngroupReview(); }}>
-    <div className="mt-3 space-y-3 break-words text-[12px] text-secondary">
-      <section><h3 className="font-medium text-primary">{COPY.source}</h3><p>{impact.path}</p></section>
-      <section><h3 className="font-medium text-primary">{COPY.destination}</h3><p>{impact.destination}</p><p>{COPY.descendantCount(impact.descendants)}</p></section>
-      <section><h3 className="font-medium text-primary">{COPY.children}</h3>{impact.children.length ? <ol className="list-inside list-decimal">{impact.children.map((path, index) => <li key={index}>{path}</li>)}</ol> : <p>{COPY.noChildren}</p>}</section>
-      <section><h3 className="font-medium text-primary">{COPY.settings}</h3>{impact.settings.length ? <ul className="list-inside list-disc">{impact.settings.map((setting, index) => <li key={index}>{setting}</li>)}</ul> : <p>{COPY.plain}</p>}</section>
-      {impact.inside.length ? <section><h3 className="font-medium text-primary">{COPY.inside}</h3><ul className="list-inside list-disc">{impact.inside.map((change, index) => <li key={index}>{change}</li>)}</ul></section> : null}
-      {impact.outside.length ? <section><h3 className="font-medium text-primary">{COPY.outside}</h3><ul className="list-inside list-disc">{impact.outside.map((change, index) => <li key={index}>{change}</li>)}</ul></section> : null}
+    <div className="mt-3 space-y-3 break-words text-[12px] text-primary">
+      <section><h3 className={DIALOG_SECTION_LABEL_CLASS + ' mb-1'}>{COPY.source}</h3><p>{impact.path}</p></section>
+      <section><h3 className={DIALOG_SECTION_LABEL_CLASS + ' mb-1'}>{COPY.destination}</h3><p>{impact.destination}</p><p>{COPY.descendantCount(impact.descendants)}</p></section>
+      <section><h3 className={DIALOG_SECTION_LABEL_CLASS + ' mb-1'}>{COPY.children}</h3>{impact.children.length ? <ol className="list-inside list-decimal">{impact.children.map((path, index) => <li key={index}>{path}</li>)}</ol> : <p>{COPY.noChildren}</p>}</section>
+      <section><h3 className={DIALOG_SECTION_LABEL_CLASS + ' mb-1'}>{COPY.settings}</h3>{impact.settings.length ? <ul className="list-inside list-disc">{impact.settings.map((setting, index) => <li key={index}>{setting}</li>)}</ul> : <p>{COPY.plain}</p>}</section>
+      {impact.inside.length ? <section><h3 className={DIALOG_SECTION_LABEL_CLASS + ' mb-1'}>{COPY.inside}</h3><ul className="list-inside list-disc">{impact.inside.map((change, index) => <li key={index}>{change}</li>)}</ul></section> : null}
+      {impact.outside.length ? <section><h3 className={DIALOG_SECTION_LABEL_CLASS + ' mb-1'}>{COPY.outside}</h3><ul className="list-inside list-disc">{impact.outside.map((change, index) => <li key={index}>{change}</li>)}</ul></section> : null}
       <p role="status">{review.message ?? ''}</p>
       <div className={DIALOG_FOOTER_CLASS}>
         <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} ref={cancelRef} onClick={closeLayerUngroupReview}>{review.phase === 'applied' || review.phase === 'uncertain'

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { clsx } from 'clsx';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
+import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
 import { ScrubValue, Slider } from '@/ui/primitives';
 import { useLayerOpacityGesture, type LayerOpacityGesture } from './useLayerOpacityGesture';
@@ -84,6 +85,8 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
         if (event.key === 'Escape' && (gesture.current.handle || gesture.current.refused)) {
           event.preventDefault(); event.stopPropagation(); finish(true); return;
         }
+        // A history chord mid-gesture is the kit Slider's to ignore; committing here would turn it into a History entry.
+        if (documentHistoryShortcut(event)) return;
         if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z'
           && (gesture.current.handle || gesture.current.refused)) {
           if (!endGesture()) { event.preventDefault(); event.stopPropagation(); }

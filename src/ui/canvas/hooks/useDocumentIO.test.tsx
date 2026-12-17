@@ -179,7 +179,7 @@ describe('useDocumentIO', () => {
         return true;
       },
       copyLayer,
-      replaceLayer: (from: string, to: string) => { sources.set(to, sources.get(from)!); },
+      restoreLayer: (from: string, to: string) => { sources.set(to, sources.get(from)!); },
       applyImage,
     } as never });
     useDocumentTabsStore.getState().publish([sessionTab('parent', useEditorStore.getState().captureDocumentSession())], 'parent');
@@ -356,7 +356,7 @@ describe('useDocumentIO', () => {
     expect(openImage).toHaveBeenCalledTimes(2);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(
-      '2 files were not opened: notes.txt (not a photo), damaged.png (empty or damaged). Your open work is unchanged.',
+      '2 files were not opened: notes.txt (file type not supported), damaged.png (empty or damaged). Your open work is unchanged.',
       'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
     );
     expect(OPEN_BATCH_NOTICE_POLICY.subject.kind).toBe('application');
@@ -714,7 +714,7 @@ describe('useDocumentLifecycle Smart Object commit', () => {
     const bridge = {
       copyLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
       applyImage: vi.fn((id: string, _kind: string, _w: number, _h: number, rgba: Uint8Array) => { pixels.set(id, rgba.slice()); }),
-      replaceLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
+      restoreLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
       disposeLayer: vi.fn(),
       disposeBackup: vi.fn(),
     } satisfies Partial<LayerResourceBridge>;
@@ -1764,6 +1764,28 @@ describe('useDocumentLifecycle close ordering', () => {
     await vi.waitFor(() => expect(clear).toHaveBeenCalledTimes(2));
 
     expect(useDocumentTabsStore.getState().tabs[0]?.dirty).toBe(false);
+    clear.mockRestore();
+  });
+
+  it('after a disk save removes the recovery checkpoint only while the tab still shows the saved document', async () => {
+    const document = createBlankDocument(8, 8, 'Saved');
+    useEditorStore.getState().setDocument(document, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(document, vi.fn());
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    ports.documentFileHandlesRef.current.set('source', { kind: 'file', name: 'saved.gimpshop', queryPermission: vi.fn().mockResolvedValue('granted'), createWritable: vi.fn().mockResolvedValue({ write: vi.fn(), close: vi.fn() }) } as unknown as FileSystemFileHandle);
+    ports.documentFileHandleDocumentsRef.current.set('source', document);
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    const clear = vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint').mockResolvedValue({ outcome: 'cleared', witness: null });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    await vi.waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+    const admit = clear.mock.calls[0]?.[2];
+    expect(admit?.()).toBe(true);
+    // A later edit: the checkpoint now holds work newer than the save and must stay.
+    useEditorStore.getState().setDocument({ ...document, name: 'Edited after save', revision: document.revision + 1 }, { dirty: true });
+    expect(admit?.()).toBe(false);
     clear.mockRestore();
   });
 

@@ -12,11 +12,11 @@ import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 export const ENGINE_FAIL_FAST = { failures: 3, windowMs: 10 * 60_000, pauseMs: 60_000 } as const;
 
 /**
- * The causes that say the model provider itself could not serve: its quota, a rate limit, a sign-out, or a 5xx or
- * network failure on the way to it (`generalImageModelRefusalCauseForStatus`). Everything else (a refusal of the request
+ * The causes that say the model provider itself could not serve: its quota, a rate limit, a sign-out, another model
+ * answering, or a 5xx or network failure on the way to it (`generalImageModelRefusalCauseForStatus`). Everything else (a refusal of the request
  * itself, a turn deadline, a program task's own error, a request the browser never sent) is not counted.
  */
-const PROVIDER_CAUSES: ReadonlySet<GeneralImageModelRefusalCause> = new Set(['provider-quota', 'provider-rate-limited', 'provider-auth', 'provider-unavailable']);
+const PROVIDER_CAUSES: ReadonlySet<GeneralImageModelRefusalCause> = new Set(['provider-quota', 'provider-rate-limited', 'provider-auth', 'provider-unavailable', 'model-replaced']);
 
 export const ENGINE_FAIL_FAST_COPY = {
   paused: 'The image engine keeps failing, so Ask stopped sending to it. Check its connection, or try again in a minute.',

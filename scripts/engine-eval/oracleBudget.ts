@@ -27,6 +27,7 @@ import {
   MIN_SIMULATED_INK_SHARE, matteInkShare, planVariants, simulatedSamMask, type PlantVariant, type VariantBaseCase,
 } from './oracleBudgetVariants';
 import { chooseFreshPhotos, freshPhotoPool, planFreshMarks, type FreshPlan } from './oracleBudgetFreshPhotos';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { rehearsalInkLabels } from './rehearseStructuredRemoval';
 
 const exec = promisify(execFile);
@@ -511,8 +512,8 @@ async function main() {
   if (!values.prepared) {
     if (!values.photos || !isAbsolute(values.photos)) throw new Error('Supply the absolute development photo root.');
     const photos = await developmentPath(values.photos);
-    await exec('python3', ['-I', '-c', 'import numpy, scipy, PIL']);
-    await exec('python3', ['-I', python, '--photos', photos, '--out', banksPath]);
+    await exec(resolveIsolatedPython(), ['-I', '-c', 'import numpy, scipy, PIL']);
+    await exec(resolveIsolatedPython(), ['-I', python, '--photos', photos, '--out', banksPath]);
   } else if (values.photos && !plantVariants && !plantFresh) {
     await developmentPath(values.photos);
     throw new Error('Use either --prepared or --photos.');
@@ -532,7 +533,7 @@ async function main() {
       if (!values.photos || !isAbsolute(values.photos)) throw new Error('Planting variants needs the absolute development photo root.');
       const planPath = variantsPath + '.plan.json';
       await writeFile(planPath, JSON.stringify(plan, null, 2) + '\n');
-      await exec('python3', ['-I', python, '--photos', await developmentPath(values.photos), '--banks', banksPath,
+      await exec(resolveIsolatedPython(), ['-I', python, '--photos', await developmentPath(values.photos), '--banks', banksPath,
         '--variants-plan', planPath, '--out', variantsPath], { maxBuffer: 16 * 1024 * 1024 });
     }
     const cases = await readJson<(Case & { variant: Pick<PlantVariant, 'k' | 'seed' | 'offset' | 'parameters'> })[]>(
@@ -557,7 +558,7 @@ async function main() {
       process.stdout.write(`fresh photos: ${offered} in the named development folders, ${registered} registered, `
         + `${pool.length} distinct unregistered; planting ${freshPlan.fresh.length} marks on ${freshCount}\n`);
       await writeFile(planPath, JSON.stringify(freshPlan, null, 2) + '\n');
-      await exec('python3', ['-I', python, '--photos', photos, '--fresh-plan', planPath, '--out', freshPath],
+      await exec(resolveIsolatedPython(), ['-I', python, '--photos', photos, '--fresh-plan', planPath, '--out', freshPath],
         { maxBuffer: 16 * 1024 * 1024 });
     } else {
       freshPlan = await readJson<FreshPlan>(planPath);

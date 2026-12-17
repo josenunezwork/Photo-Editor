@@ -70,27 +70,45 @@ const BITS_PER_SAMPLE = 8;
  * start of each row. Returns a fresh byte array.
  */
 export function packBitsEncodeRow(row: Uint8Array): Uint8Array {
-  const out: number[] = [];
+  const out = new Uint8Array(packBitsWorstCaseLength(row.length));
+  const end = packBitsEncodeRowInto(row, out, 0);
+  return out.slice(0, end);
+}
+
+/**
+ * Worst-case PackBits output size for `n` input bytes. The densest expansion is
+ * a 1-byte literal (2 out) followed by a 2-byte replicate (2 out): 3 in, 4 out,
+ * so 4/3 n plus a header per 128 literals; 1.5 n + 2 is a safe upper bound.
+ */
+export function packBitsWorstCaseLength(n: number): number {
+  return n + (n >> 1) + 2;
+}
+
+/**
+ * PackBits encode `row` straight into `out` starting at `offset`; returns the
+ * offset one past the last byte written. `out` must have room for
+ * `packBitsWorstCaseLength(row.length)` bytes past `offset`. Output is
+ * byte-identical to the original array-pushing encoder.
+ */
+export function packBitsEncodeRowInto(row: Uint8Array, out: Uint8Array, offset: number): number {
   const n = row.length;
+  let o = offset;
   let i = 0;
 
   while (i < n) {
-    // Measure a replicate run (identical bytes) starting at i, capped at 128.
+    const value = row[i]!;
     let runLength = 1;
-    while (i + runLength < n && row[i + runLength] === row[i] && runLength < 128) {
+    while (i + runLength < n && row[i + runLength] === value && runLength < 128) {
       runLength += 1;
     }
 
     if (runLength >= 2) {
-      // Replicate run: header (257 - runLength) then the repeated byte.
-      out.push(257 - runLength);
-      out.push(row[i] ?? 0);
+      out[o++] = 257 - runLength;
+      out[o++] = value;
       i += runLength;
       continue;
     }
 
-    // Literal run: accumulate non-repeating bytes, stopping before a run of
-    // two identical bytes (which is cheaper as a replicate) or at 128 bytes.
     const start = i;
     let litLength = 0;
     while (i < n && litLength < 128) {
@@ -102,13 +120,40 @@ export function packBitsEncodeRow(row: Uint8Array): Uint8Array {
       litLength += 1;
     }
 
-    out.push(litLength - 1);
-    for (let j = 0; j < litLength; j += 1) {
-      out.push(row[start + j] ?? 0);
+    out[o++] = litLength - 1;
+    // A plain loop beats subarray()+set() for the short literals noisy rows produce.
+    if (litLength > 32) {
+      out.set(row.subarray(start, start + litLength), o);
+      o += litLength;
+    } else {
+      for (let j = 0; j < litLength; j += 1) {
+        out[o++] = row[start + j]!;
+      }
     }
   }
 
-  return Uint8Array.from(out);
+  return o;
+}
+
+/**
+ * PackBits encode every row of `data` (rows of `rowBytes`) into one
+ * preallocated worst-case buffer and return the exact-length view of it.
+ * `rowSource` lets 16-bit callers serialise a row into scratch first.
+ */
+export function packBitsEncodeRows(
+  height: number,
+  rowBytes: number,
+  rowAt: (y: number) => Uint8Array,
+): Uint8Array {
+  const rowCap = packBitsWorstCaseLength(rowBytes);
+  const out = new Uint8Array(rowCap * height);
+  let offset = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    offset = packBitsEncodeRowInto(rowAt(y), out, offset);
+  }
+
+  return out.subarray(0, offset);
 }
 
 interface StripData {
@@ -201,23 +246,9 @@ function buildStrip(pixels: PixelBuffer, compression: TiffCompression): StripDat
     return { bytes: pixels.data, compression: COMPRESSION_NONE };
   }
 
-  const rows: Uint8Array[] = [];
-  let total = 0;
-
-  for (let y = 0; y < pixels.height; y += 1) {
-    const start = y * rowBytes;
-    const row = pixels.data.subarray(start, start + rowBytes);
-    const packed = packBitsEncodeRow(row);
-    rows.push(packed);
-    total += packed.length;
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const row of rows) {
-    bytes.set(row, offset);
-    offset += row.length;
-  }
+  const bytes = packBitsEncodeRows(pixels.height, rowBytes, (y) =>
+    pixels.data.subarray(y * rowBytes, (y + 1) * rowBytes),
+  );
 
   return { bytes, compression: COMPRESSION_PACKBITS };
 }

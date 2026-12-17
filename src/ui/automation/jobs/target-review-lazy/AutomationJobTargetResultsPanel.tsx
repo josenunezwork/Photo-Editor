@@ -1,8 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { AlertTriangle, Download, LayoutGrid, Loader2, RefreshCw, Table as TableIcon, X } from 'lucide-react';
+import { AlertTriangle, Download, LayoutGrid, RefreshCw, Table as TableIcon, X } from 'lucide-react';
 
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type {
   AutomationJobTargetResultsReview,
@@ -60,7 +61,7 @@ export function AutomationJobTargetResults({
             <Dialog.Title className="text-[14px] font-medium">{copy.title}</Dialog.Title>
             <div className="ml-auto flex items-center gap-2">
               <button className={CONTROL_CLASS} disabled={review?.loading} onClick={onRefresh} type="button">
-                {review?.loading ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
+                {review?.loading ? <BusyMark size={16} /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
                 {copy.refresh}
               </button>
               {snapshot ? <button className={CONTROL_CLASS} disabled={review?.loading} onClick={onDownload} type="button">

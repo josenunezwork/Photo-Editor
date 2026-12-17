@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { Proportions } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { IMAGE_SIZE_PACK_ENTRY as COPY } from './imageSizePackCopy';
 
@@ -17,7 +18,7 @@ export function ImageSizePackOwner({ onClose }: { onClose(): void }) {
     }, () => { if (active) setFailed(true); });
     return () => { active = false; };
   }, []);
-  return <Dialog open initialFocusRef={initialFocus} onOpenChange={open => { if (!open) { if (closeHandler.current) closeHandler.current(); else onClose(); } }} title={COPY.title}
+  return <Dialog open initialFocusRef={initialFocus} onOpenChange={open => { if (!open) { if (closeHandler.current) closeHandler.current(); else onClose(); } }} title={COPY.title} subtitle={COPY.subtitle} icon={Proportions} tone="tool"
     // Setup alone fits a narrow column; once files are chosen the surface takes its full results size, before the
     // Prepare click, so results arriving never move the control under the pointer.
     surfaceWidthClass="w-[min(480px,calc(100vw-24px))] [&:has([data-image-size-pack-expanded])]:w-[min(1240px,calc(100vw-24px))]" surfaceClassName="[&:has([data-image-size-pack-expanded])]:h-[min(900px,92dvh)] [&>div:last-child]:flex [&>div:last-child]:flex-1 [&>div:last-child]:flex-col [&>div:last-child]:overflow-hidden">

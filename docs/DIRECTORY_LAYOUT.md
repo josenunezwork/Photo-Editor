@@ -13,6 +13,8 @@ src/
     creativePartner/ # bounded assignment lifecycle and stage scheduling
   assets/            # bundled static assets
     models/          # prebuilt local-segmentation model and license
+  driver/            # test-only page driver for scripted takes (dev server and VITE_GIMPSHOP_DRIVER builds only)
+    parts/           # one module per driver capability: idle, seed, navigate, canvas, locate, still
   engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
     gl/              # low-level GL helpers (program, texture, framebuffer, quad)
     shaders/         # .glsl or .ts template strings: blendmodes, adjustments, filters
@@ -113,6 +115,7 @@ src/
       provider/       # browser-safe protocol types and Node/loopback provider transports
                       #   (+ the ADR 0046 agentic-only browser responder, BYO key)
       recipe/         # closed recipes, command catalog, runtime, execution gate
+      recorded/       # recorded automations: record once, generalize, compile, replay per photo
       spatial/        # review-gated local region drafts, receipts, and provenance
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
     clipboard/       # clipboard image and text transport helpers
@@ -121,6 +124,7 @@ src/
     document/        # document presets, stats, tabs, and byte admission
     effect/          # effect metadata, comparison, and solo-preview helpers
     export/          # raster encoding and Export-for-Web helpers
+    fill/            # full-size texture and smooth fills behind the selection fill commands
     referenceImages/ # device-local generated-reference records and database
     history/         # history bookmarks, summaries, and visuals
     hosted/          # optional hosted control-plane and Cloud-backup clients

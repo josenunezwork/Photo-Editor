@@ -8,7 +8,7 @@ states, how to preview a past state without committing to it, and how the memory
 much history you get to keep.
 
 Everything described here runs entirely in your browser. History, its thumbnails, and its named
-snapshots are never uploaded.
+bookmarks are never uploaded.
 
 ---
 
@@ -30,7 +30,7 @@ Three consequences follow, and they explain most of the panel's behavior:
 - **Retention is budgeted.** The timeline has a depth limit and a memory limit, and the oldest
   entries are dropped first when either is reached. See [Memory accounting](#memory-accounting).
 
-The timeline always begins with a synthetic first row, **Earliest available state**. It represents
+The timeline always begins with a synthetic first row, **Earliest state**. It represents
 the state before the first retained command, or the current canvas when no commands remain.
 It is row 1; the first retained command is row 2.
 
@@ -43,7 +43,7 @@ It is row 1; the first retained command is row 2.
 | Pro | Right dock, in the **Stack, history & color** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ Show History Panel** (the item reads **Hide History Panel** when it is already expanded) |
 | Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Inspector, History, Color | **Window ▸ Panels ▸ Open History Panel**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
 
-To give History the whole dock height, use **Window ▸ Focus Panel ▸ Focus History Panel**. In the
+To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to History Panel**. In the
 command palette (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches
 `dock`, `undo`, `timeline`, and `edits`.
 
@@ -84,11 +84,11 @@ same commands.
 
 ### Panel buttons
 
-The top of the History panel has a row of **Undo**, **Redo**, **Clear** and **Copy**, then a **More
-history actions** menu holding **Save These Steps as a Recipe…**, then (on a short timeline) **Find
-in History**. The Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
+The top of the History panel has a row of **Undo**, **Redo** and **Record**, then a **More
+history actions** menu holding **Copy Summary**, **Clear History…**, **Save These Steps as a Recipe…**, then (on a short timeline) **Find
+in History**. **Record** needs an open photo; with none, it is dimmed and its tooltip reads *Open a photo to record steps*. The Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
 to act on, the button becomes a disabled control that still explains itself: *No edits to undo*,
-*No edits to redo*. With no document open, every one of the four reads *Open or create a document
+*No edits to redo*. With no document open, each of Undo and Redo reads *Open or create a document
 to …*.
 
 ### Automation command ids
@@ -105,13 +105,13 @@ is `destructive` and requires confirmation.
 
 The scrolling list at the bottom of the panel is the timeline. Each row shows, left to right:
 
-1. **A state number.** *Earliest available state* is 1; commands count up from 2.
+1. **A state number.** *Earliest state* is 1; commands count up from 2.
 2. **A composite thumbnail** of that state, or a placeholder (see the scrubber section below).
 3. **A kind icon** — brush, fill, layer, mask, adjustment, selection, transform, file, or a generic
    fallback. A command can declare its own icon; otherwise the kind is inferred from the command
    label.
 4. **The command label**, truncated if long. Effect-parameter edits name both the effect and the
-   control that changed (for example, *Gaussian Blur: Size X*), including slider drags.
+   control that changed (for example, *Gaussian Blur: Horizontal radius*), including slider drags.
 5. **A phase badge**: **Current** (with a check icon) for the state on canvas, **Undo** for states
    behind it, **Redo** for states ahead of it. Redo rows are dimmed.
 
@@ -232,20 +232,20 @@ search and filters always show.
 
 ### Search
 
-The **Search history, kind or snapshot name** box filters rows by command label, kind and named
-snapshot. A matching snapshot includes its retained target in the timeline, once even if several
-names point to it. The snapshot list follows the same filters and shows its matching count
-separately from the total retained count. Searching `mask`
+The **Search history, kind or bookmark name** box filters rows by command label, kind and named
+bookmark. A matching bookmark includes its step in the timeline, once even if several
+names point to it. The bookmark list follows the same filters and shows its matching count
+separately from the total count. Searching `mask`
 matches rows labeled with "mask" and rows whose inferred kind is mask; searching `tone` or `filter`
 matches adjustment-kind rows through their kind synonyms. When a search or filter is active, the box
 shows a `matched/total` count. Press plain **ArrowDown** while typing in Search to focus the
-current result seat directly, without traversing snapshot controls. This moves focus only; use
+current result seat directly, without traversing bookmark controls. This moves focus only; use
 **Enter** or **Space** to jump to the focused state.
 
 The box is disabled until there is something to search. With no document its tooltip is *Open or
-create a document to search history*. A named snapshot makes the initial state searchable even
+create a document to search history*. A bookmark makes the initial state searchable even
 before the first edit; otherwise an empty timeline asks you to make an edit. Available search
-includes labels, kinds and named snapshots.
+includes labels, kinds and bookmarks.
 
 ### Kind filters
 
@@ -268,71 +268,72 @@ edits will appear as undoable states.*
 
 ---
 
-## Named snapshots
+## Bookmarks
 
-Saved selections are separate from named History snapshots: **Select → Save Selection**,
+Saved selections are separate from History bookmarks: **Select → Save Selection**,
 Replace and Delete now create ordinary document History entries. Undo/Redo restores only that
 document's named-selection records. Compressed buffers retained for those entries count toward
 History memory and the saved-selection session limit; permanent History retirement releases them.
 
-The **Snapshots** section sits above the timeline. It is a way to name a point in the timeline and
+The **History Bookmarks** section sits above the timeline. It is a way to name a point in the timeline and
 come back to it, and the panel says what that means in one sentence:
 
-> A snapshot names a retained Undo or Redo state for this editor session, not a copy of its pixels.
+> A bookmark marks a step in Undo history for this session. It is not a copy of the image.
 
-A snapshot is a pointer into the undo timeline. If that state is trimmed out by the depth or memory
-budget, or its branch is discarded by a divergent edit, the snapshot goes with it.
+A bookmark is a pointer into the undo timeline. If that state is trimmed out by the depth or memory
+budget, or its branch is discarded by a divergent edit, the bookmark goes with it.
 
 ### How do I create one?
 
-1. Press **New** in the Snapshots header. The tooltip reads *Name a retained history state*.
-2. The **Create History Snapshot** dialog starts with the current state and a pre-filled name such
-   as `Snapshot 3` (it skips names already in use). The **State** chooser also offers retained Undo
-   and Redo states, with their state number and command title. Choosing a state keeps the canvas
-   where it is; no preview or History replay runs.
-3. Edit **Name** and press **Create Snapshot**. If the document or timeline changes while naming,
-   **Refresh Retained States** keeps your name and follows the chosen state if it survives. If it
-   no longer exists, choose another explicitly. Leaving or replacing the document retires review.
+1. Press **New** in the History Bookmarks header. The tooltip reads *Name this step*.
+2. The **Create History Bookmark** dialog starts with the current state and a pre-filled name such
+   as `Bookmark 3` (it skips names already in use). The **Choose a step** list also offers Undo
+   and Redo steps, with their state number and command title. Choosing and naming a step leaves
+   the canvas as it is now. Nothing is undone or redone.
+3. Edit **Name** and press **Create Bookmark**. If the document or timeline changes while naming,
+   **Refresh Steps** keeps your name and follows the chosen step if it is still there. If it
+   no longer exists, choose another. Leaving or replacing the document retires review.
 
-These names mark states retained for the current editor session. They hold no separate raster copy
-or recovery archive. If a state is trimmed or its branch is discarded, its snapshot is removed.
+A bookmark lasts for the current session. It holds no separate copy of the image and is not a
+recovery archive. If that step is trimmed from History or its Redo branch is discarded, the
+bookmark is removed.
 
-On success a toast confirms: *Created history snapshot “Before regrade”.*
+On success a toast confirms: *Created history bookmark “Before regrade”.*
 
-Limits: **24 snapshots per document**, names up to **80 characters** with control characters and
+Limits: **24 bookmarks per document**, names up to **80 characters** with control characters and
 runs of whitespace normalized away. The header shows the count as `3/24`. At the limit the **New**
-control becomes a disabled control labeled *History snapshot limit reached (24)*; submitting anyway
-raises the toast *History snapshot limit reached.* An empty name raises *Enter a snapshot name.*
+control becomes a disabled control labeled *History bookmark limit reached (24)*; submitting anyway
+raises the toast *History bookmark limit reached.* An empty name raises *Enter a bookmark name.*
 
 ### How do I use one?
 
-- **Jump**: click the snapshot row. Its subtitle shows the target, for example `State 5 · Brush
+- **Jump**: click the bookmark row. Its subtitle shows the target, for example `State 5 · Brush
   stroke`, and the row for the current state is marked **Current**. A completed return confirms
-  *Jumped to history snapshot “Before regrade”.* Finish an active adjustment in the Inspector before
+  *Jumped to history bookmark “Before regrade”.* Finish an active adjustment in the Inspector before
   returning forward. A blocked, partial or unconfirmed return leaves guidance in the panel; inspect
   the current state before trying again.
-- **Show State in Timeline**: focus and reveal the snapshot’s currently retained target without
+- **Show State in Timeline**: focus and reveal the bookmark’s step in the current timeline without
   returning to it or changing the document. Use the focused row’s Enter/Space action for a separate
   return. If that target is no longer available in the current timeline, the panel explains it.
 - **Review Return**: inspect the intended command interval before making a separate native return,
   as described below. The ordinary row-click return remains available.
-- **Rename**: the pencil button opens **Rename History Snapshot**; the submit button reads **Save
-  Name**. Toast: *Renamed history snapshot to “Before regrade”.*
-- **Delete**: the trash button removes it immediately. Toast: *Deleted history snapshot “Before
+- **Rename**: the pencil button opens **Rename History Bookmark**; the submit button reads **Save
+  Name**. Toast: *Renamed history bookmark to “Before regrade”.*
+- **Delete**: the trash button removes it immediately. Toast: *Deleted history bookmark “Before
   regrade”.*
 
-Newest snapshots are listed first. With none created, the section reads *No snapshots yet.* beside
+Newest bookmarks are listed first. With none created, the section reads *No bookmarks yet.* beside
 **New**.
 
 ### Reviewing a named return
 
-Choose **Review Return** beside a snapshot to see **Reviewed current state**, **Named destination**
-and **Commands in return order**. Undo lists newest commands first; Redo lists them in replay order.
-Pages show at most 50 command labels. An already-current destination needs no replay. This is an
+Choose **Review Return** beside a bookmark to see **Reviewed current state**, **Named destination**
+and **Commands in return order**. Undo lists newest commands first; Redo lists them in the order they will be redone.
+Pages show at most 50 command labels. An already-current destination needs no steps. This is an
 intended sequence, not an image comparison or a guarantee that every command can complete.
 
 **Return to This State** issues one existing native return. Finish an active effect draft first.
-Native History can refuse or stop before the destination; the retained result distinguishes reaching
+Native History can refuse or stop before the destination; the outcome shown distinguishes reaching
 the named state from a refused/stopped or unconfirmed return. No automatic retry or compensating
 Undo follows uncertainty. Inspect the actual state before reviewing another return.
 
@@ -341,30 +342,29 @@ surviving bookmark. A removed or replaced bookmark requires another explicit cho
 with the same identifier is not silently adopted. Document or presentation departure retires review.
 
 After settlement, **Show Current State** reveals and focuses the current timeline state without
-another replay. When filters hide it, the action becomes **Clear Filters and Show Current State**.
-Later edits can change that state; the retained result describes the attempt, not a permanent
+redoing anything. When filters hide it, the action becomes **Clear Filters and Show Current State**.
+Later edits can change that state; the outcome shown describes the attempt, not a permanent
 destination. A failed reveal leaves guidance for inspecting the timeline directly. The interval
-surface loads on first use; loading or dismissal does not replay commands or restore pixels.
+surface loads on first use; loading or dismissal does not redo commands or restore pixels.
 
-### When snapshots disappear
+### When bookmarks disappear
 
-Snapshots are reconciled against the live timeline continuously. When one can no longer be resolved,
-it is removed and a status line appears in the Snapshots section:
+Bookmarks are reconciled against the live timeline continuously. When one can no longer be resolved,
+it is removed and a status line appears in the History Bookmarks section:
 
-> Removed 2 history snapshots because the marked state is no longer retained.
+> Removed 2 history bookmarks because the marked step is no longer in History.
 
 This happens when the marked command was trimmed away, when its branch was discarded by a new
 edit from an earlier state, when history was cleared, and — importantly — **after a page reload**.
-Snapshot records are written to browser local storage under `gimpshop.historyBookmarks.v1`, keeping
+Bookmark records are written to browser local storage under `gimpshop.historyBookmarks.v1`, keeping
 the 24 most recently updated documents. Serialized names and anchors have a limit of 262,144
 UTF-16 code units across those documents: a larger write is refused, and a larger stored payload
 is ignored. Each anchor is nevertheless bound to the in-memory history session. Commands cannot
-survive a reload, so stored snapshots from a previous session are pruned rather than resolved to the
+survive a reload, so stored bookmarks from a previous session are pruned rather than resolved to the
 wrong state. If local storage is unavailable, full, blocked, or the new metadata exceeds that limit,
-the app preserves earlier stored metadata and uses a bounded 24-document runtime fallback for the
-latest names. The panel identifies that state as runtime-only: it can survive panel remounts within
-that bound, but does not survive a reload or archive pixels. Shortening names or deleting unneeded
-snapshots may allow a later write to fit. Save Project preserves document work, not these anchors.
+the app preserves earlier stored metadata and keeps the latest names in memory for up to 24 documents. The panel then says *Bookmark names will be lost when you close the app: the browser didn’t let us save them.* The names can survive panel remounts within
+that bound, but not a reload. Shortening names or deleting unneeded
+bookmarks may allow a later write to fit. Save Project preserves document work, not these anchors.
 
 ---
 
@@ -387,7 +387,7 @@ and localStorage does not provide a transaction across browser windows.
 
 ## Copying a history summary
 
-The panel's **Copy** button puts a plain-text summary of the timeline on the clipboard, for bug
+The **Copy Summary** item in the panel's **More history actions** menu puts a plain-text summary of the timeline on the clipboard, for bug
 reports and handoff notes. The same text is available from
 **Edit ▸ Share Details ▸ Copy History Summary**, and from
 the command palette by searching `copy history summary` (aliases include `history`, `timeline`,
@@ -408,17 +408,17 @@ Next undo: <label or None>
 Next redo: <label or None>
 
 Timeline
-State 1. [undo target] Earliest available state (file)
+State 1. [undo target] Earliest state (file)
 State 2. [current] Brush stroke (brush)
 State 3. [redo target] Gaussian Blur (adjustment)
 ```
 
-If a search or kind filter is active when you use the **panel's** Copy button, only the visible rows
+If a search or kind filter is active when you use the **panel's** Copy Summary item, only the visible rows
 are exported with their original retained state numbers. An extra line records the scope, for example
 `Timeline scope: Filtered timeline
 (4/23 rows)`. The success toast then reads *Copied filtered history summary (4 rows).* Unfiltered,
 it reads *Copied history summary (22 states).* The scope count is timeline rows, so it includes the
-*Earliest available state* row; the unfiltered state count is commands only, so it does not.
+*Earliest state* row; the unfiltered state count is commands only, so it does not.
 
 **Edit ▸ Share Details ▸ Copy History Summary** always exports the full timeline, regardless of
 the panel's filters.
@@ -447,7 +447,7 @@ again the next time it happens.
 
 | Budget | Default | Notes |
 | --- | --- | --- |
-| Maximum history depth | **120 commands** | Plus the *Earliest available state* row, so 121 timeline rows |
+| Maximum history depth | **120 commands** | Plus the *Earliest state* row, so 121 timeline rows |
 | Maximum retained history memory | **512 MiB** | Sum of the `memoryBytes` each retained command declares |
 | Visual thumbnail cache ceiling | **32 MiB**, and never more than the history budget's unused headroom | 6.25% of the undo budget; enough for roughly 250 maximum-size thumbnails |
 
@@ -476,10 +476,10 @@ that moment. Ordinary undo and redo never release them, because they are still n
 
 ## Clearing history
 
-**History panel → Clear** and **Edit → Clear History** open the same review. It identifies the
+**History panel → More history actions → Clear History…** and **Edit → Clear History** open the same review. It identifies the
 document, Undo and Redo counts, and declared retained-command memory. That accounting is not a
 promise of an exact GPU-memory release. The review explains that clearing is irreversible, leaves
-the current canvas unchanged and removes named snapshots tied to that timeline.
+the current canvas unchanged and removes bookmarks tied to that timeline.
 
 Both confirm with a button labeled **Clear History**. The palette finds this under `clear history`
 (aliases `reset`, `undo`, `purge`).
@@ -496,7 +496,7 @@ clear is submitted. Continuing elsewhere while it is still loading retires that 
 
 Clearing detaches the whole timeline, clears the thumbnail cache, and releases the snapshot
 resources those commands owned. Your pixels, layers, and selection are untouched — you simply can no
-longer undo them. The panel's Clear button is disabled when there is nothing to clear, with the
+longer undo them. The panel's Clear History… item is disabled when there is nothing to clear, with the
 tooltip *No history to clear*; when there is, the tooltip counts it: *Clear history (12 undo, 3
 redo).* In the Edit menu the disabled reason is **No undo or redo history**.
 
@@ -550,10 +550,10 @@ opened, or a capture was attempted and could not be produced (the row then reads
 unavailable*). Jump to the state instead; once it is current, a fresh capture is attempted and the
 row gets its picture.
 
-**Snapshots vanished after a reload.**
-Expected. Commands do not survive a page reload, so the stored snapshots cannot resolve and are
-pruned with the notice *Removed N history snapshots because the marked state is no longer
-retained.*
+**Bookmarks vanished after a reload.**
+Expected. Commands do not survive a page reload, so the stored bookmarks cannot resolve and are
+pruned with the notice *Removed N history bookmarks because the marked step is no longer in
+History.*
 
 **Undo history is missing after a crash restart.**
 Also expected. The crash-recovery checkpoint restores visible 8-bit raster data, masks, selection,
@@ -565,27 +565,27 @@ from a browser restart.
 **The oldest rows quietly disappeared while I worked.**
 The timeline is capped at 120 commands and at its memory budget; the oldest states are trimmed
 first. Watch the Memory readout — its bar turns the danger color at 90% — and use **Save version** or
-Save Project before long snapshot-heavy sessions.
+Save Project before long bookmark-heavy sessions.
 
-**Snapshot names could not be saved to browser storage.**
-Snapshot names normally use browser local storage. If it is unavailable, full, blocked, or the
+**Bookmark names could not be saved to browser storage.**
+Bookmark names normally use browser local storage. If it is unavailable, full, blocked, or the
 serialized names and anchors exceed the 262,144 UTF-16 code-unit limit, the app preserves earlier
-stored metadata and keeps the latest names in the existing bounded runtime fallback. Shortening
-names or deleting unneeded snapshots may allow a later write to fit. The fallback can retain up to
-24 documents across panel remounts in this runtime. Reloading still removes their in-memory anchors,
+stored metadata and keeps the latest names in memory. Shortening
+names or deleting unneeded bookmarks may allow a later write to fit. The in-memory names cover up to
+24 documents across panel remounts. Reloading still removes them,
 and browser storage can be cleared outside the app. Save Project preserves document work, not these
-snapshot anchors; neither path promises indefinite retention of names.
+bookmark anchors; neither path promises indefinite retention of names.
 
 ---
 
 ## Boundaries and cross-references
 
-- History, thumbnails, snapshots, recovery data, and file handles are **never uploaded**, including
+- History, thumbnails, bookmarks, recovery data, and file handles are **never uploaded**, including
   in hosted builds with Cloud backup enabled. Cloud backup covers project metadata and snapshot
   sources; recovery and history-class data stay on the device.
 - Per-document **version history** (**Save version**, **Open a copy**, **Restore**, up to five
   on-device versions) is a separate, durable mechanism from the undo timeline. Use it when you need
-  a state to survive the session; use history snapshots for in-session navigation.
+  a state to survive the session; use history bookmarks for in-session navigation.
 - Portable `.gimpshoproj` projects and `.gimpshop` documents do not carry undo history.
 
 Related reading: [Manual index](README.md) · [Capability Matrix](../CAPABILITY_MATRIX.md) ·

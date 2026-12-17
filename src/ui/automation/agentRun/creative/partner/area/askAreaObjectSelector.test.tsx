@@ -269,12 +269,12 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     workspace.remove();
   });
 
-  it('says what marking is for until the first mark, even where the bar carries no tools', () => {
+  it('has no first-use sentence in the bar before the first mark', () => {
     resetMarkedAskAreaMemory();
     const doc = createBlankDocument(W, H, 'Photo');
     act(() => useEditorStore.getState().setDocument(doc));
     render(<AskAreaComposerBar />);
-    expect(document.querySelector('[data-ask-area-hint]')?.textContent).toBe(ASK_AREA_COPY.firstRunHint);
+    expect(document.querySelector('[data-ask-area-hint]')).toBeNull();
     act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: W, height: H }, objectMask()));
     expect(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }).getAttribute('aria-label')).toBe('Clear mark');
     expect(document.querySelector('[data-ask-area-hint]')).toBeNull();

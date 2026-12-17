@@ -132,7 +132,7 @@ describe('stepAppliedEffect', () => {
       expect(node(offer)?.params).toMatchObject({ stdDevX: expected, stdDevY: expected });
     }
     expect(store().history.undoStack.map((command) => command.label)).toEqual([
-      'Add Gaussian Blur', 'Gaussian Blur: Size X, Size Y', 'Gaussian Blur: Size X, Size Y', 'Gaussian Blur: Size X, Size Y',
+      'Add Gaussian Blur', 'Gaussian Blur: Radius', 'Gaussian Blur: Radius', 'Gaussian Blur: Radius',
     ]);
     expect(appliedEffectStatus(offer, store())).toMatchObject({ valueText: 'Radius 0 px', canLess: false, canMore: true });
     expect(stepAppliedEffect(offer, 'less')).toBeNull();
@@ -275,7 +275,7 @@ describe('current applied effect', () => {
     expect(currentAppliedEffect(store())?.originatingCommandLabel).toBe('Apply Two');
     for (const direction of ['less', 'more'] as const) {
       offer = stepAppliedEffect(offer, direction)!;
-      expect(store().history.undoStack.at(-1)?.label).toBe('Change effect opacity');
+      expect(store().history.undoStack.at(-1)?.label).toBe('Change opacity of 2 effects');
       expect(currentAppliedEffect(store())).toBe(offer);
       expect(currentAppliedEffect(store())?.originatingCommandLabel).toBe('Apply Two');
     }

@@ -78,6 +78,28 @@ is applied.
   protections listed below. Prefer a CDN/proxy in front that re-adds them, or
   use one of the recommended hosts.
 
+**Serve the files exactly as built.** The service worker carries the SHA-256 of every file in `dist/` and installs
+only when the host returns those bytes. The page is the one exception, because some hosts add a script to it: it must
+name all of the build's scripts and styles and must not be a redirect. An edited page is replaced by the exact one as
+soon as the host sends it. A host that changes any other file leaves the
+site working online, but the deploy never installs for offline use and returning visitors stay on the build they have.
+Switch off features that edit files or the page (script or analytics injection, HTML minifying, email obfuscation).
+`_headers` marks the page `no-transform`, which not every such feature respects.
+
+**Let browsers keep `/assets/`.** An install that is interrupted starts again on the next visit, and continues quickly
+only because the browser's own cache still holds the files that arrived. `_headers` makes them cacheable. A host that
+sends `Cache-Control: no-store` for `/assets/` can keep a visitor on an unreliable connection from ever finishing an
+install, so that they get neither offline use nor later updates.
+
+**Check what is live after each publish.** `deploy-static.yml` does this itself. Set the optional repository variable
+`STATIC_APP_URL` to the public address so that the check sees the features of your own domain. Netlify's
+connected-repository route and manual uploads do not run that workflow, so run it by hand. The address
+appears in full in the workflow log, so never put a password or token in it:
+
+```bash
+npx vite-node scripts/smoke-static-deployment.ts https://<your-site>/
+```
+
 ### 3. `deploy-static.yml` repository setup
 
 To use the checked-in static publish workflow, configure the standalone
@@ -125,13 +147,37 @@ therefore lose:
   longer denied by policy.
 - **`Referrer-Policy`**, **`Cross-Origin-Opener-Policy`**, and
   **`X-Content-Type-Options: nosniff`**.
+- **`Cross-Origin-Embedder-Policy`** — sent on the built folders now and on the
+  page once isolation is turned on (below). Without it the page is not
+  cross-origin isolated and the on-device models run on one thread. Results are
+  the same, only slower.
 - The `no-store` shell and `immutable` asset **`Cache-Control`** tuning.
 
 Bottom line: **the CSP is preserved (except clickjacking) everywhere, but HSTS,
-clickjacking, Permissions-Policy, referrer, COOP, nosniff, and cache tuning are
-lost on a host that ignores `_headers`.** For a public deployment, use
+clickjacking, Permissions-Policy, referrer, COOP, COEP, nosniff, and cache
+tuning are lost on a host that ignores `_headers`.** For a public deployment, use
 Cloudflare Pages or Netlify, or front the header-less host with a proxy that
 re-adds these headers.
+
+### Turning isolation on, and rolling back
+
+Isolation lets the on-device models use several threads
+([decision](adr/0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md)). It goes live in two deploys, in order:
+
+1. **Step 1 (this build).** `_headers` sends
+   `Cross-Origin-Embedder-Policy: require-corp` on every built folder
+   (`/assets/*`, `/worker-lazy/*`, `/segmentation-lazy/*`, …) but not on the
+   page, so nothing changes for people yet. The build fails if a folder it emits
+   has no such rule.
+2. **Step 2.** The header moves to `/*`, which isolates the page. Publish it only
+   after a step 1 build is live, and never roll back past step 1 afterwards.
+
+> **After step 2, never republish a build from before step 1.** A tab opened on
+> an isolated build stays on it, and starts only workers whose script carries the
+> header. In every tab left open, autosave and Save to Projects then fail until
+> the tab is reloaded, and work done since the last save can be lost. Rolling
+> back to a step 1 build, or to step 2 with the header deleted from `/*`, is
+> safe.
 
 ---
 

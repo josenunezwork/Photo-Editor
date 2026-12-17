@@ -52,6 +52,21 @@ describe('lint rule split', () => {
     expect(readFileSync(lint.oxlintRulesPath, 'utf8')).toBe(lint.formatOxlintRules(live));
   });
 
+  it('reads the same rules from a terminal as from an AI agent session', (ctx) => {
+    if (!existsSync(lint.defaultOxlintBin)) ctx.skip();
+    const agentKeys = ['AI_AGENT', 'CLAUDECODE'];
+    const saved = agentKeys.map((key) => [key, process.env[key]] as const);
+    try {
+      for (const key of agentKeys) delete process.env[key];
+      const terminal = lint.oxlintImplemented();
+      process.env['AI_AGENT'] = 'test';
+      expect(lint.oxlintImplemented()).toEqual(terminal);
+      expect(terminal.size).toBeGreaterThan(100);
+    } finally {
+      for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    }
+  });
+
   it('fails loudly when oxlint --rules lists nothing, instead of an empty split', () => {
     const dir = mkdtempSync(join(tmpdir(), 'lint-empty-'));
     tmps.push(dir);

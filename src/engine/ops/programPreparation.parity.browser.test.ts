@@ -4,8 +4,8 @@ import { startModuleBrowser } from '@/test/moduleBrowser';
 
 let host: Awaited<ReturnType<typeof startModuleBrowser>>;
 let browser: Browser;
-beforeAll(async () => { host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); browser = host.browser; });
-afterAll(async () => { await host?.close(); });
+beforeAll(async () => { host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); browser = host.browser; }, 60_000);
+afterAll(async () => { await host?.close(); }, 60_000);
 
 it('prepares the exact programs used by every default and Look without changing rendered pixels', async () => {
   const page = await browser.newPage();

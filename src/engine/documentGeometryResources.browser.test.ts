@@ -15,11 +15,11 @@ describe('document geometry resources on real WebGL2', () => {
   beforeAll(async () => {
     host = await startModuleBrowser();
     ({ browser, url: origin } = host);
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await host?.close();
-  });
+  }, 60_000);
 
   async function withPage<T>(run: (page: Page) => Promise<T>): Promise<T> {
     const context = await browser.newContext();
@@ -31,6 +31,118 @@ describe('document geometry resources on real WebGL2', () => {
       await context.close();
     }
   }
+
+  it.each([undefined, 90])('turns the mask of a look alike on the CPU, on the GPU and in the preview (square output %s)', async outputSquarePixels => {
+    await withPage(async page => {
+      const worst = await page.evaluate(async square => {
+        const [{ Compositor }, docs, layers, geometry, resources, tools] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/lib/document/documentGeometry.ts")'),
+          (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
+          (0, eval)('import("/src/tools/cropGeometry.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/document/documentGeometry'), typeof import('./documentGeometryResources'), typeof import('@/tools/cropGeometry')];
+        const canvas = document.createElement('canvas');
+        const renderer = new Compositor(canvas), width = 90, height = 70, maxBytes = 16 * 1024 * 1024;
+        const look = { ...layers.createAdjustmentLayer({ id: 'look', name: 'Look', width, height, effects: [] }), hasMask: true };
+        const model = docs.createDocument({ id: 'turn', name: 'Turn', width, height, layers: [look] });
+        renderer.uploadPixelsToLayer('look', width, height, new Uint8Array(width * height * 4));
+        renderer.resources.uploadMaskData('look', width, height, Float32Array.from({ length: width * height }, (_, i) => (i % width < 40 ? 1 : 0.2) * (Math.floor(i / width) < 50 ? 1 : 0.5)));
+        // The frame reaches past the turned photo, so some of it was never in the mask.
+        const crop = { kind: 'crop' as const, x: 0, y: 5, width: 60, height: 60, angle: 0.3, ...(square ? { outputSquarePixels: square } : {}) };
+        const planned = geometry.planDocumentGeometry(model, crop);
+        if (planned.kind !== 'planned') throw new Error('Turned crop was refused');
+        const work = resources.planDocumentGeometryResources(planned);
+        await renderer.prepareAgentDocumentGeometryResources();
+        const preview = renderer.captureEffectiveMaskSample(tools.documentForCropRotation(model, crop.angle).layers[0]!, 4096)!;
+        const inverted = { ...model, layers: [{ ...look, maskProperties: { inverted: true } }] };
+        const invertedBefore = renderer.captureEffectiveMaskSample(tools.documentForCropRotation(inverted, crop.angle).layers[0]!, 4096)!;
+        const cpu = resources.transformDocumentGeometryResourceBundle(work, renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes), maxBytes).entries[0]!.mask!;
+        (await renderer.prepareBoundedDocumentGeometry()).transformSync(work);
+        const gpu = renderer.captureAgentDocumentGeometryResources(work.afterPlan, maxBytes).entries[0]!.mask!;
+        const invertedPlan = geometry.planDocumentGeometry(inverted, crop);
+        if (invertedPlan.kind !== 'planned') throw new Error('Turned crop was refused');
+        const invertedKept = renderer.captureEffectiveMaskSample(invertedPlan.after.layers[0]!, 4096)!;
+        let paths = 0, shown = 0, empty = 0;
+        for (let y = 0; y < cpu.height; y++) for (let x = 0; x < cpu.width; x++) {
+          const at = (y * cpu.width + x) * 4;
+          paths = Math.max(paths, Math.abs(cpu.data[at]! - gpu.data[at]!));
+          if (cpu.data[at] === 0) empty += 1;
+          if (square) continue;
+          const onPreview = ((crop.y + cpu.height - 1 - y) * width + crop.x + x) * 4;
+          shown = Math.max(shown, Math.abs(cpu.data[at]! - preview.data[onPreview]!), Math.abs(invertedKept.data[((cpu.height - 1 - y) * cpu.width + x) * 4]! - invertedBefore.data[onPreview]!));
+        }
+        renderer.dispose();
+        return { paths, shown, empty };
+      }, outputSquarePixels);
+      expect(worst.paths).toBeLessThanOrEqual(1);
+      expect(worst.shown).toBeLessThanOrEqual(2);
+      expect(worst.empty).toBeGreaterThan(0);
+    });
+  }, 60_000);
+
+  it.each([
+    ['a plain crop', {}], ['a turned crop', { angle: 0.3 }], ['a resized crop', { outputSquarePixels: 40 }], ['a turned, resized crop', { angle: 0.3, outputSquarePixels: 40 }],
+  ])('leaves a moved mask where it showed after %s, on the CPU and on the GPU', async (_, extra) => {
+    await withPage(async page => {
+      const worst = await page.evaluate(async more => {
+        const [{ Compositor }, docs, layers, geometry, resources, tools] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/lib/document/documentGeometry.ts")'),
+          (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
+          (0, eval)('import("/src/tools/cropGeometry.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/document/documentGeometry'), typeof import('./documentGeometryResources'), typeof import('@/tools/cropGeometry')];
+        const width = 90, height = 70, maxBytes = 16 * 1024 * 1024;
+        const crop = { kind: 'crop' as const, x: 14, y: 9, width: 40, height: 40, ...more };
+        const look = { ...layers.createAdjustmentLayer({ id: 'look', name: 'Look', width, height, effects: [] }), hasMask: true };
+        // A smooth mask: reading it between pixels twice, in the preview and for a resized crop, changes it by less than a level or two.
+        const mask = Float32Array.from({ length: width * height }, (_, i) => (0.3 + 0.7 * (i % width) / width) * (1 - 0.5 * Math.floor(i / width) / height));
+        const moves = {
+          look: { offset: { x: 12, y: -7 } }, 'mask apart from its look': { maskProperties: { offset: { x: 12, y: -7 } } }, 'look without its mask': { offset: { x: 12, y: -7 }, maskProperties: { offset: { x: -12, y: 7 } } },
+          'between pixels, inverted': { maskProperties: { inverted: true, offset: { x: -20.5, y: 11.25 } } }, turned: { rotation: 0.2, offset: { x: 3, y: 2 } },
+        };
+        const found: Record<string, { cpu: number; gpu: number }> = {};
+        for (const [name, move] of Object.entries(moves)) {
+          const renderer = new Compositor(document.createElement('canvas'));
+          const before = docs.createDocument({ id: 'moved', name: 'Moved', width, height, layers: [{ ...look, ...move }] });
+          renderer.uploadPixelsToLayer('look', width, height, new Uint8Array(width * height * 4));
+          renderer.resources.uploadMaskData('look', width, height, mask);
+          const planned = geometry.planDocumentGeometry(before, crop);
+          if (planned.kind !== 'planned') throw new Error('The crop was refused');
+          const work = resources.planDocumentGeometryResources(planned), scale = planned.outputSize.w / crop.width;
+          await renderer.prepareAgentDocumentGeometryResources();
+          const shown = renderer.captureEffectiveMaskSample(tools.documentForCropRotation(before, crop.angle ?? 0).layers[0]!, 4096)!;
+          const original = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
+          const differs = () => {
+            const kept = renderer.captureEffectiveMaskSample(planned.after.layers[0]!, 4096)!;
+            let most = 0;
+            for (let y = 0; y < kept.height; y++) for (let x = 0; x < kept.width; x++) {
+              // Where the moved mask ends there is a hard edge; a pixel beside it is compared with the nearest of its neighbours.
+              const column = crop.x + Math.floor((x + 0.5) / scale), row = crop.y + Math.floor((y + 0.5) / scale), value = kept.data[(y * kept.width + x) * 4]!;
+              let low = 255, high = 0;
+              for (let v = row - 1; v <= row + 1; v++) for (let u = column - 1; u <= column + 1; u++) { const near = shown.data[(v * width + u) * 4]!; low = Math.min(low, near); high = Math.max(high, near); }
+              most = Math.max(most, low - value, value - high);
+            }
+            return most;
+          };
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, resources.transformDocumentGeometryResourceBundle(work, original, maxBytes), maxBytes);
+          const cpu = differs();
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, original, maxBytes);
+          (await renderer.prepareBoundedDocumentGeometry()).transformSync(work);
+          found[name] = { cpu, gpu: differs() };
+          renderer.dispose();
+        }
+        return found;
+      }, extra as { angle?: number; outputSquarePixels?: number });
+      for (const [name, { cpu, gpu }] of Object.entries(worst)) {
+        expect(cpu, name).toBeLessThanOrEqual(1);
+        expect(gpu, name).toBeLessThanOrEqual(1);
+      }
+    });
+  }, 60_000);
 
   it.each([false, true])('captures, transforms, checks, recaptures, and restores D4 resources (%s)', async (fallback) => {
     await withPage(async (page) => {

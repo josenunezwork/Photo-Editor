@@ -1,6 +1,7 @@
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import {
+  batchExportFolderTemplateGap,
   batchExportTemplateValueGap,
   planConfiguredBatchExportNames,
   type BatchExportNameTokenValues,
@@ -29,8 +30,13 @@ export function catalogueExportSettings(remembered: BatchExportSettings = readRe
   return { ...rest, sourceChoice: 'edited' };
 }
 
-/** Where the export goes: one or two photos download one by one, as the dialog's main button does; more go in a ZIP. */
-export function catalogueExportDestination(count: number): 'downloads' | 'zip' {
+/**
+ * Where the export goes: one or two photos download one by one, as the dialog's main button does; more go in a ZIP.
+ * A remembered subfolder always goes in a ZIP: a download cannot make a folder (browsers rewrite the '/'), and the
+ * dialog refuses Downloads with a subfolder for the same reason.
+ */
+export function catalogueExportDestination(count: number, settings?: BatchExportSettings): 'downloads' | 'zip' {
+  if (settings?.folderTemplate !== undefined) return 'zip';
   return count <= INDIVIDUAL_BATCH_EXPORT_LIMIT ? 'downloads' : 'zip';
 }
 
@@ -39,7 +45,7 @@ export function catalogueExportSummary(settings: BatchExportSettings, count: num
   const size = settings.longEdgePreset === 'full' ? COPY.exportFullSize
     : settings.longEdgePreset === 'square' ? COPY.exportSquare(settings.customLongEdgePx)
       : COPY.exportLongEdge(settings.longEdgePreset === 'custom' ? settings.customLongEdgePx : Number(settings.longEdgePreset));
-  return COPY.exportSummary(COPY.exportFormats[settings.format], size, catalogueExportDestination(count) === 'zip');
+  return COPY.exportSummary(COPY.exportFormats[settings.format], size, catalogueExportDestination(count, settings) === 'zip');
 }
 
 export interface CatalogueQuickExportRequest {
@@ -73,19 +79,23 @@ function templateTokenValues(
 
 /**
  * The same confirmed review the export dialog hands back, built without the dialog from the remembered settings.
- * Null when there is nothing to export or the remembered template needs a value one click cannot fill (no Look, a
- * photo without a stored size); the caller then opens the dialog, which says why.
+ * Null when there is nothing to export, when the format cannot hold a photo at the remembered size, or when the remembered name or subfolder template needs a value one click cannot
+ * fill (no Look, a photo without a stored size, an empty folder name); the caller then opens the dialog, which says why.
  */
 export function catalogueQuickExport(request: CatalogueQuickExportRequest): ConfirmedBatchExportReview | null {
   const { documents, namingUniverse, projectName, scope, lookStates, fixKinds } = request;
   const exportable = documents.filter(ref => ref.source.kind !== 'placeholder');
   if (exportable.length === 0) return null;
   const settings = request.settings ?? catalogueExportSettings();
+  // One click must not make a photo smaller than the band says; the dialog shows the size the format allows.
+  if (exportable.some(({ width, height }) => plannedBatchExportOutput(width, height, settings).formatLimited)) return null;
   // Token values go to the planner only for a template, so the fixed patterns plan exactly as before.
   const tokenValues = settings.namingPattern === 'template'
     ? templateTokenValues([...namingUniverse, ...exportable], settings)
     : undefined;
   if (tokenValues && batchExportTemplateValueGap(exportable, settings, tokenValues) !== null) return null;
+  // A subfolder part one click cannot fill ({look}) or an empty folder name goes to the dialog, which says why.
+  if (batchExportFolderTemplateGap(exportable, projectName, settings, tokenValues) !== null) return null;
   const names = tokenValues
     ? planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse, tokenValues)
     : planConfiguredBatchExportNames(exportable, projectName, settings, undefined, namingUniverse);
@@ -100,7 +110,7 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
   } : undefined;
   return {
     settings,
-    destination: { kind: catalogueExportDestination(exportable.length) },
+    destination: { kind: catalogueExportDestination(exportable.length, settings) },
     documents: exportable,
     scope,
     names,

@@ -1,9 +1,13 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 export const DOCUMENT_NAVIGATOR_COPY = {
   title: 'Open Documents',
   menuLabel: 'Open Documents…',
   reviewTabsToClose: 'Review Tabs to Close…',
+  reviewTabsWaiting: 'Available once the document switch finishes.',
+  reviewTabsComposing: 'Available once you finish typing.',
+  reviewTabsNoDocuments: 'Open a document to review tabs.',
   loading: 'Opening document finder…',
   loadFailure: 'The document finder could not load.',
   dismissLoadFailure: 'Dismiss document finder notice',
@@ -12,7 +16,10 @@ export const DOCUMENT_NAVIGATOR_COPY = {
   search: 'Search open documents',
   placeholder: 'Search full document names',
   clear: 'Clear document search',
-  unsaved: 'Unsaved only',
+  unsaved: 'Unsaved',
+  filterAll: 'All',
+  filterLabel: 'Show documents',
+  done: 'Done',
   current: 'Current',
   editedState: 'Edited',
   savedState: 'Saved',
@@ -22,12 +29,21 @@ export const DOCUMENT_NAVIGATOR_COPY = {
   unconfirmed: 'This document did not become active. Keep browsing or try again.',
   unavailable: 'This document is no longer open.',
   selectionLost: 'The inspected document is no longer in these results. Use the arrow keys or choose a document to continue.',
-  keyboardHint: 'Use ↑ and ↓ to inspect, Enter to switch, and Ctrl or ⌘ with Home or End to reach the first or last result.',
+  /** One platform's spelling, read when the finder renders: Command on a Mac, Ctrl elsewhere. */
+  get keyboardHint(): string {
+    const modifier = shortcutPlatform() === 'mac' ? 'Command' : 'Ctrl';
+    return 'Use ↑ and ↓ to inspect, Enter to switch, and ' + modifier + ' with Home or End to reach the first or last result.';
+  },
   /** The same keys in one visible line; the sentence above is the search field's accessible description. */
-  keyboardHintShort: '↑ ↓ inspect · Enter switch · Ctrl/⌘ Home/End first or last',
+  get keyboardHintShort(): string {
+    return '↑ ↓ inspect · Enter switch · ' + shortcutGlyphLabel('Cmd+Home/End') + ' first or last';
+  },
   inspected: (ordinal: number, title: string, current: boolean, dirty: boolean) =>
     'Inspecting document ' + ordinal.toString() + ': “' + title + '”' + (current ? ', current' : '') + (dirty ? ', unsaved changes' : '') + '.',
-  resultCount: (shown: number, total: number) => countNoun(shown, 'document') + ' shown of ' + total.toString(),
+  /** Unfiltered: "2 open · 1 unsaved" (zero unsaved is left out). While filtered: "1 document shown". */
+  resultCount: (shown: number, open: number, unsaved: number, filtered: boolean) => filtered
+    ? countNoun(shown, 'document') + ' shown'
+    : open.toString() + ' open' + (unsaved > 0 ? ' · ' + unsaved.toString() + ' unsaved' : ''),
   rowName: (ordinal: number, title: string, current: boolean, dirty: boolean, dimensions?: string) =>
     'Document ' + ordinal.toString() + ': ' + title + (current ? ', current' : '') + (dirty ? ', unsaved changes' : ', saved')
       + (dimensions ? ', ' + dimensions : ''),

@@ -1,0 +1,20 @@
+[package]
+name = "filters2-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Second whole-image pixel filter crate (image pyramid, focus stack, exposure fusion) built to wasm32-unknown-unknown with simd128 and plain extern \"C\" exports."
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true

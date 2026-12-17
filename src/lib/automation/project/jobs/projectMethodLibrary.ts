@@ -7,6 +7,8 @@ import type { Command, HistoryState } from '@/state/history';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { readLinkedFile } from '@/lib/library/linkedSource';
+import { linkedWitnessFileSize, projectMethodFolderSource, sameProjectMethodFolderWitness } from './projectMethodSourceReader';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, projectMetadataBytes, type FreshTileAttachment } from '@/lib/library/libraryDb';
 import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
@@ -32,7 +34,8 @@ export interface ProjectMethodPublicationData {
   readonly operationId: string;
   readonly commandId: string;
   readonly priorRef: LibraryDocumentRef;
-  readonly priorSourceKind: 'snapshot' | 'handle';
+  /** 'folder' (a desktop folder link) is the twin of 'handle'; rows main wrote hold only the other two. */
+  readonly priorSourceKind: 'snapshot' | 'handle' | 'folder';
   readonly nextTileDocumentId: string;
   readonly nextRevision: number;
 }
@@ -45,7 +48,7 @@ interface LiveMethodCommand {
 
 export interface ProjectMethodPhotoContext {
   readonly document: Document;
-  readonly renderer: ProjectMethodResourcePort & Pick<Compositor, 'readCompositePixelsSrgb'>;
+  readonly renderer: ProjectMethodResourcePort & Pick<Compositor, 'readCompositePixelsSrgb' | 'readEarlierCompositePixelsSrgb'>;
   /** A transient photo already has its own strict lock, released by the host. */
   readonly isolationToken?: DocumentIsolationToken;
   readonly revisionAtOpen?: number;
@@ -136,11 +139,11 @@ async function publishLibraryHead(
   const { ref } = source;
   const priorHeadTileDocumentId = ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : originalSnapshot?.tileDocumentId;
   if (!priorHeadTileDocumentId) throw new Error(COPY.captureRefused);
-  const { originalHandle: _originalHandle, ...priorRef } = { ...ref, thumbnail: priorThumbnail };
+  const { originalHandle: _originalHandle, originalFolder: _originalFolder, ...priorRef } = { ...ref, thumbnail: priorThumbnail };
   const data: ProjectMethodPublicationData = { id: projectMethodPublicationId(request.operationId),
     jobId: source.jobId, ordinal: source.ordinal, projectId: request.projectId, operationId: request.operationId, commandId: request.operationId,
     priorRef: ref.source.kind === 'snapshot' ? structuredClone(priorRef) : { ...structuredClone(priorRef), source: { kind: 'snapshot', tileDocumentId: priorHeadTileDocumentId, fidelity: 'editable' } },
-    priorSourceKind: ref.source.kind === 'handle' ? 'handle' : 'snapshot', nextTileDocumentId: saved.tileDocumentId, nextRevision: after.revision };
+    priorSourceKind: ref.source.kind === 'handle' ? 'handle' : ref.source.kind === 'folder' ? 'folder' : 'snapshot', nextTileDocumentId: saved.tileDocumentId, nextRevision: after.revision };
   const recorded = recordPublication ? await recordPublication(data)
     : await measureProjectMethodTiming('keep.publication-marker', () => host.database.writeMethodPublicationData(data), source.ordinal);
   if (!recorded) throw new Error(COPY.publicationStorage);
@@ -157,9 +160,12 @@ async function publishLibraryHead(
     // The receipt above records this exact row; any other change since (a rename, a new thumbnail) refuses.
     const currentRef = uniqueRef(fresh, ref.id);
     if (!currentRef || rowJson(currentRef) !== preimage) return null;
-    if (currentRef.source.kind === 'handle' && originalSnapshot) {
+    if ((currentRef.source.kind === 'handle' || currentRef.source.kind === 'folder') && originalSnapshot) {
       const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...currentBase } = currentRef;
-      const nextRef: LibraryDocumentRef = { ...currentBase, ...(thumbnail ? { thumbnail } : {}), originalHandle: currentRef.source.handle,
+      // A folder link moves into `originalFolder`, the twin of `originalHandle`.
+      const original = currentRef.source.kind === 'handle' ? { originalHandle: currentRef.source.handle }
+        : { originalFolder: { grantId: currentRef.source.grantId, path: currentRef.source.path } };
+      const nextRef: LibraryDocumentRef = { ...currentBase, ...(thumbnail ? { thumbnail } : {}), ...original,
         source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: 'editable' },
         storageBytes: saved.estimatedBytes, width: after.width, height: after.height,
         layerCount: after.layers.length, revisionAtAdd: after.revision,
@@ -180,6 +186,23 @@ async function publishLibraryHead(
   }), source.ordinal);
   if (changed.status !== 'changed') { state.publicationAttempted = false; throw new Error(COPY.changedDuringKeep); }
   return { project: changed.project, receipt };
+}
+
+/**
+ * Undo relinks a kept photo only when its link still holds the exact bytes Keep archived: the same size and SHA-256
+ * as the run's witness. The read is query-only (never a permission prompt) and nothing is written to the file or folder.
+ * Any other answer (missing, denied, unavailable, changed, or a read error) keeps the archived original as the head.
+ */
+async function linkStillHoldsKeptOriginal(link: LibraryDocumentRef['source'] | null, target: ProjectMethodUndoRequest['target']): Promise<boolean> {
+  if (!link || !target) return false;
+  try {
+    const witness = projectMethodSource(target);
+    const read = await readLinkedFile(link, { prompt: false });
+    if (!read.ok || `${read.file.size}` !== linkedWitnessFileSize(witness.revision)) return false;
+    return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === witness.originalByteDigest;
+  } catch {
+    return false;
+  }
 }
 
 /** No implicit capture or head advancement: this adapter is handed only to explicit Keep. */
@@ -230,10 +253,13 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       if (host.cloudBackupEnabled(request.projectId)) throw new ProjectMethodNotPublishedError(COPY.cloudBackup);
       const ref = uniqueRef(project, request.target.documentRefId);
       const capturedSource = prepared.ref.source;
-      const linked = ref?.source.kind === 'handle' ? ref.source.handle : null;
+      // A desktop folder link is the twin of a handle: its original is archived in the project and its bytes rechecked.
+      const linked = ref?.source.kind === 'handle' || ref?.source.kind === 'folder' ? ref.source : null;
       const changedSource = () => new ProjectMethodNotPublishedError(COPY.changedDuringKeep, false, false, false, true);
       if (!ref || ref.source.kind === 'placeholder' || !request.assertCurrent(project) || rowJson(ref) !== rowJson(prepared.ref)) throw changedSource();
-      if (linked && (capturedSource.kind !== 'handle' || !prepared.originalSnapshot || !await linked.isSameEntry(capturedSource.handle))) throw changedSource();
+      if (linked?.kind === 'handle' && (capturedSource.kind !== 'handle' || !prepared.originalSnapshot || !await linked.handle.isSameEntry(capturedSource.handle))) throw changedSource();
+      if (linked?.kind === 'folder' && (capturedSource.kind !== 'folder' || !prepared.originalSnapshot
+        || capturedSource.grantId !== linked.grantId || capturedSource.path !== linked.path)) throw changedSource();
       if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new ProjectMethodNotPublishedError(COPY.versionSlotsFull);
       const isClosed = () => host.openPhotoHistory(request.projectId, request.target.documentRefId) === null
         && !useEditorStore.getState().automationDocumentIsolationActive;
@@ -277,10 +303,17 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           // The original file is mutable even while the Library's photo lock is held.
           // Recheck its bytes before the head can advance, without decoding it a second time.
           await measureProjectMethodTiming('keep.linked-source-recheck', async () => {
-            const file = await linked.getFile();
             const witness = projectMethodSource(request.target);
-            if (witness.revision !== `file:${file.lastModified}:${file.size}`
-              || await sha256Bytes(new Uint8Array(await file.arrayBuffer())) !== witness.originalByteDigest) throw changedSource();
+            if (linked.kind === 'handle') {
+              const file = await linked.handle.getFile();
+              if (witness.revision !== `file:${file.lastModified}:${file.size}`
+                || await sha256Bytes(new Uint8Array(await file.arrayBuffer())) !== witness.originalByteDigest) throw changedSource();
+              return;
+            }
+            // A folder File's lastModified is the read time, so only its size and bytes can match the witness.
+            const read = await readLinkedFile(linked, { prompt: false });
+            if (!read.ok || `${read.file.size}` !== linkedWitnessFileSize(witness.revision)
+              || await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) !== witness.originalByteDigest) throw changedSource();
           }, prepared.ordinal);
         }
         const revision = prepared.originalSnapshot?.document.revision ?? request.target.revisionAtAdd ?? 0;
@@ -330,8 +363,12 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
           finish();
           if (pixels.width !== source.width || pixels.height !== source.height) throw changedSource();
           const storedPixels = request.candidate.candidate.source.rgba;
+          // A photo saved before small layers were averaged still matches the way it was drawn then.
+          const earlier = sameVisibleProjectMethodPixels(pixels.data, storedPixels) ? null : context.renderer.readEarlierCompositePixelsSrgb(before);
           if (await sha256Bytes(pixels.data) !== source.pixelDigest
-            && !(sameVisibleProjectMethodPixels(pixels.data, storedPixels) && await sha256Bytes(storedPixels) === source.pixelDigest)) throw changedSource();
+            && !((sameVisibleProjectMethodPixels(pixels.data, storedPixels)
+              || earlier && sameVisibleProjectMethodPixels(earlier.data, storedPixels))
+              && await sha256Bytes(storedPixels) === source.pixelDigest)) throw changedSource();
         }
         if (!context.assertActive() || useEditorStore.getState().document !== context.document) throw changedSource();
         if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new Error(COPY.versionSlotsFull);
@@ -354,7 +391,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             staged.push(snapshot);
             return snapshot;
           };
-          const originalSnapshot = ref.source.kind === 'handle' ? await capture(context.document) : null;
+          const originalSnapshot = ref.source.kind === 'handle' || ref.source.kind === 'folder' ? await capture(context.document) : null;
           if (originalSnapshot && originalSnapshot.fidelity !== 'editable' || !context.assertActive() || useEditorStore.getState().document !== context.document) throw new Error(COPY.captureRefused);
           applying = true;
           // Project Undo identifies this command; History verifies the exact documents it replays.
@@ -386,8 +423,11 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             if (!sourceProject || !request.assertCurrent(sourceProject)) throw new Error(COPY.changedDuringKeep);
             const currentWitness = await measureProjectMethodTiming('keep.source-revalidation',
               async () => methodSampleWitness(source.id, await host.readSource(sourceProject, ref.id)));
-            if (methodJobJson(currentWitness) !== methodJobJson(source)
-              || !isCurrent()) throw new Error(COPY.changedDuringKeep);
+            // A folder File's lastModified is the read time: the link, size, bytes and pixels must match instead.
+            const sourceMatches = ref.source.kind === 'folder'
+              ? sameProjectMethodFolderWitness(source, currentWitness, ref.source, projectMethodFolderSource(sourceProject, ref.id))
+              : methodJobJson(currentWitness) === methodJobJson(source);
+            if (!sourceMatches || !isCurrent()) throw new Error(COPY.changedDuringKeep);
             const changed = await publishLibraryHead(host, request, { jobId: request.candidate.jobId, ordinal: request.candidate.ordinal,
               ref, revision: context.document.revision }, applied.after, saved, originalSnapshot, thumbnail, priorThumbnail, isCurrent, publicationState);
             liveCommands.set(request.operationId, { command: applied.command, before });
@@ -435,6 +475,15 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       const original = open();
       const preflight = undoRefusal(request, original);
       if (preflight) return preflight;
+      // The kept-from link, read from the row as it is just before the Library transaction. Any failure reads as no link,
+      // so Undo keeps the archived original rather than relinking on trust.
+      const keptLink = async (): Promise<LibraryDocumentRef['source'] | null> => {
+        try {
+          const kept = uniqueRef(await host.getProject(request.projectId), request.documentRefId);
+          return data.priorSourceKind === 'handle' ? kept?.originalHandle ? { kind: 'handle', handle: kept.originalHandle } : null
+            : kept?.originalFolder ? { kind: 'folder', grantId: kept.originalFolder.grantId, path: kept.originalFolder.path } : null;
+        } catch { return null; }
+      };
       const restore = async (context?: ProjectMethodPhotoContext): Promise<boolean | ProjectMethodUndoRefusal> => {
         const current = open();
         const editor = useEditorStore.getState();
@@ -459,6 +508,10 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
         let committed: boolean | undefined;
         try {
           if (!await start()) return false;
+          // Check the bytes after the intent write and the photo borrow, as late as the async boundary allows: the
+          // Library transaction cannot await a file read, so this is the last point a read can run before it.
+          const link = data.priorSourceKind === 'snapshot' ? null : await keptLink();
+          const relink = link !== null && await linkStillHoldsKeptOriginal(link, request.target);
           const now = Date.now();
           let refusal: ProjectMethodUndoRefusal = 'unavailable';
           const changed = await mutateProjectTileReferences(request.projectId, project => {
@@ -471,10 +524,12 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
             // Keep clears import provenance when installing a new head, so the post-Keep row must not carry it.
             const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...priorWithoutProvenance } = data.priorRef;
-            const expectedCurrent = { ...priorWithoutProvenance, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
+            const expectedCurrent = { ...priorWithoutProvenance, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
+              ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
               storageBytes: ref.storageBytes, revisionAtAdd: ref.revisionAtAdd, versions: ref.versions };
             if (methodJobJson(JSON.parse(JSON.stringify(ref))) !== methodJobJson(JSON.parse(JSON.stringify(expectedCurrent)))) return null;
             if (data.priorSourceKind === 'handle' && !ref.originalHandle) return null;
+            if (data.priorSourceKind === 'folder' && !ref.originalFolder) return null;
             const keepsImportedSnapshot = data.priorSourceKind === 'snapshot'
               && data.priorRef.source.kind === 'snapshot'
               && isValidImportedSnapshotProvenance(data.priorRef.importedSnapshot)
@@ -483,11 +538,27 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               && (data.priorRef.versions === undefined || data.priorRef.versions.length === 0)
               && data.priorRef.replacedSource === undefined
               && data.priorRef.layerCount === 1
-              && ref.originalHandle === undefined;
+              && ref.originalHandle === undefined
+              && ref.originalFolder === undefined;
             const { importedSnapshot: _droppedImportedSnapshot, ...priorWithoutImportedSnapshot } = data.priorRef;
             const restoredBase = keepsImportedSnapshot ? data.priorRef : priorWithoutImportedSnapshot;
-            const restoredRef: LibraryDocumentRef = data.priorSourceKind === 'handle' ? { ...restoredBase, source: { kind: 'handle', handle: ref.originalHandle! } }
-              : { ...restoredBase, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}) };
+            // The link verified above must still be the one on the row; a changed link refuses rather than guessing.
+            if (relink && data.priorSourceKind === 'folder' && (link?.kind !== 'folder'
+              || ref.originalFolder!.grantId !== link.grantId || ref.originalFolder!.path !== link.path)) return null;
+            // isSameEntry is async, so the handle twin checks the synchronous identity it can: the same kind and name.
+            if (relink && data.priorSourceKind === 'handle' && (link?.kind !== 'handle'
+              || ref.originalHandle!.kind !== link.handle.kind || ref.originalHandle!.name !== link.handle.name)) return null;
+            const archived = ref.versions?.find(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId);
+            if (!archived || data.priorRef.source.kind !== 'snapshot' || data.priorRef.source.tileDocumentId !== archived.tileDocumentId) return null;
+            const restoredRef: LibraryDocumentRef = relink && data.priorSourceKind === 'handle' ? { ...restoredBase, source: { kind: 'handle', handle: ref.originalHandle! } }
+              : relink && data.priorSourceKind === 'folder' ? { ...restoredBase, source: { kind: 'folder', grantId: ref.originalFolder!.grantId, path: ref.originalFolder!.path } }
+                // A linked photo whose file no longer holds the kept-from bytes keeps the archived original as its head,
+                // and its link stays in originalHandle/originalFolder for export-original paths.
+                : data.priorSourceKind !== 'snapshot' ? { ...restoredBase, source: data.priorRef.source, storageBytes: archived.estimatedBytes,
+                  revisionAtAdd: archived.revisionAtSave, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
+                  ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}) }
+                  : { ...restoredBase, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
+                    ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}) };
             const photo = open();
             const denied = undoRefusal(request, photo, isolation);
             if (denied) { refusal = denied; return null; }

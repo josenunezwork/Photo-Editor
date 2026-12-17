@@ -56,7 +56,7 @@ it('still runs a camera file alone among shop photos at the raised 8 GiB budget'
   const pixelsOf = (ordinal: number) => ordinal === 3 ? 24_000_000 : ordinal === 6 ? 50_000_000 : 1_000_000;
   const all = Array.from({ length: 10 }, (_, ordinal) => pixelsOf(ordinal));
   const limits = sized(ENVS.dev8, typicalProjectBatchPixels(all));
-  expect(limits.applyWorkers).toBe(9);
+  expect(limits.applyWorkers).toBe(12); // memory cap; the CPU cap at 18 cores is 16 (was 9)
   const active = new Set<number>();
   const beside = new Map<number, number>();
   let widest = 0;
@@ -79,4 +79,16 @@ it('still runs a camera file alone among shop photos at the raised 8 GiB budget'
   expect(beside.get(3)).toBe(0);
   expect(beside.get(6)).toBe(0);
   expect(committed).toEqual(all.map((_, ordinal) => ordinal));
+});
+
+it('scales the CPU cap with cores (cores - 2, ceiling 16) without raising any memory ceiling', () => {
+  const at = (hardwareConcurrency: number, env: { deviceMemoryGiB: number | null; jsHeapLimitBytes: number | null }) =>
+    computeProjectBatchPoolLimits({ hardwareConcurrency, targetCount: 100, maxTargetPixels: 1_000_000, ...env });
+  // Plenty of memory so the CPU cap decides. Before: 2, 4, 8, 9.
+  expect([4, 8, 16, 30].map(c => at(c, ENVS.dev8).applyWorkers)).toEqual([2, 6, 12, 12]); // memory cap 12 at 1 MP on 8 GiB; the CPU cap alone is 2, 6, 14, 16
+  expect(at(30, ENVS.dev8).poolBudgetBytes).toBe(1536 * MIB);
+  // Low memory: the memory cap still decides, whatever the core count.
+  expect(at(30, ENVS.dev2).applyWorkers).toBe(at(8, ENVS.dev2).applyWorkers);
+  expect(at(30, ENVS.dev2).poolBudgetBytes).toBe(MAIN.dev2.budget);
+  expect(at(30, ENVS.dev8).keepWorkers).toBe(4);
 });

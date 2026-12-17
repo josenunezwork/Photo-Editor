@@ -1,5 +1,5 @@
 import { fitBrandMarkToSlot, prepareBrandMark } from '@/lib/automation/generalImage/logoPlacement';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   type BrandMarkSet,
@@ -34,6 +34,148 @@ const CORNERS: readonly GeneralImageMethodLogoCorner[] = ['bottom-right', 'botto
 
 function roundPercent(fraction: number): number {
   return Math.round(fraction * 1000) / 10;
+}
+
+export type MethodGlyphKind = 'margin' | 'size' | 'inset' | 'scale';
+
+const GLYPH_FRAME = { x: 4, y: 4, w: 56, h: 40 } as const;
+const GLYPH_SCALE_UNIT = 14;
+
+function glyphReducedMotion(): boolean {
+  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
+}
+
+/**
+ * One project-method number as a picture you drag: a photo frame with the margin, the logo block or the enlargement
+ * drawn to scale and a handle on the edge that moves. It is the control itself (role=slider with the label as its
+ * name, the same step, Page/Home/End keys and live onChange as the plain slider it replaced); the drawing is aria-hidden.
+ */
+export function MethodValueGlyph({ kind, label, value, min, max, step, valueText, describedBy, disabled = false, thumbRef, onChange }: {
+  readonly kind: MethodGlyphKind;
+  readonly label: string;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly valueText?: string;
+  readonly describedBy?: string;
+  readonly disabled?: boolean;
+  readonly thumbRef?: Ref<HTMLDivElement>;
+  readonly onChange: (value: number) => void;
+}) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [active, setActive] = useState(false);
+  const { x, y, w, h } = GLYPH_FRAME;
+  const snap = (raw: number) => Math.min(max, Math.max(min, Math.round((raw - min) / step) * step + min));
+  const point = (event: { clientX: number; clientY: number }) => {
+    const box = ref.current?.getBoundingClientRect();
+    if (!box || box.width === 0 || box.height === 0) return null;
+    return { px: (event.clientX - box.left) / box.width * 64, py: (event.clientY - box.top) / box.height * 48 };
+  };
+  const read = (event: { clientX: number; clientY: number }): number | null => {
+    const at = point(event);
+    if (!at) return null;
+    if (kind === 'margin') return snap((at.px - x) / w * 100);
+    if (kind === 'size') return snap((x + w - 3 - at.px) / w * 100);
+    if (kind === 'inset') return snap((x + w - at.px) / w * 100);
+    return snap(((at.px - 6) / GLYPH_SCALE_UNIT + (42 - at.py) / GLYPH_SCALE_UNIT) / 2);
+  };
+  const move = (event: { clientX: number; clientY: number }) => {
+    const next = read(event);
+    if (next !== null && next !== value) onChange(next);
+  };
+  const set = (raw: number) => { const next = snap(raw); if (next !== value) onChange(next); };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || event.metaKey || event.ctrlKey || event.altKey) return;
+    const big = step * 10;
+    const delta: Record<string, number> = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step, PageUp: big, PageDown: -big };
+    if (event.key === 'Home') set(min);
+    else if (event.key === 'End') set(max);
+    else if (event.key in delta) set(value + delta[event.key]);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const fraction = max > min ? (value - min) / (max - min) : 0;
+  let body;
+  let handle: { cx: number; cy: number };
+  if (kind === 'margin') {
+    const mx = (value / 100) * w;
+    const my = (value / 100) * h;
+    body = <rect height={Math.max(2, h - 2 * my)} rx="1" strokeDasharray="2 2" width={Math.max(2, w - 2 * mx)} x={x + mx} y={y + my} />;
+    handle = { cx: x + mx, cy: y + my };
+  } else if (kind === 'size') {
+    const bw = (value / 100) * w;
+    const bh = Math.max(3, bw * 0.3);
+    body = <rect className="fill-current opacity-30" height={bh} rx="1" width={bw} x={x + w - 3 - bw} y={y + h - 3 - bh} />;
+    handle = { cx: x + w - 3 - bw, cy: y + h - 3 - bh };
+  } else if (kind === 'inset') {
+    const off = (value / 100) * w;
+    body = <rect className="fill-current opacity-30" height="5" rx="1" width="14" x={x + w - off - 14} y={y + h - (value / 100) * h - 5} />;
+    handle = { cx: x + w - off, cy: y + h - (value / 100) * h };
+  } else {
+    const side = GLYPH_SCALE_UNIT * value;
+    body = (
+      <>
+        <rect className="fill-current opacity-30" height={GLYPH_SCALE_UNIT} stroke="none" width={GLYPH_SCALE_UNIT} x="6" y={42 - GLYPH_SCALE_UNIT} />
+        <rect height={side} rx="1" strokeDasharray="2 2" width={side} x="6" y={42 - side} />
+      </>
+    );
+    handle = { cx: 6 + side, cy: 42 - side };
+  }
+  const instant = glyphReducedMotion();
+  const ease = instant ? undefined : 'cubic-bezier(0.2, 0, 0, 1)';
+  return (
+    <div
+      aria-describedby={describedBy}
+      aria-disabled={disabled || undefined}
+      aria-label={label}
+      aria-orientation="horizontal"
+      aria-valuemax={max}
+      aria-valuemin={min}
+      aria-valuenow={value}
+      aria-valuetext={valueText}
+      className={`focus-ring group h-12 w-16 shrink-0 touch-none rounded text-secondary ${disabled ? 'opacity-40' : 'cursor-pointer'}`}
+      data-project-method-glyph={kind}
+      data-project-method-glyph-fraction={fraction.toFixed(3)}
+      onKeyDown={onKeyDown}
+      onPointerCancel={() => setActive(false)}
+      onPointerDown={event => {
+        if (disabled) return;
+        event.preventDefault();
+        event.currentTarget.focus();
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        setActive(true);
+        move(event);
+      }}
+      onPointerMove={event => { if (active && !disabled) move(event); }}
+      onPointerUp={event => { event.currentTarget.releasePointerCapture?.(event.pointerId); setActive(false); }}
+      ref={thumbRef}
+      role="slider"
+      tabIndex={disabled ? -1 : 0}
+    >
+      <svg aria-hidden="true" className="block h-12 w-16" fill="none" ref={ref} stroke="currentColor" strokeWidth="1.5" viewBox="0 0 64 48">
+        <rect height={h} rx="2" style={{ vectorEffect: 'non-scaling-stroke' }} width={w} x={x} y={y} />
+        <g className="text-accent" stroke="currentColor" style={{ vectorEffect: 'non-scaling-stroke' }}>{body}</g>
+        <circle
+          className={`fill-current text-accent opacity-0 ${disabled ? '' : 'group-hover:opacity-25 group-focus-visible:opacity-25'}`}
+          cx={handle.cx}
+          cy={handle.cy}
+          r="6"
+          stroke="none"
+          style={{ transition: ease ? `opacity 120ms ${ease}` : undefined }}
+        />
+        <circle
+          className="fill-current text-accent"
+          cx={handle.cx}
+          cy={handle.cy}
+          r={active ? 3.5 : 2.5}
+          stroke="none"
+          style={{ transition: ease ? `r 120ms ${ease}` : undefined }}
+        />
+      </svg>
+    </div>
+  );
 }
 
 export function ProjectMethodDetectedMarks({
@@ -381,19 +523,15 @@ export function ProjectMethodLogoControl({
 
               <FormRow label={COPY.logoWidthLabel}>
                 <div className="flex items-center gap-3">
-                  <input
-                    aria-label={COPY.logoWidthLabel}
-                    aria-valuetext={COPY.logoWidthValue(widthPercent, activeMark.placement === 'canvas-anchor')}
-                    className="focus-ring w-56 accent-accent"
+                  <MethodValueGlyph
                     disabled={disabled || matchOriginal}
+                    kind="size"
+                    label={COPY.logoWidthLabel}
+                    valueText={COPY.logoWidthValue(widthPercent, activeMark.placement === 'canvas-anchor')}
                     max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
                     min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
-                    onChange={event => onChange({
-                      policy: 'replace',
-                      mark: { ...activeMark, size: Math.round(Number(event.currentTarget.value) * 10) / 1000 },
-                    })}
+                    onChange={value => onChange({ policy: 'replace', mark: { ...activeMark, size: Math.round(value * 10) / 1000 } })}
                     step={1}
-                    type="range"
                     value={widthPercent}
                   />
                   <span aria-hidden="true" className="text-[11px] tabular-nums text-secondary">{widthPercent}%</span>
@@ -402,19 +540,15 @@ export function ProjectMethodLogoControl({
 
               <FormRow label={COPY.logoInsetLabel}>
                 <div className="flex items-center gap-3">
-                  <input
-                    aria-label={COPY.logoInsetLabel}
-                    aria-valuetext={COPY.logoInsetValue(insetPercent, insetPixels)}
-                    className="focus-ring w-56 accent-accent"
+                  <MethodValueGlyph
                     disabled={disabled || matchOriginal}
+                    kind="inset"
+                    label={COPY.logoInsetLabel}
+                    valueText={COPY.logoInsetValue(insetPercent, insetPixels)}
                     max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
                     min={0}
-                    onChange={event => onChange({
-                      policy: 'replace',
-                      mark: withReplacementMarkInset(activeMark, Number(event.currentTarget.value) / 100),
-                    })}
+                    onChange={value => onChange({ policy: 'replace', mark: withReplacementMarkInset(activeMark, value / 100) })}
                     step={0.5}
-                    type="range"
                     value={insetPercent}
                   />
                   <span aria-hidden="true" className="whitespace-nowrap text-[11px] tabular-nums text-secondary">{COPY.logoInsetValue(insetPercent, insetPixels)}</span>

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { createSelectionFromMask } from '@/model/Selection';
+import { createSelectionFromMask, growSelection, shrinkSelection } from '@/model/Selection';
 import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
-import { edgeRefinementMask, edgeRefinementSeed, refinementMask, screenRefinementSource } from './refinementMask';
+import { edgeRefinementMask, edgeRefinementSeed, limitEdgeRefinement, refinementMask, screenRefinementSource } from './refinementMask';
 
 it('keeps coverage bit for bit outside a marked edge area and fades at its boundary', () => {
   const source = createSelectionFromMask(12, 10, new Float32Array(120).fill(0.13));
@@ -45,4 +45,60 @@ it('rounds coverage to a byte seed and maps a whole-photo byte matte back to exa
   expect(refined.data).toEqual(coverage);
   expect(refined.bounds).toEqual({ x: 0, y: 0, w: 16, h: 16 });
   expect(refined.feather).toBe(0);
+});
+
+it('applies full edge refinement up to canvas borders while still fading interior area edges', () => {
+  const source = createSelectionFromMask(20, 20, new Float32Array(400).fill(1));
+
+  const fullCanvas = limitEdgeRefinement(source, () => 0, { x: 0, y: 0, w: 20, h: 20 });
+  expect(fullCanvas.data[0]).toBe(0);
+  expect(fullCanvas.data[10 * 20]).toBe(0);
+  expect(fullCanvas.data[10]).toBe(0);
+  expect(fullCanvas.data[10 * 20 + 19]).toBe(0);
+  expect(fullCanvas.data[19 * 20 + 10]).toBe(0);
+  expect(fullCanvas.data[19 * 20 + 19]).toBe(0);
+
+  const interior = limitEdgeRefinement(source, () => 0, { x: 5, y: 5, w: 10, h: 10 });
+  expect(interior.data[10 * 20 + 5]).toBeGreaterThan(0);
+  expect(interior.data[10 * 20 + 5]).toBeLessThan(1);
+  expect(interior.data[0]).toBe(1);
+
+  const partialBorder = limitEdgeRefinement(source, () => 0, { x: 0, y: 5, w: 10, h: 15 });
+  expect(partialBorder.data[12 * 20]).toBe(0);
+  expect(partialBorder.data[19 * 20]).toBe(0);
+  expect(partialBorder.data[19 * 20 + 4]).toBe(0);
+  expect(partialBorder.data[5 * 20]).toBeGreaterThan(0);
+  expect(partialBorder.data[5 * 20]).toBeLessThan(1);
+  expect(partialBorder.data[19 * 20 + 9]).toBeGreaterThan(0);
+  expect(partialBorder.data[19 * 20 + 9]).toBeLessThan(1);
+  expect(partialBorder.data[4 * 20]).toBe(1);
+  expect(partialBorder.data[19 * 20 + 10]).toBe(1);
+});
+
+it('matches exact closing-then-opening scalar morphology for multi-tile smooth refinement', () => {
+  const width = 160;
+  const height = 90;
+  const data = new Float32Array(width * height);
+  for (let y = 12; y < 78; y += 1) {
+    for (let x = 14; x < 146; x += 1) {
+      const d = Math.hypot((x - 80) / 56, (y - 45) / 28);
+      if (d <= 0.78) data[y * width + x] = 1;
+      else if (d < 1) data[y * width + x] = (1 - d) / 0.22;
+    }
+  }
+  // Add a small interior gap and a small exterior protrusion for closing/opening to resolve.
+  for (let y = 43; y <= 46; y += 1) data.fill(0, y * width + 78, y * width + 82);
+  data[10 * width + 80] = 0.9;
+
+  const source = createSelectionFromMask(width, height, data);
+  for (const radius of [3, 9]) {
+    const smooth = refinementMask(source, 'smooth', radius);
+    const chained = growSelection(
+      shrinkSelection(shrinkSelection(growSelection(source, radius), radius, true), radius, true),
+      radius,
+    );
+    expect(smooth.data).toEqual(chained.data);
+    expect(smooth.bounds).toEqual(chained.bounds);
+    expect(getSelectionBlockSummary(smooth)).not.toBeNull();
+  }
 });

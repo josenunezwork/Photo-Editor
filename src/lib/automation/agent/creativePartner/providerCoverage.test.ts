@@ -8,6 +8,7 @@ const request = (): CreativePartnerProviderRequestV1 => ({ version: 'creative-pa
 function fixture() {
   let contextCurrent = true, attemptCurrent = true;
   const coverage = createCreativePartnerCoverageV1(scope(), {
+    recipientIsCurrent: () => true,
     sourceIsCovered: (source, roots) => roots.some(root => root.sourceDigest === source.sourceDigest && root.documentId === source.documentId),
     imageIsCurrentAndCovered: () => true, attemptIsCurrent: () => attemptCurrent, contextIsCurrent: () => contextCurrent,
   })!;
@@ -194,4 +195,48 @@ it('treats a stopped or replaced agreement as uncovered until it is revalidated 
   // The revised agreement no longer covers the words it replaced, and renews no counters.
   expect(coverage.selectionCovered(covered)).toBe(false);
   expect(coverage.port.getSnapshot().requestsSpent).toBe(0);
+});
+
+it('never promises a review the used-up working time could not fund', () => {
+  let time = 0;
+  const host = { sourceIsCovered: () => true, imageIsCurrentAndCovered: () => true, attemptIsCurrent: () => true, contextIsCurrent: () => true, recipientIsCurrent: () => true };
+  const coverage = createCreativePartnerCoverageV1(scope(), host, { wall: () => 1_000 + time, monotonic: () => time })!;
+  coverage.approve(coverage.getReview()!.token);
+  const stage = coverage.beginActiveStage()!;
+  time = 120_001;
+  coverage.endActiveStage(stage);
+  coverage.port.revoke();
+  expect(coverage.port.admit(request().attempt, 'propose')).toEqual({ code: 'refused', reason: 'allowance-exhausted' });
+  expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'refused', reason: 'permission-required' });
+  expect(coverage.port.getSnapshot()).toMatchObject({ status: 'revoked', activeMillisecondsSpent: 120_001 });
+});
+
+it('covers nothing once the chosen provider or model is another one, and covers it again when it is back', () => {
+  let recipient = { provider: scope().provider as string, model: scope().model };
+  const host = { sourceIsCovered: () => true, imageIsCurrentAndCovered: () => true, attemptIsCurrent: () => true, contextIsCurrent: () => true,
+    recipientIsCurrent: (provider: string, model: string) => provider === recipient.provider && model === recipient.model };
+  const coverage = createCreativePartnerCoverageV1(scope(), host)!;
+  coverage.approve(coverage.getReview()!.token);
+  for (const other of [{ ...recipient, provider: 'another' }, { ...recipient, model: 'another' }]) {
+    const chosen = recipient;
+    recipient = other;
+    expect(coverage.port.admit(request().attempt, 'propose')).toEqual({ code: 'refused', reason: 'permission-required' });
+    coverage.port.revoke();
+    expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'refused', reason: 'permission-required' });
+    recipient = chosen;
+    expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'covered' });
+  }
+});
+
+it('gives nothing back to Continue on a photo it does not cover, even once the covered photo returns', () => {
+  let covered = true;
+  const host = { sourceIsCovered: () => covered, imageIsCurrentAndCovered: () => true, attemptIsCurrent: () => true, contextIsCurrent: () => true, recipientIsCurrent: () => true };
+  const coverage = createCreativePartnerCoverageV1(scope(), host)!;
+  coverage.approve(coverage.getReview()!.token);
+  coverage.port.revoke();
+  covered = false;
+  expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'refused', reason: 'permission-required' });
+  covered = true;
+  expect(coverage.port.admit(request().attempt, 'propose')).toEqual({ code: 'refused', reason: 'permission-required' });
+  expect(coverage.port.getSnapshot().status).toBe('revoked');
 });

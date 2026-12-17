@@ -4,6 +4,7 @@ import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, 
 import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import type { GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
+import { engineProblemSentence } from './engineProblemCopy';
 
 export function isCurrentGeneralImageReview(candidate: GeneralImageCandidate, view: GeneralImageTaskView): boolean {
   return candidate.hardChecks === 'passed' && candidate.review === 'accepted'
@@ -53,13 +54,25 @@ export function generalImageRetryHelps(view: GeneralImageTaskView | null): boole
 }
 
 /**
+ * The engine's own reason for a stop on its provider, with the next step (engineProblemCopy.ts), or null when it named
+ * none. Only a `provider-unavailable` end reads it: the problem is set with that stop, so it is never an older one's.
+ */
+export function generalImageEngineProblemWords(view: GeneralImageTaskView): string | null {
+  return view.terminalReason === 'provider-unavailable' && view.engineProblem ? engineProblemSentence(view.engineProblem) : null;
+}
+
+/**
  * What failed, in one sentence, from closed values only: the terminal reason of a failed request, or the refusal cause
  * of a model turn that ended a request as `partial`. Null otherwise.
  */
 export function generalImageFailureCause(view: GeneralImageTaskView): string | null {
   if (view.imageServiceFailure && (view.phase === 'failed' || view.phase === 'partial')) return GENERAL_IMAGE_SERVICE_FAILURE_COPY[view.imageServiceFailure];
-  if (view.phase === 'partial') return view.modelRefusalCause ? MODEL_COPY.refusal[view.modelRefusalCause] : null;
+  const engine = generalImageEngineProblemWords(view);
+  if (view.phase === 'partial') return engine ?? (view.modelRefusalCause ? MODEL_COPY.refusal[view.modelRefusalCause] : null);
   if (view.phase !== 'failed') return null;
+  if (engine) return engine;
+  // A provider stop whose cause the engine named, but no problem: the cause's own sentence, not the vague one.
+  if (view.terminalReason === 'provider-unavailable' && view.modelRefusalCause) return MODEL_COPY.refusal[view.modelRefusalCause];
   // `internal` says one plain sentence: a refusal cause or an unreadable ledger on the view may be left from an earlier
   // stop (a failed Keep or Start does not clear them), so neither is named as this end's cause.
   return (view.terminalReason ? GENERAL_IMAGE_FAILURE_CAUSE_COPY[view.terminalReason] : undefined) ?? GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN;

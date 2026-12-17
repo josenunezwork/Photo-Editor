@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
@@ -9,16 +9,18 @@ import {
   vectorStrokeCapOptions, vectorStrokeDashFor, vectorStrokeDashLength, vectorStrokeJoinOptions,
 } from '@/lib/vector/vectorLayer';
 import { anchorAt, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
-import { findLayerById, type Layer } from '@/model/Layer';
+import type { Document } from '@/model/Document';
+import { createId, findLayerById, type Layer } from '@/model/Layer';
 import {
   createVectorGradient, VECTOR_STROKE_DEFAULT_ALIGN, VECTOR_STROKE_DEFAULT_CAP,
   VECTOR_STROKE_DEFAULT_JOIN, type VectorGradient, type VectorStrokeAlign,
   type VectorStrokeCap, type VectorStrokeJoin,
 } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
-import { DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
+import { ColorSwatch, DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
-import { useVectorStyleTarget } from './useVectorStyleTarget';
+import { useVectorStyleTarget, type VectorStyleGesture } from './useVectorStyleTarget';
 import { VECTOR_STYLE_COPY as COPY, vectorAppearancePosition, vectorStyleToggleLabel, vectorStyleToggleTooltip, vectorStyleColorLabel } from './vectorSectionCopy';
 
 export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; selection: VectorAnchorRef | null }) {
@@ -27,6 +29,9 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const headingRef = useRef<HTMLParagraphElement>(null);
   const ordinalRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
+  // Why a typed shape number, stroke width or dash became its min or max: shown under that
+  // field until its next commit.
+  const [clampNotice, setClampNotice] = useState(null as { field: 'ordinal' | 'width' | 'dash'; visit: number; text: string } | null);
   const focusedRequestRef = useRef(0);
   useLayoutEffect(() => {
     if (focusedRequestRef.current === focusRequest) return;
@@ -43,6 +48,12 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
   const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
   const count = content.shapes.length;
+  // The shape chooser starts a new visit on the very commit it explains, so only the style
+  // fields are tied to the visit their figure was typed in.
+  const noticeFor = (field: 'ordinal' | 'width' | 'dash') =>
+    (clampNotice?.field === field && (field === 'ordinal' || clampNotice.visit === target.visit) ? clampNotice.text : null);
+  const clampHandler = (field: 'ordinal' | 'width' | 'dash', label: string) => (typed: number, committed: number) =>
+    setClampNotice({ field, visit: target.visit, text: clampNoticeText(label, typed, committed) });
   const buttonClass = 'focus-ring flex min-h-8 min-w-0 items-center justify-center gap-1 rounded border border-control bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 
   return (
@@ -71,7 +82,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 <DraftNumberInput key={'ordinal-' + target.chooserVisit} inputRef={ordinalRef} label={COPY.ordinal}
                   disabled={target.ordinal === null} disabledTooltip={COPY.chooseTooltip}
                   max={count} min={1} step={1} value={target.ordinal === null ? 1 : target.ordinal + 1}
-                  onCommit={value => target.choose(Math.round(value) - 1)} />
+                  onClamp={clampHandler('ordinal', COPY.ordinal)}
+                  onCommit={value => { setClampNotice(null); target.choose(Math.round(value) - 1); }} />
               </div>
               <button aria-label={COPY.next} className={buttonClass}
                 aria-disabled={target.ordinal === count - 1 || count === 0}
@@ -80,6 +92,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             </div>
+            <ClampNotice text={noticeFor('ordinal')} />
             <p className="text-[11px] leading-4 text-muted">{COPY.scope}</p>
           </>
         ) : null}
@@ -124,18 +137,20 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
               label={COPY.fillColor}
               // The store validates all-or-nothing and silently no-ops on a color it
               // cannot parse, so every value is normalized to #rrggbb on the way in.
-              onChange={(color) => apply(
+              onChange={(color, gesture) => apply(
                 (target) => { target.fill.color = normalizeVectorHexColor(color, target.fill.color); },
                 COPY.editFillColor,
+                gesture,
               )}
             />
             <VectorColorField
               color={shape?.stroke.color ?? '#ececf0'}
               disabled={editDisabled}
               label={COPY.strokeColor}
-              onChange={(color) => apply(
+              onChange={(color, gesture) => apply(
                 (target) => { target.stroke.color = normalizeVectorHexColor(color, target.stroke.color); },
                 COPY.editStrokeColor,
+                gesture,
               )}
             />
           </div>
@@ -190,7 +205,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   color={gradientStart}
                   disabled={editDisabled}
                   label={COPY.gradientStart}
-                  onChange={(color) => apply(
+                  onChange={(color, gesture) => apply(
                     (target) => {
                       const stop = target.fill.gradient?.stops[0];
 
@@ -199,13 +214,14 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                       }
                     },
                     COPY.editGradientStart,
+                    gesture,
                   )}
                 />
                 <VectorColorField
                   color={gradientEnd}
                   disabled={editDisabled}
                   label={COPY.gradientEnd}
-                  onChange={(color) => apply(
+                  onChange={(color, gesture) => apply(
                     (target) => {
                       const stops = target.fill.gradient?.stops;
                       const stop = stops?.[stops.length - 1];
@@ -215,6 +231,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                       }
                     },
                     COPY.editGradientEnd,
+                    gesture,
                   )}
                 />
               </div>
@@ -225,6 +242,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   <DraftNumberInput
                     disabled={editDisabled}
                     label={COPY.gradientAngle}
+                    math
+                    unit="deg"
                     onCommit={(angle) => apply(
                       (target) => {
                         const current = target.fill.gradient;
@@ -249,16 +268,20 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
             <DraftNumberInput
               disabled={editDisabled}
               label={COPY.strokeWidth}
+              math
+              unit="px"
               max={512}
               min={0}
-              onCommit={(width) => apply(
+              onClamp={clampHandler('width', COPY.strokeWidth)}
+              onCommit={(width) => { setClampNotice(null); apply(
                 (target) => { target.stroke.width = Math.max(0, width); },
                 COPY.editStrokeWidth,
-              )}
+              ); }}
               step={1}
               value={shape?.stroke.width ?? 0}
             />
           </div>
+          <ClampNotice text={noticeFor('width')} />
 
           <div className="grid grid-cols-3 gap-2">
             <Select
@@ -298,9 +321,12 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
             <DraftNumberInput
               disabled={editDisabled}
               label={COPY.strokeDash}
+              math
+              unit="px"
               max={512}
               min={0}
-              onCommit={(length) => apply(
+              onClamp={clampHandler('dash', COPY.strokeDash)}
+              onCommit={(length) => { setClampNotice(null); apply(
                 (target) => {
                   const dash = vectorStrokeDashFor(Math.max(0, length));
 
@@ -311,11 +337,12 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   }
                 },
                 COPY.editStrokeDash,
-              )}
+              ); }}
               step={1}
               value={vectorStrokeDashLength(shape?.stroke ?? {})}
             />
           </div>
+          <ClampNotice text={noticeFor('dash')} />
 
           <p className="text-[11px] leading-4 text-muted">{COPY.dashScope}</p>
       </StyleDraftRegion> : null}
@@ -377,6 +404,13 @@ function VectorStyleToggle({
   );
 }
 
+/**
+ * The in-app picker reports every tick of a drag, so each pick is one gesture: the
+ * first tick opens it with the pre-pick document, and closing the picker ends it. A tick joins the open gesture only while its row is still the top of History and
+ * the document is the one it last wrote; any other edit, undo, clear or reload in between
+ * starts a new gesture from the current document, so a stale pre-pick document can never
+ * become an undo target.
+ */
 function VectorColorField({
   color,
   disabled,
@@ -386,28 +420,46 @@ function VectorColorField({
   color: string;
   disabled: boolean;
   label: string;
-  onChange: (color: string) => void;
+  onChange: (color: string, gesture: VectorStyleGesture) => void;
 }) {
+  const gesture = useRef<(VectorStyleGesture & { lastDocument: Document | null }) | null>(null);
+  const lastWritten = useRef<string | null>(null);
+  // A remount must not reuse the previous mount's first key.
+  const [instanceId] = useState(() => createId('vector-color-gesture'));
+  const gestureCount = useRef(0);
+
+  const endGesture = useCallback(() => {
+    gesture.current = null;
+    lastWritten.current = null;
+  }, []);
+
+  const write = (next: string) => {
+    const state = useEditorStore.getState();
+    const document = state.document;
+    const topKey = state.history.undoStack[state.history.undoStack.length - 1]?.coalesceKey ?? null;
+    if (gesture.current && (gesture.current.key !== topKey || gesture.current.lastDocument !== document)) endGesture();
+    if (!gesture.current) {
+      if (!document) return;
+      gestureCount.current += 1;
+      gesture.current = { key: instanceId + ':' + gestureCount.current.toString(), undoDocument: document, lastDocument: null };
+    }
+    const open = gesture.current;
+    lastWritten.current = next;
+    onChange(next, { key: open.key, undoDocument: open.undoDocument });
+    open.lastDocument = useEditorStore.getState().document;
+  };
+
   return (
     <Tooltip content={vectorStyleColorLabel(label, color)} side="bottom">
-      <label
-        aria-label={vectorStyleColorLabel(label, color)}
+      <div
         className={clsx(
           'flex h-7 items-center gap-2 rounded border border-border bg-panel px-2 text-[11px] text-secondary',
           disabled && 'cursor-not-allowed opacity-40',
         )}
       >
-        <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-sm border border-strong" style={{ backgroundColor: color }} />
+        <ColorSwatch disabled={disabled} hideLabel label={label} onChange={write} onOpenChange={(open) => { if (!open) endGesture(); }} value={color} />
         <span className="numeric truncate">{color.toUpperCase()}</span>
-        <input
-          aria-label={label}
-          className="h-full w-0 min-w-0 flex-1 cursor-pointer opacity-0"
-          disabled={disabled}
-          onChange={(event) => onChange(event.currentTarget.value)}
-          type="color"
-          value={color}
-        />
-      </label>
+      </div>
     </Tooltip>
   );
 }

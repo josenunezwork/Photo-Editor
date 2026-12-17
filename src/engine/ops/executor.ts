@@ -2,6 +2,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { DocumentLutAssets, LutAsset } from '@/model/LutAsset';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
 import { linearToSrgbChannel } from '@/lib/color/color';
+import { readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { sampleGradientStops } from '@/tools/paint/gradient';
 
 import type { GLTextureFormats } from '@/engine/gl/context';
@@ -32,9 +33,13 @@ import {
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
+import {
+  edgeSafeDetailFragmentShader, edgeSafeGuideCoefficientsFragmentShader, edgeSafeGuidePackFragmentShader,
+} from '@/engine/shaders/ops/edgeSafeDetail';
+import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, stableParamHash } from './registry';
+import { effectsHash, stableParamHash, usesEdgeSafeDetail } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -94,7 +99,7 @@ interface PrefixCacheEntry {
 
 
 interface LutCacheEntry {
-  kind: 'curve' | 'gradient-ramp';
+  kind: 'curve' | 'gradient-ramp' | 'floor-shadow';
   key: string;
   texture: Texture;
 }
@@ -991,6 +996,9 @@ export class OpExecutor {
       case 'unsharp-mask':
         return this.applyUnsharp(source, width, height, numberParam(node, 'stdDev', 3), numberParam(node, 'scale', 0.5), numberParam(node, 'threshold', 0));
       case 'sharpen':
+        if (usesEdgeSafeDetail(node.type, node.params)) {
+          return this.applyEdgeSafeDetail(source, width, height, numberParam(node, 'stdDev', 0.75), numberParam(node, 'scale', 0.6), numberParam(node, 'threshold', 0), false);
+        }
         return this.applyUnsharp(source, width, height, numberParam(node, 'stdDev', 0.75), numberParam(node, 'scale', 0.6), numberParam(node, 'threshold', 0));
       case 'pixelize':
         return this.applyPixelize(node, source, width, height);
@@ -1049,6 +1057,9 @@ export class OpExecutor {
       case 'shadows-highlights':
         return this.applyShadowsHighlights(node, source, width, height);
       case 'clarity':
+        if (usesEdgeSafeDetail(node.type, node.params)) {
+          return this.applyEdgeSafeDetail(source, width, height, clarityGuideSigma(numberParam(node, 'radius', 40)), numberParam(node, 'amount', 0.3), 0, true);
+        }
         return this.applyClarity(node, source, width, height);
       case 'split-toning':
         return this.applySplitToning(node, source, width, height);
@@ -1541,6 +1552,70 @@ export class OpExecutor {
         });
       },
     );
+  }
+
+  /**
+   * Sharpen and Clarity nodes with `edgeSafe: 1`. Sharpen reads the same Gaussian blur (and blur cache key) as the
+   * per-channel shader; Clarity reads the blurred coefficients of a guided filter of lightness at `sigma`.
+   */
+  private applyEdgeSafeDetail(source: Texture, width: number, height: number, sigma: number, amount: number, threshold: number, clarity: boolean): Framebuffer {
+    return this.withIntermediateBlur(
+      `${clarity ? 'guided' : 'gauss'}:${String(sigma)}`,
+      width,
+      height,
+      () => clarity ? this.applyGuidedCoefficients(source, width, height, sigma) : this.applyGaussianBlur(source, width, height, sigma, sigma),
+      (blurredTexture) => {
+        return leasePass(this.pool, width, height, (target) => {
+          const program = this.program('edge-safe-detail', edgeSafeDetailFragmentShader);
+          target.bind();
+          program.use();
+          source.bind(0);
+          blurredTexture.bind(1);
+          program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+          program.setUniform('uAmount', amount);
+          program.setUniform('uThreshold', threshold);
+          program.setUniform('uClarity', clarity ? 1 : 0);
+          this.quad.drawFullscreen(program);
+        });
+      },
+    );
+  }
+
+  /** Guided filter of lightness (He, Sun and Tang 2010): blurred (L, L²) → per-window a, b → blurred a, b. */
+  private applyGuidedCoefficients(source: Texture, width: number, height: number, sigma: number): Framebuffer {
+    let packed: Framebuffer | null = null;
+    let moments: Framebuffer | null = null;
+    let coefficients: Framebuffer | null = null;
+    try {
+      packed = leasePass(this.pool, width, height, (target) => {
+        const program = this.program('edge-safe-guide-pack', edgeSafeGuidePackFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        this.quad.drawFullscreen(program);
+      });
+      moments = this.applyGaussianBlur(packed.texture, width, height, sigma, sigma);
+      this.pool.release(packed); packed = null;
+      const momentsTexture = moments.texture;
+      coefficients = leasePass(this.pool, width, height, (target) => {
+        const program = this.program('edge-safe-guide-coefficients', edgeSafeGuideCoefficientsFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        momentsTexture.bind(1);
+        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uMoments', { kind: 'sampler2D', value: 1 });
+        this.quad.drawFullscreen(program);
+      });
+      this.pool.release(moments); moments = null;
+      return this.applyGaussianBlur(coefficients.texture, width, height, sigma, sigma);
+    } finally {
+      if (coefficients) this.pool.release(coefficients);
+      if (moments) this.pool.release(moments);
+      if (packed) this.pool.release(packed);
+    }
   }
 
   private applyPixelize(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -2178,6 +2253,7 @@ export class OpExecutor {
   }
 
   private applyMaskedColorFill(node: AdjustmentNode, source: Texture, mask: Texture, width: number, height: number): Framebuffer {
+    const floorShadow = this.floorShadowTexture(node);
     return leasePass(this.pool, width, height, (target) => {
       const program = this.program('masked-color-fill', maskedColorFillFragmentShader());
       const refMin = this.docCoordFrame
@@ -2195,6 +2271,16 @@ export class OpExecutor {
       program.setUniform('uColor', colorParam(node, 'color', '#ffffff'));
       program.setUniform('uOpacity', numberParam(node, 'opacity', 1));
       program.setUniform('uTransparent', { kind: 'int', value: booleanParam(node, 'transparent', false) ? 1 : 0 });
+      program.setUniform('uHasFloorShadow', { kind: 'int', value: floorShadow ? 1 : 0 });
+      if (floorShadow) {
+        const frame = this.docCoordFrame, [a, b, c, d, e, f] = floorShadow.place as [number, number, number, number, number, number];
+        floorShadow.texture.bind(2);
+        program.setUniform('uFloorShadow', { kind: 'sampler2D', value: 2 });
+        program.setUniform('uFloorShadowX', [a, b, c]);
+        program.setUniform('uFloorShadowY', [d, e, f]);
+        program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+        program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
+      }
       this.quad.drawFullscreen(program);
     });
   }
@@ -2649,6 +2735,33 @@ export class OpExecutor {
     }
     this.rememberLut(node.id, { kind: 'gradient-ramp', key, texture });
     return texture;
+  }
+
+  /** The map of a fill's floor shadow, as its first row up. Null for a fill without one, or with one that cannot be read. */
+  private floorShadowTexture(node: AdjustmentNode): { texture: Texture; place: readonly number[] } | null {
+    const { floorShadow: text, floorShadowPlace: place } = node.params;
+    if (typeof text !== 'string') return null;
+    const key = stableParamHash([text, place ?? null]);
+    const known = this.cachedLut(node.id, key, 'floor-shadow');
+    if (known) return { texture: known, place: place as number[] };
+    const grid = readFloorShadow(node.params);
+    if (!grid) return null;
+    const texture = new Texture(this.gl, {
+      width: grid.width, height: grid.height, internalFormat: this.gl.R8, format: this.gl.RED,
+      type: this.gl.UNSIGNED_BYTE, filter: this.gl.LINEAR, wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    try {
+      // Rows of single bytes are rarely a multiple of four long.
+      this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1);
+      texture.uploadPixels(grid.strength, this.gl.RED, this.gl.UNSIGNED_BYTE);
+    } catch (error) {
+      texture.destroy();
+      throw error;
+    } finally {
+      this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 4);
+    }
+    this.rememberLut(node.id, { kind: 'floor-shadow', key, texture });
+    return { texture, place: grid.place };
   }
 
   /** Only an identical LUT family and parameter key can reuse an allocation. */

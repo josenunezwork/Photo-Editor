@@ -1707,7 +1707,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const differing = storefront?.mostDifferent ? differingToHold(state, sectionRows) : [];
     const differingKept = storefront?.mostDifferent ? differingToUndo(state, sectionRows) : [];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
-    const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button"
+    const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button" data-testid="drive-review-storefront-toggle"
       onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
       {REVIEW_COPY.storefrontGrid}
     </button>;
@@ -1754,7 +1754,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {inHeader ? null : sectionViewControls(section.state, sectionRows)}
       </div>
       {section.state === 'changed' ? <p className="text-[11px] text-secondary" id="method-review-ready-keys">{KEYS_COPY.readyKeys}</p> : null}
-      <ul className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'} onFocus={trackActiveCard}
+      <ul data-testid="drive-review-grid" className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'} onFocus={trackActiveCard}
         onKeyDown={activeInspectorOrdinal === null ? event => stepReadyCard(
           event,
           section.state === 'changed' ? holdReadyCard : undefined,
@@ -1821,7 +1821,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                   {row.state === 'changed' && terminal && actions && !refusal && !staleLook
                     ? <button tabIndex={tab} className={CARD_KEEP} disabled={busy || checking || checkingLookVersion} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
                   {row.state === 'changed' && terminal
-                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={GHOST_TOGGLE} disabled={busy}
+                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={GHOST_TOGGLE} data-testid="drive-review-hold" disabled={busy}
                       onClick={() => toggleHold(row.ordinal)} type="button">{held.has(row.ordinal) ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
                   {row.state === 'changed' && terminal ? fixMenu(row, tab) : null}
                   {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
@@ -1853,33 +1853,37 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </ul>
     </section>;
   };
+  // One reason for every busy-disabled More item; "press Stop" only when the footer shows a Stop.
+  const disabledReason = !activity ? undefined : activity.kind === 'keep' ? activity.total > 1 ? REVIEW_COPY.busyReason.keep : REVIEW_COPY.busyReason.keepOne
+    : activity.kind === 'undo-all' ? activity.stoppable ? REVIEW_COPY.busyReason.undoAll : REVIEW_COPY.busyReason.undo
+      : activity.kind === 'undo' ? REVIEW_COPY.busyReason.undo : activity.kind === 'group-resolve' ? REVIEW_COPY.busyReason.groupResolve : REVIEW_COPY.busyReason.saveLook;
   const moreItems: ProjectMethodReviewMoreItem[] = [
-    ...(terminal && unusualOrdinals.size > 0 && !showingUnusual ? [{ key: 'unusual', label: REVIEW_COPY.showUnusual(unusualOrdinals.size), disabled: busy,
+    ...(terminal && unusualOrdinals.size > 0 && !showingUnusual ? [{ key: 'unusual', label: REVIEW_COPY.showUnusual(unusualOrdinals.size), disabled: busy, disabledReason,
       hook: { 'data-project-method-show-unusual': 'true' }, onSelect: () => setShowOnly({ kind: 'unusual' }) }] : []),
-    ...(showKeepAllReady && unseenPassing.length > 0 && !showingUnseen ? [{ key: 'unseen', label: REVIEW_COPY.showUnseen, help: REVIEW_COPY.notYetSeen(unseenPassing.length), disabled: busy,
+    ...(showKeepAllReady && unseenPassing.length > 0 && !showingUnseen ? [{ key: 'unseen', label: REVIEW_COPY.showUnseen, help: REVIEW_COPY.notYetSeen(unseenPassing.length), disabled: busy, disabledReason,
       hook: { 'data-project-method-show-unseen': 'true' }, onSelect: () => setShowOnly({ kind: 'unseen', ordinals: new Set(unseenPassing) }) }] : []),
-    ...(held.size > 0 && !showingHeld ? [{ key: 'held', label: REVIEW_COPY.showHeld(held.size), disabled: busy,
+    ...(held.size > 0 && !showingHeld ? [{ key: 'held', label: REVIEW_COPY.showHeld(held.size), disabled: busy, disabledReason,
       hook: { 'data-project-method-show-held': 'true' }, onSelect: () => setShowOnly({ kind: 'held' }) }] : []),
-    ...(terminal && heldIds.length > 0 && onSelectInProject ? [{ key: 'select-held', label: REVIEW_COPY.selectHeldInProject, disabled: busy,
+    ...(terminal && heldIds.length > 0 && onSelectInProject ? [{ key: 'select-held', label: REVIEW_COPY.selectHeldInProject, disabled: busy, disabledReason,
       hook: { 'data-project-method-select-held': 'true' }, onSelect: () => onSelectInProject(heldIds) }] : []),
-    ...(terminal && allowRerun && heldIds.length >= 3 && onTryGroupAgain ? [{ key: 'try-held', label: REVIEW_COPY.tryHeldAgain, disabled: busy,
+    ...(terminal && allowRerun && heldIds.length >= 3 && onTryGroupAgain ? [{ key: 'try-held', label: REVIEW_COPY.tryHeldAgain, disabled: busy, disabledReason,
       hook: { 'data-project-method-try-held': 'true' }, onSelect: () => onTryGroupAgain(heldIds) }] : []),
-    ...(terminal && actions && keptOrdinals.length > 0 ? [{ key: 'undo-all-kept', label: COPY.undoAllKept(keptOrdinals.length), disabled: busy,
+    ...(terminal && actions && keptOrdinals.length > 0 ? [{ key: 'undo-all-kept', label: COPY.undoAllKept(keptOrdinals.length), disabled: busy, disabledReason,
       hook: { 'data-project-method-undo-all-kept': 'true' }, onSelect: () => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length }) }] : []),
-    ...(terminal && firstNotKeptRef ? [{ key: 'show-result', label: singleKeepFailure ? COPY.showSingleKeepResult : COPY.showBulkKeepResult, disabled: busy,
+    ...(terminal && firstNotKeptRef ? [{ key: 'show-result', label: singleKeepFailure ? COPY.showSingleKeepResult : COPY.showBulkKeepResult, disabled: busy, disabledReason,
       hook: { 'data-project-method-show-keep-result': 'true' }, onSelect: showKeepResult }] : []),
-    ...(terminal && keptIds.length > 0 && onExportKept && !exportKeptPrimary ? [{ key: 'export-kept', label: COPY.exportKept, disabled: busy,
+    ...(terminal && keptIds.length > 0 && onExportKept && !exportKeptPrimary ? [{ key: 'export-kept', label: COPY.exportKept, disabled: busy, disabledReason,
       hook: { 'data-project-method-export-kept': 'true' }, onSelect: () => onExportKept(keptIds, lookName, hasTransparency) }] : []),
-    ...(terminal && deliveryTerminal && lookName && onExportReviewed && (keptIds.length > 0 || originalIds.length > 0) ? [{ key: 'export-reviewed', label: GROUP_DECISION_COPY.exportReviewed, disabled: busy,
+    ...(terminal && deliveryTerminal && lookName && onExportReviewed && (keptIds.length > 0 || originalIds.length > 0) ? [{ key: 'export-reviewed', label: GROUP_DECISION_COPY.exportReviewed, disabled: busy, disabledReason,
       hook: { 'data-project-method-export-reviewed': 'true' }, onSelect: () => onExportReviewed([...new Set(keptIds)], originalIds, lookName, hasTransparency) }] : []),
-    ...(showKeepAgain && showKeepAllReady ? [{ key: 'keep-again', label: COPY.keepAgain(repeatOperations.size), disabled: busy || checkingLookVersion,
+    ...(showKeepAgain && showKeepAllReady ? [{ key: 'keep-again', label: COPY.keepAgain(repeatOperations.size), disabled: busy || checkingLookVersion, disabledReason: disabledReason ?? (checkingLookVersion ? REVIEW_COPY.checkingLookReason : undefined),
       hook: { 'data-project-method-keep-again': 'true' }, onSelect: () => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, undefined) }] : []),
-    ...(showingHeld || showingUnusual || showingUnseen ? [{ key: 'show-all', label: COPY.undoAllShowAll, disabled: busy,
+    ...(showingHeld || showingUnusual || showingUnseen ? [{ key: 'show-all', label: COPY.undoAllShowAll, disabled: busy, disabledReason,
       hook: { 'data-project-method-show-all': 'true' }, onSelect: () => setShowOnly(null) }] : []),
-    ...(runRestIds.length ? [{ key: 'run-rest', label: REVIEW_COPY.runRest(runRestIds.length), help: REVIEW_COPY.runRestHelp, disabled: busy,
+    ...(runRestIds.length ? [{ key: 'run-rest', label: REVIEW_COPY.runRest(runRestIds.length), help: REVIEW_COPY.runRestHelp, disabled: busy, disabledReason,
       hook: { 'data-project-method-run-rest-item': 'true' }, onSelect: () => onRunRest?.(runRestIds) }] : []),
-    ...(terminal && preselect.offered ? [contextPreselectMoreItem(preselect, busy)] : []),
-    ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy,
+    ...(terminal && preselect.offered ? [{ ...contextPreselectMoreItem(preselect, busy), disabledReason }] : []),
+    ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy, disabledReason,
       hook: { 'data-project-method-change-settings': 'true' }, onSelect: onChangeSettings }] : []),
   ];
   const sizeMeta = profile ? smallerResultSizes.size > 0

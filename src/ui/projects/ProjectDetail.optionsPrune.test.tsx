@@ -92,11 +92,17 @@ describe('Project header menus: one place to add photos', () => {
     renderDetail(project('project-1', []));
     expect(screen.queryByRole('button', { name: PROJECT_DETAIL_COPY.add })).toBeNull();
     expect(await optionsHooks(user)).toEqual([
-      'data-project-match-product-list', 'data-project-find-duplicates', 'data-project-automation-open',
+      'data-project-match-product-list', 'data-project-find-duplicates', 'data-project-automation-open', 'data-project-run-automation',
       'data-project-recipe-history', 'data-project-archive', 'data-project-ingest-add-files',
       'data-project-ingest-add-folder-unavailable', 'data-project-export-archive',
-      'name:Rename Project', 'name:Color Label', 'data-project-detail-delete',
+      'name:Rename Project…', 'name:Color Label', 'data-project-detail-delete',
     ]);
+    // The empty project's Options item uses the same name as the header button: one action, one name.
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    const addItem = (await screen.findAllByRole('menuitem')).find(item => item.hasAttribute('data-project-ingest-add-files'))!;
+    expect(addItem.textContent).toContain(FIRST_RUN_EMPTY_COPY.addPhotos);
+    expect(addItem.textContent).not.toContain('Add Files');
+    await user.keyboard('{Escape}');
   });
 
   it('choosing Add Photos… in Add opens the file picker once', async () => {

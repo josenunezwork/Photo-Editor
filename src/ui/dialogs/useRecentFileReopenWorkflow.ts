@@ -4,19 +4,28 @@
  * replace that capability. Retirement fences the next stage and presentation,
  * while an admitted permission helper or native open keeps its own lifetime.
  * Native publication remains authoritative through OpenFileResult.
+ * A Library photo linked by a desktop folder grant reopens from that link,
+ * read without prompting (as the Hub does) and opened with no handle.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import { readLinkedFile } from '@/lib/library/linkedSource';
+import type { LibraryDocumentFolderSource } from '@/lib/library/types';
 import { ensureReadPermission, isFsAccessAbort } from '@/lib/platform/fsAccess';
 import type { RecentFileEntry } from '@/lib/recent/recent';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 
 import type { RecentFileReopenPhase } from './recentFileReopenCopy';
 
+/** What a recent entry reopens from: a re-grantable handle, or a folder-granted link. */
+export type RecentFileReopenSource =
+  | { readonly handle: FileSystemFileHandle; readonly link?: undefined }
+  | { readonly handle?: undefined; readonly link: LibraryDocumentFolderSource };
+
 interface RecentFileReopenTarget {
   readonly visit: object;
   readonly entry: RecentFileEntry;
-  readonly handle: FileSystemFileHandle;
+  readonly source: RecentFileReopenSource;
 }
 
 interface RecentFileReopenPresentation {
@@ -32,7 +41,7 @@ export function useRecentFileReopenWorkflow({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onOpenFile: (file: File, handle: FileSystemFileHandle) => Promise<OpenFileResult>;
+  onOpenFile: (file: File, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   onPickFile: () => void;
 }) {
   const [attempt, setAttempt] = useState<RecentFileReopenPresentation | null>(null);
@@ -66,36 +75,49 @@ export function useRecentFileReopenWorkflow({
     onOpenChange(nextOpen);
   };
 
-  const reopen = async (entry: RecentFileEntry, handle: FileSystemFileHandle): Promise<void> => {
+  const reopen = async (entry: RecentFileEntry, source: RecentFileReopenSource): Promise<void> => {
     const visit = visitRef.current;
     if (!visit || pendingRef.current) return;
 
-    const target: RecentFileReopenTarget = { visit, entry: { ...entry }, handle };
+    const target: RecentFileReopenTarget = { visit, entry: { ...entry }, source };
     pendingRef.current = target;
     targetRef.current = target;
     const isCurrent = (): boolean => visitRef.current === visit && pendingRef.current === target;
-    let phase: 'permission' | 'reading' | 'opening' = 'permission';
+    const { handle, link } = target.source;
+    // A folder grant is the permission itself: a link starts at reading.
+    let phase: 'permission' | 'reading' | 'opening' = handle ? 'permission' : 'reading';
     setAttempt({ entry: target.entry, phase });
 
     let opened = false;
     try {
-      const granted = await ensureReadPermission(target.handle);
-      if (!isCurrent()) return;
-      if (!granted) {
-        setAttempt({ entry: target.entry, phase: 'access-refused' });
-        return;
-      }
+      let file: File;
+      if (handle) {
+        const granted = await ensureReadPermission(handle);
+        if (!isCurrent()) return;
+        if (!granted) {
+          setAttempt({ entry: target.entry, phase: 'access-refused' });
+          return;
+        }
 
-      phase = 'reading';
-      setAttempt({ entry: target.entry, phase });
-      if (!isCurrent()) return;
-      const file = await target.handle.getFile();
+        phase = 'reading';
+        setAttempt({ entry: target.entry, phase });
+        if (!isCurrent()) return;
+        file = await handle.getFile();
+      } else {
+        const read = await readLinkedFile(link, { prompt: false });
+        if (!isCurrent()) return;
+        if (!read.ok) {
+          setAttempt({ entry: target.entry, phase: 'read-failed' });
+          return;
+        }
+        file = read.file;
+      }
       if (!isCurrent()) return;
 
       phase = 'opening';
       setAttempt({ entry: target.entry, phase });
       if (!isCurrent()) return;
-      const result = await onOpenFile(file, target.handle);
+      const result = handle ? await onOpenFile(file, handle) : await onOpenFile(file);
       if (!isCurrent()) return;
       opened = result?.opened === true;
       if (!opened) setAttempt({ entry: target.entry, phase: 'open-unconfirmed' });
@@ -117,7 +139,7 @@ export function useRecentFileReopenWorkflow({
 
   const retry = (): void => {
     const target = targetRef.current;
-    if (target && target.visit === visitRef.current) void reopen(target.entry, target.handle);
+    if (target && target.visit === visitRef.current) void reopen(target.entry, target.source);
   };
 
   const pickAgain = (): void => {

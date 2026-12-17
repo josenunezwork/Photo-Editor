@@ -133,3 +133,12 @@ describe('summarizeBatchExportOutput', () => {
     expect(summary.outcomes).toEqual({ unchanged: 1, reduced: 2, padded: 0, 'reduced-and-padded': 0 });
   });
 });
+
+describe('a photo longer than the format allows', () => {
+  it('is reduced to a size WebP can save, and left alone in the other formats', () => {
+    const webp = { ...settings('full'), format: 'webp' as const };
+    expect(plannedBatchExportOutput(16_384, 1000, webp)).toMatchObject({ width: 16_383, outcome: 'reduced', formatLimited: true });
+    expect(plannedBatchExportOutput(16_384, 1000, { ...webp, quality: 100 })).toMatchObject({ width: 16_383, formatLimited: true });
+    expect(plannedBatchExportOutput(16_384, 1000, settings('full'))).toEqual({ width: 16_384, height: 1000, outcome: 'unchanged' });
+  });
+});

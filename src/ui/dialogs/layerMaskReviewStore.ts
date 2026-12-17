@@ -321,13 +321,14 @@ function executeSimpleLayerMaskOperation(
   if (!published) return;
   showToast?.(operation === 'apply' ? COPY.applied : COPY.deleted, 'success', {
     label: COPY.undoAction,
+    // A pending stroke or slider draft refuses the press, so it never saves and undoes that later edit instead.
     run: () => {
       const live = useEditorStore.getState();
       if (live.document === publishedDocument && live.documentReplacementEpoch === epoch && !live.hubOpen
-        && live.history.undoStack.at(-1) === newest && !live.effectDraft && !live.opacityDraft
+        && live.history.undoStack.at(-1) === newest
         && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
         && !live.studioPublicationTransitionQuarantine) {
-        live.undo();
+        live.undoExpectedCommand(newest, { refusePendingEdits: true });
       }
     },
   }, undefined, undoableNotificationPolicy(source.id, newest));

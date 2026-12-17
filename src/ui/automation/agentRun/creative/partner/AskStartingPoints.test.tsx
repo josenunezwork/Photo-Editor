@@ -370,9 +370,14 @@ describe('one order, the photo first, looks developed in', () => {
       const ranked = ASK_STARTERS.slice(0, 6).map(starter => starter.text);
       const ready = withAskStarterPlainUrl(Object.fromEntries(ranked.map(text => [text, `data:${text}`])), 'data:plain');
       mounted.rerender(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} renderTileStarter={lookTile(ready)} looks={ready} ranked={ranked} />);
-      expect(animate).toHaveBeenCalledTimes(6);
-      expect(animate.mock.calls.map(call => (call[1] as KeyframeAnimationOptions).delay)).toEqual([0, 60, 120, 180, 240, 300]);
-      expect(animate.mock.calls[0]![0]).toEqual([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }]);
+      const wipes = animate.mock.calls.filter(call => 'clipPath' in (call[0] as Keyframe[])[0]!);
+      expect(wipes).toHaveLength(6);
+      expect(wipes.map(call => (call[1] as KeyframeAnimationOptions).delay)).toEqual([0, 60, 120, 180, 240, 300]);
+      expect(wipes[0]![0]).toEqual([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }]);
+      // Each arriving thumbnail also fades in and rises 4 px, 40 ms apart.
+      const rises = animate.mock.calls.filter(call => 'transform' in (call[0] as Keyframe[])[0]!);
+      expect(rises.map(call => (call[1] as KeyframeAnimationOptions).delay)).toEqual([0, 40, 80, 120, 160, 200]);
+      expect(rises[0]![0]).toEqual([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }]);
       const description = screen.getByText(ASK_STARTING_POINTS_COPY.tileDescription);
       for (const element of document.querySelectorAll('[data-ask-starter-tile="featured"]')) {
         expect(element.getAttribute('aria-describedby')).toBe(description.id);
@@ -400,4 +405,78 @@ it('captions a look tile only when the host says hovering it previews the look',
   expect(caption()).toBeNull();
   mounted.rerender(<AskStarterTileFace label="Noir" lookUrl={null} previews />);
   expect(caption()).toBeNull();
+});
+
+describe('living previews', () => {
+  const lookTile = (looks: Readonly<Record<string, string | null>>) => (starter: AskStarter) =>
+    <button key={starter.id} type="button" data-ask-starter-tile="featured"><AskStarterTileFace label={starter.label} lookUrl={looks[starter.text] ?? null} /></button>;
+  const ranked = ASK_STARTERS.slice(0, 6).map(starter => starter.text);
+  const ready = () => withAskStarterPlainUrl(Object.fromEntries(ranked.map(text => [text, `data:${text}`])), 'data:plain');
+  const setup = (looks = ready()) => render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} renderTileStarter={lookTile(looks)} looks={looks} ranked={ranked} />);
+
+  it('lifts a hovered thumbnail and slides its label up over a scrim, still under reduced motion', () => {
+    setup();
+    const thumb = document.querySelector('[data-ask-starter-thumb="ready"]')!;
+    expect(thumb.className).toContain('motion-safe:group-hover:-translate-y-0.5');
+    expect(thumb.className).toContain('group-hover:shadow-lg');
+    const scrim = thumb.querySelector('[data-ask-starter-scrim]')!;
+    expect(scrim.getAttribute('data-ask-starter-scrim')).toBe(ASK_STARTERS[0]!.label);
+    expect(scrim.className).toContain('motion-safe:translate-y-1');
+    expect(scrim.className).toContain('group-hover:opacity-100');
+    // The tile's text stays its label alone.
+    expect(screen.getAllByRole('button', { name: ASK_STARTERS[0]!.label })).toHaveLength(1);
+  });
+
+  it('rings the chosen tile and gives it a spark badge', () => {
+    setup();
+    expect(document.querySelector('[data-ask-starter-chosen]')).toBeNull();
+    const tiles = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-starter-tile]')];
+    fireEvent.click(tiles[2]!);
+    const chosen = document.querySelectorAll('[data-ask-starter-chosen="true"]');
+    expect(chosen).toHaveLength(1);
+    expect(tiles[2]!.contains(chosen[0]!)).toBe(true);
+    expect(chosen[0]!.className).toContain('var(--ask)');
+    expect(chosen[0]!.querySelector('[data-ask-starter-badge]')!.querySelector('svg')).not.toBeNull();
+    fireEvent.click(tiles[4]!);
+    expect(document.querySelectorAll('[data-ask-starter-badge]')).toHaveLength(1);
+    expect(tiles[4]!.querySelector('[data-ask-starter-badge]')).not.toBeNull();
+  });
+
+  it('shimmers the placeholders with a looping sheen, and holds them still under reduced motion', () => {
+    const pending = withAskStarterPlainUrl({}, 'data:plain');
+    const mounted = render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} looks={pending} />);
+    const sweeps = [...document.querySelectorAll('[data-ask-starter-sheen] animate')];
+    expect(sweeps).toHaveLength(6);
+    expect(sweeps[0]!.getAttribute('repeatCount')).toBe('indefinite');
+    // Each tile starts later than the last, so the grid ripples.
+    expect(new Set(sweeps.map(sweep => sweep.getAttribute('begin'))).size).toBe(6);
+    expect(document.querySelectorAll('[data-ask-starter-skeleton]')).toHaveLength(6);
+    expect(document.querySelector('[data-ask-starter-placeholder] img')!.className).toContain('saturate-[0.7]');
+    mounted.unmount();
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query }));
+    try {
+      render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} looks={pending} />);
+      expect(document.querySelectorAll('[data-ask-starter-sheen]')).toHaveLength(6);
+      expect(document.querySelector('[data-ask-starter-sheen] animate')).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('does no entrance motion at all under reduced motion', () => {
+    const animate = vi.fn();
+    const original = (HTMLElement.prototype as { animate?: unknown }).animate;
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, writable: true, value: animate });
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query }));
+    try {
+      const pending = withAskStarterPlainUrl({}, 'data:plain');
+      const mounted = render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} renderTileStarter={lookTile(pending)} looks={pending} />);
+      const looks = ready();
+      mounted.rerender(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} renderTileStarter={lookTile(looks)} looks={looks} ranked={ranked} />);
+      fireEvent.click(document.querySelector('[data-ask-starter-tile]')!);
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      if (original === undefined) delete (HTMLElement.prototype as { animate?: unknown }).animate;
+      else Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, writable: true, value: original });
+    }
+  });
 });

@@ -1,6 +1,7 @@
 import { ENGINE_CONNECTION_COPY, REPLAY_ENGINE_WORKER_ID } from './generalImageConnectionCopy';
 import { generalImageMoney, generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 export { generalImageMoney as generalImageModelMoney } from './generalImageMoney';
+import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { GeneralImageActiveRequest, GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageLiveStage } from './generalImageStageTiming';
@@ -14,6 +15,8 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   sharingSummary: (recipient: string | null) => `Start sends your request and the photo’s name and size to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. The photo and previews of it stay on this computer unless you turn on a choice below.`,
   whatIsShared: 'What Is Shared',
   engineNotRunning: 'The engine is not running.',
+  engineNotRunningDesktop: 'The image engine isn’t running.',
+  engineStartDesktop: 'Restart GIMPshop to start it.',
   engineConnecting: 'Connecting to the engine…',
   engineReconnecting: 'Reconnecting to the engine…',
   engineDisconnected: 'The engine connection was lost.',
@@ -22,6 +25,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   engineStart: Object.freeze({ before: 'Start it with ', command: 'npm run engine', after: '. The link it prints opens Ask connected.' }),
   engineRestart: Object.freeze({ before: 'If it’s stopped, run ', full: 'After stopping it, run ', after: ' in Terminal, then reconnect.' }),
   enterAddress: 'Enter Address',
+  advancedAddress: 'Advanced',
   changeRequest: 'Change Request',
   requestQuote: (request: string) => `“${request.trim()}”`,
   editArea: (choice: string) => `Edit Area: ${choice}`,
@@ -184,6 +188,39 @@ function plainAttemptNote(note: string): string {
     const label = /^[A-Z]/.test(word) ? plain[0]!.toUpperCase() + plain.slice(1) : plain;
     return label + plural.toLowerCase();
   });
+}
+
+/**
+ * True when the host offers any desktop capability, so Ask's engine screen uses plain app wording
+ * (no Terminal or npm commands) and tucks the manual address field behind an Advanced disclosure.
+ */
+export function usesAppEngineSetup(host: PlatformHost = getPlatformHost()): boolean {
+  return Object.entries(host).some(([section, value]) => section !== 'window' && value != null);
+}
+
+export type EngineNotRunningCopy =
+  | Readonly<{ mode: 'developer'; status: string; before: string; command: string; after: string; addressDisclosure: string }>
+  | Readonly<{ mode: 'app'; status: string; fallback: string; supervised: boolean; addressDisclosure: string }>;
+
+/** Engine-not-running and address-disclosure wording for the active host. */
+export function generalImageEngineSetupCopy(host: PlatformHost = getPlatformHost()): EngineNotRunningCopy {
+  if (usesAppEngineSetup(host)) {
+    return {
+      mode: 'app',
+      status: GENERAL_IMAGE_SETUP_COPY.engineNotRunningDesktop,
+      fallback: GENERAL_IMAGE_SETUP_COPY.engineStartDesktop,
+      supervised: host.engine != null,
+      addressDisclosure: GENERAL_IMAGE_SETUP_COPY.advancedAddress,
+    };
+  }
+  return {
+    mode: 'developer',
+    status: GENERAL_IMAGE_SETUP_COPY.engineNotRunning,
+    before: GENERAL_IMAGE_SETUP_COPY.engineStart.before,
+    command: GENERAL_IMAGE_SETUP_COPY.engineStart.command,
+    after: GENERAL_IMAGE_SETUP_COPY.engineStart.after,
+    addressDisclosure: GENERAL_IMAGE_SETUP_COPY.enterAddress,
+  };
 }
 
 export function generalImagePaceMeaning(pace: GeneralImagePace): string {

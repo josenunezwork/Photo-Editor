@@ -14,6 +14,27 @@ it('detects continue history only from editingSession, live sessions, or previou
   expect(hasProjectContinueHistory(fresh, new Map([['a', [{ refId: 'a', current: false } as ProjectOpenSessionTarget]]]))).toBe(true);
   expect(hasProjectContinueHistory({ ...fresh, documents: [unopenedRef('a'), ref('b', 100)] }, emptySessions)).toBe(true);
 });
+const placeholderRef = (id: string, lastOpenedAt?: number): LibraryDocumentRef => ({ ...unopenedRef(id), ...(lastOpenedAt === undefined ? {} : { lastOpenedAt }), source: { kind: 'placeholder', reason: 'remote-pending' } });
+it('hides continue when nothing remembered or opened can be reopened', () => {
+  const emptySessions = new Map<string, readonly ProjectOpenSessionTarget[]>();
+  const cases: [LibraryProject, boolean][] = [
+    // Every opened or remembered photo is now a placeholder.
+    [{ id: 'ph', name: 'Ph', createdAt: 1, updatedAt: 1, documents: [placeholderRef('a', 10), placeholderRef('b', 20), unopenedRef('c')], editingSession: { documentIds: ['a', 'b'] } }, false],
+    // Remembered ids were all removed and no photo was ever opened.
+    [{ id: 'gone', name: 'Gone', createdAt: 1, updatedAt: 1, documents: [unopenedRef('c')], editingSession: { documentIds: ['x', 'y'] } }, false],
+    // One real opened photo alongside placeholders.
+    [{ id: 'real', name: 'Real', createdAt: 1, updatedAt: 1, documents: [placeholderRef('a', 30), ref('b', 10)], editingSession: { documentIds: ['a'] } }, true],
+    // A remembered photo still present.
+    [{ id: 'kept', name: 'Kept', createdAt: 1, updatedAt: 1, documents: [unopenedRef('c'), unopenedRef('d')], editingSession: { documentIds: ['gone', 'd'] } }, true],
+  ];
+  for (const [item, expected] of cases) {
+    expect(hasProjectContinueHistory(item, emptySessions)).toBe(expected);
+    // The gate never shows a button the click cannot act on.
+    expect(projectContinueSources(item).length > 0 || !expected).toBe(true);
+  }
+  const placeholdersOnly = cases[0][0];
+  expect(hasProjectContinueHistory(placeholdersOnly, new Map([['a', [{ refId: 'a', current: true } as ProjectOpenSessionTarget]]]))).toBe(true);
+});
 it('reopens the remembered photos with the last active photo last', async () => {
   const sources = projectContinueSources({ ...project, editingSession: { documentIds: ['one', 'two'], activeDocumentId: 'one' } });
   expect(sources.map(item => item.id)).toEqual(['two', 'one']);

@@ -7,8 +7,14 @@ export const PROJECT_GRID_COPY = {
     ready: 'Ready',
     kept: 'Kept',
     fixed: 'Fixed',
+    held: 'Held',
   },
   runStates: { waiting: 'Waiting', working: 'Working' },
+  /** The caption of a held photo whose reason the grid can't name in a few words. */
+  openToCheck: 'Open to check',
+  openToCheckTooltip: 'Open this photo to see what needs a check.',
+  /** What a screen reader hears before a held photo's short reason. */
+  heldPrefix: (state: string) => `${state}: `,
   details: (title: string) => `Photo details: ${title}`,
   photoIdentity: (title: string, productLabel: string) => `${productLabel} · ${title}`,
   select: (title: string) => `Select photo: ${title}`,
@@ -44,3 +50,77 @@ export const PROJECT_GRID_COPY = {
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
   keyboard: 'Arrows select · Shift-click range · Space previews · Enter opens · F2 renames · 1–5 rate · P/X pick/reject',
 };
+
+/** A held photo's reason: a few words for the card's caption line and the full sentence for its tooltip. */
+export interface ProjectGridHoldReason { readonly short: string; readonly full: string }
+
+const HOLD = (short: string, full: string): ProjectGridHoldReason => ({ short, full });
+const HOLD_REASONS = {
+  enlarge: HOLD('Too small', 'Too small for the result size; it would be stretched.'),
+  edge: HOLD('Touches the edge', 'The product touches the edge of the photo.'),
+  several: HOLD('Several products', 'More than one product in the photo.'),
+  person: HOLD('Person or animal', 'The photo may show a person or animal.'),
+  textOver: HOLD('Text over product', 'Text over the product.'),
+  textBeside: HOLD('Text beside product', 'Text or marks beside the product.'),
+  logo: HOLD('Logo', 'The logo needs a check.'),
+  blends: HOLD('Blends in', 'The product blends into the background.'),
+  busy: HOLD('Busy background', 'The background is too busy to separate the product.'),
+  unclear: HOLD('Product unclear', 'The product’s outline wasn’t clear.'),
+  noProduct: HOLD('No product found', 'No single product was found.'),
+  shadow: HOLD('Hard shadow', 'The shadow doesn’t match the Look’s shadow setting.'),
+  background: HOLD('Old background left over', 'Some of the old background still shows.'),
+  tone: HOLD('Detail could clip', 'Light or dark detail could be lost.'),
+  framing: HOLD('Framing', 'The product’s framing needs a check.'),
+  size: HOLD('Wrong size', 'The result came out at the wrong size.'),
+  body: HOLD('Product changed', 'The result changed the product itself.'),
+  step: HOLD('Held by a step', 'A step of the Look held this photo.'),
+  edited: HOLD('Edited since the run', 'The photo changed after the run.'),
+  unreadable: HOLD('Couldn’t prepare', 'A result couldn’t be prepared for this photo.'),
+} as const;
+
+const HOLD_TOKENS: ReadonlyMap<string, ProjectGridHoldReason> = new Map<string, ProjectGridHoldReason>([
+  ['source-enlargement-required', HOLD_REASONS.enlarge],
+  ['cropped-at-source-frame', HOLD_REASONS.edge],
+  ['more-than-one-product', HOLD_REASONS.several], ['incomplete-pair', HOLD_REASONS.several],
+  ['person-or-animal', HOLD_REASONS.person],
+  ['overlay-text', HOLD_REASONS.textOver], ['possible-overlay-text', HOLD_REASONS.textOver],
+  ['margin-text', HOLD_REASONS.textBeside], ['adjacent-text-or-marks', HOLD_REASONS.textBeside], ['edge-text-or-marks', HOLD_REASONS.textBeside],
+  ...['mark-overlap', 'mark-not-found', 'logo-uncertain', 'logo-differs', 'logo-aspect-mismatch', 'logo-residual', 'mark-not-on-plain-background',
+    'mark-not-visible', 'invalid-replacement-mark', 'mark-check-failed'].map(token => [token, HOLD_REASONS.logo] as const),
+  ['detached-ink-islands', HOLD_REASONS.background],
+  ['low-contrast', HOLD_REASONS.blends],
+  ...['not-separated', 'matte-confidence-unavailable', 'matte-confidence-too-low', 'edge-disagreement', 'model-unsure', 'split-subject',
+    'contradicts-classical-mask', 'implausible-subject-size', 'admitted-matte-required'].map(token => [token, HOLD_REASONS.unclear] as const),
+  ...['no-subject', 'empty-subject', 'subject-prompt-not-found', 'subject-evidence-unavailable'].map(token => [token, HOLD_REASONS.noProduct] as const),
+  ['shadow-policy-conflict', HOLD_REASONS.shadow],
+  ...['comparable-tone-evidence-unavailable', 'reference-white-point-unavailable', 'reference-tone-cap-exceeded'].map(token => [token, HOLD_REASONS.tone] as const),
+  ['product-body-altered', HOLD_REASONS.body],
+  ...['stale-sample', 'stale-subject-evidence', 'stale-mark-evidence', 'invalid-mark-evidence', 'stale-source'].map(token => [token, HOLD_REASONS.edited] as const),
+  ...['source-resource-limit', 'unsupported-source-intake', 'source-unavailable', 'execution-time-limit', 'internal-method-error']
+    .map(token => [token, HOLD_REASONS.unreadable] as const),
+]);
+
+const HOLD_METRICS: ReadonlyMap<string, ProjectGridHoldReason> = new Map<string, ProjectGridHoldReason>([
+  ['subject-position', HOLD_REASONS.framing], ['subject-fill', HOLD_REASONS.framing], ['source-preservation', HOLD_REASONS.framing],
+  ['background-evenness', HOLD_REASONS.background], ['background-residual', HOLD_REASONS.background],
+  ['tone-clipping', HOLD_REASONS.tone], ['output-size', HOLD_REASONS.size],
+]);
+
+/**
+ * The run's recorded hold reasons (`failures`, newest structure first, or the item's skip reason) in a few words,
+ * following Review's grouping. Only known tokens are named, so no internal word reaches the card; anything else reads
+ * "Open to check".
+ */
+export function projectGridHoldReason(failures: readonly string[], skipReason: string | null): ProjectGridHoldReason {
+  for (const failure of failures.length ? failures : skipReason ? [skipReason] : []) {
+    if (failure.startsWith('capability-')) return HOLD_REASONS.step;
+    // `<head>; <detail>` keeps its most specific part last.
+    for (const token of failure.split('; ').reverse()) {
+      const named = HOLD_TOKENS.get(token);
+      if (named) return named;
+    }
+    const metric = HOLD_METRICS.get(failure.split(':')[0]!);
+    if (metric) return metric;
+  }
+  return HOLD(PROJECT_GRID_COPY.openToCheck, PROJECT_GRID_COPY.openToCheckTooltip);
+}

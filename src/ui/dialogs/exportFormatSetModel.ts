@@ -43,18 +43,39 @@ export function exportDeliveryFormats(primary: ExportFormat, choice: ExportForma
     : [primary];
 }
 
-export function buildExportFormatSetPlan(input: {
+/** The dialog's output choices that decide what goes into every file, whatever its name and size. */
+export interface ExportFileChoices {
   background: ExportBackground;
   bitDepth: 8 | 16;
+  metadata: ExportMetadata;
+  metadataPolicy?: ExportMetadataPolicy;
+  quality: number;
+  scope: ExportScope;
+  squareSize?: number;
+}
+
+/** What one file is encoded with. The queue and the live preview both read it, so they describe the same file. */
+export function exportFileSettings(
+  choices: ExportFileChoices, size: { scale: number; repeatLongEdge?: number }, format: ExportFormat,
+): Omit<ExportFileDescriptor, 'fileName' | 'height' | 'maxBytes' | 'suffix' | 'width'> {
+  const background = (format === 'jpeg' || format === 'bmp') && choices.background === 'transparent'
+    ? 'white' : choices.background;
+  return {
+    scale: size.scale,
+    ...(choices.squareSize !== undefined ? { squareSize: choices.squareSize } : {}),
+    ...(choices.scope === 'document' && size.repeatLongEdge !== undefined ? { repeatLongEdge: size.repeatLongEdge } : {}),
+    ...(choices.metadataPolicy ? { metadataPolicy: choices.metadataPolicy } : {}),
+    background, bitDepth: choices.bitDepth, format,
+    metadata: formatCarriesExportMetadata(format) && exportMetadataHasValues(choices.metadata) ? choices.metadata : undefined,
+    quality: exportFormatUsesQuality(format, background) ? choices.quality : undefined,
+  };
+}
+
+export function buildExportFormatSetPlan(input: ExportFileChoices & {
   fileName: string;
   formats: readonly ExportFormat[];
   height: number | null;
   maxBytes?: number;
-  metadata: ExportMetadata;
-  quality: number;
-  scope: ExportScope;
-  squareSize?: number;
-  metadataPolicy?: ExportMetadataPolicy;
   sizes: readonly (ExportSizeTarget & { included: boolean; repeatLongEdge?: number })[];
   width: number | null;
 }): {
@@ -74,19 +95,11 @@ export function buildExportFormatSetPlan(input: {
   for (const size of input.sizes) {
     const dimensions = exportTargetDimensions(input.width, input.height, size.scale);
     for (const format of input.formats) {
-      const background = (format === 'jpeg' || format === 'bmp') && input.background === 'transparent'
-        ? 'white' : input.background;
       const target: ExportFileDescriptor = {
-        scale: size.scale, suffix: size.suffix,
+        ...exportFileSettings(input, size, format), suffix: size.suffix,
         fileName: exportTargetFileName(input.fileName, format, size, input.sizes.length),
         width: input.squareSize ?? dimensions.width ?? 1, height: input.squareSize ?? dimensions.height ?? 1,
-        ...(input.squareSize !== undefined ? { squareSize: input.squareSize } : {}),
-        ...(input.scope === 'document' && size.repeatLongEdge !== undefined ? { repeatLongEdge: size.repeatLongEdge } : {}),
-        ...(input.metadataPolicy ? { metadataPolicy: input.metadataPolicy } : {}),
-        background, bitDepth: input.bitDepth, format,
         ...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
-        metadata: formatCarriesExportMetadata(format) && exportMetadataHasValues(input.metadata) ? input.metadata : undefined,
-        quality: exportFormatUsesQuality(format, background) ? input.quality : undefined,
       };
       targets.push(target);
       if (size.included) selected.push(target);

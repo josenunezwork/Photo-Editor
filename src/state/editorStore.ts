@@ -4,7 +4,7 @@ import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
 import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
-import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
+import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
@@ -16,11 +16,14 @@ import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { conflictLayerOpacityDraft, layerOpacityWitness, ownsLayerOpacityDraft, type ActiveLayerOpacityDraft, type LayerOpacityDraft, type LayerOpacityBeginResult, type LayerOpacityResult, type LayerOpacityToken } from './layerOpacityDraft';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import {
+  attachHistoryRecordedWitnessV1,
   bindHistoryRecipeMintWitnessPlanV1,
   consumeHistoryRecipeMintWitnessV1,
   createExactHistoryRecipeMintWitnessV1,
   type HistoryRecipeMintProducerV1,
   type HistoryRecipeMintWitnessV1,
+  recordedAddTextPayloadV1,
+  recordedSelectionPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { createWorkspaceSlice, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
@@ -57,7 +60,9 @@ import {
 } from '@/lib/document/documentTabs';
 import { billRetainedSelectionMask, inheritSelectionCommandEndpoints, registerSelectionCommandEndpoints } from './selectionMemoryBilling';
 import {
-  DocumentIdentityWeakMap, existingSelectionHistoryEndpoint, selectionHistoryEndpoint, type SelectionHistoryEndpoint,
+  DocumentIdentityWeakMap, encodeSelectionMask8, existingSelectionHistoryEndpoint, selectionHistoryEndpoint,
+  selectionMask8ExpectedLength,
+  type SelectionHistoryEndpoint, type SelectionMask8Snapshot,
 } from '@/model/selectionMask8';
 import {
   colorSamplerContext,
@@ -117,7 +122,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -161,6 +166,7 @@ import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
+  croppedLayerRefusal,
   layerAlignTargetBounds,
   LAYER_CROP_LABELS,
   type LayerFitTarget,
@@ -336,7 +342,7 @@ export function initializeBlankDocumentResources(
 
 // ── 2. Drafts and recipe-mint helpers ────────────────────────────────────────
 
-type OperatorHistoryRecipeMintProducerV1 = Extract<HistoryRecipeMintProducerV1, `operator-${string}`>;
+type OperatorHistoryRecipeMintProducerV1 = Extract<HistoryRecipeMintProducerV1, 'operator-add-adjustment' | 'operator-add-effect' | 'operator-layer-properties'>;
 
 interface OperatorHistoryRecipeMintV1 {
   readonly producer: OperatorHistoryRecipeMintProducerV1;
@@ -943,7 +949,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
   markDocumentSaved: (projectName?: string | null, destination?: DocumentSaveDestination,
-    expected?: { readonly document: Document; readonly savedSelections: SavedSelection[] }) => void;
+    expected?: { readonly document: Document; readonly savedSelections: SavedSelection[]; /** False keeps the document dirty: the save left something out. */ readonly complete?: boolean }) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
   setActiveLayer: (layerId: string) => void;
@@ -1190,8 +1196,48 @@ function historyDocumentsSharingSelection(history: HistoryState, selection: Sele
       consider(resourceWitness.undoDocument);
       consider(resourceWitness.redoDocument);
     }
+    for (const ref of historyCommandDocuments.get(command) ?? []) consider(ref.deref());
   }
   return [...found];
+}
+
+// Deeper selection history (ADR 0258 draft, "Older selections deeper in history"). A command built only from
+// closures has no witness, so the documents it published or started from are recorded here, weakly: the closures
+// already keep them alive while the command is in History, and the record must not keep anything alive itself.
+const historyCommandDocuments = new WeakMap<Command, Array<WeakRef<Document>>>();
+
+function recordHistoryCommandDocuments(command: Command, ...documents: ReadonlyArray<Document | null | undefined>): void {
+  let refs = historyCommandDocuments.get(command);
+  for (const document of documents) {
+    if (!document || refs?.some((ref) => ref.deref() === document)) continue;
+    refs ??= [];
+    refs.push(new WeakRef(document));
+  }
+  if (refs) historyCommandDocuments.set(command, refs);
+}
+
+/** The 8-bit snapshot a retired Selection (or a decoded copy of one) was parked on, so a later re-park never encodes. */
+const historySnapshotsBySelection = new WeakMap<Selection, SelectionMask8Snapshot>();
+/** History documents parked by the retire step, with their snapshot (read when the store unparks one). */
+const historyParkedSnapshots = new WeakMap<Document, SelectionMask8Snapshot>();
+
+let historySelectionCompactionEnabled = true;
+const historySelectionCompactionCounters = { parkedDocuments: 0, encodes: 0 };
+
+/** Test control: a run with this off keeps every history document's Float32 selection, as main did. */
+export function setHistorySelectionCompactionEnabled(enabled: boolean): void {
+  historySelectionCompactionEnabled = enabled;
+}
+
+/** History documents the retire step parked and the encodes it made, since load (tests and the bench). */
+export function historySelectionCompactionStats(): { parkedDocuments: number; encodes: number } {
+  return { ...historySelectionCompactionCounters };
+}
+
+/** The selection a document holds as a plain data property, or undefined when it is parked (never decodes). */
+function ownSelectionValue(document: Document): Selection | null | undefined {
+  const descriptor = Object.getOwnPropertyDescriptor(document, 'selection');
+  return descriptor && 'value' in descriptor ? descriptor.value as Selection | null : undefined;
 }
 
 // A commit witness is created inside the Zustand updater before synchronous
@@ -1242,6 +1288,40 @@ function linkPublishedDocumentPair(predecessor: Document, published: Document): 
   publishedDocumentLineage.set(predecessor, token);
   publishedDocumentLineage.set(published, token);
   return token;
+}
+
+// The undo target a keyed (coalescing) document command actually restores. A gesture's later steps
+// merge into that entry, so they inherit this target rather than the caller's retained document.
+const gestureUndoDocuments = new WeakMap<Command, Document>();
+
+/**
+ * Decides the undo target of a keyed (gesture) document command. A gesture's `undoDocument` is the
+ * document from before its run began, so it is a valid target only while the run's own entry tops
+ * History. `coalesceKey`/`supplied` are the incoming command's; `topCoalesceKey`/`recorded` describe
+ * the top History entry and the undo target recorded for it (if any). A raster commit settled just
+ * before this command pushes its own row, so the run's entry no longer tops History.
+ *
+ * - Merging into a recorded same-key entry always keeps that entry's target, whatever was supplied.
+ * - An unrecorded same-key entry (pushed by a non-gesture path such as commitDocumentChange or
+ *   commitCompletedResourceCommand) is never merged into: merging would replace that entry, dispose
+ *   its retained data and lose its edit from Undo. The command becomes its own entry, undoing to
+ *   the current document; that entry is recorded, so the run's later steps merge into it.
+ * - With nothing to merge into, a stale target is dropped (the entry undoes to the document it was
+ *   applied to) and the key is kept so the run's later steps merge into this entry.
+ */
+export function decideGestureUndoTarget<D>(input: {
+  coalesceKey: string | undefined;
+  topCoalesceKey: string | undefined;
+  recorded: D | undefined;
+  supplied: D | undefined;
+  current: D | null;
+}): { undoDocument: D | undefined; coalesce: boolean } {
+  const { coalesceKey, topCoalesceKey, recorded, supplied, current } = input;
+  const merging = coalesceKey !== undefined && topCoalesceKey === coalesceKey;
+  const stale = supplied !== undefined && supplied !== current;
+  if (merging && recorded !== undefined) return { undoDocument: recorded, coalesce: true };
+  if (merging) return { undoDocument: undefined, coalesce: false };
+  return { undoDocument: stale ? undefined : supplied, coalesce: true };
 }
 
 let pendingRasterCommitFlush: (() => void) | null = null;
@@ -2039,6 +2119,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     refitViewport?: boolean,
   ) => {
     assertDocumentMutationAllowed(isolationToken);
+    const previousDocument = get().document;
     try {
       set((state) => {
         recordIsolationDocument(state, isolationToken, document);
@@ -2065,6 +2146,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (replay?.command === activeHistoryTransaction && replay.direction === 'undo'
         && replay.phase === 'replaying' && get().document === document) {
         replay.publishedUndoDocument = document;
+      }
+      if (activeHistoryTransaction && activeHistoryTransaction !== historyTransactionSentinel && get().document === document) {
+        recordHistoryCommandDocuments(activeHistoryTransaction, document);
+        // Undo/Redo across a selection step: the selection it leaves re-parks on its known snapshot (no encode).
+        if (replay?.command === activeHistoryTransaction && replay.phase === 'replaying') {
+          retireReplacedSelection(previousDocument, document, false);
+        }
       }
       const witness = replay && completedDocumentCommandWitnesses.get(replay.command);
       if (replay && witness?.requiresNativeReplayPublication && get().document === document
@@ -2108,6 +2196,26 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
     if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
     throw new Error('Vector pixels could not be installed atomically.');
+  };
+
+  // Applies decideGestureUndoTarget to a command's options. Call after settling any pending raster
+  // commit. Returns `options` itself when nothing changes, so a second resolve is a no-op.
+  const resolveGestureUndoOptions = <T extends Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>>(
+    options: T | undefined,
+  ): T | undefined => {
+    if (!options) return options;
+    const top = get().history.undoStack.at(-1);
+    const decision = decideGestureUndoTarget({
+      coalesceKey: options.coalesceKey,
+      topCoalesceKey: top?.coalesceKey,
+      recorded: top ? gestureUndoDocuments.get(top) : undefined,
+      supplied: options.undoDocument,
+      current: get().document,
+    });
+    if (decision.undoDocument === options.undoDocument && decision.coalesce) return options;
+    const { undoDocument: _supplied, ...rest } = options;
+    const next = { ...rest, ...(decision.undoDocument ? { undoDocument: decision.undoDocument } : {}) };
+    return (decision.coalesce ? next : { ...next, coalesceKey: undefined }) as T;
   };
 
   const commandWithFreshCanvasLifecycle = (
@@ -2551,6 +2659,98 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     registerSelectionCommandEndpoints(command, { before: beforeEndpoint, after: afterEndpoint });
     return command;
   };
+  // A Selection that stopped being the live one (ADR 0258 draft, "Older selections deeper in history"). Every History
+  // document still holding it as a plain property (a paint or adjustment step after the selection, reached through a
+  // witness or the documents recorded for a closure-only command) is parked in place on one 8-bit snapshot, so the
+  // same Document objects stay in History and Undo returns them; their selection reads the original while anything
+  // else holds it, otherwise one shared decoded copy. One encode per Selection: an endpoint a selection command made
+  // for one of these documents is compacted and its bytes reused, and a decoded copy re-parks on its known snapshot.
+  // `encode` is false on Undo/Redo, which only re-park on a known snapshot. Direct Float32 billing descriptors
+  // (History and `extraCommands`, the command about to be pushed) are re-billed to the snapshot.
+  const parkRetiredHistorySelection = (
+    retired: Selection | null | undefined,
+    history: HistoryState,
+    encode: boolean,
+    extraCommands: readonly Command[] = [],
+  ): void => {
+    if (!historySelectionCompactionEnabled || !retired) return;
+    const live = get().document;
+    // A live document still parked (between publication and the unparking subscriber) is left alone.
+    const liveSelection = live ? ownSelectionValue(live) : null;
+    if (liveSelection === undefined || liveSelection === retired) return;
+    const rollback = activeDocumentTransition?.rollbackSession.document;
+    const searched = extraCommands.length ? { ...history, undoStack: [...history.undoStack, ...extraCommands] } : history;
+    const sharing = historyDocumentsSharingSelection(searched, retired).filter((document) => document !== live);
+    // A History document that may not be parked (the transition rollback, or one an isolation owns) keeps the Float32
+    // alive, so nothing is released: leave every document and billing descriptor as main holds them.
+    if (sharing.length === 0 || sharing.some((document) => document === rollback
+      || activeDocumentIsolation?.ownedDocuments.has(document))) return;
+    let snapshot = historySnapshotsBySelection.get(retired) ?? null;
+    if (!snapshot) {
+      const endpoint = sharing.map(existingSelectionHistoryEndpoint)
+        .find((existing): existing is SelectionHistoryEndpoint => existing !== null) ?? null;
+      if (endpoint && !endpoint.compacted && encode && endpoint.compact()) historySelectionCompactionCounters.encodes += 1;
+      const retained = endpoint?.compacted ? endpoint.retainedBuffer() : null;
+      const storage = endpoint?.snapshotStorage ?? null;
+      if (retained && retained.byteLength === selectionMask8ExpectedLength({ width: retired.width, height: retired.height, storage })) {
+        snapshot = {
+          width: retired.width,
+          height: retired.height,
+          bounds: retired.bounds ? { ...retired.bounds } : null,
+          feather: retired.feather,
+          blockSummary: getSelectionBlockSummary(retired),
+          ...(storage ? { storage: { ...storage } } : {}),
+          bytes: new Uint8Array(retained.buffer),
+        };
+      } else if (encode) {
+        snapshot = encodeSelectionMask8(retired);
+        historySelectionCompactionCounters.encodes += 1;
+      }
+      if (!snapshot) return;
+      historySnapshotsBySelection.set(retired, snapshot);
+    }
+    const replacement = { buffer: snapshot.bytes.buffer, byteLength: snapshot.bytes.buffer.byteLength };
+    const floatBuffer = retired.data.buffer;
+    let everyDocumentParked = true;
+    for (const document of sharing) {
+      if (!parkDocumentSelection(document, snapshot)) {
+        // Already parked on this snapshot is fine; any other refusal leaves that document's Float32 in History.
+        if (historyParkedSnapshots.get(document) !== snapshot) everyDocumentParked = false;
+        continue;
+      }
+      historyParkedSnapshots.set(document, snapshot);
+      historySelectionCompactionCounters.parkedDocuments += 1;
+    }
+    // Re-bill to the snapshot only when History no longer holds the Float32 through any document.
+    if (!everyDocumentParked) return;
+    const estimateBefore = estimateRetainedMemory(history.undoStack, history.redoStack);
+    for (const command of [...history.undoStack, ...history.redoStack, ...extraCommands]) {
+      const buffers = command.retainedSelectionBuffers;
+      if (!buffers?.some((descriptor) => descriptor.buffer === floatBuffer) || Object.isFrozen(command)) continue;
+      command.retainedSelectionBuffers = buffers.map((descriptor) => (descriptor.buffer === floatBuffer ? replacement : descriptor));
+    }
+    // Correct the cached total in place, as tab parking does (the history object keeps its identity).
+    const released = estimateBefore - estimateRetainedMemory(history.undoStack, history.redoStack);
+    if (released > 0 && Number.isSafeInteger(history.estimatedMemoryBytes) && !Object.isFrozen(history)) {
+      history.estimatedMemoryBytes = Math.max(0, history.estimatedMemoryBytes - released);
+    }
+  };
+  /** Parks the selection `before` held when `after` (now live) holds another one. Memory only: never throws. */
+  const retireReplacedSelection = (
+    before: Document | null,
+    after: Document | null,
+    encode: boolean,
+    extraCommands: readonly Command[] = [],
+  ): void => {
+    if (!before || !after || get().document !== after) return;
+    const retired = ownSelectionValue(before);
+    if (!retired || retired === ownSelectionValue(after)) return;
+    try {
+      parkRetiredHistorySelection(retired, get().history, encode, extraCommands);
+    } catch {
+      // A refused park or a failed encode leaves History exactly as main holds it (Float32), which is still correct.
+    }
+  };
   const constantDocument = (document: Document) => () => document;
   const selectionEndpointCommand = (
     label: string,
@@ -2569,6 +2769,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
     const nativeWitness = completedDocumentCommandWitnesses.get(command);
     if (nativeWitness) completedDocumentCommandWitnesses.set(contextualCommand, nativeWitness);
+    const gestureUndoDocument = gestureUndoDocuments.get(command);
+    if (gestureUndoDocument) gestureUndoDocuments.set(contextualCommand, gestureUndoDocument);
     inheritSelectionCommandEndpoints(command, contextualCommand);
     const source = get();
     const publicationAttempt: CommandDocumentPublicationAttempt = {
@@ -2600,6 +2802,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         publicationAttempt.phase = 'recovering-from-notification';
       }
       billRetainedSelectionMask(contextualCommand, publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
+      recordHistoryCommandDocuments(contextualCommand, publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
+      retireReplacedSelection(publicationAttempt.sourceDocument, publicationAttempt.publishedDocument, true, [contextualCommand]);
       const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
       const planRef: { value: HistoryPushPlan | null } = { value: null };
       try {
@@ -2679,6 +2883,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     // identity the estimator compares is already decided here — and computing
     // it outside the updater keeps that updater free of side effects.
     billRetainedSelectionMask(contextual.command, completedEffectDraft?.before ?? completedOpacityDraft?.before ?? get().document, completedDocument ?? get().document);
+    recordHistoryCommandDocuments(contextual.command, completedEffectDraft?.before ?? completedOpacityDraft?.before ?? get().document,
+      completedDocument);
     const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
     const witnessRef: { value: DocumentCommitWitness | null } = { value: null };
     const planRef: { value: HistoryPushPlan | null } = { value: null };
@@ -2780,6 +2986,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return nextState;
         });
         if (predecessorMismatch) return null;
+        recordHistoryCommandDocuments(contextual.command, publishedDocumentRef.value);
       } catch (error) {
         const published = get();
         const plan = planRef.value;
@@ -3116,6 +3323,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
+    options = resolveGestureUndoOptions(options);
     const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, beforeState.selectedLayerIds);
     const undoDocument = options?.undoDocument ?? before;
     const undoSelectedLayerIds = undoDocument === before
@@ -3165,6 +3373,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
     };
     if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
+    if (options?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
     executeCommand(command, options);
   };
 
@@ -3178,6 +3387,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     onResourceEntry?: () => void,
   ) => {
     flushPendingRasterCommit();
+    options = resolveGestureUndoOptions(options);
     const source = get();
     const layer = findLayerById(source.document?.layers, layerId);
     if (!source.document) return false;
@@ -4147,6 +4357,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         bounds: selection.bounds ? { ...selection.bounds } : null,
         feather: selection.feather,
         blockSummary: getSelectionBlockSummary(selection),
+        ...(endpoint.snapshotStorage ? { storage: { ...endpoint.snapshotStorage } } : {}),
         bytes: new Uint8Array(retained.buffer),
       };
       for (const shared of sharing) parkDocumentSelection(shared, snapshot);
@@ -4861,9 +5072,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           || (state.savedSelections[expected.document.id] ?? EMPTY_SAVED_SELECTIONS) !== expected.savedSelections)) {
           throw new Error(SAVED_SELECTION_METADATA_COPY.stale);
         }
-        if (destination !== 'downloaded') cleanHistory.save(state.history);
+        const complete = expected?.complete !== false;
+        // The file now lacks a mask. Leaving the older clean marker would let Undo mark the photo saved, and autosave would then delete the mask's only copy.
+        if (!complete) cleanHistory.invalidate(state.history);
+        else if (destination !== 'downloaded') cleanHistory.save(state.history);
         return {
-          dirty: destination === 'downloaded' ? state.dirty : false,
+          dirty: !complete || (destination === 'downloaded' ? state.dirty : false),
           savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
           savedProjectDestination: destination === undefined ? state.savedProjectDestination : destination,
         };
@@ -4942,6 +5156,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
+      const resized = get().document;
+      const resizeCommand = resized && resized !== before ? publishedCommandsByDocument.get(resized) : undefined;
+      if (before && resized && resizeCommand?.label === 'Canvas size') {
+        attachHistoryRecordedWitnessV1(resizeCommand, { kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor }, before, resized);
+      }
     },
     setActiveLayer: (layerId) => {
       flushPendingRasterCommit();
@@ -5030,7 +5249,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const combined = selection.width === before.width && selection.height === before.height
         ? combineSelectionsOwned(before.selection, selection, resolvedMode, before.width, before.height)
         : combineSelections(before.selection, selection, resolvedMode, before.width, before.height);
-      executeCommand(selectionHistoryCommand(label, before, setDocumentSelection(before, combined)));
+      const after = setDocumentSelection(before, combined);
+      const command = selectionHistoryCommand(label, before, after);
+      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, resolvedMode, selection.bounds, before.width, before.height, get().toolOptions.marqueeShape), before, after);
+      executeCommand(command);
     },
     setSelectionDirect: (selection, label = 'Change selection') => {
       flushPendingRasterCommit();
@@ -5040,7 +5262,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      executeCommand(selectionHistoryCommand(label, before, setDocumentSelection(before, selection)));
+      const after = setDocumentSelection(before, selection);
+      const command = selectionHistoryCommand(label, before, after);
+      attachHistoryRecordedWitnessV1(command, recordedSelectionPayloadV1(label, 'replace', selection?.bounds, before.width, before.height, get().toolOptions.marqueeShape), before, after);
+      executeCommand(command);
     },
     selectAll: () => {
       const document = get().document;
@@ -5435,24 +5660,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const cropped = croppedLayerRect(layer, bounds);
+      const cropped = croppedLayerRefusal(layer, bounds, target) === null ? croppedLayerRect(layer, bounds) : null;
 
       if (!cropped) {
-        return;
-      }
-
-      if (
-        layer.offset.x === cropped.offset.x &&
-        layer.offset.y === cropped.offset.y &&
-        layer.size.w === cropped.size.w &&
-        layer.size.h === cropped.size.h &&
-        layer.sourceSize.w === cropped.sourceSize.w &&
-        layer.sourceSize.h === cropped.sourceSize.h &&
-        Math.abs(cropped.sourceRect.x) < 1e-6 &&
-        Math.abs(cropped.sourceRect.y) < 1e-6 &&
-        Math.abs(cropped.sourceRect.w - layer.sourceSize.w) < 1e-6 &&
-        Math.abs(cropped.sourceRect.h - layer.sourceSize.h) < 1e-6
-      ) {
         return;
       }
 
@@ -5823,7 +6033,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const node = createAdjustmentNode(type);
+      const node = createNewAdjustmentNode(type);
       const label = getOpDefinition(type).label;
       const after = updateLayer(before, layer.id, (current) => ({
         ...current,
@@ -6049,6 +6259,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const creationCommand = after && publishedCommandsByDocument.get(after);
       if (after && creationCommand && findLayerById(after.layers, layer.id) === layer) {
         textLayerCreations.set(creationCommand, { before, after, epoch: get().documentReplacementEpoch });
+        attachHistoryRecordedWitnessV1(creationCommand, recordedAddTextPayloadV1(text.content,
+          { align: text.align, bold: text.bold, color: text.color, fontSize: text.fontSize, italic: text.italic, name: layer.name },
+          position ? { x: text.x, y: text.y } : null, before.width, before.height), before, after);
       }
       set({
         activeLayerId: layer.id,
@@ -6488,8 +6701,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     setVectorSelection: (ref) => {
       set((state) => (state.vectorSelection === ref ? {} : { vectorSelection: ref }));
     },
-    updateVectorContent: (layerId, content, label, options) => {
+    updateVectorContent: (layerId, content, label, requestedOptions) => {
+      // Settle first: the pre-run source and undo target below must come from the settled document.
+      flushPendingRasterCommit();
       const document = get().document;
+      const options = resolveGestureUndoOptions(requestedOptions);
       const layer = findLayerById(document?.layers, layerId) ?? null;
 
       if (!document || !layer?.vector || layer.locked) {
@@ -6701,7 +6917,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const beforeSelectedLayerIds = [...get().selectedLayerIds];
       const beforeEditTarget = get().activeEditTarget;
       const beforeSelectedEffectId = get().selectedEffectId;
-      const node = createAdjustmentNode(type);
+      const node = createNewAdjustmentNode(type);
       const label = getOpDefinition(type).label;
       const layer = createAdjustmentLayer({
         name: label,
@@ -6830,10 +7046,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!before) return;
       const after = setEffectOpacityValue(before, layerId, nodeId, value);
       runOperatorDocumentCommand(
-        'Change effect opacity',
+        effectOpacityHistoryLabel([findLayerEffect(before, layerId, nodeId)]),
         before,
         after,
         operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId),
+        'adjustment',
       );
     },
     setEffectsOpacity: (layerId, values) => {
@@ -6843,7 +7060,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || values.some(({ nodeId, opacity }) => !Number.isFinite(opacity) || !findLayerEffect(before, layerId, nodeId))) return;
       const after = values.reduce((document, { nodeId, opacity }) =>
         setEffectOpacityValue(document, layerId, nodeId, opacity), before);
-      runOperatorDocumentCommand('Change effect opacity', before, after, null);
+      runOperatorDocumentCommand(
+        effectOpacityHistoryLabel(values.map(({ nodeId }) => findLayerEffect(before, layerId, nodeId))),
+        before, after, null, 'adjustment');
     },
     previewEffectOpacity: (token, value) => previewOwnedEffect(token, 'opacity', (document, draft) =>
       setEffectOpacityValue(document, draft.layerId, draft.nodeId, value)),
@@ -6887,7 +7106,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const selectedLayerIds = draft.beforeSelectedLayerIds;
       const command: Command = {
         icon: 'adjustment',
-        label: draft.kind === 'opacity' ? 'Change effect opacity' : effectParameterHistoryLabel(
+        label: draft.kind === 'opacity' ? effectOpacityHistoryLabel([findLayerEffect(before, draft.layerId, draft.nodeId)]) : effectParameterHistoryLabel(
           findLayerEffect(before, draft.layerId, draft.nodeId),
           Object.keys(findLayerEffect(committed, draft.layerId, draft.nodeId)?.params ?? {}).filter((name) =>
             !Object.is(findLayerEffect(before, draft.layerId, draft.nodeId)?.params[name],
@@ -7194,7 +7413,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 // A parked tab document (ADR 0258 phase 2) published by any path other than restore still reads a valid selection
 // through its accessor; making it plain here keeps the live selection one stable Float32 object.
 useEditorStore.subscribe((state) => {
-  if (state.document) unparkDocumentSelection(state.document);
+  if (!state.document) return;
+  const snapshot = historyParkedSnapshots.get(state.document);
+  if (unparkDocumentSelection(state.document) && snapshot) {
+    // A History document parked by the retire step became live: its (decoded or original) Selection re-parks on the
+    // same snapshot when it is replaced again, without encoding.
+    const selection = ownSelectionValue(state.document);
+    if (selection) historySnapshotsBySelection.set(selection, snapshot);
+  }
 });
 
 // ── 8. Publication lineage queries ───────────────────────────────────────────

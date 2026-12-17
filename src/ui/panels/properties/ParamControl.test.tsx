@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' = 'exposure') {
+function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' | 'photo-filter' = 'exposure') {
   const store = useEditorStore.getState();
   store.newDocument(40, 30, 'transparent');
   useEditorStore.getState().addEffectToActiveLayer(type);
@@ -124,11 +124,12 @@ describe('property slider native history gestures', () => {
       hasPointerCapture: { value: () => captured }, releasePointerCapture: { value: () => { captured = false; } } });
     fireEvent.pointerDown(root, { pointerId: 1, clientX: 50, button: 0 });
     fireEvent.pointerMove(root, { pointerId: 1, clientX: 60 });
-    expect(control.value()).toBe(1.6); expect(historySize()).toBe(0); expect(control.begin).toHaveBeenCalledOnce();
+    // The track spans Exposure's softer ±4 EV (ParameterSliderControls UI_SLIDER_SPANS), so 10% of it is 0.8 EV.
+    expect(control.value()).toBe(0.8); expect(historySize()).toBe(0); expect(control.begin).toHaveBeenCalledOnce();
     fireEvent.pointerUp(root, { pointerId: 1, clientX: 60 }); fireEvent.lostPointerCapture(root, { pointerId: 1 });
     expect(historySize()).toBe(1); expect(control.commit).toHaveBeenCalledOnce();
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.25);
-    act(() => useEditorStore.getState().redo()); expect(control.value()).toBe(1.6);
+    act(() => useEditorStore.getState().redo()); expect(control.value()).toBe(0.8);
   });
   it('settles a cancelled pointer gesture once and ignores the subsequent release', () => {
     const control = fixture(); const root = control.slider().closest('span.relative.flex') as HTMLElement;
@@ -334,5 +335,89 @@ describe('gradient numeric scrubbing', () => {
     expect(historySize()).toBe(1);
     act(() => useEditorStore.getState().undo());
     expect(control.value()).toEqual(before);
+  });
+});
+
+describe('effect colour picker history', () => {
+  // The in-app picker: each hex entry stands in for one drag tick; clicking the open swatch closes the picker (the settle).
+  const pick = (swatch: HTMLElement, colors: string[]) => {
+    if (swatch.getAttribute('aria-expanded') !== 'true') fireEvent.click(swatch);
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    for (const color of colors) { fireEvent.change(hex, { target: { value: color } }); fireEvent.keyDown(hex, { key: 'Enter' }); }
+  };
+  const closePicker = (swatch: HTMLElement) => { if (swatch.getAttribute('aria-expanded') === 'true') fireEvent.click(swatch); };
+  it('records three picker ticks and the settling change as one entry with the final colour', () => {
+    const control = fixture('photo-filter');
+    const before = control.value();
+    const input = screen.getByLabelText(control.spec.label);
+    pick(input, ['#110000', '#220000', '#330000']);
+    expect(control.value()).toBe('#330000'); expect(historySize()).toBe(0);
+    expect(control.begin).toHaveBeenCalledOnce();
+    closePicker(input);
+    expect(historySize()).toBe(1); expect(control.commit).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(before);
+    act(() => useEditorStore.getState().redo()); expect(control.value()).toBe('#330000');
+  });
+  it('makes a second entry for a second pick', () => {
+    const control = fixture('photo-filter');
+    const before = control.value();
+    const input = screen.getByLabelText(control.spec.label);
+    pick(input, ['#110000', '#220000']); closePicker(input);
+    pick(input, ['#002200', '#004400']); closePicker(input);
+    expect(historySize()).toBe(2); expect(control.begin).toHaveBeenCalledTimes(2);
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe('#220000');
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(before);
+  });
+  it('settles when the picker closes, and a single pick still makes one entry', () => {
+    const control = fixture('photo-filter');
+    const input = screen.getByLabelText(control.spec.label);
+    pick(input, ['#123456', '#234567']); closePicker(input);
+    expect(historySize()).toBe(1); expect(control.value()).toBe('#234567');
+    pick(input, ['#abcdef']); closePicker(input);
+    expect(historySize()).toBe(2); expect(control.value()).toBe('#abcdef');
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+  });
+  it('falls back to one direct write on change when no gesture can start', () => {
+    const store = useEditorStore.getState();
+    store.newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('photo-filter');
+    const node = useEditorStore.getState().document!.layers.find(entry => entry.id === useEditorStore.getState().document!.activeLayerId)!.effects[0]!;
+    const setParam = vi.fn();
+    render(<TooltipProvider><ParamControl createGesture={() => () => null} histogram={null} node={node}
+      setParam={setParam} spec={getOpDefinition('photo-filter').params[0]!} /></TooltipProvider>);
+    const input = screen.getByLabelText('Color');
+    pick(input, ['#110000', '#220000', '#330000']);
+    expect(setParam).not.toHaveBeenCalled();
+    closePicker(input);
+    expect(setParam).toHaveBeenCalledTimes(1); expect(setParam).toHaveBeenCalledWith('color', '#330000');
+  });
+  it('gives a gradient stop colour pick one entry and restores the ramp with Undo', () => {
+    const control = fixture('gradient-map');
+    const before = control.value();
+    const input = screen.getByLabelText('Gradient stop 1 color');
+    pick(input, ['#110000', '#220000', '#330000']);
+    expect(historySize()).toBe(0); expect(control.begin).toHaveBeenCalledOnce();
+    closePicker(input);
+    expect(historySize()).toBe(1);
+    const after = control.value() as { stops: { color: string }[] };
+    expect(after.stops.some(stop => stop.color === '#330000')).toBe(true);
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toEqual(before);
+  });
+});
+
+describe('blur axis wording', () => {
+  it('shows the Gaussian Blur axes as horizontal and vertical radius while the registry keeps its goal words', () => {
+    const store = useEditorStore.getState();
+    store.newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('gaussian-blur');
+    const layer = useEditorStore.getState().document!.layers.find(entry => entry.id === useEditorStore.getState().document!.activeLayerId)!;
+    const node = layer.effects[0]!;
+    const [x, y] = getOpDefinition('gaussian-blur').params;
+    render(<TooltipProvider>{[x!, y!].map(spec => <ParamControl createGesture={() => () => null} histogram={null} key={spec.name}
+      node={node} setParam={() => {}} spec={spec} />)}</TooltipProvider>);
+    expect(screen.getByRole('slider', { name: 'Horizontal radius' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Vertical radius' })).toBeTruthy();
+    expect(x!.label).toBe('Size X');
   });
 });

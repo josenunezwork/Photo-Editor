@@ -1,3 +1,5 @@
+import { currentPlatformLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+
 import type { PaletteCommand } from './commandPaletteCore';
 
 export const COMMAND_PALETTE_SHORTCUT_MATCH_COPY = 'Shortcut match';
@@ -54,6 +56,17 @@ export const COMMAND_PALETTE_SHORTCUT_HINTS: readonly CommandPaletteShortcutHint
   { action: 'Jump to first or last result', footer: 'Cmd+Home/End jump', shortcut: 'Cmd+Home / Cmd+End' },
   { action: 'Close the palette', footer: 'Esc close', shortcut: 'Esc' },
 ];
+
+/**
+ * A footer row (`Alt+S pin`) spelled for the viewer: the chord before the last space goes through
+ * `shortcutGlyphLabel`, so a Mac shows `⌥S pin` and `⌘Home/End jump`, and Windows shows `Alt+S pin` and
+ * `Ctrl+Home/End jump`. The verb after it is left as written.
+ */
+export function commandPaletteFooterHintLabel(footer: string, platform = currentPlatformLabel()): string {
+  const split = footer.lastIndexOf(' ');
+  if (split <= 0) return shortcutGlyphLabel(footer, platform);
+  return shortcutGlyphLabel(footer.slice(0, split), platform) + footer.slice(split);
+}
 
 export const COMMAND_PALETTE_PAGE_COPY = {
   navigationAriaLabel: 'Command result pages',

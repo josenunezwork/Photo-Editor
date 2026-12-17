@@ -7,6 +7,7 @@ import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartne
 import { assessCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import * as refinement from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { subjectCutoutGrid, refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 
 const runtime = vi.hoisted(() => ({ instances: 0, initialize: vi.fn(), segmentSelectionSet: vi.fn(), dispose: vi.fn(), face: null as FaceConfidenceGridV1 | null, both: false, alpha: null as Uint8Array | null }));
 vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({ LocalSegmentationRuntime: class {
@@ -93,8 +94,9 @@ describe('shared subject inference outcomes', () => {
     await expect(computeSubjectCutout(source, new AbortController().signal)).resolves.toBeNull();
     expect(runtime.segmentSelectionSet).toHaveBeenCalledWith(expect.objectContaining({ kinds: ['subject'] }));
     expect(runtime.dispose).toHaveBeenCalledOnce();
+    // A model that never loaded says so (modelStart.ts), so callers can say it needs a connection once.
     runtime.initialize.mockRejectedValueOnce(new Error('unavailable'));
-    await expect(computeSubjectCutout(source, new AbortController().signal)).rejects.toThrow('subject-cutout-unavailable');
+    await expect(computeSubjectCutout(source, new AbortController().signal)).rejects.toSatisfy(isModelStartFailure);
   });
   it('keeps a genuine inference failure retryable', async () => {
     runtime.segmentSelectionSet.mockRejectedValueOnce(new Error('device unavailable'));

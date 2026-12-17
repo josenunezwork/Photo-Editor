@@ -79,7 +79,10 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
           ? ports.materializeForKeep(p, compiled) : compiled.document;
         if (!document) return refuse('unsupported');
         const mapped = document !== compiled.document;
-        const built = mapped ? { ...compiled, document } : compiled;
+        // A crop can leave a look nothing to change; its layer is then not in the mapped document and needs no mask.
+        const kept = new Set(document.layers.map(layer => layer.id));
+        const built = mapped ? { ...compiled, document, resourcePlan: compiled.resourcePlan.filter(resource => kept.has(resource.targetLayerId)),
+          proofStages: compiled.proofStages.filter(stage => kept.has(stage.adjustmentLayerId)) } : compiled;
         const model = documentModel(built.document);
         owner = ports.resources(p, built);
         if (!admitDocumentByteGrowth({ beforeDocument: p.anchor.document, afterDocument: built.document,

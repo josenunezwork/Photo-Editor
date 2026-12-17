@@ -39,6 +39,7 @@ import {
 import {
   decodeRecoveryPixelResourceAsync,
   encodeRecoveryPixelResourceAsync,
+  getRecoveryResourcePoolSize,
 } from '@/lib/platform/recoveryResourceClient';
 import {
   DEFAULT_TILE_SIZE,
@@ -435,14 +436,13 @@ export function formatSnapshotSpaceExhaustedMessage(
   versionReclaimableBytes = 0,
 ): string {
   const shortfallBytes = Math.max(1, requiredBytes - availableBytes);
-  const neededPart = `Not enough browser storage: needs ${formatBytes(requiredBytes)} (${formatBytes(shortfallBytes)} more than the ${formatBytes(availableBytes)} available after safety headroom)`;
-  if (reclaimableBytes <= 0) {
-    return `${neededPart}; Projects currently holds 0 B of removable snapshots on this device.`;
-  }
-  if (versionReclaimableBytes > 0) {
-    return `${neededPart}; up to ${formatBytes(versionReclaimableBytes)} in saved versions (${formatBytes(reclaimableBytes)} total across saved snapshots) can be freed in Projects.`;
-  }
-  return `${neededPart}; up to ${formatBytes(reclaimableBytes)} can be freed by removing saved snapshots in Projects.`;
+  const what = `There isn’t room on this device to save this version (needs ${formatBytes(shortfallBytes)} more).`;
+  const action = reclaimableBytes <= 0
+    ? 'Free space on this device, or use Save Project As to keep it as a file.'
+    : versionReclaimableBytes > 0
+      ? `Remove older saved versions in Projects to free up to ${formatBytes(versionReclaimableBytes)}.`
+      : `Remove photos you no longer need in Projects to free up to ${formatBytes(reclaimableBytes)}.`;
+  return [what, action].join(' ');
 }
 
 export interface ProjectSnapshotFidelityCapacity {
@@ -570,7 +570,7 @@ export async function assessProjectSnapshotCapacity(
   }
   const reclaimable = await inspectReclaimableLibraryBytes();
   const blockedMessage = requested.recordLimitExceeded
-    ? 'This document exceeds the maximum single-snapshot storage limit.'
+    ? 'This photo is too large to save as a version on this device. Use Save Project As to keep it as a file.'
     : formatSnapshotSpaceExhaustedMessage(
       requested.estimatedBytes,
       availableBytes,
@@ -733,52 +733,85 @@ async function decodeSnapshotResourceOffThread(stored: DecodeRecoveryPixelResour
   return await decodeRecoveryPixelResourceAsync(stored) ?? decodeRecoveryPixelResource(stored);
 }
 
-/** Builds the same detached CAS payload on either thread. It grants no authority to write a snapshot. */
-export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInput,
-  storedHashes: ReadonlySet<string>): PreparedProjectDocumentSnapshot {
-  const steps = prepareProjectDocumentSnapshotSteps(input, storedHashes);
-  let step = steps.next();
-  while (!step.done) step = steps.next(encodeRecoveryPixelResource(step.value));
-  return step.value;
-}
+type ProjectSnapshotPrepareTask =
+  | {
+      readonly kind: 'encode';
+      readonly resourceId: string;
+      readonly encodeKind: RecoveryPixelEncodeInputKind;
+      readonly pixels: PixelBuffer;
+    }
+  | {
+      readonly kind: 'alias-composite';
+      readonly resourceId: string;
+    };
 
-/** {@link prepareProjectDocumentSnapshot} with each resource encoded off the main thread, one at a time, in the same order. */
-async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSnapshotInput,
-  storedHashes: ReadonlySet<string>): Promise<PreparedProjectDocumentSnapshot> {
-  const steps = prepareProjectDocumentSnapshotSteps(input, storedHashes);
-  let step = steps.next();
-  while (!step.done) step = steps.next(await encodeSnapshotResourceOffThread(step.value));
-  return step.value;
-}
-
-/** Yields each resource to encode and takes back its encoding, so one body serves the sync and async callers. */
-function* prepareProjectDocumentSnapshotSteps(input: ProjectDocumentSnapshotInput, storedHashes: ReadonlySet<string>):
-  Generator<EncodeRecoveryPixelResourceInput, PreparedProjectDocumentSnapshot, EncodedRecoveryPixelResource> {
+function collectProjectDocumentSnapshotTasks(input: ProjectDocumentSnapshotInput): {
+  readonly tasks: readonly ProjectSnapshotPrepareTask[];
+  readonly logicalPixelBytes: number;
+} {
   const { document, composite, readLayerPixels, readMaskPixels } = input;
   assertPixelBuffer(composite, document.width, document.height, 'composite');
 
+  // Every readback happens here, in one turn before the first encode is awaited: the editor's callbacks read
+  // live layers, and a save must capture all of them at the same moment, not between worker round trips.
+  const captured: { layer: Layer; sourcePixels: PixelBuffer | null; maskPixels: PixelBuffer | null }[] = [];
+  if (input.fidelity !== 'flattened') {
+    for (const layer of document.layers) {
+      const sourceSize = layerSourceSize(layer);
+      const sourcePixels = layer.type === 'raster' ? readLayerPixels(layer) : null;
+      if (sourcePixels) assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
+      const maskPixels = layer.hasMask && readMaskPixels ? readMaskPixels(layer) : null;
+      if (maskPixels) assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
+      captured.push({ layer, sourcePixels, maskPixels });
+    }
+  }
+
+  const tasks: ProjectSnapshotPrepareTask[] = [
+    { kind: 'encode', resourceId: PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, encodeKind: 'rgba8', pixels: composite },
+  ];
+  let logicalPixelBytes = composite.width * composite.height * 4;
+
+  if (input.fidelity !== 'flattened') {
+    for (const { layer, sourcePixels, maskPixels } of captured) {
+      if (sourcePixels) {
+        const sourceResourceId = projectSnapshotLayerSourceResourceId(layer.id);
+        logicalPixelBytes += sourcePixels.width * sourcePixels.height * 4;
+        if (
+          sourcePixels === composite
+          || (sourcePixels.width === composite.width
+            && sourcePixels.height === composite.height
+            && sourcePixels.data === composite.data)
+        ) {
+          tasks.push({ kind: 'alias-composite', resourceId: sourceResourceId });
+        } else {
+          tasks.push({ kind: 'encode', resourceId: sourceResourceId, encodeKind: 'rgba8', pixels: sourcePixels });
+        }
+      }
+
+      if (maskPixels) {
+        logicalPixelBytes += maskPixels.width * maskPixels.height * 4;
+        tasks.push({ kind: 'encode', resourceId: projectSnapshotLayerMaskResourceId(layer.id), encodeKind: 'mask-rgba8', pixels: maskPixels });
+      }
+    }
+  }
+
+  return { tasks, logicalPixelBytes };
+}
+
+function createProjectSnapshotAccumulator(
+  input: ProjectDocumentSnapshotInput,
+  storedHashes: ReadonlySet<string>,
+  logicalPixelBytes: number,
+) {
   const savedAt = Date.now();
   const knownHashes = new Set(storedHashes);
   const casWrites = new Map<string, StoredRecoveryResourceRecord>();
   const resourceRefs: Record<string, ProjectDocumentSnapshotResourceRef> = {};
   const orderedResourceIds: string[] = [];
-  let logicalPixelBytes = 0;
+  let compositeRef = null as ProjectDocumentSnapshotResourceRef | null;
 
-  function* encodeAndRegister(
-    resourceId: string,
-    kind: RecoveryPixelEncodeInputKind,
-    pixels: PixelBuffer,
-  ): Generator<EncodeRecoveryPixelResourceInput, ProjectDocumentSnapshotResourceRef, EncodedRecoveryPixelResource> {
-    logicalPixelBytes += pixels.width * pixels.height * 4;
-    // Both drivers finish this encoding before resuming, so the shared set cannot change under it.
-    const encoded = yield {
-      kind,
-      width: pixels.width,
-      height: pixels.height,
-      pixels: pixels.data,
-      knownHashes,
-    };
-    if (!encoded.alreadyStored && encoded.compressed) {
+  const commitEncoded = (resourceId: string, encoded: EncodedRecoveryPixelResource): void => {
+    if (!encoded.alreadyStored && !casWrites.has(encoded.contentHash) && encoded.compressed) {
       knownHashes.add(encoded.contentHash);
       casWrites.set(encoded.contentHash, {
         contentHash: encoded.contentHash,
@@ -799,67 +832,132 @@ function* prepareProjectDocumentSnapshotSteps(input: ProjectDocumentSnapshotInpu
       width: encoded.width,
       height: encoded.height,
     };
+    if (resourceId === PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID) {
+      compositeRef = ref;
+    }
     resourceRefs[resourceId] = ref;
     orderedResourceIds.push(resourceId);
-    return ref;
-  }
+  };
 
-  // Every readback happens here, in one turn before the first encode is awaited: the editor's callbacks read
-  // live layers, and a save must capture all of them at the same moment, not between worker round trips.
-  const captured: { layer: Layer; sourcePixels: PixelBuffer | null; maskPixels: PixelBuffer | null }[] = [];
-  if (input.fidelity !== 'flattened') {
-    for (const layer of document.layers) {
-      const sourceSize = layerSourceSize(layer);
-      const sourcePixels = layer.type === 'raster' ? readLayerPixels(layer) : null;
-      if (sourcePixels) assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
-      const maskPixels = layer.hasMask && readMaskPixels ? readMaskPixels(layer) : null;
-      if (maskPixels) assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
-      captured.push({ layer, sourcePixels, maskPixels });
+  const commitAliasComposite = (resourceId: string): void => {
+    if (!compositeRef) {
+      throw new Error('Composite resource must be encoded before aliased layers.');
     }
+    resourceRefs[resourceId] = compositeRef;
+    orderedResourceIds.push(resourceId);
+  };
+
+  const finalize = (): PreparedProjectDocumentSnapshot => {
+    const { document } = input;
+    const resourceIds = new Set(orderedResourceIds);
+    const completeEditable = hasCompleteEditableResources(document, resourceIds);
+    if (input.fidelity === 'editable' && !completeEditable) {
+      throw new Error('Editable project snapshot capture is incomplete; every raster source and declared mask is required.');
+    }
+    const fidelity: SnapshotFidelity = input.fidelity ?? (completeEditable ? 'editable' : 'flattened');
+
+    const metaBytes = metadataBytes(document);
+    const logicalEstimatedBytes = logicalPixelBytes + metaBytes;
+    const recordError = projectSnapshotBudgetError(logicalEstimatedBytes, 0);
+
+    if (recordError) {
+      throw new Error(recordError);
+    }
+
+    return { document, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
+  };
+
+  return { knownHashes, commitEncoded, commitAliasComposite, finalize };
+}
+
+/** Builds the same detached CAS payload on either thread. It grants no authority to write a snapshot. */
+export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInput,
+  storedHashes: ReadonlySet<string>): PreparedProjectDocumentSnapshot {
+  const { tasks, logicalPixelBytes } = collectProjectDocumentSnapshotTasks(input);
+  const acc = createProjectSnapshotAccumulator(input, storedHashes, logicalPixelBytes);
+  for (const task of tasks) {
+    if (task.kind === 'alias-composite') {
+      acc.commitAliasComposite(task.resourceId);
+      continue;
+    }
+    const encoded = encodeRecoveryPixelResource({
+      kind: task.encodeKind,
+      width: task.pixels.width,
+      height: task.pixels.height,
+      pixels: task.pixels.data,
+      knownHashes: acc.knownHashes,
+    });
+    acc.commitEncoded(task.resourceId, encoded);
   }
+  return acc.finalize();
+}
 
-  const compositeRef = yield* encodeAndRegister(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, 'rgba8', composite);
+/** {@link prepareProjectDocumentSnapshot} pipelined across the worker pool while committing in deterministic order. */
+async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSnapshotInput,
+  storedHashes: ReadonlySet<string>): Promise<PreparedProjectDocumentSnapshot> {
+  const { tasks, logicalPixelBytes } = collectProjectDocumentSnapshotTasks(input);
+  const acc = createProjectSnapshotAccumulator(input, storedHashes, logicalPixelBytes);
+  const maxInFlight = getRecoveryResourcePoolSize();
+  type PendingTask =
+    | { readonly kind: 'alias-composite'; readonly resourceId: string }
+    | { readonly kind: 'encode'; readonly resourceId: string; readonly promise: Promise<EncodedRecoveryPixelResource> };
+  const pending: PendingTask[] = [];
+  let inFlightEncodes = 0;
 
-  if (input.fidelity !== 'flattened') {
-    for (const { layer, sourcePixels, maskPixels } of captured) {
-      if (sourcePixels) {
-        const sourceResourceId = projectSnapshotLayerSourceResourceId(layer.id);
-        if (
-          sourcePixels === composite
-          || (sourcePixels.width === composite.width
-            && sourcePixels.height === composite.height
-            && sourcePixels.data === composite.data)
-        ) {
-          logicalPixelBytes += sourcePixels.width * sourcePixels.height * 4;
-          resourceRefs[sourceResourceId] = compositeRef;
-          orderedResourceIds.push(sourceResourceId);
-        } else {
-          yield* encodeAndRegister(sourceResourceId, 'rgba8', sourcePixels);
-        }
-      }
-
-      if (maskPixels) {
-        yield* encodeAndRegister(projectSnapshotLayerMaskResourceId(layer.id), 'mask-rgba8', maskPixels);
+  const silencePending = (): void => {
+    for (const item of pending) {
+      if (item.kind === 'encode') {
+        void item.promise.catch(() => undefined);
       }
     }
+    pending.length = 0;
+    inFlightEncodes = 0;
+  };
+
+  const commitNext = async (): Promise<PendingTask['kind'] | null> => {
+    const item = pending.shift();
+    if (!item) return null;
+    if (item.kind === 'alias-composite') {
+      acc.commitAliasComposite(item.resourceId);
+      return 'alias-composite';
+    }
+    inFlightEncodes -= 1;
+    const encoded = await item.promise;
+    acc.commitEncoded(item.resourceId, encoded);
+    return 'encode';
+  };
+
+  try {
+    for (const task of tasks) {
+      if (task.kind === 'alias-composite') {
+        pending.push(task);
+        continue;
+      }
+      while (inFlightEncodes >= maxInFlight) {
+        const committed = await commitNext();
+        if (committed === null) break;
+      }
+      const promise = encodeSnapshotResourceOffThread({
+        kind: task.encodeKind,
+        width: task.pixels.width,
+        height: task.pixels.height,
+        pixels: task.pixels.data,
+        knownHashes: new Set(acc.knownHashes),
+      });
+      // Rejections surface in order at commit; mark handled now so an early failure is not unhandled.
+      promise.catch(() => undefined);
+      inFlightEncodes += 1;
+      pending.push({ kind: 'encode', resourceId: task.resourceId, promise });
+    }
+    while (pending.length > 0) {
+      await commitNext();
+    }
+  } catch (error) {
+    silencePending();
+    throw error;
   }
 
-  const resourceIds = new Set(orderedResourceIds);
-  const completeEditable = hasCompleteEditableResources(document, resourceIds);
-  if (input.fidelity === 'editable' && !completeEditable) {
-    throw new Error('Editable project snapshot capture is incomplete; every raster source and declared mask is required.');
-  }
-  const fidelity: SnapshotFidelity = input.fidelity ?? (completeEditable ? 'editable' : 'flattened');
-
-  const metaBytes = metadataBytes(document);
-  const logicalEstimatedBytes = logicalPixelBytes + metaBytes;
-  const recordError = projectSnapshotBudgetError(logicalEstimatedBytes, 0);
-
-  if (recordError) {
-    throw new Error(recordError);
-  }
-
-  return { document, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
+  return acc.finalize();
 }
 
 /** Only the Keep publisher can provision and attach these prepared resources. */
@@ -1291,21 +1389,59 @@ async function decodeProjectDocumentSnapshotHeader(
 export async function loadProjectDocumentSnapshot(
   tileDocumentId: string,
 ): Promise<AuthoritativeLoadedProjectDocumentSnapshot | null> {
-  const header = await loadProjectDocumentSnapshotHeader(tileDocumentId);
+  if (!idbAvailable()) return null;
+  await snapshotMutationQueue;
+  const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
+  const header = await decodeProjectDocumentSnapshotHeader(tileDocumentId, record);
   if (!header) return null;
 
-  const cache = new Map<string, PixelBuffer>();
-  const loadRequiredResource = async (resourceId: string): Promise<PixelBuffer> => {
-    const cached = cache.get(resourceId);
-    if (cached) return cached;
-    const pixels = await loadResourceBuffer(tileDocumentId, resourceId);
+  const uniqueResourceIds: string[] = [];
+  const seenResourceIds = new Set<string>();
+  const enqueueResourceId = (resourceId: string): void => {
+    if (seenResourceIds.has(resourceId)) return;
+    seenResourceIds.add(resourceId);
+    uniqueResourceIds.push(resourceId);
+  };
+
+  enqueueResourceId(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  for (const layer of header.document.layers) {
+    const sourceResourceId = header.layerSourceResourceIds.get(layer.id);
+    if (sourceResourceId) enqueueResourceId(sourceResourceId);
+    const maskResourceId = header.layerMaskResourceIds.get(layer.id);
+    if (maskResourceId) enqueueResourceId(maskResourceId);
+  }
+
+  const loadedById = new Map<string, PixelBuffer | null>();
+  const errorById = new Map<string, unknown>();
+  const concurrency = Math.min(getRecoveryResourcePoolSize(), uniqueResourceIds.length);
+  let nextIndex = 0;
+
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (nextIndex < uniqueResourceIds.length) {
+        const resourceId = uniqueResourceIds[nextIndex]!;
+        nextIndex += 1;
+        try {
+          loadedById.set(resourceId, await loadResourceBuffer(tileDocumentId, resourceId, record));
+        } catch (error) {
+          errorById.set(resourceId, error);
+        }
+      }
+    }),
+  );
+
+  const requireLoadedResource = (resourceId: string): PixelBuffer => {
+    if (errorById.has(resourceId)) {
+      throw errorById.get(resourceId);
+    }
+    const pixels = loadedById.get(resourceId);
     if (!pixels) {
       throw new Error(`Project snapshot "${tileDocumentId}" is corrupt: resource "${resourceId}" cannot be read.`);
     }
-    cache.set(resourceId, pixels);
     return pixels;
   };
-  const composite = await loadRequiredResource(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+
+  const composite = requireLoadedResource(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
   assertPixelBuffer(composite, header.document.width, header.document.height, 'composite');
 
   const layerPixels = new Map<string, PixelBuffer>();
@@ -1314,14 +1450,14 @@ export async function loadProjectDocumentSnapshot(
   for (const layer of header.document.layers) {
     const sourceResourceId = header.layerSourceResourceIds.get(layer.id);
     if (sourceResourceId) {
-      const source = await loadRequiredResource(sourceResourceId);
+      const source = requireLoadedResource(sourceResourceId);
       const sourceSize = layerSourceSize(layer);
       assertPixelBuffer(source, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
       layerPixels.set(layer.id, source);
     }
     const maskResourceId = header.layerMaskResourceIds.get(layer.id);
     if (maskResourceId) {
-      const mask = await loadRequiredResource(maskResourceId);
+      const mask = requireLoadedResource(maskResourceId);
       const sourceSize = layerSourceSize(layer);
       assertPixelBuffer(mask, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
       maskPixels.set(layer.id, mask);

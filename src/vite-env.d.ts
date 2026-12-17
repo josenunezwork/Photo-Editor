@@ -18,3 +18,11 @@ declare const __LOCAL_MCP_INBOX__: boolean;
  * provider endpoint string out of the standalone and hosted builds entirely.
  */
 declare const __AGENTIC_PROVIDERS__: boolean;
+
+interface ImportMetaEnv {
+  /**
+   * `'true'` only in the fleet's driver build; installs the test-only agent driver
+   * (src/driver). Unset in every default, hosted and packaged build.
+   */
+  readonly VITE_GIMPSHOP_DRIVER?: string;
+}

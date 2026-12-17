@@ -6,18 +6,50 @@ import {
   type ProjectPhotoLookState,
 } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import {
-  PROJECT_METHOD_FIX_KINDS, resolveFixedLookStates, validFixedPhotoIds,
+  PROJECT_METHOD_FIX_KINDS, resolveFixedLookStates, resolveHeldLookStates, validFixedPhotoIds,
   type ProjectMethodFixKind, type ProjectPhotoResolvedLookState,
 } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
-import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectRunOrdinal } from './catalogue-flow/useProjectRunTileState';
+import { projectGridHoldReason, type ProjectGridHoldReason } from './projectGridCopy';
 import { loadFixes, subscribeFixes } from './projectMethodFixes';
+import { loadHolds, subscribeHolds } from './projectMethodReviewHolds';
 
 const EMPTY_LOOK_STATES: ReadonlyMap<string, ProjectPhotoLookState> = new Map();
 const NO_FIXED_PHOTOS: ReadonlySet<string> = new Set();
 const NO_FIX_KINDS: ReadonlyMap<string, ProjectMethodFixKind> = new Map();
+const NO_HELD_PHOTOS: ReadonlySet<string> = new Set();
+
+/**
+ * Photos whose result in their newest Look run (the run whose draft the tile shows) is held in Review on this
+ * device. A Hold names the photo it was saved for, so a hold on an ordinal now aimed elsewhere does not count.
+ */
+export function projectHeldPhotoIds(
+  project: Pick<LibraryProject, 'id' | 'createdAt'>,
+  jobs: readonly AutomationJobRecord[],
+): ReadonlySet<string> {
+  const newest = new Map<string, { job: AutomationJobRecord; ordinal: number }>();
+  for (const job of jobs) {
+    for (const [ordinal, target] of (job.plan.projectMethod?.targets ?? []).entries()) {
+      const best = newest.get(target.documentRefId);
+      if (!best || job.createdAt > best.job.createdAt) newest.set(target.documentRefId, { job, ordinal });
+    }
+  }
+  const holdsByJob = new Map<string, ReadonlyMap<number, string>>();
+  const held = new Set<string>();
+  for (const [photoId, { job, ordinal }] of newest) {
+    let holds = holdsByJob.get(job.id);
+    if (!holds) {
+      const loaded = loadHolds(project, job.id);
+      holds = loaded.ok ? loaded.holds : new Map();
+      holdsByJob.set(job.id, holds);
+    }
+    if (holds.get(ordinal) === photoId) held.add(photoId);
+  }
+  return held.size ? held : NO_HELD_PHOTOS;
+}
 
 /**
  * Photos whose run result the person resolved themselves (the on-device Fix ledger), still on the head they had
@@ -66,7 +98,10 @@ export type ProjectPhotoLookStatus = 'loading' | 'unavailable' | 'ready';
 
 export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   readonly states: ReadonlyMap<string, ProjectPhotoLookState>;
-  /** `states` with fixed photos read as `fixed`; the same map as `states` when nothing is fixed. */
+  /**
+   * `states` with fixed photos read as `fixed` and held ready photos as `held`; the same map as `states` when
+   * nothing is fixed or held. Display only: exports and counts read `states`.
+   */
   readonly resolvedStates: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
   readonly fixedPhotoIds: ReadonlySet<string>;
   readonly status: ProjectPhotoLookStatus;
@@ -101,7 +136,19 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
   const status = hydration === 'error' ? 'unavailable'
     : hydration !== 'ready' || (jobRevision !== '[]' && !current) ? 'loading'
       : jobRevision !== '[]' && snapshot?.states === null ? 'unavailable' : 'ready';
-  const resolvedStates = useMemo(() => resolveFixedLookStates(states, fixedPhotoIds), [states, fixedPhotoIds]);
+  const [holdRevision, setHoldRevision] = useState(0);
+  const hasJobs = jobRevision !== '[]';
+  useEffect(() => hasJobs ? subscribeHolds(() => setHoldRevision(value => value + 1)) : undefined, [hasJobs]);
+  const heldPhotoIds = useMemo(() => {
+    void holdRevision; // A saved Hold changes only device storage, so the revision alone triggers the re-read.
+    if (!hasJobs) return NO_HELD_PHOTOS;
+    return projectHeldPhotoIds(project, projectMethodJobs(useAutomationJobsStore.getState().jobs, project));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- jobRevision stands for the project's jobs.
+  }, [hasJobs, holdRevision, jobRevision, project]);
+  const resolvedStates = useMemo(
+    () => resolveHeldLookStates(resolveFixedLookStates(states, fixedPhotoIds), heldPhotoIds),
+    [states, fixedPhotoIds, heldPhotoIds],
+  );
   return { states, resolvedStates, fixedPhotoIds, status };
 }
 
@@ -167,4 +214,64 @@ export function useProjectReadyDraft(projectId: string, photoId: string, ready: 
     return () => { active = false; };
   }, [key]);
   return key && draft?.key === key ? draft.url : null;
+}
+
+/** Item lists read for held-photo reasons, per job revision; one read serves every held tile of that run. */
+const HOLD_ITEM_READ_LIMIT = 16;
+const holdItemReads = new Map<string, Promise<readonly AutomationJobItem[] | null>>();
+
+function readHoldItems(jobId: string, revision: number): Promise<readonly AutomationJobItem[] | null> {
+  const key = `${jobId}\u0000${revision}`;
+  const hit = holdItemReads.get(key);
+  if (hit) return hit;
+  const read = automationJobsDatabase.listItems(jobId).then(result => result.items, () => null).then(items => {
+    // A failed read is not remembered, so a tile that mounts again tries once more.
+    if (!items && holdItemReads.get(key) === read) holdItemReads.delete(key);
+    return items;
+  });
+  holdItemReads.set(key, read);
+  for (const oldKey of holdItemReads.keys()) {
+    if (holdItemReads.size <= HOLD_ITEM_READ_LIMIT) break;
+    holdItemReads.delete(oldKey);
+  }
+  return read;
+}
+
+function itemFailures(item: AutomationJobItem): readonly string[] {
+  if (!item.methodFailureJson) return [];
+  try {
+    const parsed = JSON.parse(item.methodFailureJson) as { failures?: unknown; failedCapability?: { code?: unknown } } | null;
+    const failures = Array.isArray(parsed?.failures) ? parsed.failures.filter((value): value is string => typeof value === 'string') : [];
+    const capability = typeof parsed?.failedCapability?.code === 'string' ? [parsed.failedCapability.code] : [];
+    return [...capability, ...failures];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Why the newest Look run held this photo, in a few words for its grid caption and a sentence for the tooltip; null
+ * before the read lands or when no run in the project targets it. Only held tiles read, and nothing is written.
+ */
+export function useProjectPhotoHoldReason(projectId: string, photoId: string, held: boolean): ProjectGridHoldReason | null {
+  const key = useAutomationJobsStore(state => {
+    if (!held) return null;
+    const draftKey = readyDraftKey(state.jobs, projectId, photoId);
+    if (!draftKey) return null;
+    const jobId = draftKey.slice(0, draftKey.indexOf('\u0000'));
+    const job = state.jobs.find(candidate => candidate.id === jobId);
+    return `${draftKey}\u0000${job?.updatedAt ?? 0}`;
+  });
+  const [reason, setReason] = useState<{ key: string; reason: ProjectGridHoldReason } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    const [jobId, ordinal, revision] = key.split('\u0000') as [string, string, string];
+    let active = true;
+    void readHoldItems(jobId, Number(revision)).then(items => {
+      const item = items?.find(candidate => candidate.ordinal === Number(ordinal) && candidate.documentRefId === photoId);
+      if (active && items) setReason({ key, reason: projectGridHoldReason(item ? itemFailures(item) : [], item?.skipReason ?? null) });
+    });
+    return () => { active = false; };
+  }, [key, photoId]);
+  return key && reason?.key === key ? reason.reason : null;
 }

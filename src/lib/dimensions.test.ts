@@ -102,6 +102,30 @@ describe('canvasResizeSummary', () => {
 });
 
 describe('imageScaleSummary', () => {
+  it('never reads 0% for a tiny non-zero target', () => {
+    expect(imageScaleSummary({
+      aspectLocked: true,
+      height: 1,
+      sourceHeight: 1000,
+      sourceWidth: 1000,
+      width: 1,
+    })).toBe('1000 × 1000 px → 1 × 1 px · 0.1% × 0.1% · Locked ratio');
+    expect(imageScaleSummary({
+      aspectLocked: false,
+      height: 800,
+      sourceHeight: 1000,
+      sourceWidth: 1000,
+      width: 5,
+    })).toBe('1000 × 1000 px → 5 × 800 px · 0.5% × 80% · Free ratio');
+    expect(imageScaleSummary({
+      aspectLocked: false,
+      height: 1,
+      sourceHeight: 3000,
+      sourceWidth: 1000,
+      width: 9,
+    })).toBe('1000 × 3000 px → 9 × 1 px · 0.9% × 0.1% · Free ratio');
+  });
+
   it('summarizes uniform downscaling with a locked aspect ratio', () => {
     expect(imageScaleSummary({
       aspectLocked: true,

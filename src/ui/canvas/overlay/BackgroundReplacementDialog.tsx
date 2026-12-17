@@ -1,8 +1,21 @@
-import { useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+
+import { Check, PaintBucket } from 'lucide-react';
 
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
-import { Dialog } from '@/ui/primitives';
+import { ColorSwatch, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+
+type BackdropMode = 'white' | 'custom' | 'none';
+
+interface BackdropChoice {
+  value: BackdropMode;
+  label: string;
+  hint: string;
+  /** Real backdrop hex, or null for a transparency checkerboard swatch. */
+  swatch: string | null;
+}
 
 interface Props {
   existingMask: boolean;
@@ -10,10 +23,71 @@ interface Props {
   close: () => void;
 }
 
+const DEFAULT_CUSTOM_BACKDROP = '#e8ecf2';
+
+// 7 px checks divide the 28×28 swatch into a clean 4×4 grid and stay legible in both light and dark themes.
+const TRANSPARENT_SWATCH_STYLE: CSSProperties = {
+  backgroundColor: '#ffffff',
+  backgroundImage:
+    'linear-gradient(45deg, #b4b4be 25%, transparent 25%), ' +
+    'linear-gradient(-45deg, #b4b4be 25%, transparent 25%), ' +
+    'linear-gradient(45deg, transparent 75%, #b4b4be 75%), ' +
+    'linear-gradient(-45deg, transparent 75%, #b4b4be 75%)',
+  backgroundPosition: '0 0, 0 7px, 7px -7px, -7px 0',
+  backgroundSize: '14px 14px',
+};
+
 export function BackgroundReplacementDialog({ existingMask, keep, close }: Props) {
-  const [backdrop, setBackdrop] = useState('white');
-  const [color, setColor] = useState('#ffffff');
+  const [backdrop, setBackdrop] = useState<BackdropMode>('white');
+  const [color, setColor] = useState(DEFAULT_CUSTOM_BACKDROP);
   const [error, setError] = useState(false);
+  const labelId = useId();
+  const choiceFocusRef = useRef<HTMLButtonElement | null>(null);
+  const choiceCards = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const attachChoiceFocus = useCallback((node: HTMLDivElement | null) => {
+    // Capture the active radiogroup tab stop during ref attachment, before Radix's
+    // passive onOpenAutoFocus effect runs, so initial focus never falls back to ×.
+    choiceFocusRef.current = node?.querySelector<HTMLButtonElement>('[role="radio"][tabindex="0"]') ?? null;
+  }, []);
+
+  const choices = useMemo<readonly BackdropChoice[]>(() => [
+    { value: 'white', label: COPY.white, hint: '#FFFFFF', swatch: '#ffffff' },
+    { value: 'custom', label: COPY.color, hint: color.toUpperCase(), swatch: color },
+    ...(!existingMask ? [{ value: 'none' as const, label: 'Transparent', hint: COPY.noFill, swatch: null }] : []),
+  ], [color, existingMask]);
+
+  const selectedIndex = choices.findIndex(choice => choice.value === backdrop);
+  const tabIndexOwner = selectedIndex >= 0 ? selectedIndex : 0;
+
+  const moveChoice = (from: number, event: KeyboardEvent<HTMLButtonElement>) => {
+    const count = choices.length;
+    if (count === 0) return;
+    let target: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') target = (from + 1) % count;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') target = (from - 1 + count) % count;
+    else if (event.key === 'Home') target = 0;
+    else if (event.key === 'End') target = count - 1;
+    if (target === null) return;
+    event.preventDefault();
+    const choice = choices[target];
+    if (!choice) return;
+    choiceCards.current[target]?.focus();
+    if (choice.value !== backdrop) {
+      setBackdrop(choice.value);
+      setError(false);
+    }
+  };
+
+  const previewColor = backdrop === 'white' ? '#ffffff' : backdrop === 'custom' ? color : null;
+  const previewTitle = backdrop === 'white'
+    ? 'White backdrop'
+    : backdrop === 'custom'
+      ? COPY.color
+      : 'Transparent background';
+  const previewDetail = backdrop === 'none'
+    ? `${COPY.noFill} · Mask only`
+    : `${(previewColor ?? '#ffffff').toUpperCase()} · ${existingMask ? 'Below masked layer' : 'New layer below mask'}`;
 
   function keepBackdrop() {
     if (keep(backdrop === 'none' ? null : backdrop === 'white' ? '#ffffff' : color)) close();
@@ -23,11 +97,14 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
   return (
     <Dialog
       open
+      icon={PaintBucket}
+      tone="tool"
       title={COPY.title}
-      description={existingMask ? COPY.existingMaskInfo : COPY.maskInfo}
+      subtitle={existingMask ? COPY.existingMaskInfo : COPY.maskInfo}
+      initialFocusRef={choiceFocusRef}
       overlayClassName="!bg-transparent"
-      surfaceWidthClass="w-[min(376px,calc(100vw-24px))]"
-      surfaceStyle={{ left: 'max(50%, calc(100% - 200px))' }}
+      surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
+      surfaceStyle={{ left: 'max(50%, calc(100% - 216px))' }}
       onOpenChange={open => { if (!open) close(); }}
       footer={
         <>
@@ -36,22 +113,124 @@ export function BackgroundReplacementDialog({ existingMask, keep, close }: Props
         </>
       }
     >
-      <div className="space-y-3 text-[12px] text-primary">
-        <label className="flex flex-col gap-1.5">
-          {COPY.mode}
-          <select className="focus-ring min-h-9 rounded border border-control bg-input px-2" value={backdrop} onChange={event => setBackdrop(event.currentTarget.value)}>
-            <option value="white">{COPY.white}</option>
-            <option value="custom">{COPY.color}</option>
-            {!existingMask && <option value="none">{COPY.noFill}</option>}
-          </select>
-        </label>
+      <div className="space-y-4 text-[12px] text-primary">
+        <div
+          className="flex items-center gap-3 rounded-floating bg-control-fill p-2.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+          data-backdrop-preview={backdrop}
+        >
+          <div
+            aria-hidden="true"
+            className={
+              'flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]' +
+              (backdrop === 'none' ? ' checkerboard' : '')
+            }
+            data-backdrop-preview-swatch={previewColor ?? 'transparent'}
+            style={previewColor ? { backgroundColor: previewColor } : undefined}
+          >
+            <svg className="h-7 w-9" fill="none" viewBox="0 0 36 28">
+              <ellipse
+                cx="18"
+                cy="14"
+                fill="rgba(116,120,130,0.78)"
+                rx="10.5"
+                ry="8"
+                stroke="rgba(255,255,255,0.72)"
+                strokeWidth="1.25"
+              />
+              <ellipse
+                cx="18"
+                cy="14"
+                fill="none"
+                rx="11.25"
+                ry="8.75"
+                stroke="rgba(0,0,0,0.22)"
+                strokeWidth="0.75"
+              />
+            </svg>
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-[13px] font-medium text-primary">{previewTitle}</span>
+            <span className="truncate text-[11px] leading-4 tabular-nums text-secondary">{previewDetail}</span>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2" ref={attachChoiceFocus}>
+          <div className={DIALOG_SECTION_LABEL_CLASS} id={labelId}>{COPY.mode}</div>
+          <div
+            aria-labelledby={labelId}
+            className="grid gap-2"
+            role="radiogroup"
+            style={{ gridTemplateColumns: `repeat(${choices.length.toString()}, minmax(0, 1fr))` }}
+          >
+            {choices.map((choice, index) => {
+              const selected = index === selectedIndex;
+              return (
+                <button
+                  aria-checked={selected}
+                  className={
+                    'focus-ring relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' +
+                    'transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
+                    (selected
+                      ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                      : 'bg-control-fill hover:bg-control-fill-hover [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]')
+                  }
+                  key={choice.value}
+                  onClick={() => {
+                    if (choice.value !== backdrop) {
+                      setBackdrop(choice.value);
+                      setError(false);
+                    }
+                  }}
+                  onKeyDown={event => moveChoice(index, event)}
+                  ref={node => {
+                    choiceCards.current[index] = node;
+                  }}
+                  role="radio"
+                  tabIndex={index === tabIndexOwner ? 0 : -1}
+                  type="button"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="mb-1 block h-7 w-7 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--hairline)]"
+                    data-backdrop-choice-swatch={choice.swatch ?? 'transparent'}
+                    style={choice.swatch ? { backgroundColor: choice.swatch } : TRANSPARENT_SWATCH_STYLE}
+                  />
+                  <span className="max-w-full truncate text-[13px] font-medium text-primary">{choice.label}</span>
+                  <span className="max-w-full text-[11px] leading-4 text-muted">{choice.hint}</span>
+                  {selected ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-white"
+                      data-backdrop-choice-check=""
+                    >
+                      <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {backdrop === 'custom' && (
-          <label className="flex items-center justify-between gap-2">
-            {COPY.customColor}
-            <input className="focus-ring h-9 w-14 rounded border border-control bg-input px-1" type="color" value={color} onChange={event => setColor(event.currentTarget.value)} />
-          </label>
+          <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill px-3 py-2 shadow-[inset_0_0_0_1px_var(--hairline)]">
+            <ColorSwatch
+              label={COPY.customColor}
+              onChange={next => {
+                setColor(next);
+                setError(false);
+              }}
+              value={color}
+            />
+            <span className="text-[11px] font-medium uppercase tabular-nums text-secondary">{color}</span>
+          </div>
         )}
-        {error && <p role="alert" className="text-secondary">{COPY.unavailable}</p>}
+
+        {error && (
+          <p role="alert" className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary">
+            {COPY.unavailable}
+          </p>
+        )}
       </div>
     </Dialog>
   );

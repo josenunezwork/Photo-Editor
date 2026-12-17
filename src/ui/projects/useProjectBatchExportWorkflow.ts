@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
+import { batchExportBaseName } from '@/lib/library/batchExportNames';
 import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
+import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
@@ -25,9 +26,60 @@ export interface ProjectBatchExportView extends Omit<ControlledProjectExportProg
   delivery?: ProjectExportDeliveryKind;
   /** Photos a minute and time left while running; null until enough photos are done to say. */
   pace?: ExportPace | ExportFinishing | null;
+  /**
+   * Set only when a completed export saved its photos into Downloads (one file each, or one ZIP saved now): the count
+   * and the name of the last file saved, so the page can say so and offer Show in Finder on desktop.
+   */
+  saved?: ProjectExportSaved;
 }
+export interface ProjectExportSaved { count: number; fileName: string }
 export interface ProjectBatchExportOutcome extends ControlledProjectExportResult {
   current: () => boolean;
+}
+/**
+ * Holds the export receipts and delivered-photo records of exports that write into one archive saved later. Each
+ * record is built when its export settles (same contents and time as an unheld one) and written only by `release`,
+ * once the archive is saved; `drop` forgets them when it is not.
+ */
+export interface ProjectExportRecordHold {
+  /** `receipt` is passed with an export receipt's write, so a dropped archive can still say it was tried. */
+  hold: (write: () => void, receipt?: ProjectExportReceipt) => void;
+  release: () => void;
+  drop: () => void;
+  /** Every export receipt held since the last release or drop, oldest first (one per preset that settled). */
+  receipts: () => readonly ProjectExportReceipt[];
+}
+export function createProjectExportRecordHold(): ProjectExportRecordHold {
+  let pending: (() => void)[] = [];
+  let receipts: ProjectExportReceipt[] = [];
+  return {
+    hold: (write, receipt) => {
+      pending.push(write);
+      if (receipt) receipts.push(receipt);
+    },
+    release: () => {
+      const writes = pending;
+      pending = [];
+      receipts = [];
+      for (const write of writes) write();
+    },
+    drop: () => { pending = []; receipts = []; },
+    receipts: () => receipts,
+  };
+}
+/**
+ * A several-preset ZIP dropped before its archive was saved: the held records are forgotten (nothing was delivered,
+ * so no photo is recorded as delivered), and one receipt with nothing requested takes their place, so Activity still
+ * shows the export was tried. `outcome` is how it ended: 'stopped' (Stop, or the request was withdrawn) or
+ * 'unconfirmed' (a preset gave no outcome), as a one-preset ZIP would record. Records nothing when no export
+ * settled into the hold.
+ */
+export function recordDroppedArchiveReceipt(recordHold: ProjectExportRecordHold, outcome: 'stopped' | 'unconfirmed'): void {
+  const first = recordHold.receipts()[0] ?? null;
+  recordHold.drop();
+  if (!first) return;
+  recordProjectExportReceipt({ ...first, id: newProjectExportReceiptId(), at: Date.now(), outcome,
+    requested: 0, failed: 0, unrequested: first.total });
 }
 interface ExportOwner {
   pending: boolean;
@@ -67,6 +119,7 @@ function sourceMatches(captured: LibraryDocumentRef, live: LibraryDocumentRef | 
     // IndexedDB can give the same file a new JavaScript wrapper after a project refresh.
     return typeof source.handle.isSameEntry === 'function' && sameLinkedFile(source.handle, next.handle);
   }
+  if (source.kind === 'folder') return next.kind === 'folder' && source.grantId === next.grantId && source.path === next.path;
   return source.kind === 'snapshot' ? next.kind === 'snapshot' && source.tileDocumentId === next.tileDocumentId && source.fidelity === next.fidelity
     : next.kind === 'placeholder' && source.reason === next.reason;
 }
@@ -100,7 +153,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
 
   const run = async (project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>, scope: string,
     documents: readonly LibraryDocumentRef[], deps: ProjectExportDeps, reservation: ProjectExportReservation,
-    onProgress?: (done: number) => void): Promise<ProjectBatchExportOutcome | null> => {
+    onProgress?: (done: number) => void, recordHold?: ProjectExportRecordHold): Promise<ProjectBatchExportOutcome | null> => {
     const { id: targetId, name: targetName, createdAt } = project;
     if (!mounted.current || owner.current?.pending || documents.length === 0 || !reservation.current()
       || useCreativeStudioLayoutStore.getState().open
@@ -122,14 +175,24 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const receiptId = newProjectExportReceiptId();
     // Head witnesses as the export started; settlement records only the photos it delivered.
     const deliveryHeads = captureDeliveryHeads(documents);
+    // Written now, or held for an archive saved later (several presets in one ZIP); built now either way.
+    const record = (write: () => void, receipt?: ProjectExportReceipt) => { if (recordHold) recordHold.hold(write, receipt); else write(); };
     // One local receipt per attempt, written at settlement and before any departure return.
     const recordReceipt = (outcome: ProjectExportActivityOutcome, counts: { requested: number; failed: number; unrequested: number }) => {
       if (receiptRecorded) return;
       receiptRecorded = true;
-      recordProjectExportReceipt({ id: receiptId, projectId: targetId, projectCreatedAt: createdAt, at: Date.now(),
-        delivery: deps.delivery?.kind ?? 'downloads', total: documents.length, outcome, ...counts });
+      const receipt: ProjectExportReceipt = { id: receiptId, projectId: targetId, projectCreatedAt: createdAt, at: Date.now(),
+        delivery: deps.delivery?.kind ?? 'downloads', total: documents.length, outcome, ...counts };
+      record(() => { recordProjectExportReceipt(receipt); }, receipt);
     };
     let reportProgress = onProgress;
+    // The last name handed to Downloads, for the saved line's Show in Finder; a folder delivery never sets it.
+    let lastDownloadName = null as string | null;
+    const runDeps: ProjectExportDeps = deps.download
+      ? { ...deps, download: (file: File, fileName: string) => { deps.download?.(file, fileName); lastDownloadName = fileName; } }
+      : deps;
+    // A ZIP saved by this run (not held for a later archive) lands in Downloads under the project's name.
+    if (deps.delivery?.kind === 'zip' && !recordHold) lastDownloadName = `${batchExportBaseName(targetName)}.zip`;
     const attempt: ExportOwner = {
       pending: true, presentation: true, stopped: false, unsubscribe: () => {}, current: () => false,
       view: { projectId: targetId, projectName: targetName, scope, total: captured.length,
@@ -208,7 +271,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     setView(attempt.view);
     attempt.wakeLock.acquire();
     try {
-      const result = await runControlledProjectExport(documents.slice(), deps, {
+      const result = await runControlledProjectExport(documents.slice(), runDeps, {
         current: () => attempt.current() && !attempt.stopped,
         sourceCurrent: ref => !unavailable.has(ref.id),
         pendingSourceCheck: ref => sourceChecks.get(ref.id),
@@ -236,14 +299,18 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       recordReceipt(result.termination, { requested: result.summary.succeeded, failed: result.summary.failed.length, unrequested: result.unrequested });
       const delivered = deliveredPhotoIds(documents, result);
       if (delivered.length > 0) {
-        recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered });
+        const heads = { projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered };
+        record(() => { recordProjectDeliveryHeads(heads); });
       }
       noticeAway({ outcome: result.termination, exported: result.summary.succeeded, toCheck: result.summary.failed.length });
       if (!attempt.current()) return null;
       const failure = result.summary.failed[0];
+      const savedName = result.termination === 'completed' && !result.manifestIssue && result.summary.succeeded > 0
+        ? lastDownloadName : null;
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
         failed: result.summary.failed.length, unrequested: result.unrequested, phase: result.termination, pace: null,
-        ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged) : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull) } : {}) };
+        ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged) : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull) } : {}),
+        ...(savedName ? { saved: { count: result.summary.succeeded, fileName: savedName } } : {}) };
       setView(attempt.view);
       return { ...result, current: attempt.current };
     } catch {

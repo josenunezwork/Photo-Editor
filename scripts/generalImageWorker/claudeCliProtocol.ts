@@ -16,6 +16,9 @@ const MAX_SCHEMA = 65_536;
 const MAX_IMAGE_URL = 8 * 1024 * 1024;
 const MAX_IMAGES = 16;
 const MAX_STREAM_EVENTS = 4096;
+const SCHEMA_MISMATCH = 'Output does not match required schema: ';
+const KNOWN_SYSTEM_SUBTYPES = new Set(['init', 'status', 'thinking_tokens', 'notification', 'compact_boundary', 'api_retry']);
+const CONTENT_FIELDS = ['message', 'content', 'result', 'structured_output', 'tool_use_result', 'tool_use_id', 'tool_use', 'parent_tool_use_id', 'error', 'is_error'];
 const THINKING_PROGRESS_FIELDS = new Set(['type', 'subtype', 'estimated_tokens', 'estimated_tokens_delta', 'uuid', 'session_id']);
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
@@ -119,10 +122,24 @@ function supportedSerializerWireEcho(event: Record<string, unknown>): boolean {
  * attempt. Its text is never retained; only the count of such attempts reaches diagnostics.
  */
 function structuredOutputValidationError(event: Record<string, unknown>, block: Record<string, unknown>): boolean {
-  const text = block.content;
-  return block.is_error === true && typeof text === 'string' && text.length <= MAX_VALIDATION_ERROR
-    && text.startsWith('<tool_use_error>InputValidationError: ') && text.endsWith('</tool_use_error>')
-    && (!own(event, 'tool_use_result') || typeof event.tool_use_result === 'string' && event.tool_use_result.length <= MAX_VALIDATION_ERROR && event.tool_use_result.startsWith('InputValidationError: '));
+  const text = block.content, echo = event.tool_use_result;
+  const bounded = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_VALIDATION_ERROR;
+  if (block.is_error !== true || !bounded(text) || own(event, 'tool_use_result') && !bounded(echo)) return false;
+  // A JSON parse failure (CLI 2.1.314): the wrapped InputValidationError envelope.
+  if (text.startsWith('<tool_use_error>InputValidationError: ') && text.endsWith('</tool_use_error>')) return !own(event, 'tool_use_result') || (echo as string).startsWith('InputValidationError: ');
+  // A schema mismatch (CLI 2.1.340): unwrapped text, echoed with an "Error: " prefix.
+  return text.startsWith(SCHEMA_MISMATCH) && (!own(event, 'tool_use_result') || (echo as string).startsWith(`Error: ${SCHEMA_MISMATCH}`));
+}
+
+/**
+ * Non-content system frames of subtypes this adapter does not know (CLI 2.1.340 added ui_invalidate and post_turn_summary) are
+ * inert: they are counted, never retained, and admit nothing. A frame that names a tool, task, hook, agent or fallback, or carries
+ * message, result or tool fields, stays refused.
+ */
+function ignorableSystemFrame(event: Record<string, unknown>): boolean {
+  const subtype = event.subtype;
+  return event.type === 'system' && typeof subtype === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(subtype) && !KNOWN_SYSTEM_SUBTYPES.has(subtype)
+    && !/task|hook|tool|agent/.test(subtype) && !unsupportedMetadata(event) && !CONTENT_FIELDS.some(key => own(event, key));
 }
 
 /** Progress estimates are ignored; the closed shape cannot replace full stream admission. */
@@ -172,7 +189,8 @@ export function parseClaudeStream(raw: string, model: string) {
     const known = type === 'system' || type === 'assistant' || type === 'user' || type === 'result' || type === 'rate_limit_event';
     if (!known) { eventTypes.unknown += 1; malformedEvents += 1; continue; }
     eventTypes[type] += 1;
-    if (terminalCount > 0) postTerminalMessages += 1;
+    const ignorable = ignorableSystemFrame(event);
+    if (terminalCount > 0 && !ignorable) postTerminalMessages += 1;
     const wireEcho = supportedSerializerWireEcho(event);
     if (wireEcho) refusalDiagnostics.wireEchoAccepted += 1;
     else if (own(event, 'wire_tool_inputs') && (!record(event.wire_tool_inputs) || Object.keys(record(event.wire_tool_inputs)!).length !== 0)) refusalDiagnostics.wireEchoRejected += 1;
@@ -198,6 +216,7 @@ export function parseClaudeStream(raw: string, model: string) {
       }
       if (event.subtype === 'init' || event.subtype === 'status') systemSubtypes[event.subtype] += 1;
       else if (event.subtype === 'thinking_tokens' && supportedThinkingProgress(event)) systemSubtypes.thinkingTokens += 1;
+      else if (ignorable) systemSubtypes.other += 1;
       else { systemSubtypes.other += 1; malformedEvents += 1; }
       if (typeof event.subtype === 'string' && /task|hook|tool|agent/i.test(event.subtype)) toolAttempts += 1;
       continue;

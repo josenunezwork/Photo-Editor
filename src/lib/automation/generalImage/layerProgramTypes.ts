@@ -13,7 +13,8 @@ export type Rgb = readonly [number, number, number];
 
 /**
  * Axis-aligned box on the normalized `0..10000` grid shared by SceneModel and mark removal.
- * Used as a detector seed or diagnostic location; `resolveMatte` never rasterises a rectangle as a mask.
+ * Used as a detector seed or diagnostic location. `resolveMatte` rasterises a rectangle only for the explicit
+ * `{ rect }` leaf, which reaches a program solely from a saved role method's fixed place (never from a model plan).
  */
 export interface NormRect {
   readonly left: number;
@@ -73,7 +74,9 @@ export type MatteExpr =
   | Readonly<{ minus: readonly [MatteExpr, MatteExpr] }>
   | Readonly<{ ring: MatteExpr; px: number }>
   | Readonly<{ holesOf: MatteExpr }>
-  | Readonly<{ not: MatteExpr }>;
+  | Readonly<{ not: MatteExpr }>
+  /** Hard-edged fixed place compiled from a role method's `{ box }` leaf; rejected by the model-facing parser. */
+  | Readonly<{ rect: NormRect }>;
 
 /** Alias of the registered typed operation kinds wrapped by `{ op }` Sources. */
 export type OperationKind = keyof typeof GENERAL_IMAGE_LAYER_OPERATIONS;
@@ -148,6 +151,10 @@ export type ReframeSpec =
       subject?: MatteExpr;
       expand?: LayerFrameExpansion;
       padding: Rgb | 'transparent' | 'auto';
+      /** Flips the photo before it is framed; absent keeps it unmirrored. */
+      mirror?: 'horizontal' | 'vertical';
+      /** Mark, text, label or logo parts that move to their mirrored place but keep their unflipped pixels. */
+      keepReadable?: readonly PartId[];
     }>
   | Readonly<{
       kind: 'straighten';

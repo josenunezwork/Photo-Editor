@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { CircleCheck, CopyCheck, Crown, TriangleAlert } from 'lucide-react';
 import type { LibraryProject } from '@/lib/library/types';
-import { Dialog } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { Checkbox, Dialog } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { ProjectDocumentTarget } from '@/ui/projects/projectDocumentBatch';
 import { duplicateExtras, type DuplicatePhoto } from './duplicateGroups';
@@ -14,6 +16,12 @@ interface Choices {
   excluded: ReadonlySet<string>;
   selected: ReadonlyMap<string, boolean>;
 }
+
+/** One sentence while checking or when nothing matched; room for photo rows only when there are rows. */
+export const DUPLICATES_NARROW_WIDTH_CLASS = 'w-[min(440px,calc(100vw-2rem))]';
+export const DUPLICATES_WIDE_WIDTH_CLASS = 'w-[min(880px,calc(100vw-2rem))]';
+const DANGER_PRIMARY_CLASS = DIALOG_SUBMIT_BUTTON_CLASS.replace('border-action-border bg-action', 'border-danger bg-danger-action')
+  .replace('hover:bg-action-hover', 'hover:bg-danger-action-hover').replace('hover:ring-action-border', 'hover:ring-danger').replace('focus-ring ', 'focus-ring-danger ');
 
 const EMPTY_CHOICES = { excluded: new Set<string>(), selected: new Map<string, boolean>() };
 
@@ -46,6 +54,8 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
   const [results, setResults] = useState<Awaited<ReturnType<typeof scanProjectDuplicates>> | null>(null);
   const [failed, setFailed] = useState(false);
   const [choices, setChoices] = useState<ReadonlyMap<string, Choices>>(() => new Map());
+  const [attempt, setAttempt] = useState(0);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const controller = new AbortController();
     void scanProjectDuplicates(project, controller.signal, (done, total) => setProgress({ done, total })).then(
@@ -53,7 +63,15 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
       () => { if (!controller.signal.aborted) setFailed(true); },
     );
     return () => controller.abort();
-  }, [project]);
+  }, [project, attempt]);
+  // The Try Again button unmounts on click; keep focus inside the dialog on the checking line.
+  useEffect(() => { if (attempt) statusRef.current?.focus(); }, [attempt]);
+  const retry = () => {
+    setFailed(false);
+    setResults(null);
+    setProgress({ done: 0, total: project.documents.length });
+    setAttempt(count => count + 1);
+  };
 
   const rows = results?.groups.map(group => {
     const id = group[0].ref.id;
@@ -63,29 +81,43 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
   const update = (id: string, keeper: string, change: (previous: Choices) => Choices) =>
     setChoices(current => new Map(current).set(id, change(current.get(id) ?? { ...EMPTY_CHOICES, keeper })));
 
+  const percent = progress.total ? Math.round(progress.done * 100 / progress.total) : 0;
   return <Dialog open title={COPY.title} onOpenChange={open => { if (!open) onClose(); }}
-    surfaceWidthClass="w-[min(1040px,calc(100vw-2rem))]"
-    footer={rows.length ? <div className="flex justify-end">
+    icon={CopyCheck} subtitle={COPY.subtitle(project.name, project.documents.length)}
+    surfaceWidthClass={rows.length ? DUPLICATES_WIDE_WIDTH_CLASS : DUPLICATES_NARROW_WIDTH_CLASS}
+    footer={rows.length ? <div className="flex items-center justify-end gap-2">
+      <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose}>{COPY.cancel}</button>
       <button type="button"
-        className={'focus-ring-danger rounded border border-danger bg-danger-action px-3 text-[12px] text-white hover:bg-danger-action-hover disabled:opacity-50 ' + DIALOG_ACTION_HEIGHT_CLASS}
+        className={DANGER_PRIMARY_CLASS}
         disabled={busy || removalCount === 0} onClick={() => {
           const targets = rows.flatMap(row => row.cards.filter(card => card.remove)
             .map(card => duplicateRemovalTarget(project.createdAt, card.photo.ref, row.keeper.ref)));
           if (onRemove(targets)) onClose();
         }}>{COPY.remove(removalCount)}</button>
     </div> : undefined}>
-    {failed ? <p role="alert" className="text-[13px] text-primary">{COPY.failed}</p> : !results
-      ? <p role="status" className="text-[13px] tabular-nums text-secondary">{COPY.checking(progress.done, progress.total)}</p> : <>
-        {results.unavailable ? <p role="status" className="text-[13px] text-secondary">{COPY.unavailable(results.unavailable)}</p> : null}
-        {!results.unavailable && !rows.length ? <p role="status" className="text-[13px] text-primary">{COPY.empty}</p> : null}
-        {rows.length ? <p className="mb-3 text-[13px] text-secondary">{COPY.review}</p> : null}
+    {failed ? <div className="flex items-center gap-3 rounded-floating bg-warn-surface px-3 py-2.5">
+      <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0 text-warn" />
+      <p role="alert" className="min-w-0 flex-1 text-[13px] text-primary">{COPY.failed}</p>
+      <button type="button" onClick={retry} className={DIALOG_CANCEL_BUTTON_CLASS + ' text-primary'}>{COPY.tryAgain}</button>
+    </div> : !results
+      ? <div className="space-y-2 py-2" data-duplicates-checking>
+        <p ref={statusRef} tabIndex={-1} role="status" className="text-[13px] tabular-nums text-secondary outline-none">{COPY.checking(progress.done, progress.total)}</p>
+        <div aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-control-track">
+          <div className="h-full rounded-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro" style={{ width: `${percent}%` }} />
+        </div>
+      </div> : <>
+        {results.unavailable ? <p role="status" className="mb-3 flex items-center gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] text-primary">
+          <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" />{COPY.unavailable(results.unavailable)}</p> : null}
+        {!results.unavailable && !rows.length ? <div role="status"><DialogEmptyState icon={CircleCheck} message={COPY.empty} /></div> : null}
+        {rows.length ? <p className="mb-3 text-[12px] text-secondary">{COPY.review}</p> : null}
         {rows.map(({ id, keeper, cards, showSize }, index) => (
           <section key={id} aria-label={COPY.group(index + 1)} data-duplicate-group
-            className="mb-3 flex items-stretch gap-2 overflow-x-auto rounded border border-border bg-input p-2 last:mb-0">
+            className="mb-3 flex items-stretch gap-2 overflow-x-auto rounded-floating bg-control-fill p-2 ring-1 ring-inset ring-hairline last:mb-0">
             {cards.map(({ photo, keeperCard, isExcluded, warnings, remove, size }) => {
               const { ref } = photo;
               return <article key={ref.id} data-duplicate-photo={ref.id}
-                className={'flex w-40 shrink-0 flex-col gap-2 rounded border p-2 ' + (keeperCard ? 'border-accent bg-panel-raised' : 'border-border bg-panel')}>
+                className={'flex w-40 shrink-0 flex-col gap-2 rounded-floating p-2 transition-colors duration-150 ease-pro '
+                  + (keeperCard ? 'bg-accent-surface ring-[1.5px] ring-inset ring-accent' : isExcluded ? 'opacity-60' : 'bg-elevated ring-1 ring-inset ring-hairline')}>
                 <button type="button" aria-pressed={keeperCard} aria-label={COPY.chooseKeeper(ref.title)}
                   disabled={isExcluded} className="focus-ring block rounded text-start disabled:cursor-default"
                   onClick={() => {
@@ -95,28 +127,26 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                     }));
                   }}>
                   <LibraryThumbnailImage value={ref.thumbnail} className="h-full w-full object-contain"
-                    wrapperClassName="flex h-28 items-center justify-center overflow-hidden rounded bg-input"
+                    wrapperClassName="flex h-28 items-center justify-center overflow-hidden rounded bg-inset"
                     fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>} />
-                  <span className={'mt-2 flex items-baseline justify-between gap-1 text-[12px] font-semibold ' + (keeperCard ? 'text-accent' : 'text-primary')}>
-                    {keeperCard ? COPY.keep : isExcluded ? COPY.notDuplicate : COPY.duplicate}
-                    {!keeperCard && !isExcluded ? <span className="text-[11px] font-normal text-accent underline">{COPY.keepInstead}</span> : null}
+                  <span className={'mt-2 flex items-center justify-between gap-1 text-[12px] font-semibold ' + (keeperCard ? 'text-accent' : 'text-primary')}>
+                    <span className="flex items-center gap-1">{keeperCard ? <Crown aria-hidden="true" className="h-3.5 w-3.5" /> : null}
+                      {keeperCard ? COPY.keep : isExcluded ? COPY.notDuplicate : COPY.duplicate}</span>
+                    {!keeperCard && !isExcluded ? <span className="rounded-full bg-control-fill px-2 py-0.5 text-[11px] font-medium text-secondary">{COPY.keepInstead}</span> : null}
                   </span>
                   <span className="mt-0.5 line-clamp-2 min-h-8 break-all text-[12px] leading-4 text-primary" title={ref.title}>{ref.title}</span>
                 </button>
-                <p className="text-[11px] leading-4 text-secondary">{COPY.dimensions(ref.width, ref.height)}
+                <p className="text-[11px] leading-4 tabular-nums text-muted">{COPY.dimensions(ref.width, ref.height)}
                   {showSize && size ? <><br />{size}</> : null}
                 </p>
-                {!keeperCard && !isExcluded && warnings.length ? <p className="text-[11px] leading-4 text-primary">{COPY.hasExtras(warnings)}</p> : null}
+                {!keeperCard && !isExcluded && warnings.length ? <p className="flex gap-1 text-[11px] leading-4 text-primary"><TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-warn" />{COPY.hasExtras(warnings)}</p> : null}
                 {!keeperCard ? <div className="mt-auto space-y-1.5 pt-1">
-                  {!isExcluded ? <label className="flex items-center gap-1.5 text-[12px] text-primary">
-                    <input type="checkbox" className="focus-ring" aria-label={COPY.select(ref.title)} checked={remove}
+                  {!isExcluded ? <Checkbox aria-label={COPY.select(ref.title)} checked={remove} label={COPY.removeOne}
                       onChange={event => {
                         const checked = event.currentTarget.checked;
                         update(id, keeper.ref.id, current => ({ ...current, selected: new Map(current.selected).set(ref.id, checked) }));
-                      }} />
-                    {COPY.removeOne}
-                  </label> : null}
-                  <button type="button" className="focus-ring rounded text-[11px] text-secondary underline hover:text-primary"
+                      }} /> : null}
+                  <button type="button" className="focus-ring rounded text-[11px] text-muted hover:text-primary"
                     aria-label={isExcluded ? COPY.includeAgain(ref.title) : COPY.exclude(ref.title)}
                     onClick={() => update(id, keeper.ref.id, current => {
                       const excluded = new Set(current.excluded);

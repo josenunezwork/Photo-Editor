@@ -1,5 +1,6 @@
 import type { LibraryHydrationFailure } from '@/state/libraryStore';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { snapshotStorageUnavailableMessage } from '@/ui/projects/projectSnapshotModel';
 import type { HubProjectStatusKind } from './hubProjectStatus';
 
 /** Action-needing hub statuses shown as rollup filter chips and ranked first by "Needs you first". */
@@ -30,7 +31,6 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   title: 'Projects',
   loading: 'Loading projects…',
   sortLabel: 'Sort:',
-  moreActions: 'More project actions',
   emptyTitle: 'No projects yet',
   emptyDescription: 'Group a folder of photos to review and edit together.',
   newProject: 'New Project',
@@ -40,10 +40,16 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   importFolder: 'Import Folder…',
   importingFolder: 'Reading Folder…',
   importFolderHint: (maximum: number) => `Create a project from up to ${countNoun(maximum, 'supported file')} in a folder`,
-  importFolderUnavailable: 'This browser cannot pick a folder. Create a project and choose Add Photos to import files.',
+  importFolderUnavailable: 'This browser can’t open a folder. Create a project and choose Add Photos to import files.',
   importFolderEmpty: 'No supported photos or documents were found in that folder.',
   importFolderFailed: 'Could not read the selected folder. Try again.',
-  dropHint: 'Or drop photos anywhere to start a project.',
+  importStoppedOnLeave: (projectName: string | undefined, added: number): string => {
+    const target = projectName ? ` into “${projectName}”` : '';
+    return added > 0
+      ? `Import${target} stopped when you left Projects: ${countNoun(added, 'photo')} added.`
+      : `Import${target} stopped when you left Projects, before any photos were added.`;
+  },
+  dropHint: 'Or drop photos here.',
   sortNeedsYou: 'Needs you first',
   sortUpdated: 'Updated',
   sortName: 'Name',
@@ -72,12 +78,12 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
    * The pane used to say "Check your browser storage, then try again" for every
    * failure, which is advice in only one of the three cases. The `unavailable`
    * sentence is the one this product already ships for the same condition
-   * (`projectSnapshotModel.ts`), reused verbatim rather than reworded.
+   * (`projectSnapshotModel.ts`), shared rather than reworded, desktop and web wording included.
    */
   loadErrorBody: (cause: LibraryHydrationFailure): string => {
     switch (cause) {
       case 'unavailable':
-        return 'Library storage is unavailable. Enable browser storage and try again.';
+        return snapshotStorageUnavailableMessage();
       case 'blocked':
         return 'Another GIMPshop Web tab has the library database open. Close that tab, then try again.';
       case 'unknown':

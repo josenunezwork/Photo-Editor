@@ -25,6 +25,7 @@ import {
   shouldShowNotesCounter,
   shouldShowSourceBadge,
   showProjectStorageMeter,
+  projectStorageEvictionPlacement,
 } from './detailModel';
 import { PROJECT_FOOTER_COPY as FOOTER_COPY } from './projectDetailCopy';
 
@@ -212,14 +213,14 @@ describe('searchHitNeedsFilterReset', () => {
 
 describe('cullTooltip', () => {
   it('keeps the whole-project sentence while nothing is filtered out', () => {
-    expect(cullTooltip('all', 12)).toBe('Cull this project keyboard-first');
-    expect(cullTooltip('all', 1)).toBe('Cull this project keyboard-first');
+    expect(cullTooltip('all', 12)).toBe('Cull this project with the keyboard');
+    expect(cullTooltip('all', 1)).toBe('Cull this project with the keyboard');
   });
 
   it('counts what the narrowed grid will actually walk', () => {
-    expect(cullTooltip('rejects', 12)).toBe('Cull the 12 documents shown, keyboard-first');
-    expect(cullTooltip('picks', 2)).toBe('Cull the 2 documents shown, keyboard-first');
-    expect(cullTooltip(3, 1)).toBe('Cull the 1 document shown, keyboard-first');
+    expect(cullTooltip('rejects', 12)).toBe('Cull the 12 documents shown with the keyboard');
+    expect(cullTooltip('picks', 2)).toBe('Cull the 2 documents shown with the keyboard');
+    expect(cullTooltip(3, 1)).toBe('Cull the 1 document shown with the keyboard');
   });
 
   it('takes no trailing period, as a single-sentence tooltip', () => {
@@ -316,13 +317,32 @@ describe('projectFooterSummary', () => {
 });
 
 describe('showProjectStorageMeter', () => {
-  it('uses the unrounded 80% threshold or confirmed best-effort storage', () => {
-    expect(showProjectStorageMeter({ usageBytes: 799, quotaBytes: 1000 }, true)).toBe(false);
-    expect(showProjectStorageMeter({ usageBytes: 800, quotaBytes: 1000 }, null)).toBe(true);
-    expect(showProjectStorageMeter({ usageBytes: 1, quotaBytes: 1000 }, false)).toBe(true);
-    expect(showProjectStorageMeter(null, false)).toBe(true);
-    expect(showProjectStorageMeter(null, null)).toBe(false);
-    expect(showProjectStorageMeter({ usageBytes: 100, quotaBytes: 0 }, true)).toBe(false);
+  it('shows the bar only at the unrounded 80% threshold, whether or not the browser granted persistence', () => {
+    expect(showProjectStorageMeter({ usageBytes: 799, quotaBytes: 1000 })).toBe(false);
+    expect(showProjectStorageMeter({ usageBytes: 800, quotaBytes: 1000 })).toBe(true);
+    expect(showProjectStorageMeter({ usageBytes: 1, quotaBytes: 1000 })).toBe(false);
+    expect(showProjectStorageMeter(null)).toBe(false);
+    expect(showProjectStorageMeter({ usageBytes: 100, quotaBytes: 0 })).toBe(false);
+  });
+});
+
+describe('projectStorageEvictionPlacement', () => {
+  it('keeps the warning for a browser without persistence: under the footer when space is low, inside Details otherwise', () => {
+    expect(projectStorageEvictionPlacement({ usageBytes: 1, quotaBytes: 1000 }, false, false)).toBe('details');
+    expect(projectStorageEvictionPlacement(null, false, false)).toBe('details');
+    expect(projectStorageEvictionPlacement({ usageBytes: 800, quotaBytes: 1000 }, false, false)).toBe('footer');
+    expect(projectStorageEvictionPlacement({ usageBytes: 800, quotaBytes: 1000 }, true, false)).toBeNull();
+    expect(projectStorageEvictionPlacement({ usageBytes: 800, quotaBytes: 1000 }, null, false)).toBeNull();
+    expect(projectStorageEvictionPlacement({ usageBytes: 800, quotaBytes: 1000 }, false, true)).toBeNull();
+  });
+});
+
+describe('footer words', () => {
+  it('reads as one short line', () => {
+    expect(FOOTER_COPY.size('19 MB')).toBe('19 MB');
+    expect(FOOTER_COPY.edited('18 minutes ago')).toBe('edited 18 min ago');
+    expect(FOOTER_COPY.edited('1 minute ago')).toBe('edited 1 min ago');
+    expect(FOOTER_COPY.edited('Just now')).toBe('edited just now');
   });
 });
 

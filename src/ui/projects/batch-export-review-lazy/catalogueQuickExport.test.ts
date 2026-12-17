@@ -62,6 +62,14 @@ describe('catalogueQuickExport', () => {
     expect(review?.auditContext?.capturedAt).toBe(5);
   });
 
+  it('opens the dialog when the format cannot hold a photo at the remembered size', () => {
+    const wide = { ...photo('w', 'Panorama'), width: 16_384 };
+    const ask = (settings: BatchExportSettings) => catalogueQuickExport({ ...request, documents: [wide], namingUniverse: [wide], settings });
+    expect(ask({ ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp' })).toBeNull();
+    expect(ask({ ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', longEdgePreset: '2048' })).not.toBeNull();
+    expect(ask(DEFAULT_BATCH_EXPORT_SETTINGS)).not.toBeNull();
+  });
+
   it('exports nothing when every photo is a placeholder', () => {
     expect(catalogueQuickExport({ ...request, documents: [photos[3]!] })).toBeNull();
   });
@@ -84,5 +92,23 @@ describe('catalogueQuickExport', () => {
 
   it('never writes an empty {look} part: one click has no Look', () => {
     expect(catalogueQuickExport({ ...request, settings: template('{look}_{title}') })).toBeNull();
+  });
+
+  // A remembered subfolder pattern: one click never downloads a name with '/' (browsers rewrite it), and a folder
+  // part it cannot fill sends the person to the dialog instead of inventing a 'document/' folder.
+  const foldered = (folderTemplate: string): BatchExportSettings => catalogueExportSettings(
+    normalizeBatchExportSettings({ ...DEFAULT_BATCH_EXPORT_SETTINGS, folderTemplate }));
+
+  it('sends one or two photos with a remembered subfolder to a ZIP, never to downloads with slashed names', () => {
+    const two = photos.slice(0, 2);
+    const review = catalogueQuickExport({ ...request, documents: two, namingUniverse: two, settings: foldered('{project}') });
+    expect(review?.destination).toEqual({ kind: 'zip' });
+    expect(review?.names.map(entry => entry.fileName)).toEqual(['Spring/Red chair.jpg', 'Spring/Blue lamp.jpg']);
+    expect(catalogueExportSummary(foldered('{project}'), 2)).toBe('JPEG, full size, as a ZIP');
+    expect(catalogueExportSummary(DEFAULT_BATCH_EXPORT_SETTINGS, 2)).toBe('JPEG, full size');
+  });
+
+  it('never invents a folder for a remembered {look} subfolder: one click has no Look', () => {
+    expect(catalogueQuickExport({ ...request, settings: foldered('{look}') })).toBeNull();
   });
 });

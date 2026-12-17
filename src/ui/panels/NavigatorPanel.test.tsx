@@ -18,6 +18,7 @@ vi.mock('@/ui/primitives', () => ({
     min,
     onChange,
     step,
+    tooltip,
     value,
     valueText,
   }: {
@@ -26,11 +27,13 @@ vi.mock('@/ui/primitives', () => ({
     min: number;
     onChange: (value: number) => void;
     step: number;
+    tooltip?: ReactNode;
     value: number;
     valueText: string;
   }) => (
     <input
       aria-label={ariaLabel}
+      data-tooltip={tooltip === undefined ? undefined : String(tooltip)}
       aria-valuetext={valueText}
       max={max}
       min={min}
@@ -196,7 +199,7 @@ describe('NavigatorPanel', () => {
     render(<NavigatorPanel />);
 
     const minimap = screen.getByRole('application', {
-      name: /^Navigator view at 200%; View 400 × 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 × 1000 px\./,
+      name: /^Navigator view at 200%, showing 400 × 250 px, 6\.3% of the document, from 100, 50 to 500, 300, in a 1600 × 1000 px document\./,
     });
     expect(minimap).not.toBeNull();
     expect(captureCompositeSample).toHaveBeenCalledWith(240);
@@ -217,18 +220,19 @@ describe('NavigatorPanel', () => {
     // The readout is plain text, never a live region: its labels are recomputed from `viewport`
     // on every pan and zoom frame, so role="status" announced a stream instead of a result.
     expect(screen.getByRole('status').textContent).toBe('');
-    expect(screen.getByText('View 400 × 250 px').closest('[role="status"]')).toBeNull();
+    expect(screen.getByText('400 × 250 px').closest('[role="status"]')).toBeNull();
     expect(screen.getByText('1600 × 1000 px')).not.toBeNull();
-    expect(screen.getByText('View 400 × 250 px')).not.toBeNull();
-    expect(screen.getByText('6.3% visible')).not.toBeNull();
-    expect(screen.getByText('x 100-500, y 50-300')).not.toBeNull();
+    expect(screen.getByText('400 × 250 px')).not.toBeNull();
+    expect(screen.getByText('6.3%')).not.toBeNull();
+    expect(screen.getByText('From 100, 50 to 500, 300')).not.toBeNull();
+    expect(screen.queryByText(/View \d/)).toBeNull();
+    expect(screen.queryByText(/% visible$/)).toBeNull();
 
-    // The zoom readout's sentence rides on content, not on an aria-label a roleless span would
-    // lose: ARIA 1.2 prohibits naming role=generic and Chromium discards it.
-    const zoomReadout = screen.getByText('200%');
-    expect(zoomReadout.getAttribute('aria-hidden')).toBe('true');
-    expect(zoomReadout.parentElement?.textContent).toContain(
-      'Navigator view at 200%; View 400 × 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 × 1000 px',
+    // The zoom percent is not repeated in a readout box (the view bar shows it); the full
+    // sentence that box carried for screen readers rides on the slider's aria-valuetext.
+    expect(screen.queryByText('200%')).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Canvas zoom' }).getAttribute('aria-valuetext')).toBe(
+      'Navigator view at 200%, showing 400 × 250 px, 6.3% of the document, from 100, 50 to 500, 300, in a 1600 × 1000 px document',
     );
     expect(
       window.document.body.querySelectorAll(
@@ -428,8 +432,8 @@ describe('NavigatorPanel', () => {
     const user = userEvent.setup();
     render(<NavigatorPanel />);
 
-    expect(screen.getByRole('button', { name: 'Make a selection to fit Navigator view to selection' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Fit Navigator view to active layer' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Fit view to selection' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Fit view to layer' })).not.toBeNull();
 
     const selection = rasterizeRectangle(
       { x: 100, y: 80, w: 120, h: 60 },
@@ -437,28 +441,160 @@ describe('NavigatorPanel', () => {
     );
     act(() => useEditorStore.setState({ document: { ...document, selection } }));
 
-    await user.click(screen.getByRole('button', { name: 'Fit Navigator view to selection' }));
+    await user.click(screen.getByRole('button', { name: 'Fit view to selection' }));
     expect(useEditorStore.getState().viewport).toEqual(
       navigatorFitRectViewport(selection.bounds as NonNullable<typeof selection.bounds>, 1600, 1000, 800, 500),
     );
 
     act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
-    await user.click(screen.getByRole('button', { name: 'Fit Navigator view to active layer' }));
+    await user.click(screen.getByRole('button', { name: 'Fit view to layer' }));
     expect(useEditorStore.getState().viewport).toEqual(
       navigatorFitRectViewport({ x: 400, y: 200, w: 200, h: 100 }, 1600, 1000, 800, 500),
     );
   });
 
-  it('has no copy-summary or step-zoom buttons, keeping the slider, Fit and 100%', () => {
+  describe('disabled fit buttons', () => {
+    function setup(patch: Record<string, unknown>, selected = false) {
+      const base = createBlankDocument(1600, 1000, 'Fit reasons');
+      const layer = { ...base.layers[0], offset: { x: 0, y: 0 }, size: { h: 100, w: 200 }, ...patch };
+      const selection = selected ? rasterizeRectangle({ x: 1, y: 1, w: 10, h: 10 }, { antialias: false, height: 1000, width: 1600 }) : null;
+      useEditorStore.setState({
+        canvasSize: { dpr: 1, height: 500, width: 800 },
+        document: { ...base, layers: [layer], selection } as never,
+        resourceBridge: null,
+        viewport: { panX: 0, panY: 0, zoom: 1 },
+      });
+      render(<NavigatorPanel />);
+    }
+    function reasonOf(name: string) {
+      const button = screen.getByRole('button', { name });
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      const id = button.getAttribute('aria-describedby');
+      expect(id).toBeTruthy();
+      return (document.getElementById(id as string)?.textContent ?? '');
+    }
+
+    it('says there is no selection, keeping the name', () => {
+      setup({});
+      expect(reasonOf('Fit view to selection')).toBe('Make a selection first.');
+    });
+
+    it('says there is no layer', () => {
+      const base = createBlankDocument(1600, 1000, 'No layer');
+      useEditorStore.setState({ document: { ...base, layers: [] } as never, resourceBridge: null });
+      render(<NavigatorPanel />);
+      expect(reasonOf('Fit view to layer')).toBe('There is no layer to fit.');
+    });
+
+    it('explains a group', () => {
+      setup({ type: 'group' }, true);
+      expect(reasonOf('Fit view to layer')).toBe('Groups have no bounds of their own; pick a layer inside it.');
+    });
+
+    it('explains an empty layer', () => {
+      setup({ size: { h: 0, w: 0 } }, true);
+      expect(reasonOf('Fit view to layer')).toBe('This layer is empty.');
+    });
+
+    it('keeps focus on Fit view to selection when the selection clears, and ignores clicks while unavailable', async () => {
+      setup({}, true);
+      const button = screen.getByRole('button', { name: 'Fit view to selection' });
+      expect(button.getAttribute('aria-disabled')).toBeNull();
+      act(() => button.focus());
+      expect(document.activeElement).toBe(button);
+      const state = useEditorStore.getState();
+      act(() => useEditorStore.setState({ document: { ...state.document, selection: null } as never }));
+      expect(document.activeElement).toBe(button);
+      expect(button.isConnected).toBe(true);
+      expect(reasonOf('Fit view to selection')).toBe('Make a selection first.');
+      fireEvent.click(button);
+      expect(useEditorStore.getState().viewport).toEqual({ panX: 0, panY: 0, zoom: 1 });
+    });
+
+    it('keeps focus on Fit view to layer when the active layer becomes a group', () => {
+      setup({}, true);
+      const button = screen.getByRole('button', { name: 'Fit view to layer' });
+      act(() => button.focus());
+      const state = useEditorStore.getState();
+      const doc = state.document as NonNullable<typeof state.document>;
+      act(() => useEditorStore.setState({ document: { ...doc, layers: [{ ...doc.layers[0], type: 'group' }] } as never }));
+      expect(document.activeElement).toBe(button);
+      expect(reasonOf('Fit view to layer')).toBe('Groups have no bounds of their own; pick a layer inside it.');
+    });
+  });
+
+  it('says why Forget View is unavailable when nothing is remembered', () => {
+    const base = createBlankDocument(1600, 1000, 'Forget reason');
+    useEditorStore.setState({ document: base as never, resourceBridge: null });
+    render(<NavigatorPanel />);
+    const forget = screen.getByRole('button', { name: 'Forget View' });
+    expect(forget.getAttribute('aria-disabled')).toBe('true');
+    const id = forget.getAttribute('aria-describedby');
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id as string)?.textContent).toBe('Nothing remembered to forget.');
+  });
+
+  it('uses borderless fills and keeps Forget View as a quiet icon button in the section header', () => {
+    installDocument();
+    const { container } = render(<NavigatorPanel />);
+    expect(container.innerHTML).not.toContain('bg-input');
+    expect(container.innerHTML).not.toContain('border-border');
+    const forget = screen.getByRole('button', { name: 'Forget View' });
+    expect(forget.textContent).toBe('');
+    expect(forget.closest('section')?.querySelector('h3')?.parentElement?.contains(forget)).toBe(true);
+    expect(screen.getByRole('button', { name: 'Remember View' }).className).toContain('bg-accent-surface');
+  });
+
+  it('names the Replace button so its accessible name starts with its visible text', () => {
+    installDocument();
+    render(<NavigatorPanel />);
+    act(() => {
+      const { collapsedPanels } = useEditorStore.getState();
+      useEditorStore.setState({
+        collapsedPanels: { ...collapsedPanels, navigator: false }, experienceMode: 'pro', hubOpen: false,
+      } as never);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Remember View' }));
+    const replace = screen.getByRole('button', { name: 'Replace remembered view' });
+    const visible = (replace.textContent ?? '').trim();
+    expect(visible).toBe('Replace');
+    expect((replace.getAttribute('aria-label') ?? '').toLowerCase().startsWith(visible.toLowerCase())).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Remember View' })).toBeNull();
+  });
+
+  it('has no copy-summary button, and keeps the slider, step buttons, Fit and 100%', () => {
     installDocument();
     render(<NavigatorPanel />);
 
     expect(screen.queryByRole('button', { name: 'Copy Navigator view summary' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Zoom out' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Zoom out' })).toBeTruthy();
     expect(screen.getByRole('slider', { name: 'Canvas zoom' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Fit on screen' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Actual size, 100%' })).toBeTruthy();
+  });
+
+  it('shows the zoom percent once (the 100% button) and no "log scale" jargon', () => {
+    installDocument({
+      canvasHeight: 500,
+      canvasWidth: 500,
+      documentHeight: 1000,
+      documentWidth: 1000,
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+    });
+    const { container } = render(<NavigatorPanel />);
+
+    const percentNodes = Array.from(container.querySelectorAll('*')).filter((element) =>
+      element.children.length === 0
+      && element.textContent?.trim() === '100%'
+      && !element.closest('.sr-only'));
+    expect(percentNodes).toHaveLength(1);
+    expect(percentNodes[0]?.closest('button')?.getAttribute('aria-label')).toBe('Actual size, 100%');
+
+    expect(screen.getByRole('slider', { name: 'Canvas zoom' }).getAttribute('data-tooltip')).toBe('Drag to zoom in or out');
+    expect(window.document.body.innerHTML).not.toMatch(/log scale/i);
   });
 
   it('holds the existing thumbnail across transient negative preview revisions and refreshes on commit', () => {
@@ -486,5 +622,140 @@ describe('NavigatorPanel', () => {
     useEditorStore.setState({ document: { ...document, revision: -5 } });
     render(<NavigatorPanel />);
     expect(captureCompositeSample).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('NavigatorPanel direct manipulation', () => {
+  const BOX = { bottom: 150, height: 150, left: 0, right: 240, toJSON: () => ({}), top: 0, width: 240, x: 0, y: 0 };
+
+  // Doc 1000x1000, canvas 500x500, zoom 2: the view is 250 doc px, thumb scale 0.15, so the
+  // rectangle is 37.5 px square. Pan -500 puts its left/top at doc 250 = minimap (82.5, 37.5).
+  function mountZoomedIn() {
+    installDocument({ canvasHeight: 500, canvasWidth: 500, documentHeight: 1000, documentWidth: 1000, panX: -500, panY: -500, zoom: 2 });
+    render(<NavigatorPanel />);
+    const minimap = screen.getByRole('application') as HTMLCanvasElement;
+    vi.spyOn(minimap, 'getBoundingClientRect').mockReturnValue(BOX);
+    minimap.setPointerCapture = vi.fn();
+    minimap.hasPointerCapture = vi.fn(() => true);
+    return minimap;
+  }
+
+  it('drags the view rectangle by where it was grabbed, without jumping its centre to the pointer', () => {
+    const minimap = mountZoomedIn();
+    // Grab near the rectangle's top-left corner (centre is at 101.25, 56.25).
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 85, clientY: 40, isPrimary: true, pointerId: 1 });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -500, panY: -500, zoom: 2 });
+    expect(minimap.style.cursor).toBe('grabbing');
+
+    // 15 minimap px right = 100 doc px = 200 screen px of pan.
+    fireEvent.pointerMove(minimap, { clientX: 100, clientY: 40, pointerId: 1 });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -700, panY: -500, zoom: 2 });
+
+    fireEvent.pointerUp(minimap, { pointerId: 1 });
+    expect(minimap.style.cursor).toBe('');
+  });
+
+  it('centres the view on a click outside the rectangle, then keeps dragging from there', () => {
+    const minimap = mountZoomedIn();
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 45, clientY: 75, isPrimary: true, pointerId: 1 });
+    // Minimap (45, 75) is document (0, 500): the view centres there.
+    expect(useEditorStore.getState().viewport).toEqual({ panX: 250 - 0, panY: 250 - 1000, zoom: 2 });
+    fireEvent.pointerMove(minimap, { clientX: 60, clientY: 75, pointerId: 1 });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: 250 - 200, panY: 250 - 1000, zoom: 2 });
+  });
+
+  it('shows an open hand over the rectangle and nothing elsewhere or after the drag ends', () => {
+    const minimap = mountZoomedIn();
+    fireEvent.pointerMove(minimap, { clientX: 100, clientY: 56, pointerId: 1 });
+    expect(minimap.style.cursor).toBe('grab');
+    fireEvent.pointerMove(minimap, { clientX: 50, clientY: 10, pointerId: 1 });
+    expect(minimap.style.cursor).toBe('');
+
+    fireEvent.pointerDown(minimap, { button: 0, clientX: 100, clientY: 56, isPrimary: true, pointerId: 1 });
+    expect(minimap.style.cursor).toBe('grabbing');
+    fireEvent.pointerCancel(minimap, { pointerId: 1 });
+    expect(minimap.style.cursor).toBe('');
+  });
+
+  it('fits the view on a double-click of the thumbnail', () => {
+    const minimap = mountZoomedIn();
+    fireEvent.doubleClick(minimap);
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.388, 3);
+  });
+
+  it('steps the zoom with the Zoom in and Zoom out buttons and goes inert at the limits', async () => {
+    installDocument({ canvasHeight: 500, canvasWidth: 500, documentHeight: 1000, documentWidth: 1000, panX: 0, panY: 0, zoom: 1 });
+    const user = userEvent.setup();
+    render(<NavigatorPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(useEditorStore.getState().viewport.zoom).toBeLessThan(1);
+
+    act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 64 } }));
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+    expect(zoomIn.getAttribute('aria-disabled')).toBe('true');
+    await user.click(zoomIn);
+    expect(useEditorStore.getState().viewport.zoom).toBe(64);
+    expect(screen.getByRole('button', { name: 'Zoom out' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('types a zoom percentage and commits once on Enter, not per keystroke', async () => {
+    installDocument({ canvasHeight: 500, canvasWidth: 500, documentHeight: 1000, documentWidth: 1000, panX: 0, panY: 0, zoom: 1 });
+    const user = userEvent.setup();
+    render(<NavigatorPanel />);
+    const field = screen.getByRole('textbox', { name: 'Zoom percentage' }) as HTMLInputElement;
+    expect(field.value).toBe('100');
+
+    let publications = 0;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => { if (state.viewport !== previous.viewport) publications += 1; });
+    await user.click(field);
+    await user.keyboard('250');
+    expect(publications).toBe(0);
+    await user.keyboard('{Enter}');
+    unsubscribe();
+
+    expect(publications).toBe(1);
+    expect(useEditorStore.getState().viewport.zoom).toBe(2.5);
+    expect((screen.getByRole('textbox', { name: 'Zoom percentage' }) as HTMLInputElement).value).toBe('250');
+  });
+
+  it('steps the zoom from the field with ArrowUp and drops a typed draft with Escape', async () => {
+    installDocument({ canvasHeight: 500, canvasWidth: 500, documentHeight: 1000, documentWidth: 1000, panX: 0, panY: 0, zoom: 1 });
+    const user = userEvent.setup();
+    render(<NavigatorPanel />);
+    const field = screen.getByRole('textbox', { name: 'Zoom percentage' }) as HTMLInputElement;
+    await user.click(field);
+    await user.keyboard('{ArrowUp}');
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
+    await user.keyboard('9{Escape}');
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
+  });
+
+  it('draws the view rectangle in the accent colour with a soft shadow', () => {
+    installDocument();
+    render(<NavigatorPanel />);
+    const context = canvasContext as unknown as { strokeStyle: string; shadowBlur: number; shadowColor: string };
+    expect(context.strokeStyle).toBe('#0a84ff');
+    // The shadow is set for the stroke and cleared after it, so nothing else is blurred.
+    expect(context.shadowBlur).toBe(0);
+    expect(context.shadowColor).toBe('rgba(0, 0, 0, 0)');
+  });
+
+  it('keeps every control at the kit sizes: 32 px, 44 px on a coarse pointer', () => {
+    installDocument();
+    render(<NavigatorPanel />);
+    for (const name of ['Zoom in', 'Zoom out', 'Fit on screen', 'Forget View']) {
+      const className = screen.getByRole('button', { name }).className;
+      expect(className, name).toContain('h-8');
+      expect(className, name).toContain('[@media(pointer:coarse)]:h-11');
+    }
+    for (const name of ['Remember View', 'Return to View']) {
+      const className = screen.getByRole('button', { name }).className;
+      expect(className, name).toContain('min-h-8');
+      expect(className, name).toContain('[@media(pointer:coarse)]:min-h-11');
+    }
   });
 });

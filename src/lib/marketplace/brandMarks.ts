@@ -3943,7 +3943,8 @@ export interface RenderedDetachedIslandsFinding {
 /**
  * Checks the rendered result (prior to compositing an intentional corner logo layer) for visible ink islands
  * detached from the product's main silhouette and its directly connected contact shadow. Uses max-pooling when
- * downscaling large outputs so thin caption lines remain visible.
+ * downscaling large outputs so thin caption lines remain visible. With `oldBackdrop`, a piece the outline kept also
+ * counts when it would show on the photo's own backdrop: a stray mark is still one where the new colour hides it.
  */
 export function findRenderedDetachedIslands(
   renderedRgba: Uint8Array,
@@ -3952,6 +3953,7 @@ export function findRenderedDetachedIslands(
   height: number,
   background: readonly [number, number, number],
   maxMainPieces = 1,
+  oldBackdrop?: readonly [number, number, number],
 ): RenderedDetachedIslandsFinding | null {
   if (width < 16 || height < 16 || renderedRgba.length !== width * height * 4 || renderedAlpha.length !== width * height) {
     return null;
@@ -3979,6 +3981,10 @@ export function findRenderedDetachedIslands(
             Math.abs(renderedRgba[sp + 2]! - background[2]),
           );
           if (d > maxD) maxD = d;
+          if (oldBackdrop && a > 0) for (let c = 0; c < 3; c++) {
+            const onOld = Math.abs(renderedRgba[sp + c]! - background[c]! + a * (background[c]! - oldBackdrop[c]!));
+            if (onOld > maxD) maxD = onOld;
+          }
         }
       }
       const i = y * w + x;

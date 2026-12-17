@@ -308,7 +308,7 @@ describe('region geometry helpers', () => {
     ]);
   });
 
-  it('stores RGBA8 mask backup and live tiles as compressed 8-bit touched mask tiles', async () => {
+  it('stores RGBA8 mask backup and live tiles as 1-channel touched mask tiles without main-thread deflate', async () => {
     await loadRegionTileCodec();
     const docWidth = 5184;
     const docHeight = 3456;
@@ -374,6 +374,10 @@ describe('region geometry helpers', () => {
     expect(plan.status).toBe('tiles');
     if (plan.status !== 'tiles') return;
 
+    // Planner carries pre-packed entries: 1-byte solid-mask8 for uniform backup tiles and mask8-raw for feathered live tiles.
+    expect(plan.diff.packed?.before.every((entry) => entry.kind === 'compressed-mask' && entry.encoding === 'solid-mask8' && entry.payload.byteLength === 1)).toBe(true);
+    expect(plan.diff.packed?.after.every((entry) => entry.kind === 'compressed-mask' && entry.encoding === 'mask8-raw' && entry.payload.byteLength === 256 * 256)).toBe(true);
+
     const restoreDrawableTilesChecked = vi.fn();
     const parts = createCompatibleRegionTileDiffCommandParts(
       { layerId: 'mask-layer', kind: 'mask' },
@@ -382,8 +386,10 @@ describe('region geometry helpers', () => {
     );
 
     expect(parts.memoryBytes).toBe(plan.diff.bytes);
-    // 4 touched 256x256 mask tiles compress well below 32 KB (vs 286,654,464 bytes before).
-    expect(parts.memoryBytes).toBeLessThan(32 * 1024);
+    // 4 uniform backup tiles pack to 4 bytes (solid-mask8) + 4 feathered live tiles pack to 1-channel mask8-raw
+    // (262,148 bytes total vs 2,097,152 raw RGBA8 tile pair and 286,654,464 full-layer pair).
+    expect(parts.memoryBytes).toBe(4 + 4 * 256 * 256);
+    expect(parts.memoryBytes).toBeLessThan(4 * 256 * 256 * 4 * 2);
     expect(fullLayerHistoryBytes(docWidth, docHeight)).toBe(286_654_464);
 
     parts.undo();

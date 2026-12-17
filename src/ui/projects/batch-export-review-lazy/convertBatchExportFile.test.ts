@@ -274,14 +274,19 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     expect((await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()))).data).toEqual(pixels.data);
   });
 
-  it('reports a corrupt PNG with its decode reason even for full-size PNG export', async () => {
+  it('reports a corrupt PNG in plain words, keeping the decode reason only as the cause', async () => {
     const bytes = buildPng({
       width: 2, height: 1, bitDepth: 1, colorType: 3, palette: [1, 2, 3], sample: x => x,
     });
     const source = new File([new Uint8Array(bytes)], 'broken.png', { type: 'image/png' });
-    await expect(exportConfiguredProjectPhotoDetailed(linkedRef, 'broken.png', {
+    const error = await exportConfiguredProjectPhotoDetailed(linkedRef, 'broken.png', {
       ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'full',
-    }, async () => source)).rejects.toThrow(COPY.couldNotDecode('PNG palette index is out of range.'));
+    }, async () => source).catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe('This photo could not be read. Open it in the editor to check the file.');
+    expect((error as Error).message).toBe(COPY.couldNotDecode);
+    expect((error as Error).message).not.toContain('palette');
+    expect(((error as Error).cause as Error).message).toBe('PNG palette index is out of range.');
   });
 
   it('omits source metadata from a full-size Automatic PNG and preserves its straight pixels', async () => {

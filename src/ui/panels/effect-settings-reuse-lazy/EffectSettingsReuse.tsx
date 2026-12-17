@@ -1,13 +1,27 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { ArrowRight, Copy, Layers, Search, X } from 'lucide-react';
 
 import { getOpDefinition } from '@/engine/ops/registry';
+import { effectParamDisplayLabel } from '@/lib/effect/effectParamLabels';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import type { EffectSettingsReuseOwner, EffectSettingsReuseResult } from '@/ui/panels/properties/effectSettingsReuseOwner';
 import { reuseOwnsState } from '@/ui/panels/properties/effectSettingsReuseOwner';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_BODY_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
+import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_HEADER_RICH_CLASS,
+  DIALOG_RICH_TITLE_CLASS,
+  DIALOG_SCROLL_HINT_STYLE,
+  DIALOG_SPLIT_FOOTER_CLASS,
+  DIALOG_SUBTITLE_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+  dialogSurfaceClass,
+} from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -35,7 +49,9 @@ interface ReviewDraft {
   readonly query: string;
   readonly page: number;
 }
-const BUTTON = 'focus-ring ' + DIALOG_ACTION_HEIGHT_CLASS + ' rounded border border-border bg-input px-3 py-1.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:opacity-50';
+
+const PAGE_BUTTON =
+  'focus-ring rounded bg-control-fill px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11';
 
 function Value({ value }: { readonly value: ReuseValue }) {
   return <span className="break-words tabular-nums [overflow-wrap:anywhere]">{Array.isArray(value) ? value.map(reuseValueText).join(' / ') : reuseValueText(value)}</span>;
@@ -58,11 +74,14 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
   const interactionRef = useRef<{ presented: boolean; finished: boolean; composing: boolean; searchStart: string | null }>({
     presented: false, finished: false, composing: false, searchStart: '',
   });
-  const helpId = useId();
+  const baseId = useId();
+  const helpId = `${baseId}-help`;
+  const searchId = `${baseId}-search`;
   const definition = getOpDefinition(owner.type);
   const enabled = available && !interactionRef.current.finished && draft.original !== null;
   const page = draft.sources;
   const closeMeta = dialogCloseMeta(COPY.title);
+  const closeTooltip = useQuietCloseTooltip(true);
   const composing = () => interactionRef.current.composing;
   const canChange = () => {
     if (!enabled || interactionRef.current.finished) return false;
@@ -98,9 +117,11 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
 
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
-      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(760px,calc(100vw-24px))]' })}
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(700px,calc(100vw-24px))]' }) + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
         data-effect-settings-reuse-review={owner.token} data-gimpshop-focus-layer="true"
+        onKeyDownCapture={closeTooltip.wake}
+        onPointerMove={closeTooltip.wake}
         onFocusCapture={(event) => {
           if (!enabled && interactionRef.current.presented && event.target === event.currentTarget
             && globalThis.document.hasFocus() && focusedControlRef.current?.deref()?.matches(':disabled')) {
@@ -126,20 +147,32 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
         }} onEscapeKeyDown={(event) => {
           if (event.isComposing || event.keyCode === 229 || composing() || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
         }}>
-        <div className={DIALOG_HEADER_CLASS}>
-          <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
-          <Tooltip content={closeMeta.tooltip} side="bottom"><DialogPrimitive.Close asChild>
+        <div className={DIALOG_HEADER_RICH_CLASS}>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <DialogIconTile icon={Copy} tone="tool" />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+              <p className={DIALOG_SUBTITLE_CLASS + ' [overflow-wrap:anywhere]'} title={draft.destination}>{COPY.destination(draft.destination)}</p>
+            </div>
+          </div>
+          <Tooltip content={closeMeta.tooltip} {...closeTooltip.tooltip} side="bottom"><DialogPrimitive.Close asChild>
             <IconButton label={closeMeta.ariaLabel} size="lg"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </DialogPrimitive.Close></Tooltip>
         </div>
-        <div className={DIALOG_BODY_CLASS + ' space-y-4'}>
+        <div className={DIALOG_BODY_CLASS + ' dialog-scroll-hint space-y-4 pt-1'} style={DIALOG_SCROLL_HINT_STYLE}>
           <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.description}</DialogPrimitive.Description>
-          <p className="text-[12px] leading-5 text-primary [overflow-wrap:anywhere]">{COPY.destination(draft.destination)}</p>
-          <p className="text-[12px] leading-5 text-secondary" id={helpId}>{COPY.preservation}</p>
-          <section aria-label={COPY.sources} className="space-y-3">
-            <label className="block space-y-1 text-[12px] text-secondary">{COPY.search}
-              <input aria-describedby={helpId} autoComplete="off" className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-primary [@media(pointer:coarse)]:min-h-11"
-                defaultValue="" aria-disabled={!enabled || undefined} readOnly={!enabled && !composing()} maxLength={128} ref={searchRef} type="search"
+          <span className="sr-only" id={helpId}>{COPY.preservation}</span>
+
+          <section aria-label={COPY.sources} className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sources}</h3>
+              {enabled ? <span className="text-[11px] tabular-nums text-muted">{COPY.page(draft.page, page.total)}</span> : null}
+            </div>
+            <label className="focus-ring-within flex h-9 items-center gap-2 rounded bg-control-fill px-2.5 text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11" htmlFor={searchId}>
+              <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+              <input aria-describedby={helpId} aria-disabled={!enabled || undefined} aria-label={COPY.search} autoComplete="off"
+                className="h-full min-w-0 flex-1 bg-transparent text-[12px] text-primary outline-none placeholder:text-muted"
+                defaultValue="" id={searchId} maxLength={128} placeholder={COPY.search} readOnly={!enabled && !composing()} ref={searchRef} type="search"
                 onFocus={(event) => { interactionRef.current.searchStart = event.currentTarget.value.length <= 128 ? event.currentTarget.value : null; event.currentTarget.removeAttribute('data-draft-active'); }}
                 onBlur={(event) => { event.currentTarget.removeAttribute('data-draft-active'); }}
                 onCompositionStart={(event) => { interactionRef.current.composing = true; event.currentTarget.setAttribute('data-draft-active', 'true'); }}
@@ -178,73 +211,111 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
                   } else if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); }
                 }} />
             </label>
-            {page.rows.length ? <fieldset className="space-y-2" disabled={!enabled}>
-              <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.sources}</legend>
-              {page.rows.map((source) => <label className="flex min-h-9 items-center gap-2 rounded border border-border p-2 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-                key={JSON.stringify([source.layerId, source.nodeId])}>
-                <input checked={draft.source?.nodeId === source.nodeId && draft.source.layerId === source.layerId}
-                  className="focus-ring h-4 w-4 accent-accent" name={owner.token + '-sources'} onChange={() => choose(source)} type="radio" />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{COPY.source(definition.label, source.name, source.position, source.layerPosition)}</span>
-              </label>)}
-            </fieldset> : <p className="text-[12px] leading-5 text-secondary">{draft.original ? COPY.empty : COPY.unsupported}</p>}
-            <div className="flex flex-wrap items-center gap-2">
-              <button className={BUTTON} disabled={!enabled || draft.page === 0} onClick={() => {
+            {page.rows.length ? <fieldset className="space-y-1.5" disabled={!enabled}>
+              <legend className="sr-only">{COPY.sources}</legend>
+              {page.rows.map((source) => {
+                const chosen = draft.source?.nodeId === source.nodeId && draft.source.layerId === source.layerId;
+                return <ChoiceControl checked={chosen}
+                  className={
+                    'flex w-full rounded-floating px-3 transition-[background-color,box-shadow] duration-150 ease-pro ' +
+                    (chosen
+                      ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                      : 'bg-control-fill hover:bg-control-fill-hover')
+                  }
+                  key={JSON.stringify([source.layerId, source.nodeId])}
+                  label={<span className="min-w-0 text-[12px] font-medium [overflow-wrap:anywhere]">{COPY.source(definition.label, source.name, source.position, source.layerPosition)}</span>}
+                  name={owner.token + '-sources'} onChange={() => choose(source)} rowClassName="min-h-9 w-full py-1.5 [@media(pointer:coarse)]:min-h-11" type="radio" />;
+              })}
+            </fieldset> : <DialogEmptyState icon={Layers} message={draft.original ? COPY.empty : COPY.unsupported} />}
+            {page.total > REUSE_PAGE_SIZE ? <div className="flex flex-wrap items-center gap-2">
+              <button className={PAGE_BUTTON} disabled={!enabled || draft.page === 0} onClick={() => {
                 if (canChange()) setDraft((previous) => ({ ...previous, page: previous.page - 1, sources: reuseSourcePage(owner, previous.query, previous.page - 1, true) }));
               }} type="button">{COPY.previous}</button>
-              <button className={BUTTON} disabled={!enabled || (draft.page + 1) * REUSE_PAGE_SIZE >= page.total} onClick={() => {
+              <button className={PAGE_BUTTON} disabled={!enabled || (draft.page + 1) * REUSE_PAGE_SIZE >= page.total} onClick={() => {
                 if (canChange()) setDraft((previous) => ({ ...previous, page: previous.page + 1, sources: reuseSourcePage(owner, previous.query, previous.page + 1, true) }));
               }} type="button">{COPY.next}</button>
-              {enabled ? <span className="text-[11px] text-secondary">{COPY.page(draft.page, page.total)}</span> : null}
-            </div>
+            </div> : null}
           </section>
-          {draft.source && draft.values && draft.original ? <section aria-label={COPY.comparison} className="space-y-3">
-            <h3 className="text-[12px] font-medium text-primary">{COPY.comparison}</h3>
-            <p className="text-[12px] text-secondary [overflow-wrap:anywhere]">{COPY.source(definition.label, draft.source.name, draft.source.position, draft.source.layerPosition)}</p>
-            {definition.params.map((spec) => {
-              const original = draft.original![spec.name];
-              const source = draft.values![spec.name];
-              const selected = draft.fields.includes(spec.name);
-              const result = selected ? source : original;
-              const changed = !reuseValueEqual(original, source);
-              const labels = Array.isArray(original) ? reuseArrayLabels(owner.type, original.length) : null;
-              return <div className="space-y-2 rounded border border-border p-3" key={spec.name}>
-                <label className="flex min-h-9 items-center gap-2 text-[12px] text-primary">
-                  <input checked={selected} className="focus-ring h-4 w-4 accent-accent" disabled={!enabled || !changed}
-                    onChange={(event) => {
-                      if (!canChange()) return;
-                      const checked = event.currentTarget.checked;
-                      setDraft((previous) => ({ ...previous, fields: checked ? [...previous.fields, spec.name] : previous.fields.filter((field) => field !== spec.name) }));
-                    }} type="checkbox" />{COPY.reuse(spec.label)}
-                  <span className="text-[11px] text-secondary">{selected ? COPY.appliedField : COPY.kept}</span>
-                </label>
-                <dl className="grid gap-2 text-[12px] sm:grid-cols-3">
-                  {[{ label: COPY.current, value: original }, { label: COPY.from, value: source }, { label: COPY.result, value: result }].map((entry) => <div className="min-w-0" key={entry.label}>
-                    <dt className="text-secondary">{entry.label}</dt><dd className="text-primary"><Value value={entry.value} /></dd>
-                  </div>)}
-                </dl>
-                {Array.isArray(original) && Array.isArray(source) && Array.isArray(result) ? <details className="text-[12px] text-secondary">
-                  <summary className="focus-ring min-h-9 cursor-pointer rounded py-2 hover:bg-hover">{COPY.array}</summary>
-                  <div className="overflow-x-auto"><table className="w-full text-left text-[11px]">
-                    <thead><tr><th scope="col">{spec.label}</th><th scope="col">{COPY.current}</th><th scope="col">{COPY.from}</th><th scope="col">{COPY.result}</th></tr></thead>
-                    <tbody>{original.map((value, index) => <tr key={index}><th className="py-1 pr-2 font-normal" scope="row">{labels?.[index] ?? String(index + 1)}</th>
-                      <td className="pr-2 text-primary"><Value value={value} /></td><td className="pr-2 text-primary"><Value value={source[index]} /></td><td className="text-primary"><Value value={result[index]} /></td>
-                    </tr>)}</tbody>
-                  </table></div>
-                </details> : null}
-              </div>;
-            })}
+
+          {draft.source && draft.values && draft.original ? <section aria-label={COPY.comparison} className="space-y-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.comparison}</h3>
+              <span className="truncate text-[11px] text-muted [overflow-wrap:anywhere]">{COPY.source(definition.label, draft.source.name, draft.source.position, draft.source.layerPosition)}</span>
+            </div>
+            <div className="divide-y divide-hairline overflow-hidden rounded-floating bg-control-fill">
+              {definition.params.map((spec) => {
+                const original = draft.original![spec.name];
+                const source = draft.values![spec.name];
+                const selected = draft.fields.includes(spec.name);
+                const result = selected ? source : original;
+                const changed = !reuseValueEqual(original, source);
+                const labels = Array.isArray(original) ? reuseArrayLabels(owner.type, original.length) : null;
+                return <div className="space-y-2 px-3 py-2.5" key={spec.name}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <ChoiceControl checked={selected} disabled={!enabled || !changed}
+                      label={<span className="inline-flex items-center gap-2">
+                        <span className="font-medium">{COPY.reuse(effectParamDisplayLabel(owner.type, spec))}</span>
+                        <span className={selected
+                          ? 'rounded-full bg-accent-surface px-2 py-0.5 text-[10px] font-medium text-accent'
+                          : 'rounded-full bg-control-fill-hover px-2 py-0.5 text-[10px] font-medium text-muted'}>
+                          {selected ? COPY.appliedField : COPY.kept}
+                        </span>
+                      </span>}
+                      onChange={(event) => {
+                        if (!canChange()) return;
+                        const checked = event.currentTarget.checked;
+                        setDraft((previous) => ({ ...previous, fields: checked ? [...previous.fields, spec.name] : previous.fields.filter((field) => field !== spec.name) }));
+                      }} rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" type="checkbox" />
+                    <dl className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                      <div className="flex items-baseline gap-1.5">
+                        <dt className="text-muted">{COPY.current}</dt>
+                        <dd className="text-secondary"><Value value={original} /></dd>
+                      </div>
+                      <ArrowRight aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
+                      <div className="flex items-baseline gap-1.5">
+                        <dt className="text-muted">{COPY.from}</dt>
+                        <dd className="text-secondary"><Value value={source} /></dd>
+                      </div>
+                      <ArrowRight aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
+                      <div className="flex items-baseline gap-1.5">
+                        <dt className="text-muted">{COPY.result}</dt>
+                        <dd className={selected ? 'font-medium text-primary' : 'text-secondary'}><Value value={result} /></dd>
+                      </div>
+                    </dl>
+                  </div>
+                  {Array.isArray(original) && Array.isArray(source) && Array.isArray(result) ? <DialogDetails summary={COPY.array}>
+                    <div className="overflow-x-auto rounded bg-elevated p-2">
+                      <table className="w-full text-left text-[11px]">
+                        <thead><tr className="text-muted"><th className="pb-1 font-medium" scope="col">{effectParamDisplayLabel(owner.type, spec)}</th><th className="pb-1 font-medium" scope="col">{COPY.current}</th><th className="pb-1 font-medium" scope="col">{COPY.from}</th><th className="pb-1 font-medium" scope="col">{COPY.result}</th></tr></thead>
+                        <tbody className="divide-y divide-hairline">{original.map((value, index) => <tr key={index}><th className="py-1 pr-2 font-normal text-secondary" scope="row">{labels?.[index] ?? String(index + 1)}</th>
+                          <td className="pr-2 text-secondary"><Value value={value} /></td><td className="pr-2 text-secondary"><Value value={source[index]} /></td><td className="font-medium text-primary"><Value value={result[index]} /></td>
+                        </tr>)}</tbody>
+                      </table>
+                    </div>
+                  </DialogDetails> : null}
+                </div>;
+              })}
+            </div>
           </section> : null}
-          <p className="text-[12px] text-secondary">{COPY.selected(draft.fields.length)}</p>
-          {message || feedback ? <p className="text-[12px] text-primary" role="status">{message || feedback}</p> : null}
-          <div className={DIALOG_FOOTER_CLASS + ' flex flex-wrap justify-end gap-2'}>
-            <button className={BUTTON} onClick={onClose} ref={closeRef} type="button">{enabled ? COPY.cancel : COPY.close}</button>
-            <button aria-label={COPY.applyTo(draft.destination)} className={'focus-ring ' + DIALOG_ACTION_HEIGHT_CLASS + ' rounded border border-action-border bg-action px-3 py-1.5 text-[12px] text-white hover:bg-action-hover disabled:opacity-50'}
-              disabled={!enabled || !draft.source || !draft.values} onClick={(event) => {
-                if (!canChange() || !draft.source || !draft.values || !draft.original) return;
-                interactionRef.current.finished = true;
-                dispatch(owner, { source: draft.source, values: draft.values, original: draft.original, fields: draft.fields }, applyEffectSettingsReuse);
-                if (globalThis.document.activeElement === event.currentTarget && globalThis.document.hasFocus()) closeRef.current?.focus({ preventScroll: true });
-              }} type="button">{COPY.apply}</button>
+
+          <DialogDetails summary="Details">
+            <p className="text-[11px] leading-4 text-muted">{COPY.preservation}</p>
+          </DialogDetails>
+
+          {message || feedback ? <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] text-primary" role="status">{message || feedback}</p> : null}
+
+          <div className={DIALOG_SPLIT_FOOTER_CLASS + ' flex-wrap items-center'}>
+            <span className="text-[11px] tabular-nums text-muted">{COPY.selected(draft.fields.length)}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} ref={closeRef} type="button">{enabled ? COPY.cancel : COPY.close}</button>
+              <button aria-label={COPY.applyTo(draft.destination)} className={DIALOG_SUBMIT_BUTTON_CLASS}
+                disabled={!enabled || !draft.source || !draft.values} onClick={(event) => {
+                  if (!canChange() || !draft.source || !draft.values || !draft.original) return;
+                  interactionRef.current.finished = true;
+                  dispatch(owner, { source: draft.source, values: draft.values, original: draft.original, fields: draft.fields }, applyEffectSettingsReuse);
+                  if (globalThis.document.activeElement === event.currentTarget && globalThis.document.hasFocus()) closeRef.current?.focus({ preventScroll: true });
+                }} type="button">{COPY.apply}</button>
+            </div>
           </div>
         </div>
       </DialogPrimitive.Content>

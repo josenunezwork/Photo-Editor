@@ -253,6 +253,35 @@ def _removal_has_novel_colour(rgb, mask):
     return int(np.count_nonzero(novelty >= _CLEAN_TILE_NOVEL_LEVELS)) >= _CLEAN_TILE_NOVEL_PIXELS
 
 
+_BOUNDARY_CONTINUE_FRACTION = 0.08
+
+
+def _removal_continues_past_mask(rgb, mask, distance):
+    # Native structure under a mask drawn on a clean area keeps its surround-rare colours well past the mask edge;
+    # a mark's own pixels end within a few px of it. Rare colours connected to the mask's largest rare component
+    # and lying >12 px outside, at 8% of that component or more, mean the mask covers photo structure.
+    ys, xs = np.nonzero(mask)
+    box = np.s_[max(0, ys.min() - 25):ys.max() + 26, max(0, xs.min() - 25):xs.max() + 26]
+    rgb, mask, distance = rgb[box], mask[box], distance[box]
+    region = distance <= 24
+    core = ndimage.binary_erosion(mask, iterations=2)
+    colors = _removal_clean_backdrop_colors(rgb[(distance > 4) & region])
+    if not np.any(core) or len(colors) == 0:
+        return False
+    rare = np.zeros_like(mask)
+    rare[region] = spatial.cKDTree(colors).query(rgb[region], p=np.inf)[0] >= 24
+    labels, count = ndimage.label(rare & core)
+    if count == 0:
+        return False
+    sizes = np.bincount(labels.ravel())[1:]
+    if sizes.max() < 16:
+        return False
+    component = labels == 1 + int(np.argmax(sizes))
+    labels, _ = ndimage.label(rare)
+    grown = np.isin(labels, labels[component])
+    return np.count_nonzero(grown & (distance > 12)) >= _BOUNDARY_CONTINUE_FRACTION * sizes.max()
+
+
 def _removal_has_periodic_vent_pattern(rgb, mask):
     # Skip local LaMa inpainting when the mark sits on a repeating perforated grille/vent lattice
     # or a stamped horizontal louver bank: within a bounded local crop, LaMa smears or invents
@@ -918,6 +947,9 @@ def edit(images, context):
         output[mask, :3] = result["pixels"][mask, :3]
         measurements.update(result["measurements"], removalMethod=3)
         return finish("Reconstructed texture covered by an opaque mark.")
+    if opaque and _removal_continues_past_mask(rgb, mask, distance):
+        measurements["boundaryContinues"] = 1
+        return finish("No mark found to remove.")
     if opaque:
         # No qualified LaMa: never leave a flat colour where texture existed. Synthesise from intact context.
         texture = _removal_synthesise_texture(rgb, mask)

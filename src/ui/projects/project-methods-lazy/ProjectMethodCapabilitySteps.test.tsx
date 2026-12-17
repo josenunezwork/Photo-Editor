@@ -101,7 +101,8 @@ describe('ProjectMethodCapabilitySteps', () => {
     expect(screen.getByText(COPY.stepKindLabel['exclusion-mask'])).toBeTruthy();
     expect(screen.getByText(COPY.stepKindLabel.verdict)).toBeTruthy();
     expect(screen.getByText(COPY.stepUsesSetSummary)).toBeTruthy();
-    expect(document.querySelector('[data-project-method-step-off="true"]')?.textContent).toBe(COPY.stepOffBadge);
+    // Editable: the switch says Off, so the title pill is dropped (the read-only case keeps it; see below).
+    expect(document.querySelector('[data-project-method-step-off="true"]')).toBeNull();
     expect(screen.getByText(cleanMargin.sentence)).toBeTruthy();
     expect(screen.getByText(holdCheck.sentence)).toBeTruthy();
 
@@ -110,7 +111,7 @@ describe('ProjectMethodCapabilitySteps', () => {
       `${COPY.stepProvenCounts(3, 4)} · ${COPY.stepUpdatedRelative('5 minutes ago')}`,
     );
     expect(document.querySelector('[data-project-method-step-meta="clear-top-heading"]')?.textContent).toBe(
-      `${COPY.stepProvenCounts(3, 4)} · ${COPY.stepAddedInVersion(2)}`,
+      COPY.stepProvenCounts(3, 4),
     );
 
     const holdSwitch = screen.getByRole('switch', { name: COPY.stepSwitchLabel(holdCheck.name) });
@@ -151,5 +152,68 @@ describe('ProjectMethodCapabilitySteps', () => {
     expect(document.querySelector('[data-project-method-step-meta="hold-sheets-and-kits"]')?.textContent).toBe(
       `${COPY.stepProvenInProject(3)} · ${COPY.stepAddedInVersion(1)}`,
     );
+  });
+
+  it('does not claim a version for untimestamped steps in a later Look version', () => {
+    render(
+      <ProjectMethodCapabilitySteps
+        capabilities={[makeBinding(), makeBinding({ capabilityId: 'clear-top-heading', name: 'Clear top heading' })]}
+        lookVersion={4}
+        readOnly
+      />,
+    );
+
+    const steps = document.querySelectorAll('[data-project-method-step]');
+    expect(steps.length).toBe(2);
+    for (const step of Array.from(steps)) {
+      expect(step.textContent).not.toContain(COPY.stepAddedInVersion(4));
+    }
+  });
+
+  it('draws a glyph per step kind, joins steps with connectors that bridge a switched-off step, and keeps the switch visual 28x16', () => {
+    const a = makeBinding({ capabilityId: 'a', name: 'First', outputKind: 'exclusion-mask', stage: 'pre-check' });
+    const b = makeBinding({ capabilityId: 'b', name: 'Second', outputKind: 'measurement', enabled: false });
+    const c = makeBinding({ capabilityId: 'c', name: 'Third', outputKind: 'verdict' });
+    const { container } = render(<ProjectMethodCapabilitySteps
+      capabilities={[a, b, c]}
+      onToggleCapability={vi.fn()}
+    />);
+    expect(container.querySelector('[data-project-method-step="a"] [data-project-method-step-glyph="exclusion-mask"]')).toBeTruthy();
+    expect(container.querySelector('[data-project-method-step="c"] [data-project-method-step-glyph="verdict"]')).toBeTruthy();
+    expect(container.querySelector('[data-project-method-step="b"] [data-project-method-step-connector]')?.getAttribute('data-project-method-step-connector')).toBe('bridged');
+    expect(container.querySelector('[data-project-method-step="b"]')?.className).toContain('border-dashed');
+    // No connector above the first step; one above each later step.
+    expect(container.querySelectorAll('[data-project-method-step-connector]')).toHaveLength(2);
+    expect(container.querySelector('[data-project-method-step="a"] [data-project-method-step-connector]')).toBeNull();
+    const track = container.querySelector('[data-project-method-step="a"] [data-project-method-switch-track]') as HTMLElement;
+    expect(track.className).toContain('w-7');
+    expect(track.className).toContain('h-4');
+    const knob = track.querySelector('[data-project-method-switch-knob]') as HTMLElement;
+    expect(knob.style.transform).toBe('translateX(12px)');
+    expect(knob.style.transition).toContain('160ms');
+  });
+
+  it('keeps the switch and every glyph decorative and still under reduced motion', () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query.includes('reduce'), media: query })) as unknown as typeof window.matchMedia;
+    try {
+      const { container } = render(<ProjectMethodCapabilitySteps capabilities={[makeBinding()]} onToggleCapability={vi.fn()} />);
+      const knob = container.querySelector('[data-project-method-switch-knob]') as HTMLElement;
+      expect(knob.style.transition).toBe('none');
+      expect(container.querySelector('[data-project-method-step-glyph]')?.getAttribute('aria-hidden')).toBe('true');
+      expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('shows Off once: the switch says it when editable, the pill only when there is no switch', () => {
+    const off = makeBinding({ enabled: false });
+    const editable = render(<ProjectMethodCapabilitySteps capabilities={[off]} onToggleCapability={vi.fn()} />);
+    expect(editable.container.querySelector('[data-project-method-step-off]')).toBeNull();
+    expect(screen.getAllByText(COPY.stepOff)).toHaveLength(1);
+    cleanup();
+    const readOnly = render(<ProjectMethodCapabilitySteps capabilities={[off]} readOnly />);
+    expect(readOnly.container.querySelector('[data-project-method-step-off]')?.textContent).toBe(COPY.stepOffBadge);
   });
 });

@@ -255,6 +255,32 @@ describe('Creative Partner streamed native frame', () => {
     expect(cpuTileReads).toBeGreaterThan(0);
     expect(released).toBe(2);
   });
+  it.each([
+    { photo: 'opaque', strict: true, mostAlpha: 1, pixel: 255, tiles: false, seeThrough: false },
+    { photo: 'partly hidden', strict: false, mostAlpha: 1, pixel: 255, tiles: false, seeThrough: true },
+    { photo: 'nearly empty with one visible spot', strict: false, mostAlpha: 0, pixel: 16, tiles: true, seeThrough: true },
+    { photo: 'too faint to see', strict: false, mostAlpha: 15 / 255, pixel: 15, tiles: true, seeThrough: null },
+  ])('decides how visible a large $photo photo is from every pixel, not from block averages', async ({ strict, mostAlpha, pixel, tiles, seeThrough }) => {
+    const width = 2000, height = 1600; let tileReads = 0; const live = new Set<object>();
+    const renderer = {
+      invalidate: () => undefined,
+      openCreativeNativeCapture: async () => { const ticket = { token: {}, width, height, storage: 'rgba8', retainedBytes: width * height * 4 }; live.add(ticket); return ticket; },
+      reduceCreativeNativeCapture: async (_ticket: object, input: { allowTranslucent?: boolean }) => input.allowTranslucent || strict
+        ? { nativeDigest: '9'.repeat(64), examinedBytes: 1, examinedChannels: 1, tileCount: 1, reservedWorkingBytes: 1, mostAlpha } : null,
+      readCreativeNativeCaptureTilesInto: async (_ticket: object, request: { reads: readonly { tile: { glY: number; x: number; width: number; height: number }; target: Uint8Array }[] }) => request.reads.map(({ tile, target }) => {
+        tileReads += 1; target.fill(0, 0, tile.width * tile.height * 4);
+        if (tile.x === 0 && tile.glY === 0) target[3] = pixel;
+        return tile.width * tile.height;
+      }),
+      readCreativeNativeCaptureTileInto: async () => false,
+      creativeNativeCaptureIsCurrent: (ticket: object) => live.has(ticket), releaseCreativeNativeCapture: (ticket: object) => { live.delete(ticket); },
+    } as unknown as Compositor;
+    const result = await digestCreativePartnerNativeFrameV1({ renderer, width, height, storage: 'rgba8', localPreview: true, allowTranslucent: true, requireVisibleAlpha: true, isCurrent: () => true,
+      document: createDocument({ id: 'd', name: 'D', width, height, layers: [createRasterLayer({ id: 'base', name: 'Base', width, height })], activeLayerId: 'base' }) });
+    expect(result?.seeThrough ?? null).toBe(seeThrough);
+    if (seeThrough !== null) expect(result?.nativeDigest).toBe('9'.repeat(64));
+    expect(tileReads > 0).toBe(tiles); expect(live.size).toBe(0);
+  });
 });
 
 /**

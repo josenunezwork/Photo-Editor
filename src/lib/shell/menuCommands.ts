@@ -32,6 +32,7 @@ export function isHubMenuCommandTitle(group: string, title: string): boolean {
 }
 
 export interface HubPaletteCommandAvailabilityInput {
+  readonly alreadySatisfied?: boolean;
   readonly disabledReason?: string;
   readonly enabled: boolean;
   readonly group: string;
@@ -57,7 +58,8 @@ export function hubPaletteCommandAvailability(
     || (command.group === 'View' && HUB_VIEW_MENU_COMMAND_TITLES.includes(command.title))
     || (command.group === 'Window' && HUB_WINDOW_MENU_COMMAND_TITLES.includes(command.title));
 
-  if (!hubOpen || isHubSafe || !command.enabled) {
+  // A satisfied command still resolves for automation, so the Hub has to block it like an enabled one.
+  if (!hubOpen || isHubSafe || (!command.enabled && !command.alreadySatisfied)) {
     return {
       enabled: command.enabled,
       ...(command.disabledReason ? { disabledReason: command.disabledReason } : {}),

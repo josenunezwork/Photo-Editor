@@ -96,6 +96,7 @@ const WORKER_ONLY_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts',
   'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts',
   'src/lib/selection/areaMaskFeather.ts',
+  'src/lib/selection/contactShadowRoi.ts',
 ] as const;
 
 const SAM_SELECTION_SOURCES = [
@@ -103,6 +104,9 @@ const SAM_SELECTION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/samSelectionClient.ts',
   'src/ui/canvas/segmentation-lazy/samSelectionCopy.ts',
   'src/lib/segmentation/samSelectionProtocol.ts',
+  // The desktop shell's native SAM client (9014a7c7ae): talks to the shell through the platform host, no fetch.
+  // vite.config.ts pins it to local-segmentation in agentic builds only (vite.config.chunk-policy.test.ts).
+  'src/ui/canvas/segmentation-lazy/desktopSamSelectionClient.ts',
 ] as const;
 
 const REVIEWED_EAGER_SEGMENTATION_SOURCES = [
@@ -216,7 +220,7 @@ export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] 
   if (workerMathReachesUi(distPath, `segmentation-lazy/${worker}`)) {
     errors.push('Segmentation lazy boundary: worker math statically imports UI initialization');
   }
-  for (const file of files.filter(file => /^(?:projectPhotoPrepObject|objectSegmentation|promptSegmentation)\.worker-[^/]+\.js$/u.test(file))) {
+  for (const file of files.filter(file => /^(?:objectSegmentation|promptSegmentation)\.worker-[^/]+\.js$/u.test(file))) {
     const entry = `segmentation-lazy/${file}`;
     if (workerMathReachesUi(distPath, entry)) errors.push(`Worker module boundary: ${entry} statically imports UI initialization`);
   }

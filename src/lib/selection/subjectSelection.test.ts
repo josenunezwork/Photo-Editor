@@ -3,6 +3,8 @@ import { createSubjectBackgroundPreparation, type SubjectBackgroundSource } from
 import type { Selection } from '@/model/Selection';
 import { createSubjectSelection, subjectAlphaSelection } from './subjectSelection';
 import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
+import { modelStartError } from '@/lib/segmentation/modelStart';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 function fixture() {
   let source: SubjectBackgroundSource | null = { identity: {}, width: 300, height: 200, revision: 0, sourceTier: 'S0', versionKey: 'photo', cacheScope: {} };
@@ -76,6 +78,34 @@ describe('one-click local subject selection', () => {
     f.change({ publicationToken: {} });
     finish(f.alpha); await pending;
     expect(f.publish).not.toHaveBeenCalled(); service.dispose();
+  });
+  it('says a model that is not on this device yet needs a connection, and does not say so when the device is online', async () => {
+    for (const [end, reason] of [['failed', SUBJECT_SELECTION_COPY.unavailable], ['timed-out', SUBJECT_SELECTION_COPY.unavailable], ['offline', MODEL_START_COPY.message]] as const) {
+      const f = fixture();
+      f.cutout.mockRejectedValueOnce(modelStartError(end, 'litert_wasm_internal.wasm: HTTP 404'));
+      const service = createSubjectSelection(f.ports);
+      await expect(service.select('subject', 'replace')).resolves.toMatchObject({ status: 'no-op', reason });
+      service.dispose();
+    }
+  });
+  it('says the model needs a connection once when it could not start offline, and selects on the next try once it can', async () => {
+    const f = fixture();
+    f.cutout.mockRejectedValueOnce(modelStartError('offline', 'Failed to fetch dynamically imported module'));
+    const service = createSubjectSelection(f.ports);
+    await expect(service.select('subject', 'replace')).resolves.toMatchObject({ status: 'no-op', reason: MODEL_START_COPY.message });
+    expect(f.notify).toHaveBeenCalledWith(MODEL_START_COPY.message);
+    expect(f.publish).not.toHaveBeenCalled();
+    // Back online: the same service tries again, no reload.
+    await expect(service.select('subject', 'replace')).resolves.toEqual({ status: 'applied' });
+    expect(f.cutout).toHaveBeenCalledTimes(2);
+    service.dispose();
+  });
+  it('keeps the plain message for a model that started and then failed', async () => {
+    const f = fixture();
+    f.cutout.mockRejectedValueOnce(new Error('subject-cutout-unavailable'));
+    const service = createSubjectSelection(f.ports);
+    await expect(service.select('subject', 'replace')).resolves.toMatchObject({ status: 'no-op', reason: SUBJECT_SELECTION_COPY.unavailable });
+    service.dispose();
   });
   it('reports an absent subject without publishing or clearing the current selection', async () => {
     const f = fixture(); f.cutout.mockResolvedValue(new Uint8Array(60_000));

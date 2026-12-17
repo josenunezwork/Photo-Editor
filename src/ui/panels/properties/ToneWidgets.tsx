@@ -1,5 +1,5 @@
-import { CircleHelp, Pipette } from 'lucide-react';
-import { useId, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { CircleHelp, Pipette, RotateCcw } from 'lucide-react';
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
 import { bakeCurve, evaluateNormalizedCurve } from '@/engine/ops/curveMath';
@@ -12,8 +12,8 @@ import type {
 } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { Select, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber } from './ParameterSliderControls';
+import { Checkbox, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { EffectDraftSlider, EffectNumberInput } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
   CURVE_EDIT_COPY,
@@ -31,7 +31,7 @@ import {
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
 import { LEVELS_INLINE_COPY } from './toneWidgetsCopy';
-import { useCurvePointEditing } from './useCurvePointEditing';
+import { formatToneLevel, storedToneValue, toneLevel, useCurvePointEditing } from './useCurvePointEditing';
 import { useCurveInput } from './useCurveInput';
 import { CurvePhotoPicker } from './CurvePhotoPicker';
 
@@ -54,18 +54,24 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
     const step = name === 'gamma' ? 0.01 : 0.001;
     const label = LEVELS_INLINE_COPY.fields[name];
     const gesture = mapEffectGesture(createGesture, (next: number) => ({ ...levels, [channel]: { ...current, [name]: clampFinite(next, min, max) } }));
+    // Gamma is a ratio; the four endpoints show and accept 0-255 levels. The final clamp above
+    // stays in stored 0-1 units, so a rounded on-screen bound can never move a stored endpoint.
+    const level = name !== 'gamma';
+    const fieldGesture = level ? mapEffectGesture(gesture, storedToneValue) : gesture;
     return <div className="grid grid-cols-[minmax(0,1fr)_4rem] items-end gap-x-2" key={name}>
       <div className="min-w-0">
         <span className="block text-[10px] text-muted">{label}</span>
         <EffectDraftSlider createGesture={gesture} constrain={next => clampFinite(next, min, max)}
           label={label} min={name === 'gamma' ? 0.1 : 0} max={name === 'gamma' ? 10 : 1} step={step} value={current[name]} />
       </div>
-      <EffectNumberInput exact createGesture={gesture} label={label + ' value'} min={min} max={max} step={step} value={current[name]}
-        onSet={next => { const handle = gesture(); if (handle?.preview(next)) handle.commit(); }} />
+      <EffectNumberInput exact createGesture={fieldGesture} label={label + ' value'}
+        min={level ? toneLevel(min) : min} max={level ? toneLevel(max) : max} step={level ? 1 : step}
+        value={level ? toneLevel(current[name]) : current[name]}
+        onSet={next => { const handle = fieldGesture(); if (handle?.preview(next)) handle.commit(); }} />
     </div>;
   };
 
-  return <div className="space-y-2 rounded border border-border bg-panel-raised p-2" data-tone-primary="levels">
+  return <div className="space-y-2 rounded-floating bg-panel-raised p-2" data-tone-primary="levels">
     <div className="grid grid-cols-[72px_1fr] items-center gap-2">
       <span className="text-[11px] text-muted">{LEVELS_INLINE_COPY.channel}</span>
       <Select label="Levels channel" onChange={next => setChannel(next as LevelsChannel)}
@@ -75,28 +81,38 @@ export function LevelsWidget({ createGesture, histogram, levels, onSet }: Levels
     <div className="space-y-1" data-levels-fields="true" key={channel}>
       {field('lowInput')}{field('gamma')}{field('highInput')}{field('lowOutput')}{field('highOutput')}
     </div>
-    <div className="flex justify-between text-[10px] text-muted">
+    <div className="flex justify-between text-[11px] text-secondary">
       {(['Input', 'Output'] as const).map(label => {
         const low = label === 'Input' ? 'lowInput' : 'lowOutput';
         const high = label === 'Input' ? 'highInput' : 'highOutput';
-        return <EffectParameterLabel key={label} label={label} defaultValue={0}
-          value={current[low] === 0 && current[high] === 1 ? 0 : 1}
-          createGesture={mapEffectGesture(createGesture, () => ({ ...levels, [channel]: { ...current, [low]: 0, [high]: 1 } }))} />;
+        const resetLabel = label === 'Input' ? LEVELS_INLINE_COPY.resetInput : LEVELS_INLINE_COPY.resetOutput;
+        const atDefault = current[low] === 0 && current[high] === 1;
+        return <Tooltip content={resetLabel} key={label}>
+          {/* aria-disabled, not disabled: the press that resets the pair would otherwise disable the focused button and drop focus to the page. */}
+          <button aria-disabled={atDefault} aria-label={resetLabel} type="button"
+            className="focus-ring inline-flex h-6 items-center gap-1 rounded px-1.5 transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
+            data-levels-reset={label.toLowerCase()}
+            onClick={() => {
+              if (atDefault) return;
+              const handle = createGesture();
+              if (handle?.preview({ ...levels, [channel]: { ...current, [low]: 0, [high]: 1 } })) handle.commit();
+            }}>
+            <RotateCcw aria-hidden="true" className="h-3 w-3" />{label}
+          </button>
+        </Tooltip>;
       })}
     </div>
     <AdjustmentDisclosure id="levels-clipping" title={ADJUSTMENT_DISCLOSURE_COPY.clamps}>
       <div className="grid grid-cols-2 gap-2">
-        {(['clampInput', 'clampOutput'] as const).map(name => <label className="flex items-center gap-2 text-[11px] text-secondary" key={name}>
-          <input checked={current[name]} className="h-4 w-4 accent-[var(--accent)]" type="checkbox"
-            onChange={event => onSet({ ...levels, [channel]: { ...current, [name]: event.currentTarget.checked } })} />
-          {LEVELS_INLINE_COPY[name]}
-        </label>)}
+        {(['clampInput', 'clampOutput'] as const).map(name => <Checkbox checked={current[name]} key={name} label={LEVELS_INLINE_COPY[name]}
+          onChange={event => onSet({ ...levels, [channel]: { ...current, [name]: event.currentTarget.checked } })}
+          rowClassName="min-h-8 [@media(pointer:coarse)]:min-h-11" />)}
       </div>
     </AdjustmentDisclosure>
   </div>;
 }
 
-const CURVE_GHOST_BUTTON_CLASS = 'focus-ring h-7 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11';
+const CURVE_GHOST_BUTTON_CLASS = 'focus-ring h-7 whitespace-nowrap rounded bg-control-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11';
 
 interface CurvesWidgetProps {
   nodeId?: string;
@@ -108,6 +124,8 @@ interface CurvesWidgetProps {
 export function CurvesWidget({ createGesture, curves, histogram, nodeId }: CurvesWidgetProps) {
   const input = useCurveInput(nodeId);
   const [picking, setPicking] = useState(false);
+  const pickerAvailable = Boolean(input.sample && input.layer);
+  const pickerUnavailableLabel = `${CURVE_EDIT_COPY.picker} · ${CURVE_EDIT_COPY.pickerUnavailable}`;
   const pickerButton = useRef<HTMLButtonElement | null>(null);
   const editing = useCurvePointEditing(curves, createGesture);
   const { channel, points, selectedIndex, selectedPoint } = editing;
@@ -116,6 +134,23 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   const addedPointerPoint = useRef<string | null>(null);
   const path = curvePath(curves[channel]);
   const graphStroke = graphColorForChannel(channel);
+  const atPointLimit = points.length >= 64;
+  // Deleting a point unmounts whatever held focus (the point itself, or the point editor row with its Delete
+  // button). Once the new points render, focus moves to the deleted point's neighbour, or the graph if it is gone.
+  const focusAfterDelete = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const target = focusAfterDelete.current;
+    if (target === null) return;
+    focusAfterDelete.current = null;
+    const svg = svgRef.current;
+    (svg?.querySelector<SVGCircleElement>(`[data-curve-point-id="${target}"]`) ?? svg)?.focus();
+  }, [points]);
+  const deleteWithFocus = (id: string | null) => {
+    const index = points.findIndex(point => point.id === id);
+    const neighbour = points[index + 1] ?? points[index - 1];
+    if (index <= 0 || index >= points.length - 1 || !neighbour) return;
+    if (editing.deletePoint(id)) focusAfterDelete.current = neighbour.id ?? '';
+  };
   const addKeyboardPoint = () => editing.addPoint((currentPoints) => {
     let gapStart = currentPoints[0]!;
     let gapEnd = currentPoints[1]!;
@@ -161,12 +196,12 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           options={[{ value: 'choose', label: CURVE_EDIT_COPY.presetPlaceholder, disabled: true }, ...CURVE_PRESETS.map(({ value, label }) => ({ value, label }))]}
           onChange={value => {
             const preset = CURVE_PRESETS.find(entry => entry.value === value);
-            if (preset) editing.updatePoints(() => preset.points, null, preset.value === 'reset');
+            if (preset) editing.updatePoints(() => preset.points, null);
           }} />
       </div>
       <div className="relative">
       <svg
-        className="block h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none rounded border border-border bg-panel-raised"
+        className="block h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none rounded bg-control-fill"
         preserveAspectRatio="none"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
@@ -191,6 +226,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         aria-label={CURVE_EDIT_COPY.editor}
         aria-describedby={feedbackId}
         role="group"
+        tabIndex={-1}
         viewBox="0 0 256 178"
       >
         <g aria-label={CURVE_EDIT_COPY.inputHistogram}><HistogramSvg channel={channel} histogram={nodeId ? input.histogram : channel === 'alpha' ? null : histogram} height={178} /></g>
@@ -218,16 +254,23 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               event.currentTarget.setPointerCapture?.(event.pointerId);
               event.stopPropagation();
             }}
-            onKeyDown={(event) => editing.pointKeyDown(event, pointId)}
+            onKeyDown={(event) => {
+              if ((event.key === 'Delete' || event.key === 'Backspace') && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                deleteWithFocus(pointId);
+                return;
+              }
+              editing.pointKeyDown(event, pointId);
+            }}
             onKeyUp={editing.pointKeyUp}
             onBlur={() => editing.finishPoint(pointId)}
             onClick={() => editing.selectPoint(pointId)}
             onFocus={() => editing.selectPoint(pointId)}
             onDoubleClick={(event) => {
               event.stopPropagation();
-              editing.deletePoint(pointId);
+              deleteWithFocus(pointId);
             }}
-            aria-label={curvePointLabel(index, formatNumber(point.x), formatNumber(point.y))}
+            aria-label={curvePointLabel(index, formatToneLevel(point.x), formatToneLevel(point.y))}
             aria-description={CURVE_EDIT_COPY.pointHelp}
             role="button"
             r={pointId === selectedPoint?.id ? 6 : 5}
@@ -237,13 +280,15 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           />;
         })}
       </svg>
-      <Tooltip content={CURVE_EDIT_COPY.picker} side="left">
-        <button ref={pickerButton} type="button" aria-pressed={picking} aria-label={CURVE_EDIT_COPY.picker}
-          disabled={!input.sample || !input.layer}
-          className={'focus-ring absolute left-1 top-1 grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 '
-            + (picking ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary')}
+      {/* aria-disabled, not disabled, as Add point: text, shape and fill layers (and a layer still loading)
+          have no sample to pick from, and a disabled button could not be focused to learn why. */}
+      <Tooltip content={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel} side="left">
+        <button ref={pickerButton} type="button" aria-pressed={picking && pickerAvailable} aria-disabled={!pickerAvailable}
+          aria-label={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel}
+          className={'focus-ring absolute left-1 top-1 grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 '
+            + (!pickerAvailable ? 'cursor-not-allowed text-secondary opacity-40' : picking ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary')}
           data-curve-picker-toggle="true"
-          onClick={() => setPicking(value => !value)}><Pipette aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          onClick={() => { if (pickerAvailable) setPicking(value => !value); }}><Pipette aria-hidden="true" className="h-3.5 w-3.5" /></button>
       </Tooltip>
       </div>
       </div>
@@ -251,14 +296,15 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         layer={input.layer} sample={input.sample} linear={input.layer.effects.find(node => node.id === nodeId)?.params.space === 'linear'}
         onClose={() => { setPicking(false); pickerButton.current?.focus(); }} /> : null}
       <div className="flex items-center gap-1">
-        <button
-          className={CURVE_GHOST_BUTTON_CLASS + ' disabled:cursor-not-allowed disabled:opacity-40'}
-          disabled={points.length >= 64}
-          onClick={addKeyboardPoint}
-          type="button"
-        >
-          {CURVE_EDIT_COPY.add}
-        </button>
+        {/* One button in both states, so the press that reaches the limit keeps focus. aria-disabled, not disabled:
+            a disabled button takes no focus, so its reason would be unreachable. The limit tooltip opens only at the limit. */}
+        <Tooltip content={CURVE_EDIT_COPY.addLimit} open={atPointLimit ? undefined : false} side="top">
+          <button aria-disabled={atPointLimit} aria-label={atPointLimit ? `${CURVE_EDIT_COPY.add} · ${CURVE_EDIT_COPY.addLimit}` : undefined}
+            className={CURVE_GHOST_BUTTON_CLASS + (atPointLimit ? ' cursor-not-allowed opacity-40' : '')} data-curve-add-point="true"
+            onClick={() => { if (!atPointLimit) addKeyboardPoint(); }} type="button">
+            {CURVE_EDIT_COPY.add}
+          </button>
+        </Tooltip>
         <button
           className={CURVE_GHOST_BUTTON_CLASS}
           onClick={() => editing.updatePoints(identityPoints, null)}
@@ -287,7 +333,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               {...editing.numericProps('x', selectedPoint)}
               aria-label={CURVE_EDIT_COPY.inputLabel}
               aria-describedby={feedbackId}
-              className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
+              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
               inputMode="decimal"
               maxLength={64}
               type="text"
@@ -299,17 +345,17 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               {...editing.numericProps('y', selectedPoint)}
               aria-label={CURVE_EDIT_COPY.outputLabel}
               aria-describedby={feedbackId}
-              className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
+              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
               inputMode="decimal"
               maxLength={64}
               type="text"
             />
           </label>
           <TooltipButton
-            className="focus-ring inline-flex h-7 items-center justify-center rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex h-7 items-center justify-center rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-control-fill [@media(pointer:coarse)]:h-11"
             disabled={selectedIndex === 0 || selectedIndex === points.length - 1}
             label={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_LABEL : CURVE_POINT_DELETE_LABEL}
-            onClick={() => editing.deletePoint(selectedPoint.id ?? null)}
+            onClick={() => deleteWithFocus(selectedPoint.id ?? null)}
             tooltip={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_TOOLTIP : CURVE_POINT_DELETE_TOOLTIP}
           >
             Delete
@@ -393,7 +439,7 @@ function HistogramGraph({
   solo?: boolean;
 }) {
   return (
-    <svg className="h-14 w-full rounded border border-border bg-input" preserveAspectRatio="none" viewBox="0 0 256 56">
+    <svg className="h-14 w-full rounded bg-control-fill" preserveAspectRatio="none" viewBox="0 0 256 56">
       <HistogramSvg channel={channel} height={56} histogram={histogram} logScale={logScale} solo={solo} />
     </svg>
   );

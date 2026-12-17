@@ -1,86 +1,98 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const EFFECT_WORKSPACE_COPY = {
-  /** The Inspector's effect section header: a title, a Meta count, then Solo and Add. */
+  /** The Inspector's adjustment section header: a title, a count chip, then Solo and Add. */
   sectionTitle: 'Adjustments',
   sectionEmpty: 'None yet',
   /** The one Meta line above the empty stack's quick adds. */
   emptyLead: 'Start with one of these',
   add: 'Add',
-  actions: 'Effect actions',
-  searchLabel: 'Search installed effects',
-  searchPlaceholder: 'Search this effect stack…',
-  clearSearch: 'Clear installed effect search',
-  orderHelp: 'The first effect runs first. Each effect processes the result above it.',
+  actions: 'Adjustment actions',
+  noSettings: 'This adjustment has no settings.',
+  lutFile: 'LUT file',
+  lutUntitled: 'Imported LUT',
+  resetDefaults: 'Reset to defaults',
+  searchLabel: 'Search adjustments on this layer',
+  searchPlaceholder: 'Search adjustments…',
+  clearSearch: 'Clear adjustment search',
+  orderHelp: 'Runs top to bottom.',
   reorderHelp: 'Clear search to reorder',
-  atTop: 'This effect is already at the top of the stack',
-  atBottom: 'This effect is already at the bottom of the stack',
-  fullStrength: 'This effect is already at 100% strength',
-  revealSelected: 'Reveal selected effect',
-  backToStack: 'Back to effect stack',
-  resetStrength: 'Reset Strength',
-  fullReset: 'Full Reset',
-  strengthHelp: 'Restore effect strength to 100% and keep parameters and LUT references',
-  fullResetHelp: 'Restore parameters and strength to defaults; this also clears any LUT reference',
-  disabledHelp: 'Changes are retained while this effect is disabled. Enable it to see the result.',
-  selectedState: 'Selected effect state',
-  enableEffect: 'Enable Effect',
-  disableEffect: 'Disable Effect',
-  enabledInStack: 'Enabled in stack',
-  disabledInStack: 'Disabled in stack',
-  selectedSoloHelp: 'Solo temporarily shows this effect, including while it is disabled in the stack. Exit Solo to see the full stack with its stored enabled states.',
-  selectedTargetUnavailable: 'Select a uniquely identified effect in the current layer before changing its enabled state.',
-  selectedOperationUnavailable: 'This stored operation is unavailable. You can disable it, but enabling it requires a registered operation.',
-  selectedToggleUnconfirmed: 'The enabled-state change could not be confirmed. Inspect the current stack before deciding what to do next.',
-  unknownMeta: 'Operation unavailable',
-  lutUnavailableTooltip: 'This LUT asset is unavailable',
-  reorderAction: 'Reorder effects',
-  dragRetired: 'The effect drag ended because its stack or Inspector changed. Start a new drag from the current stack.',
-  dragCanceled: 'Effect drag canceled.',
-  dragUnavailable: 'This drop does not belong to the current effect stack. Start a new drag from this Inspector.',
-  dragRefused: 'The effect order did not change. Review the current stack before starting a new drag.',
-  dragUnconfirmed: 'The effect reorder could not be confirmed. Inspect the current stack and History before deciding what to do next.',
-  unavailableHelp: 'This stored operation is unavailable. You can select, reorder, disable or delete it; duplication and Full Reset require a registered operation.',
-  missingLutHelp: 'This 3D LUT is disabled because its local asset is missing or corrupt. Import the LUT again to create a new reversible effect.',
-  finishAdjustment: 'Finish the current adjustment before changing the effect workspace.',
-  actionFailed: 'The effect action could not finish. Review the current stack before trying again.',
+  atTop: 'This adjustment is already at the top',
+  atBottom: 'This adjustment is already at the bottom',
+  fullStrength: 'This adjustment is already at 100% strength',
+  revealSelected: 'Reveal selected adjustment',
+  backToStack: 'Back to adjustments',
+  resetStrength: 'Reset strength',
+  fullReset: 'Full reset',
+  strengthHelp: 'Restore strength to 100% and keep settings and LUT references',
+  fullResetHelp: 'Restore settings and strength to defaults; this also clears any LUT reference',
+  disabledHelp: 'Changes are kept while this adjustment is hidden. Show it to see the result.',
+  selectedTargetUnavailable: 'Select an adjustment on this layer first.',
+  selectedOperationUnavailable: 'This adjustment is not available in this version. You can hide it, but not show it.',
+  selectedToggleUnconfirmed: 'Could not confirm the change. Check the adjustments before trying again.',
+  unknownMeta: 'Adjustment unavailable',
+  lutUnavailableTooltip: 'This LUT file is unavailable',
+  reorderAction: 'Reorder adjustments',
+  dragRetired: 'The adjustments changed during the drag. Drag again.',
+  dragCanceled: 'Drag canceled.',
+  dragUnavailable: 'You can only drop here within this layer\'s adjustments. Drag again.',
+  dragRefused: 'The order did not change. Check the order, then drag again.',
+  dragUnconfirmed: 'Could not confirm the new order. Check the order and History before trying again.',
+  unavailableHelp: 'This adjustment is not available in this version. You can select, move, hide or delete it, but not duplicate or reset it.',
+  missingLutHelp: 'This 3D LUT is hidden because its file is missing or damaged. Import the LUT again to add it as a new adjustment.',
+  finishAdjustment: 'Finish the current change before editing other adjustments.',
+  actionFailed: 'That did not finish. Check the adjustments before trying again.',
   undo: 'Undo',
   enabled: 'Enabled',
   disabled: 'Disabled',
   solo: 'Solo preview',
-  noMatches: 'No installed effects match this search.',
+  /** Shown while Solo is on; the button's own name and tooltip say the rest. */
+  soloHelp: 'Solo: preview this adjustment alone · Esc to undo',
+  noMatches: 'No adjustments on this layer match this search.',
 } as const;
 
-/** "None yet", "1 effect", "2 effects": the Meta beside the section title. */
+/** "None yet", or the bare count for the chip beside the section title. */
 export function effectSectionSummary(count: number): string {
-  return count === 0 ? EFFECT_WORKSPACE_COPY.sectionEmpty : countNoun(count, 'effect');
+  return count === 0 ? EFFECT_WORKSPACE_COPY.sectionEmpty : count.toString();
+}
+
+/** The chip's spoken form: "1 adjustment", "2 adjustments". */
+export function effectSectionCountLabel(count: number): string {
+  return countNoun(count, 'adjustment');
 }
 
 export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'delete' | 'up' | 'down' | 'reset' | 'strength', label: string): string {
   if (action === 'up' || action === 'down') return 'Move ' + label + ' ' + action;
   if (action === 'reset') return 'Reset ' + label + ' to defaults';
   if (action === 'strength') return 'Reset ' + label + ' strength to 100%';
-  return action.charAt(0).toUpperCase() + action.slice(1) + ' ' + label + ' effect';
+  return action.charAt(0).toUpperCase() + action.slice(1) + ' ' + label + ' adjustment';
 }
 
 export function effectWorkspaceToggleLabel(label: string, enabled: boolean, unavailable: boolean): string {
-  return unavailable ? label + ' effect unavailable' : (enabled ? 'Disable ' : 'Enable ') + label + ' effect';
+  return unavailable ? label + ' adjustment unavailable' : (enabled ? 'Disable ' : 'Enable ') + label + ' adjustment';
 }
 
 export function selectedEffectToggleLabel(label: string, enabled: boolean): string {
-  return (enabled ? 'Disable' : 'Enable') + ' selected “' + label + '” effect';
+  return (enabled ? 'Disable' : 'Enable') + ' selected “' + label + '” adjustment';
 }
 
 export function selectedEffectToggleOutcomeLabel(label: string, enabled: boolean): string {
-  return (enabled ? 'Disable' : 'Enable') + ' “' + label + '” effect';
+  return (enabled ? 'Disable' : 'Enable') + ' “' + label + '” adjustment';
 }
 
+/** "1 of 4 shown": visible only while a search filters the stack. */
 export function effectStackCountText(matching: number, total: number): string {
-  return countNoun(matching, 'effect') + ' shown of ' + countNoun(total, 'effect');
+  return matching.toString() + ' of ' + total.toString() + ' shown';
 }
 
+/** The full position, for accessible names and tooltips where the name is not beside it. */
 export function effectStackPositionText(position: number, total: number): string {
-  return 'Effect ' + position.toString() + ' of ' + total.toString();
+  return 'Adjustment ' + position.toString() + ' of ' + total.toString();
+}
+
+/** "1 of 4": the visible position beside the adjustment's name. */
+export function effectStackShortPositionText(position: number, total: number): string {
+  return position.toString() + ' of ' + total.toString();
 }
 
 export function effectDragDestinationText(label: string, position: number, total: number): string {
@@ -95,6 +107,11 @@ export function effectStackResultText(label: string, position: number, total: nu
   return label + ' · ' + effectStackPositionText(position, total) + '. Press Enter to select.';
 }
 
+/** The eye's tooltip: it is the Inspector's before/after check, so it says so. */
+export function selectedEffectCompareTooltip(label: string, enabled: boolean): string {
+  return enabled ? 'Hide ' + label + ' to compare' : 'Show ' + label;
+}
+
 export function effectWorkspaceEditorLabel(label: string): string {
-  return label + ' effect editor';
+  return label + ' adjustment editor';
 }

@@ -10,6 +10,8 @@ import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_FOOTER_CLASS,
   DIALOG_HEADER_CLASS,
+  DIALOG_PINNED_FOOTER_CLASS,
+  DIALOG_PRIMARY_LIFT_CLASS,
   DIALOG_SPLIT_FOOTER_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_SURFACE_CLASS,
@@ -175,10 +177,14 @@ describe('dialog layout classes', () => {
   it('keeps dialog action rows sticky inside the scrollable body', () => {
     expect(DIALOG_BODY_CLASS).toContain('p-4');
     expect(DIALOG_FOOTER_CLASS).toContain('sticky');
-    expect(DIALOG_FOOTER_CLASS).toContain('bottom-0');
+    // Sticky offsets resolve against the body's content box: `-bottom-4` (the body's `p-4`) keeps the
+    // band flush with the surface edge instead of 16 px above it.
+    expect(DIALOG_FOOTER_CLASS.split(' ')).toContain('-bottom-4');
     expect(DIALOG_FOOTER_CLASS).toContain('-mx-4');
-    expect(DIALOG_FOOTER_CLASS).toContain('-mb-4');
-    expect(DIALOG_FOOTER_CLASS).toContain('bg-panel');
+    // Important, so a host form's `space-y-*` cannot reset it and leave a strip under the band.
+    expect(DIALOG_FOOTER_CLASS.split(' ')).toContain('!-mb-4');
+    // An opaque band, so a body scrolling under the sticky footer never shows through.
+    expect(DIALOG_FOOTER_CLASS.split(' ')).toContain('bg-dialog-footer');
     expect(DIALOG_FOOTER_CLASS).toContain('justify-end');
   });
 
@@ -230,8 +236,43 @@ describe('dialog layout classes', () => {
 
   it('supports split dialog action rows with the same sticky contract', () => {
     expect(DIALOG_SPLIT_FOOTER_CLASS).toContain('sticky');
-    expect(DIALOG_SPLIT_FOOTER_CLASS).toContain('bottom-0');
+    expect(DIALOG_SPLIT_FOOTER_CLASS.split(' ')).toContain('-bottom-4');
+    expect(DIALOG_SPLIT_FOOTER_CLASS.split(' ')).toContain('!-mb-4');
+    expect(DIALOG_SPLIT_FOOTER_CLASS.split(' ')).toContain('bg-dialog-footer');
     expect(DIALOG_SPLIT_FOOTER_CLASS).toContain('justify-between');
     expect(DIALOG_SPLIT_FOOTER_CLASS).toContain('border-t');
+  });
+
+  it('is one lifted surface: elevated fill, dialog radius and shadow, no border', () => {
+    const surface = DIALOG_SURFACE_CLASS.split(' ');
+    expect(surface).toEqual(expect.arrayContaining(['bg-elevated', 'rounded-dialog', 'shadow-dialog']));
+    expect(surface).not.toContain('border');
+    expect(surface).not.toContain('bg-panel');
+  });
+
+  it('puts the header on the surface and tints only the footer band', () => {
+    const header = DIALOG_HEADER_CLASS.split(' ');
+    expect(header).not.toContain('bg-panel-raised');
+    expect(header).not.toContain('border-b');
+    for (const footer of [DIALOG_FOOTER_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_SPLIT_FOOTER_CLASS]) {
+      expect(footer.split(' ')).toEqual(expect.arrayContaining(['bg-dialog-footer', 'border-t', 'border-hairline']));
+      expect(footer.split(' ')).not.toContain('bg-panel');
+    }
+  });
+
+  it('makes Cancel a quiet text button and lifts the one primary', () => {
+    const cancel = DIALOG_CANCEL_BUTTON_CLASS.split(' ');
+    expect(cancel).not.toContain('border');
+    expect(cancel).not.toContain('bg-input');
+    expect(cancel).toContain('hover:bg-control-fill-hover');
+
+    const submit = DIALOG_SUBMIT_BUTTON_CLASS.split(' ');
+    expect(submit).toContain(DIALOG_PRIMARY_LIFT_CLASS);
+    expect(DIALOG_PRIMARY_LIFT_CLASS).toContain('inset_0_1px_0');
+    // The shared focus ring owns box-shadow while focus-visible; the lift must not replace it.
+    expect(DIALOG_PRIMARY_LIFT_CLASS.startsWith('[&:not(:focus-visible)]:')).toBe(true);
+    expect(submit).toContain('active:scale-[.98]');
+    // Press motion runs on the motion token, which collapses under reduced motion.
+    expect(submit).toContain('duration-[var(--motion-fast)]');
   });
 });

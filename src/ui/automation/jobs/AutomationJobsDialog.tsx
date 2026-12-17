@@ -21,7 +21,7 @@ import {
   Copy,
   Download,
   FileOutput,
-  Loader2,
+  ListChecks,
   Pause,
   Pin,
   Play,
@@ -45,6 +45,7 @@ import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
@@ -66,6 +67,7 @@ import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/
 
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import { AutomationJobControlOutcome } from './AutomationJobControlOutcome';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobAlertAcknowledgementAnnouncement, automationJobMixedControlSuccessAnnouncement, automationJobResumeSavedAnnouncement } from './automationJobControlOutcomeCopy';
 import type { AutomationJobControlCommand, AutomationJobControlKind, AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
 import { useAutomationJobControlOutcomes } from './useAutomationJobControlOutcomes';
@@ -567,6 +569,33 @@ export function automationJobsMayFocusAfterRefresh(
   );
 }
 
+export interface AutomationJobStatCounts {
+  readonly processed: number;
+  readonly skipped: number;
+  readonly needsCheck: number;
+  readonly exported: number;
+}
+
+/**
+ * The stat row's numbers, read from the same counts the card's words use, so the two never disagree: a failed or
+ * cancelled batch with a report reads the report's metrics (as `automationJobOutcomeSummary` does); otherwise the
+ * batch summary, then the report (as `automationJobOutcomeLabel` does), with "needs a check" split out of skipped.
+ */
+export function automationJobStatCounts(
+  job: Pick<AutomationJobRecord, 'status' | 'artifacts' | 'batchSummary'>,
+): AutomationJobStatCounts | null {
+  if (job.status === 'queued') return null;
+  const report = job.artifacts.find((artifact): artifact is Extract<AutomationJobArtifact, { kind: 'report' }> =>
+    artifact.kind === 'report' && Boolean(artifact.metrics));
+  const metrics = report?.metrics;
+  if ((job.status === 'failed' || job.status === 'cancelled') && metrics)
+    return { processed: metrics.processed, skipped: metrics.skipped, needsCheck: 0, exported: metrics.exported };
+  const counts = job.batchSummary ?? metrics;
+  if (!counts) return null;
+  const needsCheck = 'needsCheck' in counts ? counts.needsCheck ?? 0 : 0;
+  return { processed: counts.processed, skipped: counts.skipped - needsCheck, needsCheck, exported: counts.exported };
+}
+
 function statusClass(status: AutomationJobStatus): string {
   if (status === 'running')
     return 'border-accent bg-accent-surface text-accent-hover';
@@ -691,7 +720,7 @@ function ArtifactList({
     page,
   );
   return (
-    <details className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
+    <details className="group mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
       {/* The house idiom for a disclosure summary, matching its three siblings
           below: an 11px `py-1` summary is a ~23px target, under the 44px floor
           and under WCAG 2.5.8's 24px besides. */}
@@ -710,7 +739,7 @@ function ArtifactList({
           pageCount,
         )}
       </p>
-      <ul className="mt-2 divide-y divide-border rounded border border-border bg-panel">
+      <ul className="mt-2 divide-y divide-hairline rounded-floating bg-control-fill ring-1 ring-inset ring-hairline">
         {displayedArtifacts.map((artifact) => (
           <li className="flex items-start gap-2 px-3 py-2" key={artifact.id}>
             <FileOutput
@@ -736,7 +765,7 @@ function ArtifactList({
         <div data-automation-artifact-pager="true" className="mt-2 flex items-center justify-between gap-2">
           <button
             data-automation-artifact-action="previous"
-            className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring min-h-11 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50"
             disabled={resolvedPage === 0}
             onClick={() => onPageChange(resolvedPage - 1)}
             onFocus={(event) => onPagerFocus(event.currentTarget, 'previous')}
@@ -749,7 +778,7 @@ function ArtifactList({
           </span>
           <button
             data-automation-artifact-action="next"
-            className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring min-h-11 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50"
             disabled={resolvedPage === pageCount - 1}
             onClick={() => onPageChange(resolvedPage + 1)}
             onFocus={(event) => onPagerFocus(event.currentTarget, 'next')}
@@ -777,7 +806,7 @@ function MissionScopeDetails({
   if (!hasScope) return null;
   if (revalidationStatus === 'idle' || revalidationStatus === 'checking') {
     return (
-      <details className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
+      <details className="group mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
         <summary className="focus-ring flex min-h-11 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover">
           <ChevronRight
             aria-hidden="true"
@@ -797,7 +826,7 @@ function MissionScopeDetails({
     presentation.status === 'unavailable'
   ) {
     return (
-      <details className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
+      <details className="group mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
         <summary className="focus-ring flex min-h-11 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover">
           <ChevronRight
             aria-hidden="true"
@@ -812,7 +841,7 @@ function MissionScopeDetails({
     );
   }
   return (
-    <details className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
+    <details className="group mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
       <summary className="focus-ring flex min-h-11 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover">
         <ChevronRight
           aria-hidden="true"
@@ -1021,6 +1050,24 @@ function JobRow({
   const resumeUnavailableDescriptionId = `automation-job-${job.id}-resume-unavailable`;
   const requiresReview = automationJobRequiresReview(job);
   const isLook = job.plan.kind === 'project-method-v1';
+  // A started batch shows its counts as numbers (docs/design/dialog-language.md, "Stat row"); the sentence stays below.
+  const statCounts = automationJobStatCounts(job);
+  const batchStats = statCounts ? [
+    { label: 'Done', value: String(statCounts.processed) },
+    { label: 'Skipped', value: String(statCounts.skipped) },
+    ...(statCounts.needsCheck > 0 ? [{ label: 'Need a check', value: String(statCounts.needsCheck) }] : []),
+    ...(isLook ? [] : [{ label: 'Exported', value: String(statCounts.exported) }]),
+  ] : null;
+  // Notices are rows with a glyph by meaning, not tinted paragraphs; every sentence stays whole.
+  const noticeRows: (DialogFact | null)[] = [
+    interrupted ? { glyph: AlertTriangle, label: interrupted, tone: 'danger' } : null,
+    uncertainty && !interrupted ? { label: uncertainty, tone: 'warn' } : null,
+    failure ? { glyph: CircleAlert, label: failure, tone: 'danger' } : null,
+    resumeMessage ? { glyph: Play, label: resumeMessage, tone: 'muted' } : null,
+    interactiveRun.recoveryCopy ? { glyph: RefreshCw, label: interactiveRun.recoveryCopy, tone: 'muted' } : null,
+    requiresReview && project ? { label: `Review Before Trying Again${project.available ? ' in the project.' : ': project is unavailable.'}`, tone: 'warn' } : null,
+  ];
+  const notices = noticeRows.filter((notice): notice is DialogFact => notice !== null);
   const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
   const progressLabel = isLook
     ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
@@ -1088,7 +1135,7 @@ function JobRow({
 
   return (
     <article
-      className="rounded border border-border bg-panel-raised p-3 sm:p-4"
+      className="rounded-floating bg-control-fill p-3 ring-1 ring-inset ring-hairline sm:p-4"
       aria-labelledby={'automation-job-' + job.id}
       data-automation-job={job.id}
       data-automation-job-status={job.status}
@@ -1132,7 +1179,7 @@ function JobRow({
           aria-valuemax={progressMaximum}
           aria-valuemin={0}
           aria-valuenow={displayedProgress.completed}
-          className="mt-1 h-1.5 overflow-hidden rounded-full bg-input"
+          className="mt-1 h-1.5 overflow-hidden rounded-full bg-control-track"
           role="progressbar"
         >
           <div
@@ -1144,6 +1191,7 @@ function JobRow({
         </div>
       </div>
 
+      {batchStats ? <div className="mt-3"><DialogStatRow label="Photo counts" stats={batchStats} /></div> : null}
       {outcomeSummary && !isLook ? (
         <p
           className={
@@ -1156,49 +1204,7 @@ function JobRow({
           {outcomeSummary.text}
         </p>
       ) : null}
-      {interrupted ? (
-        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
-          <AlertTriangle
-            aria-hidden="true"
-            className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
-          />
-          {interrupted}
-        </p>
-      ) : null}
-      {uncertainty && !interrupted ? (
-        <p className="mt-3 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">
-          <AlertTriangle
-            aria-hidden="true"
-            className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
-          />
-          {uncertainty}
-        </p>
-      ) : null}
-      {failure ? (
-        <p className="mt-3 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
-          <CircleAlert
-            aria-hidden="true"
-            className="mr-1 inline h-3.5 w-3.5 align-text-bottom"
-          />
-          {failure}
-        </p>
-      ) : null}
-      {resumeMessage ? (
-        <p className="mt-3 text-[11px] leading-4 text-secondary">
-          {resumeMessage}
-        </p>
-      ) : null}
-      {interactiveRun.recoveryCopy ? (
-        <p className="mt-3 rounded border border-accent-muted bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
-          {interactiveRun.recoveryCopy}
-        </p>
-      ) : null}
-      {requiresReview && project ? (
-        <p className="mt-3 text-[11px] leading-4 text-secondary">
-          Review Before Trying Again
-          {project.available ? ' in the project.' : ': project is unavailable.'}
-        </p>
-      ) : null}
+      {notices.length > 0 ? <div className="mt-3"><DialogChecklist facts={notices} label="Notices" /></div> : null}
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Activity actions" role="group">
         {project?.available && onOpenProject ? (
           <button
@@ -1212,7 +1218,7 @@ function JobRow({
         {interactiveRun.showGenericRunnerControls && job.status === 'queued' ? (
           <button
             aria-busy={controlPending === 'pause'}
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
             disabled={pending !== null}
             onClick={() => runJobControl({ kind: 'pause', requested: 'pause' })}
             type="button"
@@ -1224,7 +1230,7 @@ function JobRow({
         {interactiveRun.showGenericRunnerControls && job.status === 'running' ? (
           <button
             aria-busy={controlPending === 'pause'}
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
             disabled={pending !== null || job.control.kind !== 'none'}
             onClick={() => runJobControl({ kind: 'pause', requested: 'pause' })}
             type="button"
@@ -1244,7 +1250,7 @@ function JobRow({
                   ? resumeUnavailableDescriptionId
                   : undefined
               }
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               disabled={pending !== null || resumeAvailability.disabled}
               onClick={(event) => void resume(event.currentTarget)}
               type="button"
@@ -1341,7 +1347,7 @@ function JobRow({
         <AutomationJobCriticDisclosure job={job} />
         {seriesProjectId && automationJobAllowsSeriesReviewV1(job) ? (
           <div className="mt-3">
-            <button type="button" className="focus-ring min-h-11 rounded border border-border px-3 py-2 text-[12px] text-primary hover:bg-hover"
+            <button type="button" className="focus-ring min-h-11 rounded px-3 py-2 text-[12px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               aria-expanded={seriesReviewOpen} onClick={() => setSeriesReviewOpen((open) => !open)}>
               {AUTOMATION_JOB_SERIES_COPY.review}
             </button>
@@ -1366,7 +1372,7 @@ function JobRow({
         <div className="mt-3 flex flex-wrap gap-2">
           {job.status === 'queued' && job.plan.kind === 'project-batch-v1' ? (
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               disabled={pending !== null}
               onClick={(event) => onOpenStartReview(job.id, event.currentTarget)}
               type="button"
@@ -1377,7 +1383,7 @@ function JobRow({
           ) : null}
           {job.plan.kind === 'project-batch-v1' ? (
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               disabled={pending !== null}
               onClick={(event) => {
                 onRetireRowGesturePresentation();
@@ -1391,13 +1397,13 @@ function JobRow({
           {job.status === 'queued' && job.notBeforeAt !== undefined ? (
             <button
               aria-busy={pending === 'start-now'}
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               disabled={pending !== null}
               onClick={() => runJobControl({ kind: 'start-now', requested: null })}
               type="button"
             >
               {pending === 'start-now' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <BusyMark />
               ) : (
                 <Play className="h-3.5 w-3.5" />
               )}
@@ -1406,7 +1412,7 @@ function JobRow({
           ) : null}
           {interactiveRun.isInteractiveAgentRun ? (
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               disabled={pending !== null}
               onClick={(event) => {
                 onRetireRowGesturePresentation();
@@ -1419,7 +1425,7 @@ function JobRow({
           ) : null}
           {isLook && project?.available && onOpenProject ? (
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               onClick={() => onOpenProject(project.id)}
               type="button"
             >
@@ -1429,13 +1435,13 @@ function JobRow({
           {automationJobNeedsAttention(job) ? (
             <button
               aria-busy={controlPending === 'acknowledge'}
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               disabled={pending !== null}
               onClick={(event) => void markReviewed(event.currentTarget)}
               type="button"
             >
               {controlPending === 'acknowledge' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <BusyMark />
               ) : (
                 <ShieldCheck className="h-3.5 w-3.5" />
               )}
@@ -1455,20 +1461,20 @@ function JobRow({
             <>
               <button
                 aria-busy={pending === 'copy-report'}
-                className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+                className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
                 disabled={pending !== null || clipboardBusy}
                 onClick={() => void copyReport()}
                 type="button"
               >
                 {pending === 'copy-report' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <BusyMark />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
                 Copy Report Summary
               </button>
               <button
-                className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+                className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
                 disabled={clipboardBusy}
                 onClick={downloadReport}
                 type="button"
@@ -1481,7 +1487,7 @@ function JobRow({
           {job.plan.kind === 'project-batch-v1' || job.plan.kind === 'project-look-rollout-v1' || job.plan.kind === 'creative-series-adaptation-v1' ? (
             <>
             <button
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               disabled={pending !== null}
               onClick={(event) => {
                 onRetireRowGesturePresentation();
@@ -1493,7 +1499,7 @@ function JobRow({
             </button>
             <button
               aria-busy={pending === 'target-results'}
-              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+              className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               disabled={pending !== null}
               onClick={(event) => {
                 setFeedback(null);
@@ -1502,7 +1508,7 @@ function JobRow({
               type="button"
             >
               {pending === 'target-results' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <BusyMark />
               ) : (
                 <Download className="h-3.5 w-3.5" />
               )}
@@ -1514,7 +1520,7 @@ function JobRow({
           ) : null}
           <button
             aria-busy={controlPending === 'pin'}
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
             disabled={pending !== null}
             onClick={() => runJobControl({ kind: 'pin', requested: !job.pinned })}
             type="button"
@@ -1524,20 +1530,20 @@ function JobRow({
           </button>
           <button
             aria-busy={controlPending === 'check'}
-            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
             disabled={pending !== null}
             onClick={() => {
               void onCheckSavedState(job.id, displayName);
             }}
             type="button"
           >
-            {controlPending === 'check' ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+            {controlPending === 'check' ? <BusyMark />
               : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
             {controlPending === 'check' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
           </button>
           <p className="basis-full text-[11px] leading-4 text-muted">{AUTOMATION_JOBS_PIN_HELP_COPY}</p>
         </div>
-        <details className="mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
+        <details className="mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
           <summary className="focus-ring flex min-h-11 w-full cursor-pointer items-center rounded py-1 text-primary">
             Technical Details
           </summary>
@@ -1590,7 +1596,7 @@ function JobRow({
           </dl>
         </details>
         {modelActivity ? (
-          <details className="mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
+          <details className="mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
             <summary className="focus-ring flex min-h-11 w-full cursor-pointer items-center rounded py-1 text-primary">
               Model Activity
             </summary>
@@ -1605,13 +1611,13 @@ function JobRow({
             </div>
             <button
               aria-busy={pending === 'copy-model-activity'}
-              className="focus-ring mt-2 inline-flex min-h-11 items-center gap-1 rounded border border-border bg-panel px-3 text-[11px] text-primary hover:bg-hover"
+              className="focus-ring mt-2 inline-flex min-h-11 items-center gap-1 rounded px-3 text-[11px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
               disabled={pending !== null || clipboardBusy}
               onClick={() => void copyModelActivity()}
               type="button"
             >
               {pending === 'copy-model-activity' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <BusyMark />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
               )}
@@ -2786,7 +2792,7 @@ export function AutomationJobsDialog({
           data-gimpshop-focus-layer="true"
           aria-busy={loading}
           aria-describedby="automation-jobs-description"
-          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-[max(24px,calc(50dvh-400px))] sm:h-auto sm:max-h-[min(800px,calc(100dvh-48px))] sm:w-[min(760px,calc(100vw-48px))] sm:-translate-x-1/2 sm:rounded"
+          className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none sm:bottom-auto sm:left-1/2 sm:right-auto sm:top-[max(24px,calc(50dvh-400px))] sm:h-auto sm:max-h-[min(800px,calc(100dvh-48px))] sm:w-[min(760px,calc(100vw-48px))] sm:-translate-x-1/2 sm:rounded-dialog"
           data-automation-jobs-dialog="true"
           data-automation-workspace-host="true"
           onClickCapture={controlOutcomes.retirePresentation}
@@ -2816,22 +2822,25 @@ export function AutomationJobsDialog({
               : { maxHeight: `${surfaceHeight}px`, top: 0 }
           }
         >
-          <header className="flex min-h-[56px] shrink-0 items-center justify-between border-b border-border bg-panel-raised px-4 sm:px-5">
-            <div className="min-w-0">
-              <Dialog.Title className="truncate text-sm font-semibold">
+          <header className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 pb-1 pl-4 pr-3 pt-3 sm:pl-5">
+            <div className="flex min-w-0 items-center gap-3">
+              <DialogIconTile icon={ListChecks} tone="tool" />
+              <div className="min-w-0">
+              <Dialog.Title className="truncate text-[15px] font-semibold leading-5">
                 {ACTIVITY_COPY.title}
               </Dialog.Title>
               <Dialog.Description
-                className={historyProject ? 'mt-0.5 text-[12px] text-secondary' : 'sr-only'}
+                className={historyProject ? 'truncate text-[12px] leading-4 text-secondary' : 'sr-only'}
                 id="automation-jobs-description"
               >
                 {historyProject ? ACTIVITY_COPY.recipeHistory(historyProject.name) : ACTIVITY_COPY.description}
               </Dialog.Description>
+              </div>
             </div>
             <Dialog.Close asChild>
               <button
                 aria-label={ACTIVITY_COPY.close}
-                className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-hover hover:text-primary"
+                className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                 type="button"
               >
                 {/*
@@ -2849,7 +2858,7 @@ export function AutomationJobsDialog({
                   control, so the button is the target. `AutomationJobsDialog.test.ts`
                   pins both the icon rule and the widened exemption.
                 */}
-                <X aria-hidden="true" className="pointer-events-none h-5 w-5" />
+                <X aria-hidden="true" className="pointer-events-none h-4 w-4" />
               </button>
             </Dialog.Close>
           </header>
@@ -2866,7 +2875,7 @@ export function AutomationJobsDialog({
             </div>
             {healthPresentation ? (
               <section
-                className={`rounded p-3 text-[12px] leading-5 ${health.isFatal ? 'border border-danger bg-danger-surface' : 'border border-warn-border bg-warn-surface'}`}
+                className={`rounded-floating p-3 text-[12px] leading-5 ring-1 ring-inset ${health.isFatal ? 'bg-danger-surface ring-danger' : 'bg-warn-surface ring-warn-border'}`}
                 role="alert"
               >
                 <h2
@@ -2904,8 +2913,8 @@ export function AutomationJobsDialog({
                     ? exactRequestRetryDescriptionId
                     : undefined
                 }
-                className="focus-ring mt-3 inline-flex h-11 items-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary transition-colors hover:bg-hover"
-                disabled={healthRefreshPending}
+                className="focus-ring mt-3 inline-flex h-11 items-center gap-2 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                aria-disabled={healthRefreshPending || undefined}
                 onClick={(event) => void refreshHealth(event.currentTarget)}
                 type="button"
               >
@@ -2930,7 +2939,7 @@ export function AutomationJobsDialog({
 
             {corruptCount > 0 ? (
               <section
-                className="mt-3 rounded border border-danger bg-danger-surface p-3 text-[12px] leading-5 text-primary"
+                className="mt-3 rounded-floating bg-danger-surface p-3 text-[12px] leading-5 text-primary ring-1 ring-inset ring-danger"
                 role="alert"
               >
                 <AlertTriangle
@@ -2945,18 +2954,17 @@ export function AutomationJobsDialog({
 
             {loading ? (
               <div className="flex min-h-44 flex-col items-center justify-center gap-3 text-secondary">
-                <Loader2
-                  aria-hidden="true"
-                  className="h-5 w-5 animate-spin text-accent"
-                />
+                <BusyMark size={24} />
                 <p>Loading activity…</p>
               </div>
             ) : null}
             {!loading && !error && jobCount === 0 ? (
-              <section className="flex min-h-44 flex-col items-center justify-center rounded border border-dashed border-border px-4 text-center">
-                <Clock3 aria-hidden="true" className="h-6 w-6 text-muted" />
+              <section className="flex min-h-44 flex-col items-center justify-center px-4 py-6 text-center">
+                <span aria-hidden="true" className="flex h-16 w-16 items-center justify-center rounded-full bg-accent-surface">
+                  <Clock3 className="h-7 w-7 text-accent" />
+                </span>
                 <h2
-                  className="mt-3 text-[13px] font-medium"
+                  className="mt-3 text-[13px] font-semibold"
                   id="automation-jobs-empty-heading"
                   tabIndex={-1}
                 >
@@ -2967,7 +2975,7 @@ export function AutomationJobsDialog({
                 </p>
                 {recipeHistoryProjectId === null ? (
                   <button
-                    className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] hover:bg-hover"
+                    className="focus-ring mt-4 inline-flex min-h-11 items-center rounded px-4 text-[12px] bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
                     onClick={handleOpenProjects}
                     type="button"
                   >
@@ -2979,8 +2987,8 @@ export function AutomationJobsDialog({
             {!loading && !error && jobCount > 0 ? (
               <>
                 {activityCounts.length > 0 && !(activeCount === 1 && activityCounts.length === 1) ? (
-                  <section className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-secondary" aria-label="Activity summary">
-                    {activityCounts.map(label => <p key={label}>{label}</p>)}
+                  <section className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-secondary first:mt-0" aria-label="Activity summary">
+                    {activityCounts.map(label => <p className="rounded-full bg-control-fill px-2.5 py-1 tabular-nums" key={label}>{label}</p>)}
                   </section>
                 ) : null}
                 <section
@@ -2998,13 +3006,13 @@ export function AutomationJobsDialog({
                         >
                           <div className="mb-2 flex items-baseline justify-between">
                             <h2
-                              className="text-[12px] font-medium"
+                              className={DIALOG_SECTION_LABEL_CLASS}
                               id={`automation-jobs-${section.id}`}
                               tabIndex={-1}
                             >
                               {section.label}
                             </h2>
-                            <span className="text-[11px] text-muted">
+                            <span className="rounded-full bg-control-fill px-2 text-[11px] tabular-nums text-muted">
                               {section.jobs.length}
                             </span>
                           </div>
@@ -3074,13 +3082,13 @@ export function AutomationJobsDialog({
                         >
                           <div className="mb-2 flex items-baseline justify-between">
                             <h2
-                              className="text-[12px] font-medium"
+                              className={DIALOG_SECTION_LABEL_CLASS}
                               id={`automation-jobs-${section.id}`}
                               tabIndex={-1}
                             >
                               {section.label}
                             </h2>
-                            <span className="text-[11px] text-muted">
+                            <span className="rounded-full bg-control-fill px-2 text-[11px] tabular-nums text-muted">
                               {section.jobs.length}
                             </span>
                           </div>
@@ -3097,7 +3105,7 @@ export function AutomationJobsDialog({
                           />
                           <div className="space-y-3" id="automation-jobs-history-results">
                             {visibleHistoryJobs.length === 0 ? (
-                              <p className="rounded border border-dashed border-border p-3 text-[12px] text-secondary">
+                              <p className="rounded-floating bg-control-fill p-3 text-center text-[12px] text-secondary">
                                 {AUTOMATION_JOBS_HISTORY_SEARCH_COPY.noResults}
                               </p>
                             ) : null}
@@ -3149,7 +3157,7 @@ export function AutomationJobsDialog({
             ) : null}
           </main>
           {/* Outside the scrolling body, so Close and the runner status never scroll away. */}
-          <footer className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 border-t border-border bg-panel-raised px-4 sm:px-5">
+          <footer className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-4 sm:px-5">
             <section aria-label="Local automation privacy" className="py-2 text-[11px] leading-4 text-secondary">
               <div className="flex flex-wrap items-baseline gap-x-2">
                 <p>{ACTIVITY_COPY.savedOnDevice}</p>
@@ -3164,23 +3172,23 @@ export function AutomationJobsDialog({
             </section>
             <Dialog.Close asChild>
               <button
-                className="focus-ring inline-flex h-11 items-center justify-center rounded border border-border bg-input px-4 text-[12px] transition-colors hover:bg-hover"
+                className="focus-ring inline-flex h-11 items-center justify-center rounded px-4 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]"
                 type="button"
               >
                 Close
               </button>
             </Dialog.Close>
           </footer>
-          {open && startReview.notice ? <p className="shrink-0 border-t border-border p-3 text-[12px] text-secondary" role="status">
+          {open && startReview.notice ? <p className="shrink-0 border-t border-hairline p-3 text-[12px] text-secondary" role="status">
             {startReview.notice}
           </p> : null}
           {open && startReview.review ? JobStartEditor && !startReview.review.failed ? (
             <JobStartEditor key={startReview.review.owner.key} owner={startReview.review.owner} dispatch={controlOutcomes.runControl} />
           ) : (
-            <div className="shrink-0 space-y-2 border-t border-border p-3 text-[12px] text-secondary"
+            <div className="shrink-0 space-y-2 border-t border-hairline p-3 text-[12px] text-secondary"
               aria-label={JOB_START_REVIEW_COPY.heading} role="region" ref={startReview.review.owner.bindContent}>
               <p role="status">{startReview.review.failed ? JOB_START_REVIEW_COPY.loadFailed : JOB_START_REVIEW_COPY.loading}</p>
-              <button className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
+              <button className="focus-ring min-h-11 rounded px-3 bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
                 onClick={startReview.review.owner.close} type="button">{JOB_START_REVIEW_COPY.returnToJobs}</button>
             </div>
           ) : null}
@@ -3193,10 +3201,10 @@ export function AutomationJobsDialog({
               onRestoreFocus={() => historyReview.review?.owner.restoreFocus(() => contentRef.current?.focus({ preventScroll: true }))}
             />
           ) : (
-            <div className="shrink-0 space-y-2 border-t border-border p-3 text-[12px] text-secondary"
+            <div className="shrink-0 space-y-2 border-t border-hairline p-3 text-[12px] text-secondary"
               key={historyReview.review.owner.key} ref={historyReview.review.owner.bindContent}>
               <p role="status">{historyReview.review.failed ? JOB_HISTORY_REVIEW_COPY.loadFailed : JOB_HISTORY_REVIEW_COPY.loading}</p>
-              <button className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-primary hover:bg-hover"
+              <button className="focus-ring min-h-11 rounded px-3 bg-control-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98]"
                 onClick={() => {
                   const owner = historyReview.review?.owner;
                   owner?.close();

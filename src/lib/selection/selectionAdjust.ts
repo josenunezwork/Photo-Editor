@@ -1,10 +1,32 @@
-import type { SelectionBounds } from '@/model/Selection';
+import { featherFastReach, type SelectionBounds } from '@/model/Selection';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 export type SelectionAdjustKind = 'border' | 'feather' | 'grow' | 'shrink';
 
 function roundedRadius(radius: number): number {
   return Math.max(0, Math.round(Number.isFinite(radius) ? radius : 0));
+}
+
+/**
+ * Mirrors `featherSelectionFast` in `src/model/Selection.ts`: below `FEATHER_FAST_MIN_SIGMA`
+ * it delegates to exact `featherSelection` (`ceil(sigma * 6.5)` forced odd, `floor((length - 1) / 2)`),
+ * and at or above `FEATHER_FAST_MIN_SIGMA` it uses the 3-box `featherFastReach(radius)`.
+ */
+function featherKernelRadius(radius: number): number {
+  if (!Number.isFinite(radius) || radius <= 0) {
+    return 0;
+  }
+
+  const fastReach = featherFastReach(radius);
+  if (fastReach > 0) {
+    return fastReach;
+  }
+
+  const sigma = radius / 3.5;
+  let length = Math.ceil(sigma * 6.5);
+  length += (length + 1) % 2;
+
+  return Math.max(1, Math.floor((length - 1) / 2));
 }
 
 function boundPart(bounds: SelectionBounds): string {
@@ -61,6 +83,52 @@ function shrunkBounds(bounds: SelectionBounds, radius: number, width: number | n
 }
 
 /**
+ * Mirrors `borderSelection(source, radius, true)` in `src/model/Selection.ts`:
+ * grow by `round(radius)`, subtract edge-locked shrink by `round(radius)`, then
+ * feather the resulting rim by `featherKernelRadius(radius)`.
+ */
+function borderBounds(
+  bounds: SelectionBounds,
+  amount: number,
+  featherReach: number,
+  width: number | null,
+  height: number | null,
+): SelectionBounds | null {
+  const active = clampBounds(bounds, width, height);
+  const grown = expandedBounds(active, amount, width, height);
+  const shrunk = shrunkBounds(active, amount, width, height);
+
+  if (!shrunk) {
+    return expandedBounds(grown, featherReach, width, height);
+  }
+
+  const grownRight = grown.x + grown.w;
+  const grownBottom = grown.y + grown.h;
+  const shrunkRight = shrunk.x + shrunk.w;
+  const shrunkBottom = shrunk.y + shrunk.h;
+  const hasLeft = grown.x < shrunk.x;
+  const hasRight = grownRight > shrunkRight;
+  const hasTop = grown.y < shrunk.y;
+  const hasBottom = grownBottom > shrunkBottom;
+
+  if (!hasLeft && !hasRight && !hasTop && !hasBottom) {
+    return null;
+  }
+
+  const left = hasLeft || hasTop || hasBottom ? grown.x : shrunkRight;
+  const right = hasRight || hasTop || hasBottom ? grownRight : shrunk.x;
+  const top = hasTop || hasLeft || hasRight ? grown.y : shrunkBottom;
+  const bottom = hasBottom || hasLeft || hasRight ? grownBottom : shrunk.y;
+
+  return expandedBounds(
+    { h: bottom - top, w: right - left, x: left, y: top },
+    featherReach,
+    width,
+    height,
+  );
+}
+
+/**
  * The adjustment's result only. The panel states the reviewed selection on its
  * own line and the operation and radius in their controls, so the guide used
  * to print the selection size three times in one 25-word line; it now says
@@ -95,7 +163,17 @@ export function selectionAdjustSummary({
     return target ? boundPart(target) : 'May empty the selection';
   }
 
-  const outer = expandedBounds(selectionBounds, amount, documentWidth, documentHeight);
+  if (kind === 'feather') {
+    const outer = expandedBounds(selectionBounds, featherKernelRadius(radius), documentWidth, documentHeight);
 
-  return kind === 'grow' ? boundPart(outer) : 'Outer guide ' + boundPart(outer);
+    return 'Outer guide ' + boundPart(outer);
+  }
+
+  if (kind === 'border') {
+    const target = borderBounds(selectionBounds, amount, featherKernelRadius(radius), documentWidth, documentHeight);
+
+    return target ? 'Outer guide ' + boundPart(target) : 'May empty the selection';
+  }
+
+  return boundPart(expandedBounds(selectionBounds, amount, documentWidth, documentHeight));
 }

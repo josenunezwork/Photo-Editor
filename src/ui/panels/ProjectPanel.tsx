@@ -3,7 +3,7 @@ import { ProjectDeletionNotice } from '@/ui/projects/ProjectLifecycleArea';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
-import { Download, ExternalLink, FolderKanban, FolderPlus, History, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
+import { Ellipsis, ExternalLink, FolderKanban, FolderPlus, ImagePlus, StickyNote, Trash2, X } from 'lucide-react';
 
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
@@ -21,7 +21,9 @@ import { ProjectCreateDialog } from '@/ui/projects/ProjectCreateDialog';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { useProjectRenameWorkflow } from '@/ui/projects/useProjectRenameWorkflow';
 import { ProjectRenameDialog } from '@/ui/projects/ProjectRenameDialog';
-import { ConfirmDialog, Tooltip } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, IconButton, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, type DialogFact } from '@/ui/primitives/dialogParts';
 import { downloadBlob } from '@/lib/export/encode';
 import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
@@ -62,6 +64,18 @@ import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjec
 function notesPreview(notes: string): string {
   const collapsed = notes.replace(/\s+/g, ' ').trim();
   return collapsed.length > 100 ? collapsed.slice(0, 100) + '…' : collapsed;
+}
+
+const DELETE_FACTS: readonly DialogFact[] = [
+  { label: 'Moves to Recently deleted', tone: 'warn' },
+  { label: 'You can restore it from Recently deleted', tone: 'success' },
+  { label: 'Original disk files and Cloud backups stay where they are', tone: 'success' },
+];
+
+function removeFacts(ref: LibraryDocumentRef): readonly DialogFact[] {
+  return ref.source.kind === 'handle'
+    ? [{ label: 'The linked file stays on your device', tone: 'success' }]
+    : [{ label: 'Its stored snapshot will be deleted', tone: 'danger' }];
 }
 
 // Capture retains its reservation after presentation retires; releasing it early
@@ -193,7 +207,8 @@ export function ProjectPanel() {
     }
   }, [hydrated, hydrateLibrary]);
 
-  const canAddCurrent = Boolean(actions && activeDocument) && !working;
+  const hasAddableDocument = Boolean(actions && activeDocument);
+  const canAddCurrent = hasAddableDocument && !working;
   // Linkage from the active document back to the project snapshot ref it was
   // opened from (recorded at open time in `handleOpenDocument`). Drives the
   // per-project "Save version" button, which is rendered only on the owning
@@ -203,6 +218,13 @@ export function ProjectPanel() {
 
   const confirmDelete = async () => {
     if (!deleteTarget) {
+      return;
+    }
+    // Re-checked here: the dialog may have opened before an export, open or
+    // version save started, and deleting would pull the project out from under it.
+    if (documentWorkBusy()) {
+      actions?.showToast(PROJECT_BUSY_REFUSAL, 'error');
+      setDeleteTarget(null);
       return;
     }
     await deleteProject(deleteTarget.id);
@@ -374,17 +396,61 @@ export function ProjectPanel() {
     }
   };
 
+  // The row's secondary actions. Each keeps the accessible name its icon button had; a
+  // refused one is a disabled item whose reason the kit appends to its name. Items that
+  // open a dialog remember the "…" trigger as the opener, so focus returns to it.
+  const overflowTrigger = (projectId: string): HTMLButtonElement | null =>
+    window.document.querySelector<HTMLButtonElement>('[data-project-overflow="' + projectId + '"]');
+  const overflowItems = (project: LibraryProject, linkedRef: LibraryDocumentRef | undefined, stale: boolean): DropdownItem[] => {
+    const empty = project.documents.length === 0;
+    const items: DropdownItem[] = [{
+      label: 'Add current document to ' + project.name,
+      disabled: !canAddCurrent,
+      disabledReason: canAddCurrent ? undefined : (working ? PROJECT_BUSY_REFUSAL : PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL),
+      onSelect: () => { if (!working) void handleAddCurrent(project); },
+    }];
+    if (linkedRef) {
+      items.push({
+        label: 'Save a new version of ' + linkedRef.title,
+        disabled: stale || working,
+        disabledReason: working ? PROJECT_BUSY_REFUSAL : undefined,
+        managesFocusOnClose: true,
+        onSelect: () => {
+          const opener = overflowTrigger(project.id);
+          rememberDialogOpener(opener);
+          if (!working && opener) versionSave.begin(project, linkedRef, opener);
+        },
+      });
+    }
+    items.push({
+      label: PROJECT_BATCH_EXPORT_COPY.label(project.name),
+      disabled: working || empty,
+      disabledReason: working ? PROJECT_BUSY_REFUSAL : (empty ? PROJECT_NO_DOCUMENTS_REFUSAL : undefined),
+      onSelect: () => { if (!working) void handleExportAll(project); },
+    }, { label: '-' }, {
+      label: 'Rename project ' + project.name,
+      disabled: rename.busy,
+      managesFocusOnClose: true,
+      onSelect: () => { rememberDialogOpener(overflowTrigger(project.id)); rename.begin(project.id, project.name); },
+    }, {
+      label: 'Delete project ' + project.name,
+      disabled: working,
+      disabledReason: working ? PROJECT_BUSY_REFUSAL : undefined,
+      managesFocusOnClose: true,
+      onSelect: () => { rememberDialogOpener(overflowTrigger(project.id)); if (!documentWorkBusy()) setDeleteTarget(project); },
+    });
+    return items;
+  };
+
   return (
     <div className="flex min-h-0 flex-col gap-3 p-3" data-project-panel="true" id="project-panel" ref={batchExport.hostRef}>
       <ProjectDeletionNotice />
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] leading-4 text-secondary">
-          {LIBRARY_STORAGE_COPY.bestEffort}
-        </p>
+        <h2 className={DIALOG_SECTION_LABEL_CLASS}>Projects</h2>
         <Tooltip content="Create a new project" side="left">
           <button
             aria-busy={creation.pending}
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded bg-accent-surface px-2.5 text-[12px] font-medium text-accent transition-colors duration-150 ease-pro hover:bg-action hover:text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11"
             data-project-create="true"
             aria-disabled={creation.busy || undefined}
             onClick={event => { if (!creation.busy) creation.begin(event.currentTarget); }}
@@ -395,17 +461,20 @@ export function ProjectPanel() {
           </button>
         </Tooltip>
       </div>
+      <DialogDetails summary="How local projects are stored">
+        <p className="px-1 text-[11px] leading-4 text-secondary">{LIBRARY_STORAGE_COPY.bestEffort}</p>
+      </DialogDetails>
 
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss} />
       <ProjectCleanupNotice />
       <ProjectVersionSaveNotice view={versionSave.view} resultRef={versionSave.resultRef} onRetry={versionSave.retry} onDismiss={versionSave.dismiss} onViewVersions={versionSave.viewVersions} />
 
       {projects.length === 0 ? (
-        <div
-          className="rounded border border-dashed border-border bg-input px-3 py-6 text-center text-[12px] text-muted"
-          data-project-empty="true"
-        >
-          {hydrated ? 'No projects yet. Create one to group related documents.' : 'Loading projects…'}
+        <div data-project-empty="true">
+          <DialogEmptyState
+            icon={FolderKanban}
+            message={hydrated ? 'No projects yet. Create one to group related documents.' : 'Loading projects…'}
+          />
         </div>
       ) : (
         <ul className="space-y-2" data-project-list="true">
@@ -421,12 +490,12 @@ export function ProjectPanel() {
 
             return (
             <li
-              className="rounded border border-border bg-panel-raised"
+              className="rounded-floating bg-control-fill"
               data-project-row={project.id}
               key={project.id}
             >
-              <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
-                <div className="min-w-0 flex-1">
+              <div className="flex flex-col gap-1 border-b border-hairline px-2.5 py-2">
+                <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     {project.colorTag ? (
                       <span
@@ -436,7 +505,7 @@ export function ProjectPanel() {
                         style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
                       />
                     ) : null}
-                    <span className="truncate text-[12px] font-medium text-primary" data-project-name="true">
+                    <span className="truncate text-[13px] font-medium text-primary" data-project-name="true">
                       {project.name}
                     </span>
                     {project.notes && project.notes.trim().length > 0 ? (
@@ -452,10 +521,11 @@ export function ProjectPanel() {
                       </Tooltip>
                     ) : null}
                   </div>
-                  <div className="numeric text-[10px] text-muted">
-                    {countNoun(project.documents.length, 'document')}
-                  </div>
                 </div>
+                <div className="flex items-center gap-0.5">
+                  <span className="numeric mr-auto whitespace-nowrap text-[11px] tabular-nums text-muted">
+                    {countNoun(project.documents.length, 'document')}
+                  </span>
                 <Tooltip content="Open in the Projects browser" side="left">
                   <button
                     aria-label={'Open ' + project.name + ' in the Projects browser'}
@@ -471,76 +541,27 @@ export function ProjectPanel() {
                     <FolderKanban aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                 </Tooltip>
-                <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open a document to add it'} side="left">
-                  <button
-                    aria-label={refusedProjectControlName('Add current document to ' + project.name, canAddCurrent ? null : (working ? PROJECT_BUSY_REFUSAL : PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL))}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                    data-project-add-document={project.id}
-                    disabled={!canAddCurrent}
-                    onClick={() => void handleAddCurrent(project)}
-                    type="button"
-                  >
-                    <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </Tooltip>
-                {linkedRef ? (
-                  <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Save the current document as a new version'} side="left">
-                    <button
-                      aria-label={refusedProjectControlName('Save a new version of ' + linkedRef.title, working ? PROJECT_BUSY_REFUSAL : null)}
-                      className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                      data-project-save-version={project.id}
-                      disabled={working || stale}
-                      onClick={event => versionSave.begin(project, linkedRef, event.currentTarget)}
-                      type="button"
-                    >
-                      <History aria-hidden="true" className="h-3.5 w-3.5" />
-                    </button>
-                  </Tooltip>
-                ) : null}
-                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : PROJECT_BATCH_EXPORT_COPY.tooltip)} side="left">
-                  <button
-                    aria-label={refusedProjectControlName(PROJECT_BATCH_EXPORT_COPY.label(project.name), working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : null))}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                    data-project-export-all={project.id}
-                    disabled={working || project.documents.length === 0}
-                    onClick={() => void handleExportAll(project)}
-                    type="button"
-                  >
-                    <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </Tooltip>
-                <Tooltip content={'Rename ' + project.name} side="left">
-                  <button
-                    aria-label={'Rename project ' + project.name}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                    data-project-rename={project.id}
-                    disabled={rename.busy}
-                    onClick={() => rename.begin(project.id, project.name)}
-                    type="button"
-                  >
-                    <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </Tooltip>
-                <Tooltip content={'Delete ' + project.name} side="left">
-                  <button
-                    aria-label={'Delete project ' + project.name}
-                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger"
-                    data-project-delete={project.id}
-                    onClick={() => setDeleteTarget(project)}
-                    type="button"
-                  >
-                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </Tooltip>
+                <Dropdown
+                  align="end"
+                  items={overflowItems(project, linkedRef, stale)}
+                  trigger={
+                    <IconButton data-project-overflow={project.id} label={'More actions for ' + project.name} size="sm">
+                      <Ellipsis aria-hidden="true" className="h-4 w-4" />
+                    </IconButton>
+                  }
+                  triggerTooltip="More actions"
+                  triggerTooltipSide="left"
+                />
+                </div>
               </div>
               {stale ? <div className="px-2.5"><ProjectPhotoConflictLink /></div> : null}
 
               {project.documents.length === 0 ? (
-                <div
-                  className="px-2.5 py-3 text-center text-[11px] text-muted"
-                  data-project-documents-empty={project.id}
-                >
-                  No documents yet. Open a document, then use “Add current document”.
+                <div data-project-documents-empty={project.id}>
+                  <DialogEmptyState
+                    icon={ImagePlus}
+                    message="No documents yet. Open a document, then use “Add current document”."
+                  />
                 </div>
               ) : (
                 <ul className="space-y-1 p-1.5" data-project-document-list={project.id}>
@@ -553,7 +574,7 @@ export function ProjectPanel() {
                       data-project-document-row={ref.id}
                       key={ref.id}
                     >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-border bg-input">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-inset">
                         <LibraryThumbnailImage
                           className="h-full w-full object-cover"
                           data-project-document-thumbnail={ref.id}
@@ -562,17 +583,17 @@ export function ProjectPanel() {
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-[11px] font-medium text-primary" data-project-document-title={ref.id}>
+                        <div className="truncate text-[12px] font-medium text-primary" data-project-document-title={ref.id}>
                           {ref.title}
                         </div>
-                        <div className="numeric flex items-center gap-1.5 text-[10px] text-muted">
+                        <div className="numeric flex items-center gap-1.5 text-[11px] tabular-nums text-muted">
                           <span>
                             {ref.width.toString() + '×' + ref.height.toString()}
                             {ref.source.kind === 'handle' ? ' · linked file' : ''}
                           </span>
                           {isPlaceholder ? (
                             <span
-                              className="rounded bg-input px-1 py-px text-[9px] font-medium uppercase tracking-wide text-muted"
+                              className="rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-muted"
                               data-project-document-remote={ref.id}
                             >
                               On another device
@@ -598,9 +619,9 @@ export function ProjectPanel() {
                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="left">
                         <button
                           aria-label={refusedProjectControlName('Remove ' + ref.title + ' from ' + project.name, working ? PROJECT_BUSY_REFUSAL : null)}
-                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                           data-project-document-remove={ref.id}
-                          disabled={working}
+                          aria-disabled={working || undefined}
                           onClick={() => { if (!documentWorkBusy()) setRemoveTarget({ project, ref }); }}
                           type="button"
                         >
@@ -625,6 +646,10 @@ export function ProjectPanel() {
       <ConfirmDialog
         body={deleteTarget ? projectDeleteConfirmationBody(deleteTarget) : ''}
         confirmLabel="Delete Project"
+        facts={DELETE_FACTS}
+        icon={Trash2}
+        subtitle={deleteTarget?.name}
+        tone="danger"
         failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}
         onConfirm={confirmDelete}
         onOpenChange={(open) => {
@@ -685,6 +710,10 @@ export function ProjectPanel() {
               : 'Its stored snapshot will be deleted.')
           : ''}
         confirmLabel="Remove Document"
+        facts={removeTarget ? removeFacts(removeTarget.ref) : undefined}
+        icon={X}
+        subtitle={removeTarget ? 'From ' + removeTarget.project.name : undefined}
+        tone="danger"
         onConfirm={confirmRemoveDocument}
         onOpenChange={(open) => {
           if (!open) {

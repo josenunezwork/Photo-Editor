@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryFolderFileLink, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { projectVersionDescription } from './projectDetailCopy';
+import { hasLinkedOriginal } from './projectPhotoCardMeta';
 import { PROJECT_VERSION_REVIEW_COPY as COPY } from './projectVersionReviewCopy';
 import type { VersionReviewTarget, VersionReviewView } from '@/ui/projects/version-review-lazy/versionReviewModel';
 
@@ -41,6 +42,9 @@ function sourceIdentity(ref: LibraryDocumentRef): string {
     (ref.versions ?? []).map(version => [version.id, version.tileDocumentId, version.savedAt, version.estimatedBytes,
       version.revisionAtSave, version.fidelity, version.title, version.width, version.height, version.layerCount, Boolean(version.pinned)])]);
 }
+function sameFolderLink(left: LibraryFolderFileLink | undefined, right: LibraryFolderFileLink | undefined): boolean {
+  return left === right || (left !== undefined && right !== undefined && left.grantId === right.grantId && left.path === right.path);
+}
 function libraryShown(projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
   return library.hubSection === 'projects' && library.hubProjectId === projectId
     && library.cullRequest === null && library.projectAutomationProjectId === null;
@@ -56,8 +60,11 @@ function resolveSource(target: VersionReviewTarget, library = useLibraryStore.ge
   const projects = library.projects.filter(project => project.id === target.projectId);
   if (projects.length !== 1 || projects[0].createdAt !== target.createdAt) return null;
   const refs = projects[0].documents.filter(ref => ref.id === target.refId);
+  const original = target.versions.find(hasLinkedOriginal);
   if (refs.length !== 1 || sourceIdentity(refs[0]) !== target.identity
-    || refs[0].originalHandle !== target.versions.find(version => version.originalHandle)?.originalHandle) return null;
+    || refs[0].originalHandle !== original?.originalHandle
+    // The folder twin is compared only when no handle original exists, as the entry was built.
+    || (!refs[0].originalHandle && !sameFolderLink(refs[0].originalFolder, original?.originalFolder))) return null;
   return { project: projects[0], ref: refs[0] };
 }
 
@@ -132,7 +139,7 @@ export function useProjectVersionReviewWorkflow(projectId: string, bindings: Por
   const handoff = (visit: Visit, id: string, kind: 'open' | 'restore') => {
     if (!current(visit) || visit.pending || visit.next) return;
     const choice = visit.view.target.versions.find(version => version.id === id);
-    if (!choice || choice.originalHandle) return;
+    if (!choice || hasLinkedOriginal(choice)) return;
     const target = visit.view.target;
     const opener = visit.opener.deref();
     retire(visit);
@@ -151,7 +158,7 @@ export function useProjectVersionReviewWorkflow(projectId: string, bindings: Por
     const refs = projects.length === 1 ? projects[0].documents.filter(ref => ref.id === refId) : [];
     const ref = refs.length === 1 ? refs[0] : null;
     const versions = ref?.versions ?? [];
-    if (!ref || ref.source.kind !== 'snapshot' || (versions.length === 0 && !ref.originalHandle) || versions.length > MAX_REVIEWABLE_VERSIONS
+    if (!ref || ref.source.kind !== 'snapshot' || (versions.length === 0 && !hasLinkedOriginal(ref)) || versions.length > MAX_REVIEWABLE_VERSIONS
       || new Set(versions.map(version => version.id)).size !== versions.length) { setNotice(COPY.invalid); return false; }
     const reservation = bindings.reserve();
     if (!reservation) { setNotice(COPY.busy); return false; }
@@ -161,8 +168,10 @@ export function useProjectVersionReviewWorkflow(projectId: string, bindings: Por
       projectId, createdAt: projects[0].createdAt, refId, identity: sourceIdentity(ref), addedAt: ref.addedAt,
       head: { tileDocumentId: ref.source.tileDocumentId, title: ref.title, width: ref.width, height: ref.height,
         revision: ref.revisionAtAdd, fidelity: ref.source.fidelity },
-      versions: [...(ref.originalHandle ? [{ id: originalChoiceId, tileDocumentId: '', title: ref.title,
-        originalHandle: ref.originalHandle, savedAt: ref.addedAt, description: COPY.original }] : []), ...[...versions].sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id)).map((version, index) => ({
+      versions: [...(hasLinkedOriginal(ref) ? [{ id: originalChoiceId, tileDocumentId: '', title: ref.title,
+        ...(ref.originalHandle ? { originalHandle: ref.originalHandle }
+          : ref.originalFolder ? { originalFolder: { grantId: ref.originalFolder.grantId, path: ref.originalFolder.path } } : {}),
+        savedAt: ref.addedAt, description: COPY.original }] : []), ...[...versions].sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id)).map((version, index) => ({
         id: version.id, tileDocumentId: version.tileDocumentId, title: version.title ?? ref.title,
         width: version.width, height: version.height, revision: version.revisionAtSave, fidelity: version.fidelity,
         savedAt: version.savedAt, description: projectVersionDescription(version, index + 1, versions.length),

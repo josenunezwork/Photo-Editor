@@ -1,5 +1,5 @@
 import { planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
-import type { LibraryDocumentRef, LibraryDocumentVersion, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryDocumentSource, LibraryDocumentVersion, LibraryFolderFileLink, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 
 /**
  * What a set Keep saved on one project item, so Undo can point the item back at what it was.
@@ -33,7 +33,71 @@ export type AskSetProjectRevertReceipt =
       readonly beforeLayerCount: number;
       readonly beforeRevisionAtAdd?: number;
       readonly beforeStorageBytes?: number;
+      /** The sha256 of the file bytes Keep read (the ref's ingest digest after an open-tab Keep); Undo relinks only a match. */
+      readonly beforeSourceByteHash?: string;
+      /** The byte length of the file Keep read; Undo relinks only a file of this size. */
+      readonly beforeFileSize?: number;
+      /** Keep could not read the file's bytes: beforeSourceByteHash is the ingest digest, and Undo refuses without one. */
+      readonly keepReadFailed?: true;
+    }
+  /** The 'handle' receipt's twin for a photo linked through a desktop folder grant. */
+  | {
+      readonly kind: 'folder';
+      readonly projectId: string;
+      readonly refId: string;
+      readonly folder: LibraryFolderFileLink;
+      readonly keptTileDocumentId: string;
+      readonly keptFidelity?: SnapshotFidelity;
+      readonly keptStorageBytes?: number;
+      readonly keptRevision: number;
+      readonly beforeThumbnail: string | null;
+      readonly beforeWidth: number;
+      readonly beforeHeight: number;
+      readonly beforeLayerCount: number;
+      readonly beforeRevisionAtAdd?: number;
+      readonly beforeStorageBytes?: number;
+      /** The sha256 of the file bytes Keep read (the ref's ingest digest after an open-tab Keep); Undo relinks only a match. */
+      readonly beforeSourceByteHash?: string;
+      /** The byte length of the file Keep read; Undo relinks only a file of this size. */
+      readonly beforeFileSize?: number;
+      /** Keep could not read the file's bytes: beforeSourceByteHash is the ingest digest, and Undo refuses without one. */
+      readonly keepReadFailed?: true;
     };
+
+/** Shown when Undo of a linked photo finds its file gone, unreadable or different from the one kept from. */
+export const ASK_SET_REVERT_LINK_CHANGED_NOTE = 'Not undone: the original file changed or is no longer in its folder, so the kept version stays.';
+
+let linkedRevertChecks = 0;
+let archiveLookups = 0;
+/** How many times a snapshot Keep looked up the version it archived: a guard test proves Keep reaches it once per Keep. */
+export function askSetArchiveLookupCount(): number { return archiveLookups; }
+/** How many linked-file checks Undo ran: a guard test proves the production Undo reaches the check, and only for linked photos. */
+export function askSetLinkedRevertCheckCount(): number { return linkedRevertChecks; }
+
+/**
+ * Whether a set Keep's Undo may point the photo back at its linked file. A snapshot photo is not read. A linked
+ * photo's file is read query-only (never a permission prompt, nothing written) and must be readable, the size Keep
+ * read and, when one was recorded, the sha256 of the bytes Keep read. Any other answer (missing, denied, unavailable,
+ * changed or a read error) is false, so the caller refuses and the kept version stays the head.
+ * Runs before the Library transaction, which cannot await a file read.
+ */
+export async function askSetRevertLinkHoldsOriginal(receipt: AskSetProjectRevertReceipt): Promise<boolean> {
+  if (receipt.kind === 'version') return true;
+  linkedRevertChecks++;
+  const source: LibraryDocumentSource = receipt.kind === 'handle' ? { kind: 'handle', handle: receipt.handle }
+    : { kind: 'folder', grantId: receipt.folder.grantId, path: receipt.folder.path };
+  try {
+    const { readLinkedFile } = await import('@/lib/library/linkedSource');
+    const read = await readLinkedFile(source, { prompt: false });
+    if (!read.ok) return false;
+    if (receipt.beforeFileSize !== undefined && read.file.size !== receipt.beforeFileSize) return false;
+    if (receipt.beforeSourceByteHash === undefined) return receipt.keepReadFailed !== true;
+    const { sha256Bytes } = await import('@/lib/automation/core/digest');
+    return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === receipt.beforeSourceByteHash;
+  } catch {
+    return false;
+  }
+}
 
 export type AskSetProjectRevertRefusal = 'ref-missing' | 'head-moved' | 'version-missing' | 'version-slots-full';
 
@@ -43,6 +107,7 @@ export type AskSetProjectRevertPlan =
 
 /** The version a Keep archived is the one holding the item's previous head, wherever the sort put it. */
 export function findArchivedHeadVersion(before: LibraryDocumentRef, saved: LibraryDocumentRef): LibraryDocumentVersion | null {
+  archiveLookups++;
   if (before.source.kind !== 'snapshot') return null;
   const previousHead = before.source.tileDocumentId;
   const priorIds = new Set((before.versions ?? []).map(version => version.id));
@@ -95,9 +160,13 @@ export function planAskSetProjectRevert(
     layerCount: target.layerCount,
   };
   const versions = [...existing, keptVersion].sort((left, right) => (left.savedAt - right.savedAt) || left.id.localeCompare(right.id));
+  // The link goes back to `source`, so neither retained-original field may stay on the row.
+  const { originalFolder: _keptOriginalFolder, ...targetBase } = target;
+  const source: LibraryDocumentSource = receipt.kind === 'handle' ? { kind: 'handle', handle: receipt.handle }
+    : { kind: 'folder', grantId: receipt.folder.grantId, path: receipt.folder.path };
   const reverted: LibraryDocumentRef = {
-    ...target,
-    source: { kind: 'handle', handle: receipt.handle },
+    ...targetBase,
+    source,
     originalHandle: undefined,
     thumbnail: receipt.beforeThumbnail,
     width: receipt.beforeWidth,

@@ -4,6 +4,8 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PROJECT_CARD_COPY } from './projectCardCopy';
+import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 
 afterEach(cleanup);
@@ -26,7 +28,7 @@ function setup(overrides: Partial<ProjectOptionsAction> = {}) {
 
 describe('ProjectOptionsMenu', () => {
   it('gives every action the project page offers an icon, so labels share one alignment', async () => {
-    const keys = ['match-product-list', 'find-duplicates', 'run-recipe', 'recipe-history', 'archive-project', 'add-current', 'add-files', 'add-folder', 'export', 'continue-project', 'saved-context'];
+    const keys = ['match-product-list', 'find-duplicates', 'run-recipe', 'run-automation', 'recipe-history', 'archive-project', 'add-current', 'add-files', 'add-folder', 'export', 'continue-project', 'saved-context'];
     const actions: ProjectOptionsAction[] = keys.map((key) => ({ key, label: key, dataAttribute: `data-${key}`, onSelect: vi.fn() }));
     render(<ProjectOptionsMenu actions={actions} colorTag={null} onColor={vi.fn()} onDelete={vi.fn()} onRename={vi.fn()} triggerRef={createRef()} />);
     const user = userEvent.setup();
@@ -43,7 +45,7 @@ describe('ProjectOptionsMenu', () => {
     await user.keyboard('{Enter}');
     const items = await screen.findAllByRole('menuitem');
     expect(items.map((item) => item.getAttribute('aria-label') ?? item.textContent?.trim())).toEqual([
-      'Add files…', 'Export project unavailable: Add a document', 'Rename Project', 'Color Label', 'Delete project',
+      'Add files…', 'Export project unavailable: Add a document', PROJECT_CARD_COPY.renameAction, PROJECT_CARD_COPY.colorLabel, PROJECT_LIFECYCLE_COPY.deleteProject,
     ]);
     expect(screen.getByRole('menuitem', { name: 'Add files…' }).getAttribute('aria-describedby')).toBeTruthy();
 
@@ -53,18 +55,53 @@ describe('ProjectOptionsMenu', () => {
       visited.push(active?.getAttribute('aria-label') ?? active?.textContent?.trim() ?? '');
       await user.keyboard('{ArrowDown}');
     }
-    expect(visited).toEqual(['Add files…', 'Export project unavailable: Add a document', 'Rename Project', 'Color Label', 'Delete project']);
+    expect(visited).toEqual(['Add files…', 'Export project unavailable: Add a document', PROJECT_CARD_COPY.renameAction, PROJECT_CARD_COPY.colorLabel, PROJECT_LIFECYCLE_COPY.deleteProject]);
+  });
+
+  it('shows the same visible names as the hub card menu', async () => {
+    setup();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    expect(PROJECT_CARD_COPY.renameAction).toBe('Rename Project…');
+    expect(PROJECT_LIFECYCLE_COPY.deleteProject).toBe('Delete Project…');
+    expect((await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction })).textContent).toBe(PROJECT_CARD_COPY.renameAction);
+    expect(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.colorLabel }).textContent).toBe(PROJECT_CARD_COPY.colorLabel);
+    expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).textContent).toBe(PROJECT_LIFECYCLE_COPY.deleteProject);
+  });
+
+  it('gives each row an accessible name equal to its visible label', async () => {
+    const actions: ProjectOptionsAction[] = [
+      { key: 'add-files', label: 'Add Photos…', detail: 'Add image files to this project', dataAttribute: 'data-files', onSelect: vi.fn() },
+      { key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-archive', onSelect: vi.fn() },
+    ];
+    render(<ProjectOptionsMenu actions={actions} colorTag={null} onColor={vi.fn()} onDelete={vi.fn()} onRename={vi.fn()} triggerRef={createRef()} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items).toHaveLength(5);
+    for (const item of items) {
+      const visibleLabel = Array.from(item.childNodes)
+        .filter((node) => !(node instanceof HTMLElement && node.classList.contains('sr-only')))
+        .map((node) => node.textContent ?? '')
+        .join('')
+        .trim();
+      expect(visibleLabel).not.toBe('');
+      expect(screen.getByRole('menuitem', { name: visibleLabel })).toBe(item);
+    }
+    expect(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }).getAttribute('aria-label')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.colorLabel }).getAttribute('aria-label')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).getAttribute('aria-label')).toBeNull();
   });
 
   it('keeps every enabled item in primary text on one line, with Delete in the danger colour', async () => {
     setup();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Project options' }));
-    const rename = await screen.findByRole('menuitem', { name: 'Rename Project' });
+    const rename = await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction });
     expect(rename.className).toContain('text-primary');
     expect(rename.className).not.toContain('text-secondary');
     expect(screen.getByRole('menuitem', { name: 'Add files…' }).className).toContain('text-primary');
-    expect(screen.getByRole('menuitem', { name: 'Delete project' }).className).toContain('text-danger');
+    expect(screen.getByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }).className).toContain('text-danger');
     // The description is read by assistive technology but shown only as a tooltip, so no row has a second line.
     const description = document.getElementById(screen.getByRole('menuitem', { name: 'Add files…' }).getAttribute('aria-describedby') ?? '');
     expect(description?.className).toContain('sr-only');
@@ -101,11 +138,11 @@ describe('ProjectOptionsMenu', () => {
     const { onRename, onDelete } = setup();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Project options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Rename Project' }));
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.renameAction }));
     await waitFor(() => expect(onRename).toHaveBeenCalledTimes(1));
 
     await user.click(screen.getByRole('button', { name: 'Project options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete project' }));
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_LIFECYCLE_COPY.deleteProject }));
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
 });

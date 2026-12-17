@@ -1,6 +1,8 @@
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { LAYER_MASK_APPLY_LOCKED_REASON, LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { primaryKeyName } from '@/lib/layer/layerMeta';
+import { altKeyName } from '@/lib/shell/shortcutLabels';
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
 
@@ -610,12 +612,12 @@ describe('LayersPanel document and row presentation', () => {
     renderPanel();
 
     await openContextMenu('Background Plate');
-    await user.click(screen.getByRole('menuitem', { name: 'Show only this layer' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Show Only This Layer' }));
     expect(announced()).toBe('Background Plate shown alone.');
     expect(useEditorStore.getState().document?.layers.filter((layer) => layer.visible)).toHaveLength(1);
 
     await openContextMenu('Background Plate');
-    await user.click(screen.getByRole('menuitem', { name: 'Show all layers' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Show All Layers' }));
     expect(announced()).toBe('All layers shown.');
     expect(useEditorStore.getState().document?.layers.every((layer) => layer.visible)).toBe(true);
   });
@@ -905,7 +907,7 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
     expect(row('Group Child').getAttribute('aria-selected')).toBe('true');
     expect(row('Background Plate').getAttribute('aria-selected')).toBe('false');
-    expect(screen.getByRole('button', { name: /^(Lock|Unlock) 3 selected layers$/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^(Lock|Unlock) (all )?3 selected layers/ })).toBeTruthy();
   });
 
   it('excludes hidden descendants when Shift-selecting across a collapsed group', () => {
@@ -1036,7 +1038,7 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(layerById(base.id).visible).toBe(true);
     expect(within(row('Hero Glow')).getByRole('button', { name: 'Hide 2 selected layers' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Unlock 2 selected layers' }));
+    await user.click(screen.getByRole('button', { name: 'Unlock all 2 selected layers (some are locked)' }));
     expect(layerById(hero.id).locked).toBe(false);
     expect(layerById(base.id).locked).toBe(false);
     expect(screen.getByRole('button', { name: 'Lock 2 selected layers' })).toBeTruthy();
@@ -1074,20 +1076,20 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: base.id });
 
     const maskButton = within(row('Hero Glow')).getByRole('button', {
-      name: 'Select layer mask for Hero Glow. Shift-click to enable mask.',
+      name: 'Select layer mask for Hero Glow. Shift-click to enable mask, ' + altKeyName() + '-click to view it alone, ' + primaryKeyName() + '-click to load it as a selection.',
     });
     await user.click(maskButton);
     expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: hero.id });
 
     const activeMaskButton = within(row('Hero Glow')).getByRole('button', {
-      name: 'Layer mask selected for Hero Glow. Shift-click to enable mask.',
+      name: 'Layer mask selected for Hero Glow. Shift-click to enable mask, ' + altKeyName() + '-click to view it alone, ' + primaryKeyName() + '-click to load it as a selection.',
     });
     fireEvent.click(activeMaskButton, { shiftKey: true });
     expect(layerById(hero.id).maskEnabled).toBe(true);
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: hero.id });
     expect(within(row('Hero Glow')).getByRole('button', {
-      name: 'Layer mask selected for Hero Glow. Shift-click to disable mask.',
+      name: 'Layer mask selected for Hero Glow. Shift-click to disable mask, ' + altKeyName() + '-click to view it alone, ' + primaryKeyName() + '-click to load it as a selection.',
     })).toBeTruthy();
   });
 });
@@ -1348,7 +1350,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const before = useEditorStore.getState();
     await openContextMenu(neighbor.name);
     await openContextSubmenu('Text');
-    await user.click(screen.getByRole('menuitem', { name: 'Rasterize text' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rasterize Text' }));
 
     expect(hasInlineTextDraft.mock.calls).toEqual([[before.document?.id], [before.document?.id]]);
     expect(useEditorStore.getState().document).toBe(before.document);
@@ -1724,7 +1726,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
-    await user.click(screen.getByRole('menuitem', { name: 'Delete mask' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete Mask' }));
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(copyMask).toHaveBeenCalledWith(hero.id, expect.stringMatching(/^delete-mask-backup-/));
@@ -1764,7 +1766,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
-    await user.click(screen.getByRole('menuitem', { name: 'Delete mask' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete Mask' }));
     const dialog = await screen.findByRole('dialog', { name: MASK_COPY.deleteTitle });
     expect(copyMask).not.toHaveBeenCalled();
     expect(deleteMask).not.toHaveBeenCalled();
@@ -1785,9 +1787,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextSubmenu('Masks');
 
     expect(screen.getByRole('menuitem', { name: 'Reveal Selection, unavailable: Make a selection first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Disable mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Apply mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Delete mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Disable Mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Apply Mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Delete Mask, unavailable: Add a layer mask first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getAllByText('Make a selection first')).toHaveLength(3);
     expect(screen.getAllByText('Add a layer mask first')).toHaveLength(15);
   });
@@ -1798,9 +1800,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
 
-    const apply = screen.getByRole('menuitem', { name: 'Apply mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON });
+    const apply = screen.getByRole('menuitem', { name: 'Apply Mask, unavailable: ' + LAYER_MASK_APPLY_LOCKED_REASON });
     expect(apply.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Delete mask' }).getAttribute('aria-disabled')).not.toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Delete Mask' }).getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it('keeps path-to-selection available while a locked vector layer explains why rasterize is blocked', async () => {
@@ -1814,7 +1816,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextMenu('Logo Path');
     await openContextSubmenu('Vector');
 
-    expect(screen.getByRole('menuitem', { name: 'Rasterize vector layer, unavailable: Unlock the active vector layer first' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Rasterize Vector Layer, unavailable: Unlock the active vector layer first' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText('Unlock the active vector layer first')).toBeTruthy();
 
     cleanup();
@@ -1822,7 +1824,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     renderPanel();
     await openContextMenu('Logo Path');
     await openContextSubmenu('Selection');
-    expect(screen.getByRole('menuitem', { name: 'Vector path to selection' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Vector Path to Selection' }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('reorders rows through the component drag payload and clears its drop indicator', async () => {
@@ -1924,6 +1926,27 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.queryByText(/✓/)).toBeNull();
   });
 
+  it('lists every adjustment scope by what it changes and says what unlocks the unavailable ones', async () => {
+    const user = userEvent.setup();
+    const adjustment = createAdjustmentLayer({ name: 'Tone', width: 10, height: 10, effects: [] });
+    const plate = createRasterLayer({ id: 'scope-plate', name: 'Plate', width: 10, height: 10 });
+    installDocument(createDocument({ activeLayerId: adjustment.id, id: 'document-scope', layers: [adjustment, plate], name: 'Scope', width: 10, height: 10 }));
+    useEditorStore.getState().setActiveLayer(adjustment.id);
+    renderPanel();
+    revealFindLayers();
+    fireEvent.click(screen.getByText('Layer Tools', { selector: 'summary' }));
+
+    await user.click(screen.getByRole('combobox', { name: 'Adjustment scope for Tone' }));
+    const options = within(await screen.findByRole('listbox')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Everything below',
+      'This group only: Move the adjustment into a group first',
+      'Clipped layer only: Place the adjustment above a raster layer or group first',
+    ]);
+    expect(options.map((option) => option.getAttribute('aria-disabled') === 'true')).toEqual([false, true, true]);
+    expect(options.some((option) => /Backdrop|base/u.test(option.textContent ?? ''))).toBe(false);
+  });
+
   it('opens a closed destination group when a row is dropped inside it', async () => {
     const { base, group } = installStandardDocument({ collapsed: true });
     renderPanel();
@@ -2000,7 +2023,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
     const eye = within(childRow).getByRole('button', { name: /^Hide layer Group Child/ });
 
     expect(eye.getAttribute('aria-label')).toBe(
-      'Hide layer Group Child. Option-click to show only this layer. Group Retouch Group is off, so Group Child is not on the canvas.',
+      'Hide layer Group Child. ' + altKeyName() + '-click to show only this layer. Group Retouch Group is off, so Group Child is not on the canvas.',
     );
     // State reaches the glyph, never the sentence: `--text-muted` clears 3:1 for
     // an icon and stays under the 4.5:1 a label would need.
@@ -2030,7 +2053,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
     renderPanel();
 
     const unblocked = within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ });
-    expect(unblocked.getAttribute('aria-label')).toBe('Hide layer Group Child. Option-click to show only this layer.');
+    expect(unblocked.getAttribute('aria-label')).toBe('Hide layer Group Child. ' + altKeyName() + '-click to show only this layer.');
     expect(unblocked.className).toContain('text-secondary');
     expect(within(row('Group Child')).getByText('75% · Screen')).toBeTruthy();
 
@@ -2041,7 +2064,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
 
     // A closed eye already reads as “not on the canvas”; only an open one lies.
     const shut = within(row('Group Child')).getByRole('button', { name: /^Show layer Group Child/ });
-    expect(shut.getAttribute('aria-label')).toBe('Show layer Group Child. Option-click to show only this layer.');
+    expect(shut.getAttribute('aria-label')).toBe('Show layer Group Child. ' + altKeyName() + '-click to show only this layer.');
     expect(shut.className).toContain('text-secondary');
   });
 });
@@ -2209,17 +2232,17 @@ describe('LayersPanel calm by default (UX10)', () => {
     expect(screen.getByRole('button', { name: SELECTION_COPY.select })).toBeTruthy();
   });
 
-  it('shows Review Selected Layers only for a selection of more than one layer', () => {
+  it('shows Review selected layers only for a selection of more than one layer', () => {
     const stack = stackOf(3);
     installDocument(stack);
     renderPanel();
     revealFindLayers();
 
-    expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Review selected layers/u })).toBeNull();
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[0]!.id, stack.layers[1]!.id], stack.layers[1]!.id));
-    expect(screen.getByRole('button', { name: 'Review Selected Layers · 2 layers' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Review selected layers · 2 layers' })).toBeTruthy();
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[1]!.id], stack.layers[1]!.id));
-    expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Review selected layers/u })).toBeNull();
   });
 
   it('moves focus to Find Layers when collapsing a single-layer review removes the review control', async () => {
@@ -2230,12 +2253,12 @@ describe('LayersPanel calm by default (UX10)', () => {
     revealFindLayers();
 
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[0]!.id, stack.layers[1]!.id], stack.layers[1]!.id));
-    await user.click(screen.getByRole('button', { name: 'Review Selected Layers · 2 layers' }));
+    await user.click(screen.getByRole('button', { name: 'Review selected layers · 2 layers' }));
     act(() => useEditorStore.getState().setLayerSelection([stack.layers[1]!.id], stack.layers[1]!.id));
     // An open review stays until collapsed; collapsing it now removes the control under focus.
-    const review = screen.getByRole('button', { name: 'Review Selected Layers · 1 layer' });
+    const review = screen.getByRole('button', { name: 'Review selected layers · 1 layer' });
     await user.click(review);
-    expect(screen.queryByRole('button', { name: /^Review Selected Layers/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Review selected layers/u })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel })));
   });
 

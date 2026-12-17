@@ -1,9 +1,9 @@
-import { solveLaplaceFill } from '@/lib/poisson';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { commitInlineTextPlacement, useInlineTextBox } from './hooks/useInlineTextBox';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
+import type { SelectionFillKind } from './pixelOps/selectionFillWorkerProtocol';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
@@ -48,7 +48,8 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
-import { CloneCursorPreview } from './overlay/cloneCursorPreview';
+import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
+import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import {
   drawLassoDragOverlay,
@@ -110,6 +111,7 @@ import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, cont
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
+  getRecoveryResourcePoolSize,
   isTiledRecoverySession,
   loadTiledRecoveryMaskFloat32,
   loadTiledRecoveryPixels,
@@ -125,7 +127,10 @@ import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/plat
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
-import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
+import { prepareRecoveryProjectLink } from './recoveryProjectLink';
+import { installRecoveredDocument } from './recoverySessionView';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
@@ -142,6 +147,7 @@ import {
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
+import { guidePositionText, hudPanelWidth, pickedColorDetailText, rotationAngleText } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -236,7 +242,6 @@ import {
   notificationWasUndone,
   retireNotificationCondition,
   appendNotificationHistory,
-  notificationAutoDismissDelay,
   snapshotNotificationDetails,
   type EditorNotification,
   type NotificationDetail,
@@ -247,7 +252,7 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { strokeCoverageSource, strokeDirtyRect } from '@/tools/paint/brush';
+import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
@@ -268,6 +273,7 @@ import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
+import { wholeLayerFilterCoverage, type WholeLayerFilterSelectionScope } from './pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -276,6 +282,7 @@ import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import { useActiveDocumentTabSync } from './hooks/useActiveDocumentTabSync';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
+import { extractedSwatchesToast } from './paletteExtractCopy';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
@@ -431,8 +438,6 @@ import {
   fillSelectionRegion,
   selectionSourceRect,
   selectionValue,
-  type RegionFillConfig,
-  type RegionFillFn,
 } from './pixelOps/coverage';
 import {
   createCompatibleRegionTileDiffCommandParts,
@@ -464,14 +469,12 @@ import {
   guidePositionAnnouncement,
   guideStrokeStyle,
   guidesWithDraft,
-  pickerSampleSizeShortLabel,
-  pickerSourceShortLabel,
-  pickerTargetShortLabel,
   RulerOverlay,
   strokeDocumentPolylines,
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
 } from './overlay/overlayPainters';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. First-use surface boundaries             — Local selection loading and retry guards defer optional model work until requested.
@@ -525,8 +528,8 @@ class LocalSegmentationFirstUseBoundary extends Component<LocalSegmentationFirst
       >
         <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. No image pixels were read or changed. Try again when this device has a connection; after a successful first use, its local assets remain available offline.</p>
         <div className={DIALOG_FOOTER_CLASS}>
-          <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={this.props.onDismiss} type="button">Use Manual Selection</button>
-          <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover" onClick={this.props.onRetry} type="button">Try Again</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={this.props.onDismiss} type="button">Use Manual Selection</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={this.props.onRetry} type="button">Try Again</button>
         </div>
       </Dialog>
     );
@@ -594,6 +597,7 @@ interface CircleItReviewMountProps {
   readonly onCancel: () => void;
   readonly onDrawAgain?: () => void;
   readonly announce?: (sentence: string) => void;
+  readonly featherRadius: number;
 }
 
 const CircleItCandidateHostLazy = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CircleItCandidateHost }), 'Local Selection', 'inline');
@@ -606,6 +610,7 @@ function CircleItReviewMount(props: CircleItReviewMountProps): ReactNode {
         onLoadClose={props.onCancel}
         announce={props.announce}
         captureSource={props.captureSource}
+        featherRadius={props.featherRadius}
         fromRing={region.points !== null}
         height={region.height}
         onAccept={props.onAccept}
@@ -1279,6 +1284,8 @@ export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
 const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
 
 const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
+/** Quiet borderless action for notices and the inline text bar: control fill on hover, no hairline. */
+const QUIET_ACTION_CLASS = 'focus-ring pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
 const LAYER_PICKER_CONTENT_CLASS ='z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] w-56 overflow-y-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/50 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
 const LAYER_PICKER_ITEM_CLASS = 'focus-ring flex w-full cursor-default select-none items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 
@@ -1615,11 +1622,12 @@ export function CanvasView() {
   const schedulePaintFrameFlush = useCallback((flush: () => void) => {
     pendingPaintFlushRef.current = flush;
   }, []);
-  // Committed-selection quick-mask tint, cached per (selection identity,
-  // viewport, canvas size) and refreshed in place while a stroke is live.
-  // `strokeRevision` remembers the last stroke revision painted into the tint;
-  // non-null with no live session means a cancelled stroke left preview pixels
-  // behind and the committed tint must be rebuilt.
+  // Mid-stroke quick-mask tint, cached per (selection identity, viewport,
+  // canvas size, stroke session) and refreshed in place while a stroke is live.
+  // Steady-state Quick Mask (no active stroke) renders on the GPU in
+  // `presentFragmentShader` (`uMaskView == 3`); this cache retains its offscreen
+  // canvas and ImageData across strokes until Quick Mask exits so starting a new
+  // stroke reuses them without reallocating.
   const quickMaskTintRef = useRef<{
     key: {
       selection: Selection | null;
@@ -1630,6 +1638,7 @@ export function CanvasView() {
       height: number;
     };
     tint: QuickMaskTint | null;
+    strokeSession: unknown;
     strokeRevision: number | null;
   } | null>(null);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
@@ -1705,6 +1714,7 @@ export function CanvasView() {
     compareEffectsSplit: useEditorStore.getState().compareEffectsSplit,
     channelView: useEditorStore.getState().channelView,
     channelTarget: useEditorStore.getState().channelTarget,
+    quickMaskActive: useEditorStore.getState().quickMaskActive,
   });
   const { setActions: setCanvasActions, publishActionsView: publishCanvasActionsView } = useCanvasActionsRegistry();
   const commandRegistry = useEditorCommandRegistry();
@@ -2064,11 +2074,13 @@ export function CanvasView() {
       compareEffectsSplit,
       channelView,
       channelTarget,
+      quickMaskActive,
     };
     dirtyRef.current = true;
-    // The rAF loop only redraws when `dirtyRef` is set, so a channel toggle that reached the store
-    // but not this effect would appear to do nothing until some unrelated edit dirtied the canvas.
-  }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, viewport]);
+    // The rAF loop only redraws when `dirtyRef` is set, so a channel or Quick Mask toggle that
+    // reached the store but not this effect would appear to do nothing until some unrelated edit
+    // dirtied the canvas.
+  }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, quickMaskActive, viewport]);
 
   useEffect(() => {
     if (hubOpen || !document) {
@@ -3178,8 +3190,8 @@ export function CanvasView() {
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),
         applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode, effect),
-        applySelectionCoverage: (layerId, kind, backupId, width, height, rect, coverage, color, erase) =>
-          compositor.applySelectionCoverageToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, erase),
+        applySelectionCoverage: (layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity) =>
+          compositor.applySelectionCoverageToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, erase, opacity),
         beginSelectionEditDifference: (layerId, kind, backupId, rect) =>
           compositor.beginSelectionEditDifference(layerId, kind, backupId, rect),
         stageCloneMergedSource: (targetDoc) => compositor.stageCloneMergedSource(targetDoc),
@@ -3410,7 +3422,10 @@ export function CanvasView() {
     };
     /** Latched by a throwing idle retirement; see the branch that sets it. */
     let retirementFailed = false;
+    let presentedQuickMaskGpu = false;
+    let presentedQuickMaskCompositor: Compositor | null = null;
 
+    let resizingLayerDrawn = false;
     const renderFrame = (nowMs: number) => {
       const pendingPaintFlush = pendingPaintFlushRef.current;
       if (pendingPaintFlush) {
@@ -3418,6 +3433,22 @@ export function CanvasView() {
         pendingPaintFlush();
       }
       const compositor = compositorRef.current;
+      const wantQuickMaskGpu = Boolean(
+        latestRef.current.document
+        && latestRef.current.quickMaskActive
+        && quickMaskStrokeRef.current === null,
+      );
+      if (
+        compositor
+        && (wantQuickMaskGpu !== presentedQuickMaskGpu || compositor !== presentedQuickMaskCompositor)
+      ) {
+        dirtyRef.current = true;
+      }
+      // Turning or moving a layer keeps its averaged copy; only a new size would need another one each frame.
+      const transforming = interactionRef.current;
+      const resizingLayerId = transforming?.type === 'transform' && transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'
+        ? transforming.layerId : null;
+      if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
@@ -3441,9 +3472,11 @@ export function CanvasView() {
               cropInteraction?.type === 'crop' ? documentForCropRotation(renderDocumentWithPreviews, cropInteraction.angle ?? 0) : renderDocumentWithPreviews,
               inlineTextVisibilityTargetRef.current,
             );
+            const quickMaskGpuActive = latest.quickMaskActive && quickMaskStrokeRef.current === null;
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
             compositor.setMaskView(useMaskViewStore.getState());
+            compositor.setQuickMaskView(quickMaskGpuActive);
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
             if (latest.compareEffectsPeek && latest.adjustmentBefore?.source === renderDocument) {
@@ -3515,7 +3548,7 @@ export function CanvasView() {
                     window.clearTimeout(interactiveSettleTimer);
                     interactiveSettleTimer = null;
                   }
-                  compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+                  compositor.render(renderDocument, latest.viewport, latest.canvasSize, resizingLayerId);
                 }
               }
               // …and act on it immediately after `render` returns, before this
@@ -3529,6 +3562,8 @@ export function CanvasView() {
                 // its queued event arrives. That is terminal for every proof
                 // held by this renderer, even if this tick did not mint one.
                 renderHaltedRef.current = true;
+                presentedQuickMaskGpu = false;
+                presentedQuickMaskCompositor = null;
                 revokeAllDisplayedTransientFrames();
                 if (transientDocumentPreviewRef.current === presenting) {
                   clearActiveTransientDocumentPreview('renderer-unavailable');
@@ -3541,12 +3576,20 @@ export function CanvasView() {
                 notePresentedTransientFrame(presenting, renderDocument, compositor);
               }
             }
+            if (!renderHaltedRef.current) {
+              presentedQuickMaskGpu = quickMaskGpuActive;
+              presentedQuickMaskCompositor = compositor;
+            }
           } else {
             resetInteractiveEffectPreview();
+            compositor.setQuickMaskView(false);
             compositor.clear(latest.canvasSize);
+            presentedQuickMaskGpu = false;
+            presentedQuickMaskCompositor = compositor;
           }
 
           dirtyRef.current = false;
+          resizingLayerDrawn = resizingLayerId !== null;
           lastPresentAtRef.current = nowMs;
           if (
             latest.document
@@ -3603,6 +3646,8 @@ export function CanvasView() {
           }
         } catch {
           renderHaltedRef.current = true;
+          presentedQuickMaskGpu = false;
+          presentedQuickMaskCompositor = null;
           revokeAllDisplayedTransientFrames();
           clearActiveTransientDocumentPreview('renderer-unavailable');
           setEngineError(engineFailureState());
@@ -3650,7 +3695,7 @@ export function CanvasView() {
       }
       window.cancelAnimationFrame(frame);
     };
-  }, [clearActiveTransientDocumentPreview, dragPreviewDocumentRef, interactionRef, notePresentedTransientFrame, revokeAllDisplayedTransientFrames, tabTransitionRef]);
+  }, [clearActiveTransientDocumentPreview, dragPreviewDocumentRef, interactionRef, notePresentedTransientFrame, quickMaskStrokeRef, revokeAllDisplayedTransientFrames, tabTransitionRef]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
   // delimits the selection identically whether or not the dashes crawl. Held in
@@ -3677,6 +3722,7 @@ export function CanvasView() {
       return undefined;
     }
 
+    const cloneCursorPreview = cloneCursorPreviewRef.current;
     let viewport = viewportRef.current;
     let boundaryViewport = viewport;
 
@@ -3725,20 +3771,19 @@ export function CanvasView() {
     }
 
     /**
-     * Blit the quick-mask tint: red at 50% over the UNSELECTED area, graded by
-     * coverage. The committed tint is cached per (selection identity, viewport,
-     * canvas size); while a stroke session is live the overlay loop picks it up
-     * from the shared ref each frame and recomposes only the raster region
-     * under the stroke's cumulative dirty rect with the exact commit rule, so
-     * the preview can never disagree with the commit.
+     * Blit the quick-mask tint while a Quick Mask brush stroke is actively
+     * mutating coverage. Steady-state Quick Mask (pan/zoom with no live stroke)
+     * is rendered directly on the GPU in `presentFragmentShader` (`uMaskView == 3`).
+     * Reuses the offscreen canvas and ImageData across strokes until Quick Mask
+     * exits, and refreshes only the stroke's dirty rect in place using the exact
+     * commit rule.
      */
-    const drawQuickMaskTint = () => {
+    const drawQuickMaskTint = (session: NonNullable<typeof quickMaskStrokeRef.current>) => {
       if (!document) {
         return;
       }
 
       const committedSelection = document.selection;
-      const session = quickMaskStrokeRef.current;
       const cache = quickMaskTintRef.current;
       const fresh = cache !== null
         && cache.key.selection === committedSelection
@@ -3747,9 +3792,7 @@ export function CanvasView() {
         && cache.key.panY === viewport.panY
         && cache.key.width === canvasSize.width
         && cache.key.height === canvasSize.height
-        // A stroke revision with no live session is a cancelled stroke whose
-        // preview pixels must be dropped in favor of the committed tint.
-        && !(cache.strokeRevision !== null && !session);
+        && cache.strokeSession === session;
 
       let entry = fresh ? cache : null;
 
@@ -3768,7 +3811,10 @@ export function CanvasView() {
             { width: document.width, height: document.height },
             viewport,
             canvasSize,
+            undefined,
+            cache?.tint ?? null,
           ),
+          strokeSession: session,
           strokeRevision: null,
         };
         quickMaskTintRef.current = entry;
@@ -3780,8 +3826,11 @@ export function CanvasView() {
         return;
       }
 
-      if (session && session.revision !== entry.strokeRevision) {
-        const dirtyRect = strokeDirtyRect(session.stroke);
+      if (session.revision !== entry.strokeRevision) {
+        // Only the dabs since the last refresh need re-tinting while the cache is fresh and already
+        // holds this stroke; the first frame after a rebuild repaints the cumulative rect.
+        const incremental = fresh && entry.strokeRevision !== null;
+        const dirtyRect = incremental ? strokePendingDirtyRect(session.stroke) : strokeDirtyRect(session.stroke);
 
         if (dirtyRect) {
           refreshQuickMaskTintRegion(
@@ -3797,6 +3846,7 @@ export function CanvasView() {
           );
         }
 
+        clearPendingStrokeBounds([session.stroke]);
         entry.strokeRevision = session.revision;
       }
 
@@ -4287,9 +4337,13 @@ export function CanvasView() {
       }
 
       const anchor = toScreen({ x: lastPickedColor.x + 0.5, y: lastPickedColor.y + 0.5 });
-      const sampleLabel = pickerSampleSizeShortLabel(lastPickedColor.sampleSize);
-      const detailText = pickerTargetShortLabel(lastPickedColor.target) + ' · ' + pickerSourceShortLabel(lastPickedColor.source) + ' · ' + sampleLabel;
-      const panelWidth = 154;
+      const detailText = pickedColorDetailText(lastPickedColor);
+      // The panel fits its widest line: swatch (39 px) on the left, 10 px on the right.
+      context.font = '12px Inter, system-ui, sans-serif';
+      const hexWidth = context.measureText(lastPickedColor.hex).width;
+      context.font = '10px Inter, system-ui, sans-serif';
+      const detailWidth = context.measureText(detailText).width;
+      const panelWidth = hudPanelWidth([hexWidth, detailWidth], 49, canvasSize.width, 120);
       const panelHeight = 39;
       const panelX = clampNumber(anchor.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
       const panelY = clampNumber(anchor.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
@@ -4326,6 +4380,24 @@ export function CanvasView() {
       context.font = '10px Inter, system-ui, sans-serif';
       context.fillStyle = '#a6a6b0';
       context.fillText(detailText, panelX + 39, panelY + 30);
+    };
+
+    // A one-line readout in the Eyedropper panel's style, offset from a screen point.
+    const drawHudPill = (text: string, anchor: { x: number; y: number }) => {
+      context.font = '11px Inter, system-ui, sans-serif';
+      const pillWidth = hudPanelWidth([context.measureText(text).width], 16, canvasSize.width);
+      const pillHeight = 20;
+      const pillX = clampNumber(anchor.x + 14, 6, Math.max(6, canvasSize.width - pillWidth - 6));
+      const pillY = clampNumber(anchor.y + 14, 6, Math.max(6, canvasSize.height - pillHeight - 6));
+
+      context.setLineDash([]);
+      context.lineWidth = 1;
+      context.fillStyle = 'rgba(31,31,34,0.94)';
+      context.strokeStyle = 'rgba(58,58,66,0.98)';
+      context.fillRect(pillX, pillY, pillWidth, pillHeight);
+      context.strokeRect(pillX + 0.5, pillY + 0.5, pillWidth - 1, pillHeight - 1);
+      context.fillStyle = '#ececf0';
+      context.fillText(text, pillX + 8, pillY + 14);
     };
 
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
@@ -4367,7 +4439,7 @@ export function CanvasView() {
       const boundaryAdvanced = (committedSelectionBoundary ? advanceSelectionBoundary(committedSelectionBoundary) : false)
         || (wandPreviewBoundary ? advanceSelectionBoundary(wandPreviewBoundary) : false)
         || (overlayPreviewBoundary ? advanceSelectionBoundary(overlayPreviewBoundary) : false);
-      if (boundaryAdvanced) {
+      if (boundaryAdvanced || cloneCursorPreviewRef.current.consumeDirty()) {
         paintedOverlaySignature = null;
       }
 
@@ -4403,8 +4475,8 @@ export function CanvasView() {
       drawSymmetryAxes();
       drawPickerSampleFootprint();
 
-      if (quickMaskActive) {
-        drawQuickMaskTint();
+      if (quickMaskActive && quickMaskSession !== null) {
+        drawQuickMaskTint(quickMaskSession);
       }
 
       if (committedSelectionBoundary) {
@@ -4558,6 +4630,10 @@ export function CanvasView() {
           size: { w: interaction.rect.w, h: interaction.rect.h },
         }), '#5a98ff');
         drawRectMeasurement(interaction.rect);
+
+        if (interaction.mode === 'rotate') {
+          drawHudPill(rotationAngleText(interaction.rotation), toScreen(interaction.current));
+        }
       } else if (activeTool === 'transform' && document) {
         const layer = activeRasterLayer(document);
 
@@ -4592,6 +4668,10 @@ export function CanvasView() {
       }
 
       drawPickedColorHud();
+
+      if (guideDraft && document) {
+        drawHudPill(guidePositionText(guideDraft.orientation, guideDraft.position), toScreen(guideDraft.point));
+      }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
         const source = toScreen(sourcePoint);
@@ -4647,15 +4727,38 @@ export function CanvasView() {
             if (sourceIsValid) {
               const preview = toScreen(previewSource);
               const diameter = Math.max(1, Math.round(metrics.outerRadius * 2 / viewport.zoom));
+              const swatchSize = cloneCursorPreviewResolution(diameter, metrics.outerRadius, canvasSize.dpr);
               const sampleCenter = toolOptions.cloneSampleMerged ? previewSource : documentToSourcePoint(layer, previewSource);
               const sampleSize = toolOptions.cloneSampleMerged ? { w: document.width, h: document.height } : layer.sourceSize;
               const sampleRect = { x: Math.floor(sampleCenter.x - diameter / 2), y: Math.floor(sampleCenter.y - diameter / 2), w: diameter, h: diameter };
               if (sampleRect.x >= 0 && sampleRect.y >= 0 && sampleRect.x + diameter <= sampleSize.w && sampleRect.y + diameter <= sampleSize.h) {
-                const key = `${document.id}:${document.revision}:${layer.id}:${toolOptions.cloneSampleMerged}:${sampleRect.x}:${sampleRect.y}:${diameter}`;
-                cloneCursorPreviewRef.current.draw(context, key, () => toolOptions.cloneSampleMerged
-                  ? compositorRef.current?.readCompositeRegionPixelsSrgb(document, sampleRect) ?? null
-                  : compositorRef.current?.readLayerRegionPixelsSrgb(layer, sampleRect) ?? null,
-                cursor.x, cursor.y, metrics.outerRadius);
+                const contextKey = `${document.id}:${document.revision}:${layer.id}:${toolOptions.cloneSampleMerged}`;
+                const sampleKey = `${sampleRect.x}:${sampleRect.y}:${diameter}:${swatchSize}`;
+                const requestRect: RegionReadbackRect = {
+                  x: sampleRect.x,
+                  y: sampleRect.y,
+                  w: sampleRect.w,
+                  h: sampleRect.h,
+                  outputWidth: swatchSize,
+                  outputHeight: swatchSize,
+                };
+                cloneCursorPreviewRef.current.draw(
+                  context,
+                  sampleKey,
+                  (signal) => {
+                    const compositor = compositorRef.current;
+                    if (!compositor) return null;
+                    if (toolOptions.cloneSampleMerged) {
+                      return compositor.readCompositeRegionPixelsSrgbAsync(document, requestRect, signal);
+                    }
+                    if (layer.quad) return null;
+                    return compositor.readLayerRegionPixelsSrgbAsync(layer, requestRect);
+                  },
+                  cursor.x,
+                  cursor.y,
+                  metrics.outerRadius,
+                  contextKey,
+                );
               }
 
               if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
@@ -4702,6 +4805,8 @@ export function CanvasView() {
         context.font = '10px Inter, system-ui, sans-serif';
         context.fillStyle = '#a6a6b0';
         context.fillText(coordText, panelX + 35, panelY + 28);
+      } else {
+        cloneCursorPreviewRef.current.reset();
       }
 
       // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
@@ -4750,9 +4855,10 @@ export function CanvasView() {
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
+      cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -4914,13 +5020,7 @@ export function CanvasView() {
       setToasts((current) => appendActiveNotification(current, notification));
     }
     setNotificationHistory((current) => appendNotificationHistory(current, notification));
-    const delay = notificationAutoDismissDelay(notification.ending);
-
-    if (delay !== null) {
-      window.setTimeout(() => {
-        setToasts((current) => current.filter((toast) => toast.id !== id));
-      }, delay);
-    }
+    // Timed toasts expire inside NotificationCenter, which pauses them under the pointer or focus.
   }, [document?.id]);
   contextRestoreNoticeRef.current = (message) => showToast(message, 'info');
   useEffect(() => {
@@ -5606,11 +5706,8 @@ export function CanvasView() {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === id)?.session ?? null,
       {
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgbAsync(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsSrgbAsync(layer),
-        readLayerPixelRevision: (layer) => compositor.getLayerPixelRevisionToken(layer.id),
-        readMaskPixelRevision: (layer) => compositor.getMaskPixelRevisionToken(layer.id),
-        transferReadbackBuffers: true,
+        ...checkpointPixels(compositor),
+        onLostMasks: (settled) => { reportLostMasks(settled, 'noticed', showToast); },
         prepareDocument: async document => {
           if (document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
             const paging = await import('./hooks/documentTabPaging');
@@ -5631,7 +5728,7 @@ export function CanvasView() {
       },
     );
     return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
+  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -5670,71 +5767,113 @@ export function CanvasView() {
         );
       }
 
-      const sourceDocument: EditorDocument = {
+      // Read before the document goes live; a missing project or photo restores unlinked.
+      const linkRestoredDocument = await prepareRecoveryProjectLink(session.projectLink);
+      const settled = await settleRestoredMasks(session, {
         ...migrateRecoveryDocumentMetadata(session.document),
         selection,
-      };
+      });
+      const sourceDocument: EditorDocument = settled.document;
       assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(sourceDocument);
       const referencesByLayerId = new Map(session.layerResources.map((references) => [references.layerId, references]));
       const createdResourceIds: string[] = [];
 
       try {
-        for (const layer of runtimeProject.document.layers) {
+        const layers = runtimeProject.document.layers;
+        for (const layer of layers) {
           const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
           const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
-          const sourceSize = layerSourceSize(layer);
-          let source: Uint8Array | null = null;
-          let mask: Float32Array | null = null;
-
-          if (layer.type === 'raster') {
-            if (!references?.source) {
-              throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
-            }
-
-            const pixels = await loadTiledRecoveryPixels(snapshot, references.source);
-
-            if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
-              throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
-            }
-
-            source = pixels.data;
+          if (layer.type === 'raster' && !references?.source) {
+            throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
           }
-
-          if (layer.hasMask) {
-            if (!references?.mask) {
-              throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
-            }
-
-            const maskPixels = await loadTiledRecoveryMaskFloat32(snapshot, references.mask);
-
-            if (!maskPixels || maskPixels.width !== sourceSize.w || maskPixels.height !== sourceSize.h) {
-              throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
-            }
-
-            mask = maskPixels.data;
+          const keptMask = storedLayerId ? settled.pixels.get(storedLayerId) : undefined;
+          if (!keptMask && layer.hasMask && !references?.mask) {
+            throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
           }
+        }
 
-          if (source || mask) {
-            createdResourceIds.push(layer.id);
+        // Decode up to poolSize layers concurrently and upload + null each buffer on
+        // arrival so peak transient RAM stays bounded near 450 MB on 24 MP documents.
+        const concurrency = Math.min(getRecoveryResourcePoolSize(), layers.length);
+        let nextLayerIndex = 0;
+        let firstError: unknown = null;
 
-            if (source) {
-              compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
-              source = null;
-            } else if (mask) {
-              compositor.resources.ensureLayerSourceTexture(layer);
+        await Promise.all(
+          Array.from({ length: concurrency }, async () => {
+            while (firstError === null && nextLayerIndex < layers.length) {
+              const layer = layers[nextLayerIndex]!;
+              nextLayerIndex += 1;
+              const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+              const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
+              const sourceSize = layerSourceSize(layer);
+              let source = null as Uint8Array | null;
+              let mask = null as Float32Array | null;
+              let resourceTracked = false;
+
+              try {
+                if (layer.type === 'raster') {
+                  if (!references?.source) {
+                    throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
+                  }
+                  const pixels = await loadTiledRecoveryPixels(snapshot, references.source);
+                  if (firstError !== null) {
+                    return;
+                  }
+                  if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
+                    throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
+                  }
+                  source = pixels.data;
+                  createdResourceIds.push(layer.id);
+                  resourceTracked = true;
+                  compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
+                  source = null;
+                }
+
+                const keptMask = storedLayerId ? settled.pixels.get(storedLayerId) : undefined;
+                if (keptMask) {
+                  mask = keptMask;
+                } else if (layer.hasMask) {
+                  if (!references?.mask) {
+                    throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
+                  }
+                  const maskPixels = await loadTiledRecoveryMaskFloat32(snapshot, references.mask);
+                  if (firstError !== null) {
+                    return;
+                  }
+                  if (!maskPixels || maskPixels.width !== sourceSize.w || maskPixels.height !== sourceSize.h) {
+                    throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
+                  }
+                  mask = maskPixels.data;
+                }
+
+                if (mask) {
+                  if (!resourceTracked) {
+                    createdResourceIds.push(layer.id);
+                    compositor.resources.ensureLayerSourceTexture(layer);
+                  }
+                  compositor.resources.uploadMaskDataTopDown(
+                    layer.id,
+                    sourceSize.w,
+                    sourceSize.h,
+                    mask,
+                  );
+                  mask = null;
+                }
+              } catch (error) {
+                source = null;
+                mask = null;
+                if (firstError === null) {
+                  firstError = error;
+                }
+                return;
+              }
             }
+          }),
+        );
 
-            if (mask) {
-              compositor.resources.uploadMaskDataTopDown(
-                layer.id,
-                sourceSize.w,
-                sourceSize.h,
-                mask,
-              );
-              mask = null;
-            }
-          }
+        if (firstError !== null) {
+          throw firstError;
         }
 
         compositor.resources.updateSelectionTexture(
@@ -5742,9 +5881,14 @@ export function CanvasView() {
           runtimeProject.document.height,
           runtimeProject.document.selection?.data ?? null,
         );
-        setLoadedDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections });
-        setViewport(session.viewport);
+        installRecoveredDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections },
+          { install: setLoadedDocument, link: linkRestoredDocument });
         compositor.invalidate();
+        // Not tied to a document: a notice for the one open before the restore is dropped as soon as this one opens.
+        reportLostMasks(settled, 'restored', (message, tone) => {
+          showToast(message, tone, undefined, undefined, { ...operationNotificationPolicy(null, 'error'), subject: { kind: 'application', key: 'restored-mask' } });
+        });
+        return { keepCheckpoint: settled.unreadable.length > 0 };
       } catch (error) {
         for (const resourceId of createdResourceIds) {
           compositor.disposeLayerResource(resourceId);
@@ -5755,15 +5899,16 @@ export function CanvasView() {
     } finally {
       snapshot.release();
     }
-  }, [setLoadedDocument, setViewport]);
+  }, [setLoadedDocument, showToast]);
 
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
       if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
+      let keepCheckpoint = false;
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
         if (isTiledRecoverySession(session)) {
-          await restoreTiledSession(session, transitionToken);
+          ({ keepCheckpoint } = await restoreTiledSession(session, transitionToken));
         } else {
           const fileName = (session.name.trim() || 'Recovered session') + '.gimpshop';
           const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
@@ -5779,7 +5924,8 @@ export function CanvasView() {
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);
-        if (cleanupWitness) {
+        // The new tab cannot hold a mask that was not read, so the checkpoint is still its only copy.
+        if (cleanupWitness && !keepCheckpoint) {
           void clearRecoveryCheckpointAfterCompletedAction(
             session.tabId ?? 'current',
             cleanupRecoveryCheckpoint,
@@ -6920,8 +7066,7 @@ export function CanvasView() {
 
   const runSelectionFill = useCallback(
     async (
-      config: RegionFillConfig,
-      pendingFill: RegionFillFn | Promise<RegionFillFn>,
+      kind: SelectionFillKind,
       label: string,
       messages: { noLayer: string; noSelection: string; success: string },
       options?: CanvasMutationOptions,
@@ -6968,10 +7113,28 @@ export function CanvasView() {
         return canvasActionNoOp(reason, revisionBefore);
       }
 
-      const fill = await pendingFill;
+      if (contentAwareScaleOperationRef.current) {
+        showToast(contentAwareScaleAlreadyRunningMessage, 'info');
+        return canvasActionNoOp(contentAwareScaleAlreadyRunningMessage, revisionBefore);
+      }
+      // Shares Content-Aware Scale's slot, which Escape, a changed document and a closing editor already abort.
+      const controller = new AbortController();
+      contentAwareScaleOperationRef.current = controller;
+      const signal = options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
+      const showProgress = (progressLabel: string): void => {
+        setBusyLabel(progressLabel);
+        setCancellableBusyWork({ cancel: () => cancelContentAwareScale(controller), label: progressLabel, owner: controller });
+      };
       let noOpReason: string | null = null;
 
-      await deferHeavyWork(label, () => {
+      await deferHeavyWork(label, async () => {
+        showProgress(label);
+        const engine = await import('./pixelOps/selectionFillWorkerFactory').catch(() => null);
+        if (!engine) {
+          noOpReason = 'The fill could not load. Check your connection and try again.';
+          showToast(noOpReason, 'error');
+          return;
+        }
         assertCanvasMutationActive(options);
         useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
         // Refuse if any tab, revision, active layer, bridge, or live raster gesture changed
@@ -6979,9 +7142,16 @@ export function CanvasView() {
         // is not redundant with the revision check: a stroke writes GPU coverage on every pointer
         // move and publishes to history only when it ends, so the revision can be unchanged while
         // the layer's pixels are not.
-        const live = useEditorStore.getState();
-        const liveLayer = activeRasterLayer(live.document);
-        if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== resourceBridge || !liveLayer || liveLayer.id !== layer.id || liveLayer.locked || hasActiveRasterEditSession(liveLayer.id)) {
+        const readLiveLayer = () => {
+          const live = useEditorStore.getState();
+          const liveLayer = activeRasterLayer(live.document);
+          if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== resourceBridge || !liveLayer || liveLayer.id !== layer.id || liveLayer.locked || hasActiveRasterEditSession(liveLayer.id)) {
+            return null;
+          }
+          return liveLayer;
+        };
+        const liveLayer = readLiveLayer();
+        if (!liveLayer) {
           noOpReason = 'The active document changed before the operation could begin.';
           return;
         }
@@ -6997,12 +7167,30 @@ export function CanvasView() {
           noOpReason = reason;
           return;
         }
-        const result = fillSelectionRegion(liveLayer, sourcePixels, selection, config, fill);
-        if ('skip' in result) {
-          showToast(result.skip.message, result.skip.tone);
-          noOpReason = result.skip.message;
+        const prepared = engine.prepareSelectionFill(liveLayer, sourcePixels, selection, kind);
+        if ('skip' in prepared) {
+          showToast(prepared.skip.message, prepared.skip.tone);
+          noOpReason = prepared.skip.message;
           return;
         }
+        let shown = 0;
+        const filled = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, prepared, {
+          signal,
+          // Quarters only: each change is also read out by a screen reader.
+          onProgress: (fraction) => {
+            const quarter = Math.min(3, Math.floor(fraction * 4));
+            if (quarter > shown) { shown = quarter; showProgress(`${label} · ${quarter * 25}%`); }
+          },
+        });
+        assertCanvasMutationActive(options);
+        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+        // The editor stayed usable while the worker ran, so the same fence decides again before anything is written.
+        if (filled.kind !== 'ok' || !readLiveLayer()) {
+          noOpReason = filled.kind === 'failed' ? filled.reason : `${label} was cancelled.`;
+          showToast(noOpReason, filled.kind === 'failed' ? 'error' : 'info');
+          return;
+        }
+        const result = engine.applySelectionFill(prepared, sourcePixels, filled.pixels);
 
         const backupId = createId('fill-backup');
         const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
@@ -7051,21 +7239,21 @@ export function CanvasView() {
         }
 
         showDocumentEditSuccess(showToast, messages.success, witness);
+      }).finally(() => {
+        if (contentAwareScaleOperationRef.current === controller) contentAwareScaleOperationRef.current = null;
+        setCancellableBusyWork((current) => current?.owner === controller ? null : current);
       });
 
       return noOpReason
         ? canvasActionNoOp(noOpReason, revisionBefore)
         : canvasActionApplied(label, revisionBefore);
     },
-    [healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, planLayerTileHistory, showToast, strokeRef],
+    [cancelContentAwareScale, healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, planLayerTileHistory, showToast, strokeRef],
   );
 
   const contentAwareFill = useCallback((options?: CanvasMutationOptions) => {
     return runSelectionFill(
-      // Source margin scales with the hole so PatchMatch has enough surrounding
-      // texture; bounded since the region is capped to 384px before search.
-      { margin: (w, h) => Math.min(256, Math.max(24, Math.round(0.6 * Math.max(w, h)))), cap: 384 },
-      import('@/lib/patchMatch').then(({ inpaint }) => (region, holeMask) => inpaint(region, holeMask, { seed: 1, patchSize: 7, iterations: 6 })),
+      'texture',
       'Content-aware fill',
       {
         noLayer: 'Select an unlocked raster layer to fill.',
@@ -7528,9 +7716,7 @@ export function CanvasView() {
 
   const smoothFill = useCallback(() => {
     return runSelectionFill(
-      // Laplace only needs the immediate boundary, so a small margin suffices.
-      { margin: () => 24, cap: 256 },
-      (region, holeMask) => solveLaplaceFill(region, holeMask),
+      'smooth',
       'Smooth fill',
       {
         noLayer: 'Select an unlocked raster layer to fill.',
@@ -7643,6 +7829,7 @@ export function CanvasView() {
       entry: WholeLayerFilterCatalogEntry,
       method: WholeLayerFilterMethod,
       params: EditorCommandParameters,
+      selectionScope: WholeLayerFilterSelectionScope,
       options?: CanvasMutationOptions,
     ): Promise<CanvasActionOutcome> => {
       const { noLayerMsg, successMsg } = entry;
@@ -7822,6 +8009,7 @@ export function CanvasView() {
         }
 
         const outcome = await workerHost.run({
+          coverage: wholeLayerFilterCoverage(method, selectionScope, layer, sourcePixels, currentDocument.selection),
           height: sourcePixels.height,
           identity,
           method,
@@ -8423,13 +8611,21 @@ export function CanvasView() {
           import('@/engine/documentGeometryResources'),
           import('@/engine/agentDocumentGeometryResources'),
         ]);
+        // Before the resize: a recovered mask fits the layer's present size only.
+        const settled = await settleMissingMasks({ document: beforeDocument, tabId: activeDocumentTabIdRef.current, masks: runtime,
+          isCurrent: () => useEditorStore.getState().document === beforeDocument && compositorRef.current === runtime });
         const loaded = useEditorStore.getState();
         if (loaded.document !== beforeDocument || loaded.history !== initial.history || loaded.resourceBridge !== bridge
           || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
           showToast(geometryEditDocumentChangedMessage, 'error');
           return;
         }
-        const planResult = documentGeometryModule.planDocumentGeometry(beforeDocument, operation);
+        reportLostMasks(settled, 'noticed', showToast);
+        const planResult = planGeometryOfSettled(documentGeometryModule.planDocumentGeometry, settled, beforeDocument, operation);
+        if (planResult.kind === 'unreadable-mask') {
+          showToast(planResult.message, 'error');
+          return;
+        }
         if (planResult.kind === 'no-op') return;
         if (planResult.kind === 'refused') {
           showToast(geometryEditUnrepresentableMessage, 'error');
@@ -8512,7 +8708,6 @@ export function CanvasView() {
       let released = false;
       let resourcesMutated = false;
       let publicationStarted = false;
-      let committedAfter: EditorDocument | null = null;
       const current = () => {
         const state = useEditorStore.getState();
         return state.document === beforeDocument && state.history === initial.history && state.resourceBridge === bridge
@@ -8580,12 +8775,12 @@ export function CanvasView() {
           bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedBefore);
           bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedAfter);
         };
-        const restore = (predecessor: EditorDocument, predecessorPlan: typeof work.beforePlan, predecessorBundle: AgentDocumentGeometryResourceBundle,
+        // History has already matched the document to this step; a Redo republishes it as a new object, so only the pixels are compared here.
+        const restore = (predecessorPlan: typeof work.beforePlan, predecessorBundle: AgentDocumentGeometryResourceBundle,
           targetPlan: typeof work.beforePlan, targetBundle: AgentDocumentGeometryResourceBundle) => {
-          const state = useEditorStore.getState();
           const replayRuntime = compositorRef.current;
-          const replayBridge = state.resourceBridge;
-          if (state.document !== predecessor || !replayRuntime || !replayBridge || replayRuntime.isContextLost()
+          const replayBridge = useEditorStore.getState().resourceBridge;
+          if (!replayRuntime || !replayBridge || replayRuntime.isContextLost()
             || !captureEquals(replayRuntime, predecessorPlan, predecessorBundle)) {
             throw new Error('Geometry history predecessor is unavailable.');
           }
@@ -8616,11 +8811,8 @@ export function CanvasView() {
           historyLabel ?? geometryEditHistoryLabel(operation),
           beforeDocument,
           afterDocument,
-          () => restore(beforeDocument, work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
-          () => {
-            if (!committedAfter) throw new Error('Geometry history successor is unavailable.');
-            restore(committedAfter, work.afterPlan, retainedAfter, work.beforePlan, retainedBefore);
-          },
+          () => restore(work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
+          () => restore(work.afterPlan, retainedAfter, work.beforePlan, retainedBefore),
           undefined,
           accounting.retainedCpuBytes,
           {
@@ -8631,18 +8823,12 @@ export function CanvasView() {
             resourceReplayRecovery: {
               compensateRedo: () => compensate(work.beforePlan, retainedBefore),
               compensateUndo: () => compensate(work.afterPlan, retainedAfter),
-              verifyPublishedRedo: () => {
-                verifyReplay();
-                // History fences this callback with its exact published model.
-                // Redo uses a distinct immutable successor from initial commit;
-                // retain that identity for the next Undo predecessor check.
-                committedAfter = useEditorStore.getState().document;
-              },
+              verifyPublishedRedo: verifyReplay,
               verifyPublishedUndo: verifyReplay,
             },
           },
         );
-        committedAfter = useEditorStore.getState().document;
+        const committedAfter = useEditorStore.getState().document;
         publicationStarted = witness !== null || committedAfter !== beforeDocument || useEditorStore.getState().history !== initial.history;
         if (!witness || !committedAfter || committedAfter.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
         const liveRuntime = compositorRef.current;
@@ -8678,7 +8864,7 @@ export function CanvasView() {
         return;
       }
     })();
-  }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
+  }, [activeDocumentTabIdRef, renderPrecision, showToast, sourceDocumentEditIsActive]);
   manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
     operation, undefined, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'),
   );
@@ -8972,7 +9158,7 @@ export function CanvasView() {
       }
 
       useEditorStore.getState().addSavedColors(hexes);
-      showToast('Extracted ' + hexes.length.toString() + ' colors to swatches', 'success');
+      showToast(extractedSwatchesToast(hexes.length), 'success');
     });
 
     return noOpReason
@@ -9487,8 +9673,8 @@ export function CanvasView() {
   /**
    * The one publish. It repeats the shipped local-selection publish contract:
    * refuse if the live document is not the one the region was reviewed over,
-   * refuse while a tab transition is in flight, and otherwise set exactly one
-   * ordinary selection with a named History entry.
+   * refuse while a tab transition is in flight, and otherwise combine with the
+   * live selection under the options bar's mode as one named History entry.
    */
   const publishCircleItSelection = useCallback((selection: Selection, label: string): boolean => {
     const state = useEditorStore.getState();
@@ -9497,16 +9683,21 @@ export function CanvasView() {
       showToast('The document changed. Draw or review a fresh region.', 'info');
       return false;
     }
+    const mode = state.toolOptions.selectionMode;
     try {
       state.assertDocumentTransitionIdle();
-      state.setSelectionDirect(selection, label);
+      state.applySelection(selection, mode, label);
     } catch {
       showToast('The selection could not be applied because the editor is busy. Wait and try this reviewed selection again.', 'info');
       return false;
     }
     setCircleItRegion(null);
     setCircleItArmed(false);
-    showDocumentEditSuccess(showToast, `${label} applied as an editable selection.`, state);
+    const outcome = mode === 'add' ? 'added to the selection'
+      : mode === 'subtract' ? 'subtracted from the selection'
+        : mode === 'intersect' ? 'intersected with the selection'
+          : 'applied as an editable selection';
+    showDocumentEditSuccess(showToast, `${label} ${outcome}.`, state);
     return true;
   }, [circleItRegion, showToast]);
   /* ── end CR7 Cut 2 ─────────────────────────────────────────────────────── */
@@ -9924,6 +10115,7 @@ export function CanvasView() {
           invalidate: () => renderer.invalidate(),
           uploadMaskDataTopDown: (id, width, height, data) => renderer.uploadMaskDataTopDown(id, width, height, data),
           readCompositePixelsSrgb: document => renderer.readCompositePixelsSrgb(document),
+          readEarlierCompositePixelsSrgb: document => renderer.readEarlierCompositePixelsSrgb(document),
           maxTextureSize: renderer.caps.maxTextureSize,
         } : null;
       },
@@ -10375,7 +10567,6 @@ export function CanvasView() {
         angle={cropPreview?.angle}
         constrain={cropPreview ? cropPreview.constrain !== false : useCropSession.getState().constrain}
         drawing={cropPreview?.drawHorizon}
-        straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
         onAngleChange={(angle) => {
           if (!cropPreviewEntry.current()) return;
           setInteraction(current => current?.type === 'crop' ? { ...current, angle } : current);
@@ -10424,7 +10615,7 @@ export function CanvasView() {
       {showPerfHud && perfHudUnavailable ? (
         <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
           <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Performance diagnostics are unavailable offline.</span>
-          <button className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover [@media(pointer:coarse)]:h-11" onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
+          <button className={QUIET_ACTION_CLASS} onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
         </div>
       ) : null}
       {transientDocumentPreviewState ? (
@@ -10463,7 +10654,7 @@ export function CanvasView() {
         pixelProvenanceInspectorUnavailable ? (
           <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
             <span className={EDITOR_NOTICE_MESSAGE_CLASS}>Pixel provenance is unavailable offline until it has been opened once. Your document remains open.</span>
-            <button className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover [@media(pointer:coarse)]:h-11" onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
+            <button className={QUIET_ACTION_CLASS} onClick={() => setPixelProvenanceResult(null)} type="button">Dismiss</button>
           </div>
         ) : PixelProvenanceInspector ? (
           <PixelProvenanceInspector
@@ -10490,14 +10681,14 @@ export function CanvasView() {
       ) : null}
       {busyLabel ? (
         <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel font-medium'}>
-          <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+          <span aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span>
           <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{busyWorkAnnouncement(busyLabel)}</span>
           {/* Only work that cooperates with Cancel exposes the control. */}
           {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
             <button
               aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? 'Escape' : undefined}
               aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
-              className="focus-ring pointer-events-auto h-8 rounded shrink-0 border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+              className="focus-ring pointer-events-auto h-8 rounded shrink-0 bg-control-fill px-2.5 text-[11px] font-medium text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11"
               onClick={cancellableBusyWork.cancel}
               type="button"
             >
@@ -10530,13 +10721,13 @@ export function CanvasView() {
           className={EDITOR_NOTICE_CLASS + ' bg-panel ' + (enginePanel.tone === 'wait' ? 'border-border' : 'border-danger')}
         >
           {enginePanel.tone === 'wait' ? (
-            <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+            <span aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span>
           ) : null}
           <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
           <button
-            className={'focus-ring pointer-events-auto h-8 shrink-0 rounded border px-3 [@media(pointer:coarse)]:h-11 ' + (enginePanel.reload === 'primary'
-              ? 'border-action-border bg-action ring-1 ring-inset ring-action-border font-semibold text-white hover:bg-action-hover'
-              : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')}
+            className={enginePanel.reload === 'primary'
+              ? 'focus-ring pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded border border-action-border bg-action px-3 text-[11px] font-semibold text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
+              : QUIET_ACTION_CLASS}
             onClick={() => window.location.reload()}
             type="button"
           >
@@ -10747,18 +10938,18 @@ export function CanvasView() {
               />
             </Suspense>
           </InlineTextInput>
-          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded border border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
+          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded bg-panel px-2 py-1 shadow-xl shadow-black/40 ring-1 ring-accent-muted" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
             <span className="text-[10px] text-muted">{inlineTextEditorKeyHint}</span>
             <span className="flex gap-1">
               <button
-                className="focus-ring h-6 rounded border border-border bg-input px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+                className={QUIET_ACTION_CLASS}
                 onClick={cancelInlineTextEdit}
                 type="button"
               >
                 Cancel
               </button>
               <button
-                className="focus-ring h-6 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2 text-[10px] font-medium text-white hover:bg-action-hover [@media(pointer:coarse)]:h-11"
+                className="focus-ring inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[11px] font-medium text-white hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={commitInlineTextEdit}
                 type="button"
               >
@@ -11020,7 +11211,7 @@ export function CanvasView() {
       {archiveImportResult && archiveImportResult.added === 0 ? (
         <Dialog
           description="No documents could be added. The empty Local project was preserved so you can inspect its metadata or recover the source files."
-          descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
+          descriptionClassName="rounded bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary"
           onOpenChange={(open) => {
             if (!open) {
               setArchiveImportResult(null);
@@ -11030,9 +11221,9 @@ export function CanvasView() {
           role="alertdialog"
           title="Import Added No Documents"
         >
-          <ul className="mt-3 max-h-48 space-y-1.5 overflow-y-auto rounded border border-border bg-panel p-2" aria-label="Skipped documents">
+          <ul className="mt-3 max-h-48 space-y-1.5 overflow-y-auto rounded bg-control-fill p-2" aria-label="Skipped documents">
             {archiveImportResult.skipped.map((item, index) => (
-              <li className="rounded bg-input px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>
+              <li className="rounded bg-panel px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>
                 <p className="truncate font-medium text-primary">{item.title}</p>
                 <p className="mt-0.5 text-secondary">{item.reason}</p>
               </li>
@@ -11124,7 +11315,7 @@ export function CanvasView() {
           A fixed box on its own compositor layer: a new hex relayouts only the swatch, and following
           the pointer composites instead of repainting the canvas area. */}
       <div
-        className="numeric pointer-events-none absolute left-0 top-0 z-30 flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
+        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
         data-picker-loupe=""
         hidden
         ref={pickerLoupeRef}
@@ -11196,6 +11387,7 @@ export function CanvasView() {
         <CircleItReviewMount
           announce={setTransientDocumentPreviewAnnouncement}
           captureSource={captureLocalSegmentationSource}
+          featherRadius={toolOptions.featherRadius}
           onAccept={publishCircleItSelection}
           onCancel={disarmCircleIt}
           onDrawAgain={circleItRegion.points === null ? undefined : () => { setCircleItRegion(null); setCircleItArmed(true); }}
