@@ -1,4 +1,4 @@
-# ADR draft: What works offline the first time, decided file by file
+# ADR 0287 — What works offline the first time, decided file by file
 
 ## Status
 

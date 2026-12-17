@@ -6,7 +6,7 @@
       "date": "2026-12-16",
       "group": "precache",
       "maxGrowthGzipBytes": 166000,
-      "reason": "Recovery, autosave, export, selection outline, wand, filters, brush and Text now install so they work offline on first use (draft-mb-offline.md)."
+      "reason": "Recovery, autosave, export, selection outline, wand, filters, brush and Text now install so they work offline on first use (0287-what-works-offline-the-first-time-decided-file-by-file.md)."
     }
   ]
 }
