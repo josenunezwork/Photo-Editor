@@ -57,10 +57,16 @@ export function encodeDeepRasterAsset(pixels: DeepProjectRasterPixels): Uint8Arr
   return out;
 }
 
-export function decodeDeepRasterAsset(
+/** Byte length of an encoded deep raster asset (header plus four 16-bit samples per pixel). */
+export function deepRasterAssetByteLength(width: number, height: number): number {
+  return DEEP_RASTER_HEADER_BYTES + checkedRgba16BufferByteLength(width, height, 'Deep project raster');
+}
+
+/** Checks a deep raster asset's framing, version, format and size without copying its samples. */
+function readDeepRasterHeader(
   bytes: Uint8Array,
   expected?: { readonly width: number; readonly height: number; readonly format?: DeepProjectRasterFormat },
-): DeepProjectRasterPixels {
+): { format: DeepProjectRasterFormat; width: number; height: number; payloadBytes: number } {
   if (
     bytes.byteLength < DEEP_RASTER_HEADER_BYTES
     || bytes[0] !== DEEP_RASTER_ASSET_MAGIC[0]
@@ -93,6 +99,14 @@ export function decodeDeepRasterAsset(
       throw new Error('This .gimpshop deep raster asset format does not match its manifest.');
     }
   }
+  return { format, width, height, payloadBytes };
+}
+
+export function decodeDeepRasterAsset(
+  bytes: Uint8Array,
+  expected?: { readonly width: number; readonly height: number; readonly format?: DeepProjectRasterFormat },
+): DeepProjectRasterPixels {
+  const { format, width, height, payloadBytes } = readDeepRasterHeader(bytes, expected);
   const sampleCount = payloadBytes >>> 1;
   const data = new Uint16Array(sampleCount);
   for (let i = 0; i < sampleCount; i += 1) {
@@ -102,27 +116,50 @@ export function decodeDeepRasterAsset(
   return { format, width, height, data };
 }
 
+/**
+ * Reads a layer's deep raster declaration. Absent fields (every V2-V7 layer and every 8-bit V8 layer) mean
+ * none; once either field is present, both must be valid on a raster layer, so damaged metadata is refused
+ * rather than read as "no deep pixels".
+ */
 export function parseDeepLayerFields(
   type: string,
   assetValue: unknown,
   formatValue: unknown,
 ): { deepRasterAsset?: string; deepRasterFormat?: DeepProjectRasterFormat } {
-  const asset = typeof assetValue === 'string' && assetValue.length > 0 ? assetValue : null;
-  if (asset === null && (formatValue === undefined || formatValue === null)) return {};
-  if (type !== 'raster' || !asset || !isDeepProjectRasterFormat(formatValue)) {
+  if (assetValue === undefined && formatValue === undefined) return {};
+  if (type !== 'raster' || typeof assetValue !== 'string' || assetValue.length === 0 || !isDeepProjectRasterFormat(formatValue)) {
     throw new Error('This .gimpshop file contains an invalid deep raster declaration.');
   }
-  return { deepRasterAsset: asset, deepRasterFormat: formatValue };
+  return { deepRasterAsset: assetValue, deepRasterFormat: formatValue };
 }
 
+/**
+ * Admission check for one V8 layer's deep asset. The deep asset is additive: the layer must also carry its
+ * 8-bit raster asset, which is what every current reader opens, so a deep-only layer is refused here instead
+ * of reopening blank. Only the header is read; the samples are not copied.
+ */
 export function validateDeepLayerAsset(
-  layer: { readonly deepRasterAsset?: string; readonly deepRasterFormat?: DeepProjectRasterFormat; readonly sourceSize: { readonly w: number; readonly h: number } },
+  layer: {
+    readonly name: string;
+    readonly rasterAsset: string | null;
+    readonly deepRasterAsset?: string;
+    readonly deepRasterFormat?: DeepProjectRasterFormat;
+    readonly sourceSize: { readonly w: number; readonly h: number };
+  },
   files: Record<string, Uint8Array>,
+  manifestVersion: number,
+  deepRasterManifestVersion: number,
 ): void {
-  if (!layer.deepRasterAsset) return;
+  if (layer.deepRasterAsset === undefined) return;
+  if (manifestVersion < deepRasterManifestVersion) {
+    throw new Error('This .gimpshop file declares a deep raster layer in a project version that cannot carry one.');
+  }
+  if (!layer.rasterAsset) {
+    throw new Error('Project layer "' + layer.name + '" has a deep raster asset but no 8-bit raster asset.');
+  }
   const bytes = files[layer.deepRasterAsset];
   if (!bytes) throw new Error('Project asset "' + layer.deepRasterAsset + '" is missing.');
-  decodeDeepRasterAsset(bytes, { width: layer.sourceSize.w, height: layer.sourceSize.h, format: layer.deepRasterFormat });
+  readDeepRasterHeader(bytes, { width: layer.sourceSize.w, height: layer.sourceSize.h, format: layer.deepRasterFormat });
 }
 
 export function readProjectDeepRasterAsset(

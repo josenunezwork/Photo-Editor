@@ -1,4 +1,5 @@
 import type {
+  RECOVERY_RESOURCE_RECORD_VERSION,
   RecoveryPixelEncodeInputKind,
   RecoveryPixelResourceCompression,
   RecoveryPixelResourceFormat,
@@ -21,6 +22,8 @@ export type RecoveryResourceWorkerRequest =
       readonly requestId: number;
       readonly contentHash: string;
       readonly format: RecoveryPixelResourceFormat;
+      /** The stored row's version, passed through so the worker's codec refuses an unknown one. */
+      readonly recordVersion?: number;
       readonly width: number;
       readonly height: number;
       readonly rawByteLength: number;
@@ -37,6 +40,8 @@ export type RecoveryResourceWorkerResponse =
       readonly requestId: number;
       readonly contentHash: string;
       readonly format: RecoveryPixelResourceFormat;
+      /** Set on deep (`rgba16f-half`) records only, as the codec returns it. */
+      readonly recordVersion?: typeof RECOVERY_RESOURCE_RECORD_VERSION;
       readonly width: number;
       readonly height: number;
       readonly rawByteLength: number;

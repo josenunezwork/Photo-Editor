@@ -83,6 +83,9 @@ export function isAnimatedPng(bytes: Uint8Array): boolean {
   return false;
 }
 
+/** Same sensor ceiling as the 8-bit RAW open path (`MAX_FOREIGN_PIXELS` in foreignImageDecode.ts). */
+const RAW_SENSOR_MAX_PIXELS = 268_435_456 / 4;
+
 /**
  * Opt-in deep path for TIFF-signed containers (DNG RAW and >8-bit / float TIFF).
  * Sniffs DNG *before* TIFF so camera RAW files route to `decodeRawImageLinear16F` instead of the
@@ -98,8 +101,11 @@ async function tryDecodeDeepTiffOrRawSurface(
   const { RAW_SNIFF_BYTES, sniffRawContainer } = await import('./foreignImageFormat');
   if (sniffRawContainer(bytes.subarray(0, RAW_SNIFF_BYTES)) === 'dng') {
     const { decodeRawImageLinear16F } = await import('./rawImageDecode');
+    // The decoder checks the uncropped sensor size, so the output size (after ActiveArea/DefaultCrop)
+    // cannot be the ceiling: the 8-bit RAW open path's ceiling applies, and the size match below
+    // still rejects an image that does not decode to the requested surface.
     const decoded = await decodeRawImageLinear16F(bytes, {
-      maxPixels: Math.max(width * height, 1),
+      maxPixels: RAW_SENSOR_MAX_PIXELS,
       wasm: request.rawWasm,
       demosaic: request.rawDemosaic,
     });

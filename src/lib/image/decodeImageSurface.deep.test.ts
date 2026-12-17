@@ -548,7 +548,8 @@ describe('versioned deep project (.gimpshop V8) and recovery (rgba16f-half) stor
     const deepV8Bytes = await createGimpshopArchive({
       document: doc,
       viewport,
-      readLayerPixels: () => null,
+      // Deep pixels are additive: the 8-bit pixels are still written (review F2).
+      readLayerPixels: () => ({ width, height, data: pixels8 }),
       readLayerDeepPixels: () => ({ format: 'rgba16f-half', width, height, data: halfData }),
       readMaskPixels: () => null,
     });
@@ -556,6 +557,7 @@ describe('versioned deep project (.gimpshop V8) and recovery (rgba16f-half) stor
     expect(parsedV8.manifest.version).toBe(8);
     expect(parsedV8.manifest.layers[0]?.deepRasterAsset).toBe('layers/deep-layer.deep.bin');
     expect(parsedV8.manifest.layers[0]?.deepRasterFormat).toBe('rgba16f-half');
+    expect(parsedV8.manifest.layers[0]?.rasterAsset).toBe('layers/deep-layer.png');
     const restored = readProjectDeepRasterAsset(parsedV8, parsedV8.manifest.layers[0]!.deepRasterAsset!);
     expect(restored.format).toBe('rgba16f-half');
     expect(restored.width).toBe(width);

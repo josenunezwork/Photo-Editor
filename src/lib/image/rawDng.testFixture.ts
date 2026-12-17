@@ -24,6 +24,8 @@ export interface SyntheticDngOptions {
   readonly asShotNeutral?: readonly [number, number, number];
   readonly blackLevel?: number;
   readonly whiteLevel?: number;
+  /** DNG ActiveArea [top, left, bottom, right] in sensor pixels; the decoded image is that rectangle. */
+  readonly activeArea?: readonly [number, number, number, number];
 }
 
 export const srgbToLinear = (value: number): number => {
@@ -100,6 +102,7 @@ export function writeSyntheticDng(options: SyntheticDngOptions): { bytes: Uint8A
     entry(50717, LONG, [white]),
     entry(50721, SRATIONAL, XYZ_TO_SRGB.flat()),
     entry(50728, RATIONAL, [...neutral]),
+    ...(options.activeArea ? [entry(50829, LONG, [...options.activeArea])] : []),
   ];
   const ifdSize = 2 + entries.length * 12 + 4;
   let extra = 8 + ifdSize;

@@ -164,7 +164,7 @@ export async function decodePngPixels(bytes: Uint8Array): Promise<Rgba8Pixels> {
   });
   // The inflate is synchronous now; yield one macrotask first, as the old stream reads did, so a caller that
   // staged several decodes (collection runtime, UI) keeps its scheduling order and the page can paint.
-  await yieldMacrotask();
+  await new Promise<void>(resolve => { setTimeout(resolve, 0); });
   inflateImageData(bytes, parsed.firstDataOffset, expected, parsed.compressedLength, part => { rows.write(part); });
   rows.finish();
 

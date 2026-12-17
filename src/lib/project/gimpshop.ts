@@ -38,7 +38,7 @@ import {
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/platform/archiveLimits';
+import { assertArchiveCompressedSize, DEFAULT_ARCHIVE_LIMITS, limitedUnzipSync } from '@/lib/platform/archiveLimits';
 import { MAX_PROJECT_DIMENSION, validateProjectDimension } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/shell/guides';
 import { normalizeAnnotationPoint } from '@/lib/shell/annotations';
@@ -50,7 +50,7 @@ import {
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
-import { encodeDeepRasterAsset, parseDeepLayerFields, validateDeepLayerAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
+import { deepRasterAssetByteLength, encodeDeepRasterAsset, parseDeepLayerFields, validateDeepLayerAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset, readProjectDeepRasterAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 
 import { reissueRepeatedEntryIds } from './projectEntryIds';
@@ -220,8 +220,16 @@ export interface CreateProjectArchiveOptions {
   document: Document;
   viewport: Viewport;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
-  /** Opt-in V8 deep raster reader; omitted or returning null keeps V2–V7 archives byte-identical. */
+  /**
+   * Opt-in V8 deep raster reader; omitted or returning null keeps V2–V7 archives byte-identical. Deep pixels
+   * are additive: `readLayerPixels` must still return the layer's 8-bit pixels, which every reader opens.
+   */
   readLayerDeepPixels?: (layer: Layer) => DeepProjectRasterPixels | null;
+  /**
+   * Told which layers' deep pixels were left out because the archive would exceed the reader's limits
+   * (those layers are saved with their 8-bit pixels only, so the project still opens).
+   */
+  onDeepRasterSkipped?: (layerIds: readonly string[]) => void;
   readMaskPixels: (layer: Layer) => ReadbackPixels | null;
   /**
    * Optional flattened full-document composite (IMP7 cloud backup). When
@@ -264,6 +272,7 @@ export async function createGimpshopArchive({
   viewport,
   readLayerPixels,
   readLayerDeepPixels,
+  onDeepRasterSkipped,
   readMaskPixels,
   compositePixels,
   savedSelections = [],
@@ -281,30 +290,27 @@ export async function createGimpshopArchive({
   Object.assign(files, encodedSources.files);
   const layerManifests: GimpshopLayerManifest[] = [];
   const pixelAssets: Array<{ asset: string; pixels: ReadbackPixels }> = [];
+  const deepCandidates: Array<{ manifestIndex: number; asset: string; pixels: DeepProjectRasterPixels }> = [];
 
   for (const layer of document.layers) {
     if (layer.adjustmentSelection !== undefined && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore')) {
       throw new Error('Invalid adjustment selection behavior in document.');
     }
-    const deepPixels = layer.type === 'raster' && readLayerDeepPixels ? readLayerDeepPixels(layer) : null;
-    const deepRasterAsset = deepPixels ? `layers/${layer.id}.deep.bin` : undefined;
-    if (deepPixels && deepRasterAsset) files[deepRasterAsset] = encodeDeepRasterAsset(deepPixels);
-    const rawRasterPixels = layer.type === 'raster' ? readLayerPixels(layer) : null;
-    const rasterAsset = layer.type === 'raster' && (rawRasterPixels || !deepRasterAsset) ? `layers/${layer.id}.png` : null;
+    const rasterAsset = layer.type === 'raster' ? `layers/${layer.id}.png` : null;
     const maskAsset = layer.hasMask ? `masks/${layer.id}.png` : null;
     if (rasterAsset) {
-      if (!rawRasterPixels) throw new Error(`Unable to read pixels for layer "${layer.name}".`);
-      pixelAssets.push({ asset: rasterAsset, pixels: rawRasterPixels });
+      const pixels = readLayerPixels(layer);
+      if (!pixels) throw new Error(`Unable to read pixels for layer "${layer.name}".`);
+      pixelAssets.push({ asset: rasterAsset, pixels });
+      const deepPixels = readLayerDeepPixels ? readLayerDeepPixels(layer) : null;
+      if (deepPixels) deepCandidates.push({ manifestIndex: layerManifests.length, asset: `layers/${layer.id}.deep.bin`, pixels: deepPixels });
     }
     if (maskAsset) {
       const maskPixels = readMaskPixels(layer);
       if (!maskPixels) throw new Error(`Unable to read mask for layer "${layer.name}".`);
       pixelAssets.push({ asset: maskAsset, pixels: maskPixels });
     }
-    layerManifests.push({
-      ...layer, rasterAsset, maskAsset,
-      ...(deepPixels && deepRasterAsset ? { deepRasterAsset, deepRasterFormat: deepPixels.format } : {}),
-    });
+    layerManifests.push({ ...layer, rasterAsset, maskAsset });
   }
 
   const selection = document.selection
@@ -415,57 +421,101 @@ export async function createGimpshopArchive({
   const carriesAdjustmentSelection = document.layers.some(layer => layer.adjustmentSelection === 'ignore'
     || layer.effects.some(effect => effect.selection === 'ignore'));
   const carriesBlendIf = document.layers.some((layer) => !isDefaultBlendIf(layer.blendIf));
-  const carriesDeepRaster = layerManifests.some((layer) => layer.deepRasterAsset !== undefined);
-  const manifest: GimpshopManifest = {
-    format: PROJECT_FORMAT,
-    version: carriesDeepRaster
-      ? DEEP_RASTER_PROJECT_VERSION
-      : encodedSources.manifests.length > 0
-      ? EMBEDDED_SOURCE_PROJECT_VERSION
-      : carriesAdjustmentSelection
-      ? ADJUSTMENT_SELECTION_PROJECT_VERSION
-      : carriesBlendIf
-        ? BLEND_IF_PROJECT_VERSION
-        : carriesParagraphTypography
-          ? PARAGRAPH_TEXT_PROJECT_VERSION
-          : carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
-    savedAt: new Date().toISOString(),
-    document: {
-      id: document.id,
-      name: document.name,
-      width: document.width,
-      height: document.height,
-      dpi: document.dpi,
-      guides: document.guides,
-      ...(document.layoutFrames.length > 0 ? { layoutFrames: document.layoutFrames } : {}),
-      ...(annotations ? { annotations } : {}),
-      activeLayerId: document.activeLayerId,
-      revision: document.revision,
-      selection,
-      savedSelections: savedSelectionManifests,
-      ...(lutAssets.length > 0 ? { lutAssets } : {}),
-      ...(encodedSources.manifests.length > 0 ? { originalEmbeddedSources: encodedSources.manifests } : {}),
-      colorSettings,
-      embeddedColorProfileAsset,
-      compositeAsset,
-    },
-    viewport,
-    layers: layerManifests,
+  // Built on demand: the deep-asset budget below measures the largest manifest this save can write.
+  const encodeManifest = (): Uint8Array => {
+    const carriesDeepRaster = layerManifests.some((layer) => layer.deepRasterAsset !== undefined);
+    const manifest: GimpshopManifest = {
+      format: PROJECT_FORMAT,
+      version: carriesDeepRaster
+        ? DEEP_RASTER_PROJECT_VERSION
+        : encodedSources.manifests.length > 0
+        ? EMBEDDED_SOURCE_PROJECT_VERSION
+        : carriesAdjustmentSelection
+        ? ADJUSTMENT_SELECTION_PROJECT_VERSION
+        : carriesBlendIf
+          ? BLEND_IF_PROJECT_VERSION
+          : carriesParagraphTypography
+            ? PARAGRAPH_TEXT_PROJECT_VERSION
+            : carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
+      savedAt: new Date().toISOString(),
+      document: {
+        id: document.id,
+        name: document.name,
+        width: document.width,
+        height: document.height,
+        dpi: document.dpi,
+        guides: document.guides,
+        ...(document.layoutFrames.length > 0 ? { layoutFrames: document.layoutFrames } : {}),
+        ...(annotations ? { annotations } : {}),
+        activeLayerId: document.activeLayerId,
+        revision: document.revision,
+        selection,
+        savedSelections: savedSelectionManifests,
+        ...(lutAssets.length > 0 ? { lutAssets } : {}),
+        ...(encodedSources.manifests.length > 0 ? { originalEmbeddedSources: encodedSources.manifests } : {}),
+        colorSettings,
+        embeddedColorProfileAsset,
+        compositeAsset,
+      },
+      viewport,
+      layers: layerManifests,
+    };
+
+    // The reader refuses a manifest over MAX_PROJECT_MANIFEST_BYTES, so the writer must never
+    // produce one: that file would save without complaint and then not open. Indentation is most of
+    // a large manifest, so one that only overflows when pretty-printed is written compact (the
+    // reader does not care); one that overflows either way is refused here, while the document is
+    // still open and can be saved another way.
+    let manifestBytes = strToU8(JSON.stringify(manifest, null, 2));
+    if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
+      manifestBytes = strToU8(JSON.stringify(manifest));
+    }
+    if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
+      throw new Error(PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
+    }
+    return manifestBytes;
   };
 
-  // The reader refuses a manifest over MAX_PROJECT_MANIFEST_BYTES, so the writer must never
-  // produce one: that file would save without complaint and then not open. Indentation is most of
-  // a large manifest, so one that only overflows when pretty-printed is written compact (the
-  // reader does not care); one that overflows either way is refused here, while the document is
-  // still open and can be saved another way.
-  let manifestBytes = strToU8(JSON.stringify(manifest, null, 2));
-  if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
-    manifestBytes = strToU8(JSON.stringify(manifest));
+  // Deep assets are budgeted against the reader's archive limits (per entry, total expanded, entry count,
+  // and the compressed file size, counting each deep asset as incompressible plus ZIP framing) so a save never
+  // produces a file `parseGimpshopProject` refuses. A layer whose deep asset does not fit keeps its 8-bit
+  // pixels only. The manifest is reserved at its largest size (every deep asset declared).
+  if (deepCandidates.length > 0) {
+    const limits = DEFAULT_ARCHIVE_LIMITS;
+    const totalBudget = Math.min(limits.maxTotalExpandedBytes, limits.maxCompressedBytes);
+    const ZIP_ENTRY_FRAMING_BYTES = 1024;
+    const entryBytes = (entry: Zippable[string]): number => {
+      const data = Array.isArray(entry) ? entry[0] : entry;
+      return data instanceof Uint8Array ? data.byteLength : 0;
+    };
+    const plainManifests = layerManifests.slice();
+    for (const candidate of deepCandidates) {
+      layerManifests[candidate.manifestIndex] = { ...plainManifests[candidate.manifestIndex]!, deepRasterAsset: candidate.asset, deepRasterFormat: candidate.pixels.format };
+    }
+    let totalBytes = encodeManifest().byteLength + ZIP_ENTRY_FRAMING_BYTES;
+    layerManifests.splice(0, layerManifests.length, ...plainManifests);
+    for (const entry of Object.values(files)) totalBytes += entryBytes(entry) + ZIP_ENTRY_FRAMING_BYTES;
+    let entryCount = Object.keys(files).length + 1;
+    const skipped: string[] = [];
+    for (const candidate of deepCandidates) {
+      const bytes = deepRasterAssetByteLength(candidate.pixels.width, candidate.pixels.height);
+      if (bytes > limits.maxEntryExpandedBytes || totalBytes + bytes + ZIP_ENTRY_FRAMING_BYTES > totalBudget || entryCount + 1 > limits.maxEntries) {
+        skipped.push(layerManifests[candidate.manifestIndex]!.id);
+        continue;
+      }
+      files[candidate.asset] = encodeDeepRasterAsset(candidate.pixels);
+      totalBytes += bytes + ZIP_ENTRY_FRAMING_BYTES;
+      entryCount += 1;
+      layerManifests[candidate.manifestIndex] = {
+        ...layerManifests[candidate.manifestIndex]!,
+        deepRasterAsset: candidate.asset,
+        deepRasterFormat: candidate.pixels.format,
+      };
+    }
+    if (skipped.length > 0) onDeepRasterSkipped?.(skipped);
   }
-  if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
-    throw new Error(PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
-  }
-  files[MANIFEST_PATH] = manifestBytes;
+
+  files[MANIFEST_PATH] = encodeManifest();
   return zipSync(files, { level: 6 });
 }
 
@@ -1131,7 +1181,7 @@ function validateManifestAssets(manifest: GimpshopManifest, files: Record<string
     if (layer.rasterAsset && !files[layer.rasterAsset]) {
       throw new Error('Project asset "' + layer.rasterAsset + '" is missing.');
     }
-    validateDeepLayerAsset(layer, files);
+    validateDeepLayerAsset(layer, files, manifest.version, DEEP_RASTER_PROJECT_VERSION);
 
     if (layer.hasMask && !layer.maskAsset) {
       throw new Error('Project layer "' + layer.name + '" is missing its mask asset.');
