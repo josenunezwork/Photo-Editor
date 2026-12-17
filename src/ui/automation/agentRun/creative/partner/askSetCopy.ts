@@ -301,6 +301,39 @@ export const ASK_SET_START_COPY = {
   consistentMinimum: 'Select at least three photos to try a look on samples before applying it to the set.',
 };
 
+/** Project Ask rest state: one status sentence and at most three next steps from the band's stage. */
+export const ASK_PROJECT_REST_COPY = {
+  empty: 'No photos in this project yet.',
+  selectionScope: (count: number) => countNoun(count, 'selected photo'),
+  noLookStatus: (count: number) => `${countNoun(count, 'photo')} · no look yet`,
+  noLookSuggested: (count: number) => `Suggested look for ${countNoun(count, 'photo')}`,
+  running: (done: number, total: number, held: number) => held > 0
+    ? `${done} of ${total} done, ${held} ${held === 1 ? 'needs' : 'need'} you so far`
+    : `${done} of ${total} done`,
+  resultsWaiting: (ready: number, held: number) => {
+    if (ready > 0 && held > 0) return `${ready} ready, ${held} ${held === 1 ? 'needs' : 'need'} you`;
+    if (ready > 0) return `${ready} ready`;
+    return `${held} ${held === 1 ? 'needs' : 'need'} you`;
+  },
+  kept: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} this look`,
+  keepReady: (count: number) => `Keep ${count}`,
+  showHeld: (count: number) => count === 1 ? 'Show the photo' : `Show the ${count}`,
+  exportCount: (count: number) => `Export ${count}`,
+  exportChanged: (count: number) => `Export ${count} changed`,
+  applyLookToNew: (count: number) => `Use the look on ${count} new`,
+  changeLook: 'Change the look…',
+  lookRowLabel: 'Look on the page',
+  lookChangesLabel: 'Changes to this look',
+  nextStepsLabel: 'Next steps',
+  lookChangeLightGrey: 'Light grey instead',
+  lookChangeWhite: 'White instead',
+  lookChangeMoreRoom: 'More room',
+  lookChangeLessRoom: 'Less room',
+  lookChangeSoftShadow: 'Add a soft shadow',
+  lookChangeNoShadow: 'No soft shadow',
+  lookChangeSquare2000: 'Square 2000',
+} as const;
+
 /**
  * The words the set engine runs on: the set's engine step, or, for photos the person sent to the engine one
  * by one, the whole request. Null when nothing is waiting for the engine and the request has no engine step.
