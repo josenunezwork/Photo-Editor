@@ -5,6 +5,8 @@ import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { canPointCutoutFix, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { SettleIn } from '@/ui/projects/SettleIn';
 import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
 import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
@@ -295,7 +297,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
         {/* The run left a draft: its frame holds its place while it is read, so the row never changes width between photos. */}
         {draft.expected ? <div className={`${PICTURE} relative flex items-center justify-center overflow-hidden rounded-lg bg-input`}
           data-catalogue-check-draft={draft.pixels ? 'true' : 'pending'}>
-          {draft.pixels ? <RgbaView fit label={`${name}: ${COPY.draftLabel}`} pixels={draft.pixels} /> : null}
+          {draft.pixels ? <SettleIn identity={0}><RgbaView fit label={`${name}: ${COPY.draftLabel}`} pixels={draft.pixels} /></SettleIn> : <SkeletonSheen />}
           <span aria-hidden="true" className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm">{COPY.draftLabel}</span>
         </div> : null}
       </div>
