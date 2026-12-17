@@ -30,9 +30,9 @@ const PAIR_EDGE = 420;
 /** Pixels on the long side of the larger view, which fits a 1280 x 720 window beside its title bar. */
 const LARGE_EDGE = 960;
 // A frame is half its pair's column, capped by the window height so one full tile row stays visible under the panel
-// at 1280 x 720; the pair never grows past two frames of the cap. Under 760 px of window height the cap is 132 px
-// (the second term is 132 px there and far past the first from 760 px up).
-const FRAME_CAP = 'min(clamp(120px,20vh,210px),max(132px,calc((100vh - 760px) * 999)))';
+// at 1280 x 720; the pair never grows past two frames of the cap. Under 760 px of window height the cap is 116 px
+// (the second term is 116 px there and far past the first from 760 px up).
+const FRAME_CAP = 'min(clamp(120px,20vh,210px),max(116px,calc((100vh - 760px) * 999)))';
 /** A sample being tried on this device: unknown progress, so the light travels. */
 const TRYING_ENERGY = energyView('working');
 // Both frames of a pair carry the same hairline and radius, and the picture's own edge gets the hairline too, so a
