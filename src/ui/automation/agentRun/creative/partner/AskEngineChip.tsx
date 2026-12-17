@@ -40,14 +40,16 @@ export interface AskEngineChipProps {
  */
 export function AskEngineChip({ onOpenEngineOptions }: AskEngineChipProps) {
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
+  // True while any check runs, whoever started it (the options, a send, Disconnect, this chip).
+  const probing = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.probing);
   const state = engineConnectionState(connection, connection.working === true);
   // A check is known to run after this chip's own click, or when `checking` returns after the engine was seen
   // (Disconnect publishes it and checks at once). The very first `checking` is "Not checked yet" unless clicked.
   const [ownCheck, setOwnCheck] = useState(false);
   const looked = useRef(false);
   if (connection.phase !== 'checking') looked.current = true;
-  // The one fact "a check is really running"; another source of it is OR-ed in here.
-  const checkRunning = ownCheck || looked.current;
+  // The one fact "a check is really running": a check in flight anywhere, this chip's own, or a return to checking.
+  const checkRunning = probing || ownCheck || looked.current;
   const kind = askEngineChipKind(state, connection.phase === 'checking' && checkRunning);
   const imagesOn = (connection.worker?.imageService ?? null) !== null;
   const images = state === 'connected' || state === 'working' ? (engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
