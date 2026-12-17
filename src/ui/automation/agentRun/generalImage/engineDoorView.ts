@@ -40,8 +40,15 @@ export interface EngineDoorInput {
   /** The provider's own reason a model is paused or signed out (engineProviderStateSentence). */
   readonly providerSentence?: string | null;
   readonly providerSignedOut?: boolean;
+  /**
+   * On the desktop app, whether its shell supervises the engine (Start and Restart work). An app without a supervisor
+   * never shows Terminal commands; it says to restart the app. Defaults to true.
+   */
+  readonly supervised?: boolean;
   /** The desktop shell's engine view; null in a browser or before the shell answers. */
   readonly desktop?: Pick<DesktopEngineView, 'state' | 'pending' | 'stopping' | 'pairingFailed' | 'stopFailed'> | null;
+  /** A development build that runs the engine from a checkout (its missing engine is set up, not reinstalled). */
+  readonly devCheckout?: boolean;
   /** The desktop host can show its Accounts dialog. */
   readonly accounts?: boolean;
   /** A live pairing was lost and only the person's Reconnect press pairs again. */
@@ -50,6 +57,8 @@ export interface EngineDoorInput {
   /** The engine is ready but cannot set up the look (no suitable planner); `useOnDevice` offers the device instead. */
   readonly methodUnavailable?: boolean;
   readonly useOnDevice?: boolean;
+  /** What a check in progress says when it is not the plain engine probe (the look-setup readiness check). */
+  readonly checkingSentence?: string;
   /** The engine's own method-unavailable sentence (it names the planners that can set up a look). */
   readonly methodUnavailableSentence?: string;
   /** The engine names an image service. */
@@ -97,10 +106,11 @@ function desktopStart(input: EngineDoorInput): Readonly<{ sentence: string; acti
     : state === 'starting' ? DESKTOP_SENTENCE.starting
       : state === 'draining' ? DESKTOP_SENTENCE.draining
         : view?.pairingFailed ? DESKTOP_SENTENCE.pairingFailed
-          : state === 'failed' || state === 'port-busy' || state === 'not-configured' ? DESKTOP_SENTENCE[state]
-            : COPY.sentence.offDesktop;
+          : state === 'not-configured' && input.devCheckout ? DESKTOP_SENTENCE.devNotConfigured
+            : state === 'failed' || state === 'port-busy' || state === 'not-configured' ? DESKTOP_SENTENCE[state]
+            : state === 'running' ? DESKTOP_SENTENCE.running : COPY.sentence.offDesktop;
   const label = !busy && (view?.pairingFailed || state === 'failed' || state === 'port-busy') ? DESKTOP_SENTENCE.tryAgain
-    : !busy && state === 'running' ? COPY.action.connect : COPY.action.start;
+    : !busy && state === 'running' ? DESKTOP_SENTENCE.connect : COPY.action.start;
   return { sentence, action: { kind: 'start-engine', label, busy } };
 }
 
@@ -116,6 +126,9 @@ function desktopRestart(input: EngineDoorInput, sentence: string): Readonly<{ se
 }
 
 
+const UNSUPERVISED_FIX_STATES: ReadonlySet<EngineConnectionState> = new Set(['absent', 'origin-refused', 'proof-required', 'interrupted', 'capacity']);
+const RECONNECT_STATES: ReadonlySet<EngineConnectionState> = new Set(['checking', 'connected', 'interrupted', 'found', 'working']);
+
 export function engineDoorView(input: EngineDoorInput): EngineDoorView {
   const desktop = input.surface === 'desktop';
   const view = (tone: EngineDoorView['tone'], headline: string, sentence: string, action: EngineDoorAction, extra: Partial<Pick<EngineDoorView, 'on' | 'details' | 'fix'>> = {}): EngineDoorView =>
@@ -123,16 +136,23 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
   const fix = (headline: string, sentence: string, action: EngineDoorAction) => view('action', headline, sentence, action, { fix: true });
 
   // A pairing this window lost comes back only through the person's own Reconnect press, whatever the probe says now.
-  if (input.needsReconnect && (input.state === 'connected' || input.state === 'interrupted' || input.state === 'found' || input.state === 'working')) {
-    return fix(COPY.headline.lost, COPY.sentence.reconnect, { kind: 'reconnect', label: COPY.action.reconnect, busy: input.reconnecting === true });
+  // A reconnect in flight shows as checking; it stays the Reconnect the person pressed, drawn busy.
+  if (input.needsReconnect && RECONNECT_STATES.has(input.state)) {
+    const busy = input.reconnecting === true;
+    return view(busy ? 'checking' : 'action', COPY.headline.lost, busy ? COPY.sentence.reconnecting : COPY.sentence.reconnect,
+      { kind: 'reconnect', label: COPY.action.reconnect, busy }, { fix: true });
   }
   if (input.methodUnavailable && (input.state === 'connected' || input.state === 'runtime-unavailable')) {
     return view('action', COPY.headline.fix, input.methodUnavailableSentence ?? COPY.sentence.methodUnavailable, input.useOnDevice
       ? { kind: 'use-on-device', label: COPY.action.useOnDevice, busy: false } : done);
   }
+  // An app whose shell does not supervise the engine can only be restarted as a whole; it never shows a command.
+  if (desktop && input.supervised === false && UNSUPERVISED_FIX_STATES.has(input.state)) {
+    return fix(input.state === 'absent' ? COPY.headline.off : COPY.headline.fix, COPY.sentence.restartApp, { kind: 'check-again', label: COPY.action.checkAgain, busy: false });
+  }
   switch (input.state) {
     case 'checking':
-      return view('checking', COPY.headline.checking, COPY.sentence.checking, { kind: 'check-again', label: COPY.action.checkAgain, busy: true });
+      return view('checking', COPY.headline.checking, input.checkingSentence ?? COPY.sentence.checking, { kind: 'check-again', label: COPY.action.checkAgain, busy: true });
     case 'absent': {
       if (desktop) {
         const start = desktopStart(input);
@@ -167,7 +187,7 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
         ? { kind: 'open-accounts', label: COPY.action.accounts, busy: false }
         : command(input.checkCommand, 'check', COPY.action.copyCheck));
     case 'interrupted': {
-      if (desktop) { const restart = desktopRestart(input, COPY.sentence.lost); return fix(COPY.headline.lost, restart.sentence, restart.action); }
+      if (desktop) { const restart = desktopRestart(input, COPY.sentence.restartDesktop); return fix(COPY.headline.lost, restart.sentence, restart.action); }
       return fix(COPY.headline.lost, COPY.sentence.lost, { kind: 'check-again', label: COPY.action.checkAgain, busy: false });
     }
     case 'capacity': {

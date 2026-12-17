@@ -51,6 +51,20 @@ describe('engineDoorView', () => {
     expect(view.action.command.copy).toBe(startCommand);
   });
 
+  it('an app whose shell does not supervise the engine says to restart the app and never shows a command', () => {
+    for (const state of ['absent', 'origin-refused', 'proof-required', 'interrupted', 'capacity'] as const) {
+      const view = engineDoorView({ ...base, state, surface: 'desktop', supervised: false });
+      expect(view.sentence).toBe(COPY.sentence.restartApp);
+      expect(view.action.kind).not.toBe('copy-command');
+      expect(view.action.kind).not.toBe('start-engine');
+    }
+  });
+
+  it('a desktop engine running but not paired here offers Connect', () => {
+    const view = engineDoorView({ ...base, state: 'absent', surface: 'desktop', desktop: { state: 'running', pending: false, stopping: false, pairingFailed: false, stopFailed: false } });
+    expect(view.action).toMatchObject({ kind: 'start-engine', label: 'Connect' });
+  });
+
   it('found and link required connect through the existing pairing', () => {
     expect(engineDoorView({ ...base, state: 'found', surface: 'browser' }).action.kind).toBe('connect');
     expect(engineDoorView({ ...base, state: 'found', surface: 'desktop' }).action.kind).toBe('connect');
