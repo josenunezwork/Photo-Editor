@@ -103,7 +103,8 @@ function playAskRowFade(row: HTMLElement | null): void {
 function useAskSpoken<L extends HTMLElement, R extends HTMLElement>(line: string | null, reveal: boolean) {
   const lineRef = useRef<L>(null);
   const rowRef = useRef<R>(null);
-  useLayoutEffect(() => { if (reveal) playAskRowFade(rowRef.current); }, []);
+  const revealedAtMount = useRef(reveal);
+  useLayoutEffect(() => { if (revealedAtMount.current) playAskRowFade(rowRef.current); }, []);
   useLayoutEffect(() => { if (reveal && line) playAskSpoken(lineRef.current, line); }, [line, reveal]);
   return { lineRef, rowRef };
 }
