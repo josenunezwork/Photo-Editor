@@ -407,7 +407,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
       placeholder={areaQuestion ?? askComposerLabel(continuation)}
-      aria-controls={quickVerbs.rows ? quickVerbs.listId : undefined} aria-expanded={quickVerbs.rows ? true : undefined}
+      aria-controls={quickVerbs.rows ? quickVerbs.listId : undefined}
       aria-activedescendant={quickVerbs.rows ? quickVerbs.optionId(quickVerbs.active) : undefined}
       onChange={(event) => { recalled.current = null; setRecalledAt(null); onChange(event.currentTarget.value); }}
       onCompositionStart={() => { composing.current = true; if (heldSend.current?.afterRead) heldSend.current = null; onCompositionChange(true); }}
