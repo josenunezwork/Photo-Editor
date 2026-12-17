@@ -247,6 +247,9 @@ describe('CatalogueCheckStrip: checks settled on the page, one key per photo', (
       expect(ghost?.getAttribute('aria-hidden')).toBe('true');
       expect(ghost?.hasAttribute('inert')).toBe(true);
       expect(ghost?.querySelector('[data-catalogue-check-photo]')).toBeNull();
+      // Only the picture leaves: its label pill stays with the arriving card, and the frame clips both.
+      expect(ghost?.querySelector('span[aria-hidden="true"].pointer-events-none')).toBeNull();
+      expect(ghost?.parentElement?.className).toContain('overflow-hidden');
       expect(document.querySelectorAll('[data-catalogue-check-photo]')).toHaveLength(1);
       expect(shown()).toBe('p1');
     });
