@@ -185,7 +185,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
       "row": "9ec23d33c5007510d714ebc2f4f3ac235e6943c5f9eef15638064e15f5585de3",
-      "accepted": "efcb87ef3c7dd403ad140dc878a25cb87ff4bd2491affe4f6e8e6251efd62426"
+      "accepted": "85f69968dbabe59ac7a54ccae7b55c7bbee888804b1d3c1f7b19ba43a6c94292"
     },
     {
       "file": "src/lib/automation/generalImage/groundCompositeFrame.ts",
@@ -255,12 +255,12 @@
     {
       "file": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
       "row": "7fe16efa68552e3a8ae67af2a5c6c758c772502409067cdaf836eab9de067da6",
-      "accepted": "7fe16efa68552e3a8ae67af2a5c6c758c772502409067cdaf836eab9de067da6"
+      "accepted": "0142a3ec24a66db83f4158e0f5029ead588d791575c42d7af28167adeb638f77"
     },
     {
       "file": "src/lib/automation/generalImage/paidMarkFootprint.ts",
       "row": "6170a8ce6912a74156f92e1a60cbc30d0bbcfa023b0a811ea558c2863cb7538c",
-      "accepted": "9de183219c62ce6ed3ecfaf261e8d34cc88fdf5f2ff6e3ed49fa30f7d0090410"
+      "accepted": "617bece7efb35b2329fed61937ecea4cbc88aa4b9a5345aa546fe18c88b28073"
     },
     {
       "file": "src/lib/automation/generalImage/frameExtensionMatte.ts",
@@ -960,7 +960,7 @@
     {
       "file": "src/lib/automation/generalImage/sources/types.ts",
       "row": "299eb8b7586956af92d085f6dac8c894005772fffae652387736ed987f9fc54e",
-      "accepted": "5f185bea490a85dda1b7e332348d89cf4bf49a412883410ef44508c7ae0f368b"
+      "accepted": "6a79c1a9940f461366190d6797d1df3401ac01b4ac36fdaa2bcd67985c1b6db2"
     },
     {
       "file": "src/lib/automation/generalImage/sources/fillSource.ts",

@@ -193,7 +193,7 @@ describe('sortProjects', () => {
   it('does not mutate its input', () => {
     const input = [makeProject({ id: 'a', updatedAt: 1 }), makeProject({ id: 'b', updatedAt: 2 })];
     const before = input.map((project) => project.id);
-    sortProjects(input, 'name');
+    expect(sortProjects(input, 'updated').map((project) => project.id)).toEqual(['b', 'a']);
     expect(input.map((project) => project.id)).toEqual(before);
   });
 });

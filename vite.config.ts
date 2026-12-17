@@ -1665,6 +1665,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/operationSkillCards.ts',
     'src/lib/automation/generalImage/originalReferenceProtocol.ts',
     'src/lib/automation/generalImage/originalReferenceTypes.ts',
+    'src/lib/automation/generalImage/pasteZone.ts',
     'src/lib/automation/generalImage/pixelDigest.ts',
     'src/lib/automation/generalImage/productReviewCopy.ts',
     'src/lib/automation/generalImage/productReviewRanking.ts',

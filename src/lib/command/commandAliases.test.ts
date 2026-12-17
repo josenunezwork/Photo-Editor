@@ -33,6 +33,8 @@ describe('commandAliasKeywords', () => {
   });
 
   it('normalizes case and surrounding whitespace', () => {
+    expect(commandAliasKeywords('Gaussian Blur')).toBeTruthy();
+    expect(commandAliasKeywords('Image Size')).toBeTruthy();
     expect(commandAliasKeywords('  gaussian blur  ')).toBe(commandAliasKeywords('Gaussian Blur'));
     expect(commandAliasKeywords('IMAGE SIZE')).toBe(commandAliasKeywords('Image Size'));
   });

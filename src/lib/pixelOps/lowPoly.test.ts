@@ -113,16 +113,15 @@ describe('lowPoly', () => {
   });
 
   it('covers every pixel (no un-rendered holes) on a non-trivial image', () => {
-    const img = makeImage(80, 80, (x, y) => [(x * 4) % 256, (y * 4) % 256, 100, 255]);
-    // Tag a sentinel value the renderer could never reproduce, then verify it's gone.
-    for (let i = 0; i < img.width * img.height; i += 1) img.data[i * 4 + 3] = 255;
+    // Every input pixel is unique, and a facet takes the colour of one pixel (its centroid), so a pixel the
+    // renderer covered differs from its input except at that centroid. A hole keeps its input colour.
+    const img = makeImage(80, 80, (x, y) => [x * 3, y * 3, 100, 255]);
     const out = lowPoly(img, { cellSize: 20, seed: 3 });
-    // Output should differ from the smooth original (flat facets), proving rendering happened.
-    let changed = 0;
+    let kept = 0;
     for (let i = 0; i < out.width * out.height; i += 1) {
-      if (out.data[i * 4] !== img.data[i * 4]) changed += 1;
+      if (out.data[i * 4] === img.data[i * 4] && out.data[i * 4 + 1] === img.data[i * 4 + 1]) kept += 1;
     }
-    expect(changed).toBeGreaterThan(0);
+    expect(kept).toBeLessThan(out.width * out.height * 0.05);
   });
 
   it('preserves alpha and produces valid bytes', () => {

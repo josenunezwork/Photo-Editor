@@ -1,4 +1,5 @@
 import {
+  paidFollowAllowance,
   paidMarkSourceScope,
   paidRemovalZone,
   paidRequestMask,
@@ -75,9 +76,11 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
     // goes to the local composition as the soft zone's `paste`.
     const asked = removalZone && paidRequestMask(source);
     const sent = asked && asked.length === alpha.length && asked.some((value, i) => value !== alpha[i]) ? asked : alpha;
+    const allowance = patchKind === 'remove' || patchKind === 'clean-plate' ? paidFollowAllowance(source) : undefined;
+    const follow = allowance?.some(Boolean) ? allowance : null;
     const softZone = removalZone && sameCropGrid(removalZone, rgbCrop)
-      ? { core: removalZone.core, protect: removalZone.protect, ...(sent === alpha ? {} : { paste: alpha }) } : null;
-    return ctx.runGenerative({
+      ? { core: removalZone.core, protect: removalZone.protect, ...(sent === alpha ? {} : { paste: alpha }), ...(follow ? { follow } : {}) } : null;
+    const reply = await ctx.runGenerative({
       ...(cropOnly ? { cropOnly: true as const } : {}),
       ...(isNearMissSecondPaidSource(source) ? { nearMiss: true as const } : {}),
       ...(patchKind ? { patchKind } : {}),
@@ -88,5 +91,10 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       ring,
       ...(softZone ? { softZone } : {}),
     });
+    if (!softZone || !follow) return reply;
+    // The pixels the reply changed past its zone: the boundary lock drops them from the crop, and the compositor takes
+    // them back only inside the allowance it granted.
+    const grown = follow.map((value, i) => value && [0, 1, 2].some(c => reply.data[i * 4 + c] !== rgbCrop.data[i * 4 + c]) ? 255 : 0);
+    return grown.some(Boolean) ? { ...reply, grownCoverage: Object.freeze({ alpha: grown, data: reply.data.slice() }) } : reply;
   },
 });

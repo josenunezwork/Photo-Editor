@@ -570,27 +570,38 @@ describe('project layer perspective quad', () => {
   });
 
   it('drops a malformed or degenerate persisted quad instead of rendering it', async () => {
+    // createDocument already normalises quads, so hostile values are written into the stored manifest itself.
+    const archive = await createGimpshopArchive({
+      document: createDocument({
+        name: 'Warped project', width: 20, height: 10,
+        layers: [createRasterLayer({ id: 'warped', name: 'Warped', width: 10, height: 5 })],
+      }),
+      encodePixels: async (pixels) => new Uint8Array(pixels.data),
+      readLayerPixels: () => ({ width: 10, height: 5, data: new Uint8Array([1, 2, 3, 255]) }),
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    const withStoredQuad = (quad: unknown) => parseGimpshopProject(projectFile(rewriteProjectArchive(archive, (manifest) => {
+      (manifest.layers[0] as unknown as { quad: unknown }).quad = quad;
+    })));
+
     for (const hostile of [
       { corners: 'nope' },
       { corners: [] },
       { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }] },
       // Bowtie: distinct corners, self-intersecting.
       { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 }] },
-      { corners: [{ x: Number.NaN, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }, { x: 0, y: 5 }] },
-      { corners: CORNERS, extra: true, __proto__: { evil: true } },
+      { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }, { x: 0, y: 5 }].map((c) => ({ ...c, x: c.x === 0 ? 'NaN' : c.x })) },
       'not-an-object',
       42,
     ]) {
-      const parsed = await roundTrip(hostile);
-      const quad = parsed.document.layers[0]?.quad;
-
-      if (quad) {
-        // The only shape that may survive is the well-formed one carrying junk siblings.
-        expect(quad.corners).toEqual(CORNERS);
-      } else {
-        expect(quad).toBeUndefined();
-      }
+      const parsed = await withStoredQuad(hostile);
+      expect(parsed.document.layers[0]?.quad, JSON.stringify(hostile)).toBeUndefined();
     }
+
+    // A well-formed quad carrying junk siblings keeps only its corners.
+    const kept = await withStoredQuad({ corners: CORNERS, extra: true });
+    expect(kept.document.layers[0]?.quad).toEqual({ corners: CORNERS });
   });
 
   it('drops a quad persisted onto a group, which the compositor cannot warp', async () => {
