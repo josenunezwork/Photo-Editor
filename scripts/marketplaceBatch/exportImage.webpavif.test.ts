@@ -45,7 +45,7 @@ function psnr(a: Uint8Array, b: Uint8Array): number {
 function jsquashDecoder(glue: string, wasm: string, bitDepthArg: boolean): (bytes: Uint8Array) => { width: number; height: number; data: Uint8ClampedArray } | null {
   const module = new WebAssembly.Module(readFileSync(requireHere.resolve(wasm)));
   const arg: { noInitialRun: boolean; instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => WebAssembly.Exports;
-    decode?: (data: BufferSource, bitDepth?: number) => { width: number; height: number; data: Uint8ClampedArray } | null } = {
+    decode?: (data: Uint8Array, bitDepth?: number) => { width: number; height: number; data: Uint8ClampedArray } | null } = {
     noInitialRun: true,
     instantiateWasm: (imports, done) => { const instance = new WebAssembly.Instance(module, imports); done(instance); return instance.exports; },
   };
