@@ -43,7 +43,7 @@ function withHeaders(response, change) {
  * An isolated page refuses a worker whose script lacks the embedder header, and a file stored before the host sent it
  * still lacks it. A page is therefore stored with its header set aside: a worker from before this rule may serve that
  * page while this one waits, beside worker scripts that have no header. This worker never puts the header back, so
- * the pages it serves are not isolated (docs/adr/draft-wasmthreads.md); the build that turns isolation on does.
+ * the pages it serves are not isolated (docs/adr/0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md); the build that turns isolation on does.
  */
 function forStorage(url, response) {
   const policy = url === SCOPE && response.headers.get(EMBEDDER);

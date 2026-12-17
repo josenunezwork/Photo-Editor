@@ -530,12 +530,12 @@
     {
       "file": "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts",
       "row": "5f54d5edf4fb2a9236d302481196f292374bc6f4f6d668616becf1ad622bd7a2",
-      "accepted": "5f54d5edf4fb2a9236d302481196f292374bc6f4f6d668616becf1ad622bd7a2"
+      "accepted": "e15f7200a27193c2d2fe4a4e3367dd6d307797cd9167d19a10918e16be0bdd30"
     },
     {
       "file": "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts",
       "row": "4ec48495dc4e3c1b4315a6a6b445ef7b2ae6fcea2b1cfc8c9d91b5a6caabad3e",
-      "accepted": "4ec48495dc4e3c1b4315a6a6b445ef7b2ae6fcea2b1cfc8c9d91b5a6caabad3e"
+      "accepted": "ec9868f6799599d3e821cd8c5983d6369f8dead501e0425f9f8106cb0ea03852"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",

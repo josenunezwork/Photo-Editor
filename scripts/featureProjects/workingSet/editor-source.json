@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "94060911024a481d994cd51f96410bdb581fbf01",
-  "editorRevision": "94060911024a481d994cd51f96410bdb581fbf01",
+  "qualifiedBase": "a0584df788af70cfc7c83a007e027d5e4d9ad3f9",
+  "editorRevision": "a0584df788af70cfc7c83a007e027d5e4d9ad3f9",
   "files": [
     {
       "path": "index.html",
@@ -91,8 +91,8 @@
     },
     {
       "path": "public/sw.js",
-      "sha256": "afa939678ab1462794cfdb2f4270ebd5f585de2127cc9b09e0dc698ada54a870",
-      "bytes": 17794
+      "sha256": "886f017f5e41f589d557b572439704f8017a3650f8a4a1238ded3e70e17dcb78",
+      "bytes": 17838
     },
     {
       "path": "scripts/agent-invariant-gemini-canary.ts",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "5bb2cb4a9e0d906a6c63988a300c6a6303c8abca0d0dfcb6c5c6cc06fe716fc2",
-      "bytes": 214046
+      "sha256": "13faec41893ef7263f94d3766257a81c02224f364a91bf05f8027aa34d4e11af",
+      "bytes": 214090
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -726,8 +726,8 @@
     },
     {
       "path": "scripts/check-isolation-headers.ts",
-      "sha256": "44a2a82bb8d22352c7c6c5bff19bb17b19195bae1b87d6dd92f649e2a30d8f22",
-      "bytes": 3871
+      "sha256": "63d278e418282fae0d5d8f221674039ed433eac5c77e3dad45d0867293eedf93",
+      "bytes": 3915
     },
     {
       "path": "scripts/check-section-maps.ts",

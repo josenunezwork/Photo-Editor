@@ -1,4 +1,4 @@
-# ADR — Draft: The app is cross-origin isolated, and on-device models use several threads where that is safe
+# ADR 0290 — ADR — Draft: The app is cross-origin isolated, and on-device models use several threads where that is safe
 
 Decided by the wasmthreads lane (Claude Opus 5.5), 2026-12-16, under the delegated product decisions. This is the
 separate decision that [ADR 0011](0011-raw-ingest-wasm.md) asked for under "Threads". Raises the LiteRT byte limits in

@@ -162,7 +162,7 @@ re-adds these headers.
 ### Turning isolation on, and rolling back
 
 Isolation lets the on-device models use several threads
-([decision](adr/draft-wasmthreads.md)). It goes live in two deploys, in order:
+([decision](adr/0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md)). It goes live in two deploys, in order:
 
 1. **Step 1 (this build).** `_headers` sends
    `Cross-Origin-Embedder-Policy: require-corp` on every built folder

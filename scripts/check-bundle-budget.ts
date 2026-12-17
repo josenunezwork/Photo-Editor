@@ -170,7 +170,7 @@ export const FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 1_500 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the three LiteRT binaries this
 // app can load: 28,147,949 bytes raw / 8,541,329 bytes gzip. A browser downloads
-// one of them. The threaded one (docs/adr/draft-wasmthreads.md) raised the fences
+// one of them. The threaded one (docs/adr/0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md) raised the fences
 // by its own size, so the headroom is the same 398 kB / 173 kB as before it.
 export const TOTAL_WASM_RAW_BUDGET_BYTES = 28_546 * KB;
 export const TOTAL_WASM_GZIP_BUDGET_BYTES = 8_714 * KB;

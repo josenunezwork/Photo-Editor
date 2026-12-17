@@ -1,14 +1,15 @@
 {
-  "base": "a5dec168af25de12c5ad6a1fbcecdf0bf683dad44cc3cde456f73ff564b4be49",
-  "accepted": "964490a8e4741198ce5c7672ac1b9cabc026b5dd14fe4449e5d51b24562b9b2e",
+  "base": "964490a8e4741198ce5c7672ac1b9cabc026b5dd14fe4449e5d51b24562b9b2e",
+  "accepted": "8f129fedfc2de2821e851e288f085ca160ba3a4dd571b02e26239fee57af9233",
   "declarations": [
     {
-      "lane": "mb-askstack",
+      "lane": "mb-wasmthreads",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+        "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts",
+        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the refusal name turn-hides-backdrop was added to the accepted list. No parser, value range or pixel path changed, so no saved Look can change."
+      "reason": "The same model files run through the same package version and the same one-thread LiteRT build as before. This build does not isolate the page, so no thread pool exists and compileForCpu compiles every model exactly as before, with loadAndCompile(bytes, { accelerator: 'wasm' }) and no thread options. Only the loader moved to createLiteRtWorker.ts, which in a model worker now fetches the runtime's own .wasm before starting it and hands LiteRT those bytes instead of letting it fetch the same file. Thresholds, pre-processing, post-processing and the weekly GPU check are unchanged. Threads come only with the later step that isolates the page."
     }
   ],
   "legacyIdentity": []

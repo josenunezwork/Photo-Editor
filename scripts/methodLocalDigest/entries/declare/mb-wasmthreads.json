@@ -1,9 +1,0 @@
-{
-  "lane": "mb-wasmthreads",
-  "files": [
-    "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts",
-    "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "The same model files run through the same package version and the same one-thread LiteRT build as before. This build does not isolate the page, so no thread pool exists and compileForCpu compiles every model exactly as before, with loadAndCompile(bytes, { accelerator: 'wasm' }) and no thread options. Only the loader moved to createLiteRtWorker.ts, which in a model worker now fetches the runtime's own .wasm before starting it and hands LiteRT those bytes instead of letting it fetch the same file. Thresholds, pre-processing, post-processing and the weekly GPU check are unchanged. Threads come only with the later step that isolates the page."
-}

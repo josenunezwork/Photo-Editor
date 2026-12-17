@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /*
- * Isolation is turned on in two deploys (docs/adr/draft-wasmthreads.md). An isolated page starts only workers whose
+ * Isolation is turned on in two deploys (docs/adr/0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md). An isolated page starts only workers whose
  * script arrives with `Cross-Origin-Embedder-Policy`, and a tab keeps running the build it opened on after the host
  * rolls back. So the host must send the header on every built folder one deploy before any page asks for isolation:
  * then a rollback to that deploy still starts the newer tab's workers, and autosave and Save to Projects keep working.
