@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { ASK_RING_RADIUS, askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 
 /**
  * Why a photo was held, as nine drawn families: several reasons share one drawing when they look alike on the photo.
@@ -12,11 +13,18 @@ const MO = { swap: 160 } as const;
 /** The value of `--ease-ai-settle`; the Web Animations API takes no CSS variable. */
 const SETTLE_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const SIZE = 12;
-/** 1.25 px on screen at 12 px, in the 16-unit grid. */
-const STROKE = 1.25 * 16 / SIZE;
+/** The family's 12 px stroke (1.25 px on screen), in the 16-unit grid. */
+const STROKE = Math.round(askGlyphStrokeWidth(SIZE) * 1000) / 1000;
 const TINT = { fill: 'currentColor', fillOpacity: 0.22 } as const;
 const FRAME = { x: 2.25, y: 2.25, width: 11.5, height: 11.5, rx: 2.75 } as const;
-const RING = { cx: 8, cy: 8, r: 5.75 } as const;
+const RING = { cx: 8, cy: 8, r: ASK_RING_RADIUS } as const;
+/**
+ * Dash patterns allow for the round caps, as the shared glyph family's do: each cap adds half a stroke (0.83 units at
+ * 12 px) to both ends of a dash, so a gap must be well over 1.67 units to stay open. The frame's eight dashes sit one
+ * on each corner and side (period = perimeter / 8); the outline's half keeps 1.3-unit open gaps.
+ */
+const FRAME_DASH = { strokeDasharray: '1.6 3.56', strokeDashoffset: 2.96 } as const;
+const OUTLINE_DASH = '1.3 3';
 
 const stillRequested = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -25,7 +33,7 @@ function holdGlyphShapes(family: ProjectHoldGlyphFamily) {
   switch (family) {
     // The photo's frame is not there yet at the size asked for: a small solid photo with an arrow out to the dashed one.
     case 'size': return <>
-      <rect {...FRAME} strokeDasharray="2 2" />
+      <rect {...FRAME} {...FRAME_DASH} />
       <path d="M2.25 8.75H6.25A1 1 0 0 1 7.25 9.75V13.75H5A2.75 2.75 0 0 1 2.25 11Z" {...TINT} />
       <path d="M8.75 7.25L11.25 4.75M8.75 4.75H11.25V7.25" />
     </>;
@@ -52,7 +60,7 @@ function holdGlyphShapes(family: ProjectHoldGlyphFamily) {
     // An outline found on one side and lost on the other.
     case 'outline': return <>
       <path d="M8.5 2.5C5 2.25 2.5 5.5 2.5 9C2.5 12 5.5 13.75 9 13.5" />
-      <path d="M9 13.5C12 13.25 13.75 10.5 13.5 7C13.25 4 11 2.7 8.5 2.5" strokeDasharray="1.6 2.2" />
+      <path d="M9 13.5C12 13.25 13.75 10.5 13.5 7C13.25 4 11 2.7 8.5 2.5" strokeDasharray={OUTLINE_DASH} />
     </>;
     case 'light': return <>
       <circle {...RING} />
