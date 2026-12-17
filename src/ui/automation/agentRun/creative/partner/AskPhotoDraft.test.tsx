@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -46,8 +47,15 @@ afterEach(() => { cleanup(); resetAskAreaState(); workspace.remove(); vi.restore
 describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
   it('names the draft over the photo with the person’s words and offers the panel’s own Keep', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const singleOp: CreativeAssignmentViewV1 = {
+      ...checked,
+      currentDraft: {
+        ...checked.currentDraft!,
+        graph: { ...checked.currentDraft!.graph, operations: checked.currentDraft!.graph.operations.slice(0, 1) },
+      },
+    };
     const onKeep = vi.fn();
-    render(<AskExperience {...props(checked, { onKeep })} />);
+    render(<AskExperience {...props(singleOp, { onKeep })} />);
     expect(bar()).not.toBeNull();
     expect(within(bar()!).getByTitle('Make it warmer')).not.toBeNull();
     // An amount only when the result can be scaled: this draft has none, so there is no seat and no gap for one.
@@ -344,8 +352,8 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
       { id: 'm2', role: 'user', text: 'undo that', requestOrdinal: 2 },
     ];
     const mounted = render(<AskExperience {...props(restoredView, { messages: history })} />);
-    // Named by the edits the revived draft holds (the fixture graph), not by an earlier reply.
-    expect(within(bar()!).getByTitle('Warmer, cooler, brighter')).not.toBeNull();
+    // Named by the edits the revived draft holds (the fixture graph's parts), not by an earlier reply.
+    expect(within(bar()!).getByTitle('Brighter · Warmer +18% · Cooler −12%')).not.toBeNull();
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
     mounted.rerender(<AskExperience {...props({ ...restoredView, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document' }, { messages: history })} />);
     expect(document.querySelector('[data-ask-kept-summary="true"]')?.textContent).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
@@ -366,11 +374,9 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
       { id: 'm4', role: 'user', text: 'undo', requestOrdinal: 4 },
     ];
     render(<AskExperience {...props(restoredView, { messages: history })} />);
-    const summary = describeCreativeAssignmentGraphSummaryV1(checked.currentDraft!.graph, { maxItems: 4, capitalise: true })!;
-    expect(summary).toBeTruthy();
     expect(within(bar()!).queryByTitle('Back to what you kept')).toBeNull();
     expect(within(bar()!).queryByTitle('Back to your photo')).toBeNull();
-    expect(within(bar()!).getByTitle(summary.replace(/[.!?]+$/u, ''))).not.toBeNull();
+    expect(within(bar()!).getByTitle('Brighter · Warmer +18% · Cooler −12%')).not.toBeNull();
   });
 
   it('answers a bare "undo" with Ask’s own hint even when Undo is in the command catalog and an engine is available', () => {
@@ -437,10 +443,11 @@ it('shows native loupe pixels on demand and drops a capture when a different dra
   expect(onDiscard).not.toHaveBeenCalled();
 });
 
-it('supports keyboard Before/After switching and Escape close in the 1:1 loupe plus optional Local/Enhanced, spend, and verified zero-outside pills', async () => {
+it('mounts AskVersionsStrip in place of the old Local/Enhanced pill toggle alongside the 1:1 loupe, spend, and verified zero-outside badges', async () => {
   const image = { beforeUrl: 'data:image/png;base64,AA==', afterUrl: 'data:image/png;base64,BB==', width: 192, height: 192 };
   const capture = vi.fn(async () => image);
   const onSelect = vi.fn();
+  const onHoldChange = vi.fn();
   const onKeepInteractionChange = vi.fn();
   const input: AskDraftBarProps = {
     name: 'Removed the badge',
@@ -449,13 +456,14 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
     discardDisabled: false,
     beforeAvailable: true,
     holding: false,
-    onHoldChange: vi.fn(),
+    onHoldChange,
     keep: { canKeep: true, checking: false, pending: false, samePhoto: false, reason: null, failure: null, keep: vi.fn() },
     spotlight: { frameId: 'f1', capture },
     draftComparison: {
       active: 'enhanced',
       localLabel: 'Local ($0)',
       enhancedLabel: 'Enhanced ($0.04)',
+      enhancedPending: true,
       onSelect,
     },
     settledSpendLabel: '$0.04 of $0.50',
@@ -463,29 +471,35 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
     onKeepInteractionChange,
   };
   const rendered = render(<AskDraftBar {...input} />);
-  const meta = workspace.querySelector('[data-ask-draft-meta="true"]')!;
-  expect(meta).not.toBeNull();
-  // The versions switch and the one line float over the bar in its stack, so the bar keeps its height.
+  // The old pill toggle is gone; AskVersionsStrip floats in the bar's `above` stack.
+  expect(workspace.querySelector('[data-ask-draft-meta="true"]')).toBeNull();
+  const strip = workspace.querySelector<HTMLElement>('[data-ask-versions-strip="true"]')!;
+  expect(strip).not.toBeNull();
   const stack = workspace.querySelector<HTMLElement>('[data-ask-result-stack]')!;
   expect(stack.className).toContain('absolute');
-  expect(stack.contains(meta)).toBe(true);
+  expect(stack.contains(strip)).toBe(true);
+  // Original + Local + Enhanced tiles, with the improving clock on pending Enhanced.
+  expect(strip.querySelector('[data-ask-version="ask-version:original"]')).not.toBeNull();
+  expect(strip.querySelector('[data-ask-version="local"]')).not.toBeNull();
+  expect(strip.querySelector('[data-ask-version="enhanced"] [data-ask-version-clock="true"]')).not.toBeNull();
   // Spend and the verified zero sit at the end of the bar's one line.
   expect(stack.querySelectorAll('[data-ask-result-check]')).toHaveLength(1);
   const lineEnd = stack.querySelector('[data-ask-result-check-end]')!;
   expect(lineEnd.querySelector('[data-ask-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
   expect(lineEnd.querySelector('[data-ask-zero-outside-badge="true"]')?.textContent).toBe(ASK_COPY.zeroOutsideBadge);
 
-  // Keyboard ArrowLeft toggles between Enhanced and Local.
-  const toggleGroup = within(meta as HTMLElement).getByRole('group', { name: ASK_COPY.draftVersionGroup });
-  fireEvent.keyDown(toggleGroup, { key: 'ArrowLeft' });
+  // Clicking Local selects local; clicking Original switches to Before.
+  fireEvent.click(strip.querySelector<HTMLButtonElement>('[data-ask-version="local"] button')!);
   expect(onSelect).toHaveBeenCalledExactlyOnceWith('local');
+  fireEvent.click(strip.querySelector<HTMLButtonElement>('[data-ask-version="ask-version:original"] button')!);
+  expect(onHoldChange).toHaveBeenLastCalledWith(true);
 
   // 1:1 loupe supports Before/After buttons, ArrowRight keyboard toggle, and Escape closing back to the 1:1 button.
   const loupeBtn = screen.getByRole('button', { name: ASK_COPY.seamLoupe });
   fireEvent.click(loupeBtn);
   await waitFor(() => expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeAfter })).toBeTruthy());
   const loupe = workspace.querySelector<HTMLElement>('[data-ask-seam-loupe="true"]')!;
-  // The open loupe stacks above the version pill: both stack in the bar's own context, with no context between.
+  // The open loupe stacks above the versions strip: both stack in the bar's own context, with no context between.
   const zIndex = (element: Element) => Number(/(?:^|\s)z-\[(\d+)\]/.exec(element.className)?.[1]);
   expect(zIndex(loupe)).toBeGreaterThan(zIndex(stack));
   const section = bar()!;
@@ -676,5 +690,115 @@ describe('the bar reads at a glance (glyphs, state marks, press, one ready beat)
     expect(keepButton.className).toContain('overflow-hidden');
     expect(discard.className).not.toContain('translate-y');
     expect(keepButton.className).toContain('ml-1.5');
+  });
+});
+
+describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar', () => {
+  const whole = { kind: 'whole-photo' } as const;
+  const makeGraph = (operations: readonly Record<string, unknown>[]): CreativeAssignmentGraphV1 => ({
+    version: 'creative-assignment-graph-v1',
+    sourceDigest: 'a'.repeat(64),
+    operationOrder: 'request',
+    operations,
+    regions: [],
+    protection: null,
+  } as unknown as CreativeAssignmentGraphV1);
+
+  const base = (overrides: Partial<AskDraftBarProps> = {}): AskDraftBarProps => ({
+    name: 'Warmer',
+    onDiscard: vi.fn(),
+    discardDisabled: false,
+    beforeAvailable: true,
+    holding: false,
+    onHoldChange: vi.fn(),
+    keep: { canKeep: true, checking: false, pending: false, samePhoto: false, reason: null, failure: null, keep: vi.fn() },
+    ...overrides,
+  });
+
+  it('shows two unkept parts joined by · and labels Keep as "Keep · 2"', () => {
+    const graph = makeGraph([
+      { kind: 'temperature', instanceId: 'op-warm', scope: whole, temperaturePermille: 230, tintPermille: 0 },
+      { kind: 'brightness-contrast', instanceId: 'op-bc', scope: whole, brightnessPermille: -80, contrastPermille: 150 },
+    ]);
+    render(<AskDraftBar {...base({ name: 'More contrast', graph })} />);
+    expect(bar()!.querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer +23% · Contrast +15%');
+    expect([...bar()!.querySelectorAll('[data-ask-result-draft-part]')].map(node => node.textContent)).toEqual(['Warmer +23%', 'Contrast +15%']);
+    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep · 2');
+  });
+
+  it('collapses five unkept parts to "+2" in the middle and opens a small list of the hidden parts', () => {
+    const graph = makeGraph([
+      { kind: 'temperature', instanceId: 'op-1', scope: whole, temperaturePermille: 230, tintPermille: 0 },
+      { kind: 'brightness-contrast', instanceId: 'op-2', scope: whole, brightnessPermille: 0, contrastPermille: 150 },
+      { kind: 'vibrance', instanceId: 'op-3', scope: whole, vibrancePermille: 200, saturationPermille: 0 },
+      { kind: 'clarity', instanceId: 'op-4', scope: whole, amountPermille: 100, radiusPixels: 16 },
+      { kind: 'vignette', instanceId: 'op-5', scope: whole, vignettePermille: -240 },
+    ]);
+    render(<AskDraftBar {...base({ graph })} />);
+    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep · 5');
+    const more = bar()!.querySelector<HTMLButtonElement>('[data-ask-result-parts-more="true"]')!;
+    expect(more).not.toBeNull();
+    expect(more.textContent).toBe('+2');
+    expect(bar()!.querySelector('[data-ask-result-parts-list]')).toBeNull();
+    fireEvent.click(more);
+    const list = bar()!.querySelector<HTMLElement>('[data-ask-result-parts-list="true"]')!;
+    expect(list).not.toBeNull();
+    expect([...list.querySelectorAll('[data-ask-result-hidden-part]')].map(node => node.textContent)).toEqual(['Contrast +15%', 'More vivid +20%']);
+    // Escape closes the small list without discarding the draft.
+    fireEvent.keyDown(list, { key: 'Escape' });
+    expect(bar()!.querySelector('[data-ask-result-parts-list]')).toBeNull();
+  });
+
+  it('puts × only on the newest part and calls the withdrawal once when clicked', () => {
+    const graph = makeGraph([
+      { kind: 'temperature', instanceId: 'op-warm', scope: whole, temperaturePermille: 230, tintPermille: 0 },
+      { kind: 'brightness-contrast', instanceId: 'op-bc', scope: whole, brightnessPermille: 0, contrastPermille: 150 },
+      { kind: 'vignette', instanceId: 'op-vig', scope: whole, vignettePermille: -240 },
+    ]);
+    const onWithdrawNewest = vi.fn();
+    render(<AskDraftBar {...base({ graph, onWithdrawNewest })} />);
+    const removes = bar()!.querySelectorAll<HTMLButtonElement>('[data-ask-result-part-remove]');
+    expect(removes).toHaveLength(1);
+    expect(removes[0]!.getAttribute('data-ask-result-part-remove')).toBe('op-vig');
+    fireEvent.click(removes[0]!);
+    expect(onWithdrawNewest).toHaveBeenCalledTimes(1);
+  });
+
+  it('mounts the refine row above the bar and below versions when both exist', () => {
+    const onSend = vi.fn();
+    const onNudge = vi.fn();
+    const onScope = vi.fn();
+    const onTryAgain = vi.fn();
+    render(<AskDraftBar {...base({
+      draftComparison: { active: 'local', localLabel: 'On device', enhancedLabel: 'Enhanced', onSelect: vi.fn() },
+      refine: { hasMark: false, scalable: true, onSend, onNudge, onScope, onTryAgain },
+    })} />);
+    const above = workspace.querySelector<HTMLElement>('[data-ask-result-above="true"]')!;
+    const strip = within(above).getByRole('group', { name: 'Versions' });
+    const refineRow = above.querySelector<HTMLElement>('[data-ask-refine-row="true"]')!;
+    expect(refineRow).not.toBeNull();
+    expect(strip.compareDocumentPosition(refineRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(refineRow).getByRole('button', { name: 'Less' }));
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('A bit less');
+    expect(onNudge).toHaveBeenCalledExactlyOnceWith(-0.25);
+  });
+
+  it('gives the bar seat to AskKeptPill for Kept and Discarded without replaying the old ghost exit', () => {
+    const onUndo = vi.fn();
+    const onBringBack = vi.fn();
+    const rendered = render(<AskDraftBar {...base({ settled: { kind: 'kept', key: 'k1', onUndo } })} />);
+    const seat = workspace.querySelector<HTMLElement>('[data-ask-result-bar="settled"]')!;
+    expect(seat).not.toBeNull();
+    expect(seat.getAttribute('data-ask-draft-bar')).toBe('true');
+    const keptPill = seat.querySelector<HTMLElement>('[data-ask-kept-pill="kept"]')!;
+    expect(keptPill).not.toBeNull();
+    fireEvent.click(within(keptPill).getByRole('button', { name: 'Undo' }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    rendered.rerender(<AskDraftBar {...base({ settled: { kind: 'discarded', key: 'd1', onBringBack } })} />);
+    const discardedPill = workspace.querySelector<HTMLElement>('[data-ask-kept-pill="discarded"]')!;
+    expect(discardedPill).not.toBeNull();
+    fireEvent.click(within(discardedPill).getByRole('button', { name: 'Bring back' }));
+    expect(onBringBack).toHaveBeenCalledTimes(1);
+    expect(workspace.querySelector('[data-ask-draft-bar-ghost]')).toBeNull();
   });
 });

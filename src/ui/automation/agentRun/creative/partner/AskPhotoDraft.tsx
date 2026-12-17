@@ -9,9 +9,15 @@ import { ASK_COPY } from './askCopy';
 import { AskTip } from './AskTip';
 import { ASK_DRAFT_BAR_COPY, askDraftBarTightPercents, askLookLabel, askDraftPercent, askDraftState } from './askDraftBarCopy';
 import { askReducedMotion } from './AskBeforePreview';
-import { askDraftBarDiscarded, askDraftBarKept, leaveAskDraftBar, markAskDraftBarDiscarded } from './askDraftBarMotion';
+import { askDraftBarDiscarded, askDraftBarKept, leaveAskDraftBar, markAskDraftBarDiscarded, type AskDraftBarSettleBox } from './askDraftBarMotion';
+import { askDraftParts } from './askDraftParts';
+import { ASK_DRAFT_PARTS_COPY } from './askDraftPartsCopy';
+import { AskKeptPill } from './AskKeptPill';
+import { AskRefineRow, type AskRefineNotDoneChip } from './AskRefineRow';
 import { ASK_RESULT_BAR_GHOST_CLASS, ASK_RESULT_BAR_KEEP_CLASS, AskResultAmountContext, AskResultBar, askResultBarLayout, askResultBarNameSqueezed, askResultBarReply,
-  stripResultBarTrailingPeriod, type AskResultBarStatus } from './AskResultBar';
+  stripResultBarTrailingPeriod, type AskResultBarPart, type AskResultBarStatus } from './AskResultBar';
+import { AskVersionsStrip, type AskVersion } from './AskVersionsStrip';
+import { ASK_VERSION_ORIGINAL_ID } from './askVersionsSelection';
 import type { AskKeepControl } from './useAskKeep';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
@@ -194,6 +200,41 @@ export interface AskDraftComparisonControl {
   readonly enhancedLabel: string;
   readonly enhancedPending?: boolean;
   readonly onSelect: (mode: 'local' | 'enhanced') => void;
+  /** Optional previews for the versions strip tiles (Original, On device, Enhanced). */
+  readonly originalThumbnail?: ReactNode;
+  readonly originalThumbnailUrl?: string | null;
+  readonly localThumbnail?: ReactNode;
+  readonly localThumbnailUrl?: string | null;
+  readonly enhancedThumbnail?: ReactNode;
+  readonly enhancedThumbnailUrl?: string | null;
+}
+
+/** Corrections row mounted directly above the device draft bar (`AskRefineRow`). */
+export interface AskDraftRefineControl {
+  readonly hasMark?: boolean;
+  readonly scalable?: boolean;
+  readonly subjectBackground?: boolean;
+  readonly notDoneParts?: readonly AskRefineNotDoneChip[];
+  readonly draftKey?: string | null;
+  readonly busy?: boolean;
+  readonly blockedReason?: string | null;
+  readonly onSend: (text: string) => void;
+  readonly onNudge?: (delta: -0.25 | 0.25) => void;
+  readonly onScope: () => void;
+  readonly onScopeNeedMark?: () => void;
+  readonly onTryAgain: () => void;
+  readonly onPickSubject?: () => void;
+}
+
+/** Kept or Discarded pill taking the bar's seat after a judgement (`AskKeptPill`). */
+export interface AskDraftSettledControl {
+  readonly kind: 'kept' | 'discarded';
+  /** Remount key for each new judgement so the pill resets its timer cleanly. */
+  readonly key?: string;
+  readonly onUndo?: () => void;
+  readonly onRedo?: () => void;
+  readonly onBringBack?: () => void;
+  readonly onLeave?: () => void;
 }
 
 export interface AskDraftBarProps {
@@ -217,6 +258,14 @@ export interface AskDraftBarProps {
   readonly strengthLook?: string | null;
   /** Non-disruptive Local ($0) | Enhanced ($0.04) version switch when both drafts exist for this turn. */
   readonly draftComparison?: AskDraftComparisonControl | null;
+  /** Corrections row mounted directly above the bar (`AskRefineRow`). */
+  readonly refine?: AskDraftRefineControl | null;
+  /** Withdraws the newest unkept change on a multi-part draft (first cut: only the newest part carries ×). */
+  readonly onWithdrawNewest?: (() => void) | null;
+  /** Enter in an empty Ask box keeps: Keep carries a small ↵ cap. */
+  readonly enterKeeps?: boolean;
+  /** Settled pill (`AskKeptPill`) taking the bar's seat for Kept or Discarded. */
+  readonly settled?: AskDraftSettledControl | null;
   /** Settled spend pill (for example "$0.04 of $0.50"). */
   readonly settledSpendLabel?: string | null;
   /** True ONLY after post-verifier confirms 0 pixels changed outside the locked area. */
@@ -235,14 +284,15 @@ export interface AskDraftBarProps {
  * floats in the canvas's bottom-centre seat, which `useCanvasFitInsets` places beside or just above the view bar and
  * the bell and reserves only when the bar would otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, onWithdrawNewest = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+  const draftParts = keep.samePhoto ? [] : askDraftParts(graph);
   const state = askDraftState(graph, name);
   const statePercent = useTweenedPercent(state?.label ?? null, state?.percent ?? null);
   const hasAmount = strength !== null && strength !== undefined && strength !== false;
   const look = hasAmount && strengthLook ? askLookLabel(strengthLook) : null;
   // One amount, said once: while the slider scales the very change the bar names, the value rides the slider's thumb
   // ("+23%") and the name is the change alone ("Warmer"). Without that slider the name carries its own value.
-  const amountNamed = state !== null && statePercent !== null && hasAmount && look === null;
+  const amountNamed = draftParts.length <= 1 && state !== null && statePercent !== null && hasAmount && look === null;
   const displayName = amountNamed ? state.label
     : state && statePercent !== null ? ASK_DRAFT_BAR_COPY.stateName(state.label, askDraftPercent(statePercent))
       : askDraftBarTightPercents(stripResultBarTrailingPeriod(name));
@@ -256,20 +306,26 @@ export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabl
     if (typeof ref === 'function') ref(node);
     else if (ref) (ref as MutableRefObject<HTMLElement | null>).current = node;
   }, []);
+  const settledRef = useRef(settled);
+  settledRef.current = settled;
+  const lastBarBoxRef = useRef<AskDraftBarSettleBox | null>(null);
+  const previewingOriginalRef = useRef(false);
   // The bar rises 8 px into its seat as the draft arrives; reduced motion shows it in place.
   useLayoutEffect(() => {
-    if (!section || typeof section.animate !== 'function' || askReducedMotion()) return undefined;
+    if (!section || settledRef.current || typeof section.animate !== 'function' || askReducedMotion()) return undefined;
     const animation = section.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }],
       { duration: ASK_DRAFT_BAR_ARRIVE_MS, easing: MOTION_EASE.out });
     return () => animation.cancel();
   }, [section]);
-  // The bar leaves the way it came, on an inert copy: Keep and Discard have already run, and the real bar is gone in
-  // this frame. Kept means the last Keep this bar saw was in flight; any other way out but Discard plays nothing.
+  // The bar leaves the way it came, on an inert copy, only when no settled pill replaces it in the seat.
   const kept = useRef(false);
   kept.current = askDraftBarKept(kept.current, keep);
   useLayoutEffect(() => {
-    if (!section) return undefined;
+    if (!section || settledRef.current) return undefined;
+    const rect = section.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) lastBarBoxRef.current = { width: rect.width, height: rect.height };
     return () => {
+      if (settledRef.current) return;
       if (kept.current) leaveAskDraftBar(section, 'kept');
       else if (askDraftBarDiscarded(section)) leaveAskDraftBar(section, 'discarded');
     };
@@ -299,28 +355,72 @@ export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabl
       : keep.samePhoto ? { kind: 'same-photo', text: ASK_COPY.samePhoto }
         : keep.unchecked ? { kind: 'unchecked', text: ASK_DRAFT_BAR_COPY.unchecked }
           : keep.failure ? { kind: 'keep-failed', text: ASK_DRAFT_BAR_COPY.keepFailed } : null;
-  const versions = draftComparison ? <div data-ask-draft-meta="true"
-    className="flex w-max max-w-full items-center rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-md">
-    <div role="group" aria-label={ASK_COPY.draftVersionGroup} data-ask-draft-toggle="true"
-      className="inline-flex items-center rounded-full border border-border bg-panel p-0.5"
-      onKeyDown={event => {
-        if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        event.preventDefault();
-        event.stopPropagation();
-        const next = draftComparison.active === 'local' ? 'enhanced' : 'local';
-        draftComparison.onSelect(next);
-        event.currentTarget.querySelector<HTMLButtonElement>(`[data-ask-draft-choice="${next}"]`)?.focus();
-      }}>
-      <button type="button" data-ask-draft-choice="local" aria-pressed={draftComparison.active === 'local'} disabled={keep.pending}
-        className={`focus-ring whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] leading-4 transition-colors ${draftComparison.active === 'local' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
-        onClick={() => draftComparison.onSelect('local')}>{draftComparison.localLabel}</button>
-      <button type="button" data-ask-draft-choice="enhanced" aria-pressed={draftComparison.active === 'enhanced'}
-        data-ask-enhanced-pending={draftComparison.enhancedPending ? 'true' : undefined} disabled={keep.pending}
-        className={`focus-ring whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] leading-4 transition-colors ${draftComparison.active === 'enhanced' ? 'bg-ask-muted font-medium text-primary' : draftComparison.enhancedPending ? 'border border-ask text-primary' : 'text-secondary hover:text-primary'}`}
-        onClick={() => draftComparison.onSelect('enhanced')}>{draftComparison.enhancedLabel}</button>
-    </div>
-  </div> : null;
+  const versionsList: readonly AskVersion[] = draftComparison ? [
+    { id: 'local', label: draftComparison.localLabel, thumbnail: draftComparison.localThumbnail, thumbnailUrl: draftComparison.localThumbnailUrl },
+    { id: 'enhanced', label: draftComparison.enhancedLabel, improving: draftComparison.enhancedPending === true,
+      thumbnail: draftComparison.enhancedThumbnail, thumbnailUrl: draftComparison.enhancedThumbnailUrl },
+  ] : [];
+  const versions = draftComparison ? <AskVersionsStrip
+    original={{ thumbnail: draftComparison.originalThumbnail, thumbnailUrl: draftComparison.originalThumbnailUrl }}
+    versions={versionsList}
+    selectedId={holding && !previewingOriginalRef.current ? ASK_VERSION_ORIGINAL_ID : draftComparison.active}
+    busy={keep.pending}
+    onPreview={id => {
+      if (id === ASK_VERSION_ORIGINAL_ID) {
+        if (!holding && beforeAvailable) {
+          previewingOriginalRef.current = true;
+          onHoldChange(true);
+        }
+      } else if (previewingOriginalRef.current) {
+        previewingOriginalRef.current = false;
+        onHoldChange(false);
+      }
+    }}
+    onSelect={id => {
+      previewingOriginalRef.current = false;
+      if (id === ASK_VERSION_ORIGINAL_ID) {
+        if (!holding && beforeAvailable) onHoldChange(true);
+        return;
+      }
+      if (holding) onHoldChange(false);
+      if (id === 'local' || id === 'enhanced') draftComparison.onSelect(id);
+    }}
+  /> : null;
+  const refineRow = refine ? <AskRefineRow
+    view={{
+      kind: 'device',
+      hasMark: Boolean(refine.hasMark),
+      scalable: refine.scalable ?? hasAmount,
+      subjectBackground: refine.subjectBackground,
+      notDoneParts: refine.notDoneParts,
+    }}
+    draftKey={refine.draftKey ?? null}
+    busy={Boolean(refine.busy || keep.pending)}
+    blockedReason={refine.blockedReason ?? null}
+    onSend={refine.onSend}
+    onNudge={refine.onNudge}
+    onScope={refine.onScope}
+    onScopeNeedMark={refine.onScopeNeedMark}
+    onTryAgain={refine.onTryAgain}
+    onPickSubject={refine.onPickSubject}
+  /> : null;
+  const aboveContent = versions || refineRow ? <>{versions}{refineRow}</> : null;
+  const withdrawNewest = onWithdrawNewest ?? (refine ? () => refine.onSend(ASK_DRAFT_PARTS_COPY.withdrawNewestWords) : null);
+  const barParts: readonly AskResultBarPart[] | undefined = draftParts.length > 1
+    ? draftParts.map((part, index) => index === draftParts.length - 1 && withdrawNewest
+      ? { key: part.key, name: part.name, onRemove: withdrawNewest }
+      : { key: part.key, name: part.name })
+    : undefined;
+  const settledPill = settled ? <AskKeptPill
+    key={settled.key ?? settled.kind}
+    kind={settled.kind}
+    onUndo={settled.onUndo}
+    onRedo={settled.onRedo}
+    onBringBack={settled.onBringBack}
+    onLeave={settled.onLeave}
+    from={lastBarBoxRef.current}
+    placement="inline"
+  /> : null;
   // Spend and the verified zero sit at the end of the bar's one line, where an engine result also says what to check.
   const lineEnd = settledSpendLabel || outsidePreservedVerified ? <>
     {settledSpendLabel ? <span data-ask-settled-spend="true" className="numeric">{settledSpendLabel}</span> : null}
@@ -334,12 +434,13 @@ export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabl
       style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)',
         width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: 640 } as CSSProperties}
       amount={hasAmount ? strength : null} amountOf={look && strengthLook ? { short: look, full: ASK_COPY.strengthOf(look) } : null}
+      parts={barParts} enterKeeps={enterKeeps} settled={settledPill}
       before={{ showing: holding, available: beforeAvailable, onChange: onHoldChange,
         // While a Keep settles there is nothing to inspect at 1:1.
         inspect: spotlight && !keep.pending ? <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} /> : null }}
       discard={{ disabled: discardDisabled, onDiscard: () => { markAskDraftBarDiscarded(section); onDiscard(); } }}
       keep={{ onKeep: keep.keep, canKeep: keep.canKeep, pending: keep.pending, checking: keep.checking, hidden: keep.samePhoto, beat: readyBeat,
         onInteractionChange: onKeepInteractionChange }}
-      above={versions} checkLine={lineEnd ? { text: '', end: lineEnd } : null} />
+      above={aboveContent} checkLine={lineEnd ? { text: '', end: lineEnd } : null} />
   </AskResultAmountContext.Provider>, host);
 }
