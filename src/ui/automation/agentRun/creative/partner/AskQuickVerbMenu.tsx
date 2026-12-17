@@ -3,9 +3,10 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 import type { AskStarter } from './askCopy';
 import { ASK_QUICK_VERBS_COPY, askQuickVerbs } from './askQuickVerbs';
+import { MOTION_EASE, MOTION_EXIT_DROP_PX, MOTION_MS } from '@/ui/primitives/motion';
 
-/** Motion tokens this menu uses; a later lane swaps this const for the shared motion module. */
-const MO = { swap: 160, exit: 120, rise: 4 } as const;
+/** The motion grammar's tokens this menu uses; its 4 px travel is the exit drop, used both ways. */
+const MO = { swap: MOTION_MS.swap, exit: MOTION_MS.exit, rise: MOTION_EXIT_DROP_PX } as const;
 
 type VerbGroup = 'fixes' | 'moods' | 'finishing';
 
@@ -128,15 +129,15 @@ function QuickVerbList({ state, shown, open, still }: { readonly state: AskQuick
     if (still || !list || typeof list.animate !== 'function') return;
     const lowered = { opacity: 0, transform: `translateY(${MO.rise.toString()}px)` };
     const raised = { opacity: 1, transform: 'translateY(0)' };
-    list.animate(open ? [lowered, raised] : [raised, lowered], open ? { duration: MO.swap, easing: 'var(--ease-out)' }
-      : { duration: MO.exit, easing: 'var(--ease-in)', fill: 'forwards' });
+    list.animate(open ? [lowered, raised] : [raised, lowered], open ? { duration: MO.swap, easing: MOTION_EASE.out }
+      : { duration: MO.exit, easing: MOTION_EASE.in, fill: 'forwards' });
   }, [open, still]);
   useGlidingMark(listRef, markRef, shown.rows[shown.active]?.id ?? null, shown.rows.map(row => row.id).join('|'));
   return <div ref={listRef} id={open ? listId : undefined} role={open ? 'listbox' : undefined} aria-label={open ? ASK_QUICK_VERBS_COPY.list : undefined}
     aria-hidden={open ? undefined : true} data-ask-quick-verbs={open ? 'open' : 'leaving'}
     className={`absolute inset-x-0 bottom-full z-20 mb-1.5 rounded-panel border border-border bg-panel-raised p-1 shadow-lg ${open ? '' : 'pointer-events-none'}`}>
     <span ref={markRef} aria-hidden="true"
-      className={`pointer-events-none absolute left-0 top-0 rounded-[6px] bg-hover opacity-0 ${still ? '' : 'transition-transform duration-[160ms] ease-[var(--ease-out)]'} motion-reduce:transition-none`} />
+      className={`pointer-events-none absolute left-0 top-0 rounded-[6px] bg-hover opacity-0 ${still ? '' : 'transition-transform duration-[var(--mo-swap)] ease-[var(--ease-out)]'} motion-reduce:transition-none`} />
     {shown.rows.map((starter, index) => {
       const selected = index === shown.active;
       const sameWords = starter.text.trim().toLocaleLowerCase() === starter.label.toLocaleLowerCase();

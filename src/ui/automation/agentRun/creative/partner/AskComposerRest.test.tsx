@@ -111,14 +111,14 @@ describe('AskComposerRest', () => {
     const view = render(<AskComposer {...props({ requestHistory: history })} />);
     const hint = document.querySelector('[data-ask-composer-recall-hint]')!;
     expect(hint.getAttribute('title')).toBe(ASK_COMPOSER_REST_COPY.recall);
-    expect(hint.className).toContain('peer-focus:inline-flex');
+    expect(hint.className).toContain('peer-focus:visible');
     const onChange = vi.fn();
     view.rerender(<AskComposer {...props({ requestHistory: history, onChange })} />);
     fireEvent.keyDown(field(), { key: 'ArrowUp' });
     expect(onChange).toHaveBeenLastCalledWith('more contrast');
     view.rerender(<AskComposer {...props({ requestHistory: history, onChange, text: 'more contrast' })} />);
     expect(document.querySelector('[data-ask-composer-recall-position]')?.textContent).toBe('2 / 2');
-    expect(document.querySelector('[data-ask-composer-recall-hint]')).toBeNull();
+    expect(document.querySelector<HTMLElement>('[data-ask-composer-recall-hint]')?.style.visibility).toBe('hidden');
     fireEvent.keyDown(field(), { key: 'ArrowUp' });
     view.rerender(<AskComposer {...props({ requestHistory: history, onChange, text: 'warmer' })} />);
     expect(document.querySelector('[data-ask-composer-recall-position]')?.textContent).toBe('1 / 2');

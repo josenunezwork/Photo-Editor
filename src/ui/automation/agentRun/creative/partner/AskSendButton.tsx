@@ -1,33 +1,24 @@
 import { Tooltip } from '@/ui/primitives';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { ASK_CORNER_SPARK } from '@/ui/primitives/askSpark';
 import { ASK_SEND_COPY } from './askSendCopy';
 import { askSendKind, type AskSendKind } from './askSendKind';
 
-/** Motion tokens this file uses, in ms. A later lane swaps this for the shared motion module. */
-const MO = { swap: 160, exit: 120 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
-const EASE_IN = 'cubic-bezier(0.4, 0, 1, 1)';
-
 const ASK_LAUNCH_MS = 200;
 
-/** The family's corner spark: centre (12, 4), radius 2.5. Nothing else in a glyph enters x > 8.25, y < 7.75 beside it. */
-const CORNER_SPARK = 'M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z';
 /** The photo's frame with its top-right corner open, where the spark sits: something leaves the photo for the engine. */
 const FRAME_OPEN = 'M8 2.25H5A2.75 2.75 0 0 0 2.25 5V11A2.75 2.75 0 0 0 5 13.75H11A2.75 2.75 0 0 0 13.75 11V8';
-
-function stillMotion(): boolean {
-  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
-}
 
 function play(node: Element | null, keyframes: Keyframe[], options: KeyframeAnimationOptions): void {
   if (node && typeof node.animate === 'function') node.animate(keyframes, options);
 }
 
-const SPARK_CLASS = '[transform-box:fill-box] origin-center transition-transform duration-[240ms] ease-pro group-enabled:group-hover:rotate-45 group-enabled:group-focus-visible:rotate-45 motion-reduce:transition-none motion-reduce:group-enabled:group-hover:rotate-0 motion-reduce:group-enabled:group-focus-visible:rotate-0';
+const SPARK_CLASS = '[transform-box:fill-box] origin-center transition-transform duration-[var(--mo-enter)] ease-pro group-enabled:group-hover:rotate-45 group-enabled:group-focus-visible:rotate-45 motion-reduce:transition-none motion-reduce:group-enabled:group-hover:rotate-0 motion-reduce:group-enabled:group-focus-visible:rotate-0';
 
 function Spark() {
-  return <path data-ask-send-spark="true" d={CORNER_SPARK} fill="currentColor" strokeWidth="0.75" className={SPARK_CLASS} />;
+  return <path data-ask-send-spark="true" d={ASK_CORNER_SPARK} fill="currentColor" strokeWidth="0.75" className={SPARK_CLASS} />;
 }
 
 /**
@@ -48,20 +39,20 @@ function SendGlyph({ kind, glyphRef }: { readonly kind: AskSendKind; readonly gl
 function LeavingGlyph({ kind }: { readonly kind: AskSendKind }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
-    play(ref.current, [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(2px)' }], { duration: MO.swap, easing: EASE_IN, fill: 'forwards' });
+    play(ref.current, [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(2px)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.in, fill: 'forwards' });
   }, []);
   return <span ref={ref} data-ask-send-glyph-leaving={kind} className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"><SendGlyph kind={kind} /></span>;
 }
 
 /** The launch: the arrow travels up and fades, then comes back in place. Nothing moves under reduced motion. */
 export function launchAskSendGlyph(glyph: SVGSVGElement | null): boolean {
-  if (!glyph || typeof glyph.animate !== 'function' || stillMotion()) return false;
+  if (!glyph || typeof glyph.animate !== 'function' || motionStill()) return false;
   glyph.animate([
     { transform: 'translateY(0)', opacity: 1 },
     { transform: 'translateY(-8px)', opacity: 0, offset: 0.6 },
     { transform: 'translateY(4px)', opacity: 0, offset: 0.61 },
     { transform: 'translateY(0)', opacity: 1 },
-  ], { duration: ASK_LAUNCH_MS, easing: EASE_OUT });
+  ], { duration: ASK_LAUNCH_MS, easing: MOTION_EASE.out });
   return true;
 }
 
@@ -124,7 +115,7 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
   const heldId = useId();
   // The hook follows a change of the setting; the direct read covers the first render, before the hook has looked.
   const watchedReduced = usePrefersReducedMotion();
-  const reduced = watchedReduced || stillMotion();
+  const reduced = watchedReduced || motionStill();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const liftRef = useRef<HTMLSpanElement | null>(null);
   const currentRef = useRef<HTMLSpanElement | null>(null);
@@ -140,9 +131,9 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
     setArmed(false);
     if (reduced) return;
     setReady(true);
-    play(liftRef.current, [{ transform: 'translateY(0)' }, { transform: 'translateY(-1px)' }, { transform: 'translateY(0)' }], { duration: MO.exit, easing: EASE_OUT });
+    play(liftRef.current, [{ transform: 'translateY(0)' }, { transform: 'translateY(-1px)' }, { transform: 'translateY(0)' }], { duration: MOTION_MS.exit, easing: MOTION_EASE.out });
     if (readyTimer.current !== null) clearTimeout(readyTimer.current);
-    readyTimer.current = setTimeout(() => { readyTimer.current = null; setReady(false); }, MO.swap);
+    readyTimer.current = setTimeout(() => { readyTimer.current = null; setReady(false); }, MOTION_MS.swap);
   }, [empty, lit, armed, reduced]);
 
   // Refusal nudge: a press that could not send. The pointer path covers a press on the disabled button itself.
@@ -157,10 +148,10 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
     setNudging(reduced ? 'still' : 'moving');
     if (!reduced) {
       play(buttonRef.current, [{ transform: 'translateX(0)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(2px)' }, { transform: 'translateX(0)' }],
-        { duration: MO.swap, easing: EASE_OUT });
+        { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
     }
     if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current);
-    nudgeTimer.current = setTimeout(() => { nudgeTimer.current = null; setNudging(null); }, MO.swap);
+    nudgeTimer.current = setTimeout(() => { nudgeTimer.current = null; setNudging(null); }, MOTION_MS.swap);
   }, [nudgeKey, reduced]);
 
   // Glyph swap: the old kind fades and drops while the new one rises. Under reduced motion the glyph simply changes.
@@ -175,8 +166,8 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
     if (swapTimer.current !== null) { clearTimeout(swapTimer.current); swapTimer.current = null; }
     if (reduced) { setLeaving(null); return; }
     setLeaving(previous);
-    play(currentRef.current, [{ opacity: 0, transform: 'translateY(2px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: MO.swap, easing: EASE_OUT });
-    swapTimer.current = setTimeout(() => { swapTimer.current = null; setLeaving(null); }, MO.swap);
+    play(currentRef.current, [{ opacity: 0, transform: 'translateY(2px)' }, { opacity: 1, transform: 'translateY(0)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
+    swapTimer.current = setTimeout(() => { swapTimer.current = null; setLeaving(null); }, MOTION_MS.swap);
   }, [kind, reduced]);
 
   // The ring leaves when the hold's time is up, even if nothing else re-renders the composer at that moment.
@@ -197,9 +188,9 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
 
   const tone = !lit ? 'text-muted' : primary ? 'text-on-ask-action before:bg-ask-action enabled:hover:before:bg-ask-action-hover' : 'text-primary before:bg-active enabled:hover:before:bg-hover';
   // The fill is a disc behind the glyph. It grows in only on the readiness edge (armed); otherwise it just fades.
-  const disc = lit ? 'before:scale-100 before:opacity-100 before:transition-[transform,opacity,background-color] before:duration-[160ms] before:ease-pro'
-    : `before:opacity-0 before:transition-opacity before:duration-[120ms] before:ease-[cubic-bezier(0.4,0,1,1)] ${armed ? 'before:scale-[0.6] motion-reduce:before:scale-100' : 'before:scale-100'}`;
-  const sendClass = `group focus-ring ask-focus-ring relative isolate inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-transparent transition-[color,transform] duration-[160ms] ease-pro motion-reduce:transition-none disabled:cursor-not-allowed enabled:hover:-translate-y-px motion-reduce:enabled:hover:translate-y-0 enabled:active:scale-[0.97] enabled:active:duration-[90ms] motion-reduce:enabled:active:scale-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 before:absolute before:inset-0 before:-z-10 before:rounded-full before:content-[''] motion-reduce:before:transition-none ${disc} ${tone}`;
+  const disc = lit ? 'before:scale-100 before:opacity-100 before:transition-[transform,opacity,background-color] before:duration-[var(--mo-swap)] before:ease-pro'
+    : `before:opacity-0 before:transition-opacity before:duration-[var(--mo-exit)] before:ease-[var(--ease-in)] ${armed ? 'before:scale-[0.6] motion-reduce:before:scale-100' : 'before:scale-100'}`;
+  const sendClass = `group focus-ring ask-focus-ring relative isolate inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-transparent mo-press disabled:cursor-not-allowed enabled:hover:-translate-y-px motion-reduce:enabled:hover:translate-y-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 before:absolute before:inset-0 before:-z-10 before:rounded-full before:content-[''] motion-reduce:before:transition-none ${disc} ${tone}`;
   return <Tooltip content={heldWords ?? reason ?? tooltip} side="top"><span
     className="focus-ring ask-focus-ring relative inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" tabIndex={reason ? 0 : -1}
     role={reason ? 'group' : undefined} aria-label={reason ?? undefined} aria-describedby={describedBy ?? undefined}

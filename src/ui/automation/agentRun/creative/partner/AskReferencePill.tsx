@@ -2,16 +2,13 @@ import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { AskTip } from './AskTip';
 import { ASK_REFERENCE_ATTACHMENT_COPY } from './askReferenceAttachmentState';
 
-/** Motion tokens this pill uses; a later lane swaps this const for the shared motion module. */
-const MO = { swap: 160 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
-
+/** No motion in a hidden tab or under reduced motion. */
 function stillMotion(): boolean {
-  if (typeof document !== 'undefined' && document.hidden) return true;
-  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
+  return (typeof document !== 'undefined' && document.hidden) || motionStill();
 }
 
 export interface AskReferencePillProps {
@@ -35,6 +32,7 @@ const TILE = 'relative block h-9 w-9 shrink-0 overflow-hidden rounded-[8px] bg-i
  * that change is what stops the pill from arriving twice; the composer must render it in one place for both states.
  */
 export function AskReferencePill({ state, name, previewUrl, width, height, unused, disabled, onRemove }: AskReferencePillProps) {
+  const rowRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
   // Set when a read settles, spent by the thumbnail's first paint, so only a read that just finished fades in.
@@ -46,8 +44,19 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
   useLayoutEffect(() => {
     const pill = pillRef.current;
     if (!pill || typeof pill.animate !== 'function' || stillMotion()) return;
-    const arrival = pill.animate([{ transform: 'scale(0.9)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: MO.swap, easing: EASE_OUT });
+    const arrival = pill.animate([{ transform: 'scale(0.9)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
     return () => arrival.cancel();
+  }, []);
+
+  // Removal (or the engine taking the image): an inert copy of the row fades away in the composer while the real
+  // one goes at once. Layout cleanup runs before React removes the row, so it is still laid out here.
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    return () => {
+      if (!row?.isConnected || stillMotion()) return;
+      // Motion must never break the removal: a failure only means no fade.
+      try { leaveGhost(row); } catch { /* no fade */ }
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -62,7 +71,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
     fadeIn.current = false;
     if (typeof image.animate !== 'function' || stillMotion()) return;
     setFading(true);
-    const fade = image.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MO.swap, easing: EASE_OUT });
+    const fade = image.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
     fade.onfinish = () => setFading(false);
     return () => { fade.cancel(); setFading(false); };
   }, [state, previewUrl]);
@@ -77,7 +86,7 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
   const ready = state === 'ready';
   const showSize = ready && width > 0 && height > 0;
   return <>
-    <div className="flex min-w-0 px-3 pt-2" data-ask-reference-pill-row="true">
+    <div ref={rowRef} className="flex min-w-0 px-3 pt-2" data-ask-reference-pill-row="true">
       {/* Only the attached pill carries data-ask-reference-pill; a file still being read is not attached yet. */}
       <span ref={pillRef} data-ask-reference-pill={ready ? 'true' : undefined} data-ask-reference-reading={ready ? undefined : 'true'}
         className="inline-flex min-w-0 items-center gap-1.5 rounded-[10px] border border-border bg-panel p-0.5 pr-1">
@@ -94,14 +103,14 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
         </span>
         <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}><button type="button" data-ask-reference-remove="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.remove(name)}
           disabled={disabled} onClick={onRemove}
-          className="focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"><X size={12} aria-hidden="true" /></button></AskTip>
+          className="focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"><X size={12} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
       </span>
     </div>
     {/* The line slides open (rows 0fr to 1fr) so the field below moves once instead of jumping. */}
-    {ready && unused ? <div data-ask-reference-unused-row="true" className="grid min-w-0 transition-[grid-template-rows] duration-[160ms] ease-[var(--ease-out)] motion-reduce:transition-none"
+    {ready && unused ? <div data-ask-reference-unused-row="true" className="grid min-w-0 transition-[grid-template-rows] duration-[var(--mo-swap)] ease-[var(--ease-out)] motion-reduce:transition-none"
       style={{ gridTemplateRows: unusedOpen ? '1fr' : '0fr' }}>
       <div className="min-h-0 overflow-hidden">
-        <p data-ask-reference-unused="true" role="status" className="min-w-0 px-3 pt-1 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.unused}</p>
+        <p data-ask-reference-unused="true" role="status" className="mo-reveal min-w-0 px-3 [--mo-rise:0px] pt-1 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.unused}</p>
       </div>
     </div> : null}
   </>;
@@ -109,5 +118,5 @@ export function AskReferencePill({ state, name, previewUrl, width, height, unuse
 
 /** The one line that says why a handed-over file was not attached (unreadable or too large). */
 export function AskReferenceRefusal({ line }: Readonly<{ line: string }>) {
-  return <p data-ask-reference-unreadable="true" role="status" className="min-w-0 truncate px-3 pt-2 text-[12px] leading-4 text-secondary">{line}</p>;
+  return <p data-ask-reference-unreadable="true" role="status" className="mo-reveal min-w-0 truncate [--mo-rise:0px] px-3 pt-2 text-[12px] leading-4 text-secondary">{line}</p>;
 }
