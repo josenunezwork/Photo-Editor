@@ -166,13 +166,16 @@ function useReducedMotion(): boolean {
 function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolean }>) {
   const mark = useRef<SVGSVGElement>(null);
   const tick = useRef<SVGPathElement>(null);
+  // Latched at this mark's own mount: the rail's `drawn` flips true one render after the rail mounts, and a step that
+  // was already finished then must not replay its tick.
+  const drawnAtMount = useRef(drawn);
   useEffect(() => {
     const path = tick.current;
-    if (still || !drawn || !path || typeof path.animate !== 'function') return;
+    if (still || !drawnAtMount.current || !path || typeof path.animate !== 'function') return;
     const runs = [path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: MOTION_MS.tick, easing: MOTION_EASE.out, fill: 'backwards' }),
       mark.current?.animate([{ transform: 'scale(1)' }, { transform: `scale(${String(MOTION_SCALE.confirm)})` }, { transform: 'scale(1)' }], { duration: MOTION_MS.arrive, easing: MOTION_EASE.out })];
     return () => { for (const run of runs) run?.cancel(); };
-  }, [still, drawn]);
+  }, [still]);
   return <svg ref={mark} viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="text-success" data-general-image-rail-mark="done">
     <circle cx="8" cy="8" r="5.75" />
     <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
