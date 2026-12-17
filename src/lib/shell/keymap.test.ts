@@ -949,10 +949,22 @@ describe('brushKeyAdjustment', () => {
   });
 
   it('resolves an adjustment for every published bracket binding', () => {
-    expect(SHORTCUTS.brushSizeDown).toBe('[');
-    expect(SHORTCUTS.brushSizeUp).toBe(']');
-    expect(SHORTCUTS.brushHardnessDown).toBe('Shift+[');
-    expect(SHORTCUTS.brushHardnessUp).toBe('Shift+]');
+    const published = [
+      [SHORTCUTS.brushSizeDown, { direction: -1, kind: 'size' }],
+      [SHORTCUTS.brushSizeUp, { direction: 1, kind: 'size' }],
+      [SHORTCUTS.brushHardnessDown, { direction: -1, kind: 'hardness' }],
+      [SHORTCUTS.brushHardnessUp, { direction: 1, kind: 'hardness' }],
+    ] as const;
+    const codes: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight' };
+    const shifted: Record<string, string> = { '[': '{', ']': '}' };
+
+    for (const [binding, expected] of published) {
+      const shiftKey = binding.startsWith('Shift+');
+      const bracket = binding.slice(-1);
+      // The event a standard layout produces when the person presses the published chord.
+      const event = { code: codes[bracket] ?? '', key: shiftKey ? shifted[bracket] ?? '' : bracket, shiftKey };
+      expect(brushKeyAdjustment(event), binding).toEqual(expected);
+    }
   });
 });
 
