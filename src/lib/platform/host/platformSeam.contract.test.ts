@@ -1,8 +1,8 @@
 // Drift check for the platform seam. Features are built once in `src/` against capabilities; only
 // `src/lib/platform/host/` and `desktop/` know which platform they run on. This walks the tracked
 // files of `src` and `desktop` (which may not exist yet) and fails on a platform test in feature
-// code, a `desktop/` import of anything in `src/` but the bridge contract, UI files in `desktop/`,
-// or a channel without both parsers. The check is name-based: a computed name such as
+// code, a `desktop/` import of anything in `src/` but the bridge contract, or UI files in
+// `desktop/`. (A channel without both parsers fails typecheck.) The check is name-based: a computed name such as
 // `window['gimpshop' + 'Desktop']` evades it, as it would any lint rule.
 
 import { execFileSync } from 'node:child_process';
