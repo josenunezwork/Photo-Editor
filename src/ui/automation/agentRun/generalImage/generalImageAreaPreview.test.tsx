@@ -15,6 +15,7 @@ import {
   scaleAreaPreviewPatch,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
 let workspace: HTMLElement;
 
@@ -187,14 +188,17 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
     expect(img.style.width).not.toBe('100%');
     expect(img.style.clipPath).toBe('inset(0 0 0 0%)');
 
-    const beforeButton = screen.getByRole('button', { name: COPY.holdBefore });
-    const keepButton = screen.getByRole('button', { name: 'Keep' });
-    fireEvent(beforeButton, new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+    // Before is the shared bar's: a click shows the photo and stays, the next click puts the result back.
+    const beforeButton = screen.getByRole('button', { name: ASK_COPY.before });
+    const keepButton = screen.getByRole('button', { name: ASK_COPY.keep });
+    fireEvent.click(beforeButton);
     expect(img.style.clipPath).toBe('inset(0 0 0 100%)');
-    expect(keepButton).toHaveProperty('disabled', true);
-    fireEvent.pointerUp(beforeButton);
+    expect(keepButton.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(keepButton);
+    expect(onKeep).not.toHaveBeenCalled();
+    fireEvent.click(beforeButton);
     expect(img.style.clipPath).toBe('inset(0 0 0 0%)');
-    expect(keepButton).toHaveProperty('disabled', false);
+    expect(keepButton.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('composes 3-option filmstrips, reveal wipes, and masked progress partials on area-scoped edits', async () => {
@@ -283,7 +287,8 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
           onDiscard={vi.fn()}
         />,
       );
-      expect(screen.getByTestId('options-strip')).toBeTruthy();
+      // Options are no longer drawn on the bar: alternatives are version tiles above it.
+      expect(screen.queryByTestId('options-strip')).toBeNull();
       expect(workspace.querySelector('[data-general-image-area-preserved="true"]')).toBeNull();
       const reveal = workspace.querySelector<HTMLElement>('[data-general-image-reveal]')!;
       expect(reveal.dataset.generalImageReveal).toBe('wiping');
