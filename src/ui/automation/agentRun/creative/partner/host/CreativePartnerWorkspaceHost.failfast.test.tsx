@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -13,7 +13,8 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/aut
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { ENGINE_FAIL_FAST_COPY, engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
+import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
+import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import type { GeneralImageTaskHostProps } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskHost';
@@ -208,16 +209,18 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     mount();
     await submit('Put it on a beach');
     expect(screen.queryByTestId('engine-task')).toBeNull();
-    // The route is the unpaused one (Ask never sees the send); only its hand-off waits. The paused line's button
-    // opens it as a review with Start, never an express start (round 4 ruling 1).
+    // The route is the unpaused one (Ask never sees the send); only its hand-off waits. The paused card's one button
+    // is Engine… (the door); once the pause lifts, Send Again opens it as a review with Start, never an express start.
     expect(document.body.textContent).not.toContain('“Put it on a beach”');
-    expect((document.body.textContent ?? '').split(ENGINE_FAIL_FAST_COPY.paused).length - 1).toBe(1);
+    expect((document.body.textContent ?? '').split(ENGINE_FAILURE_COPY.paused).length - 1).toBe(1);
     expect(document.querySelector('[data-ask-engine-paused]')?.getAttribute('data-express')).toBe('false');
     expect(engineFailFastGuard.isPaused()).toBe(true);
-    fireEvent.click(document.querySelector<HTMLElement>('[data-ask-engine-paused] button')!);
+    expect(within(document.querySelector<HTMLElement>('[data-ask-engine-paused]')!).getAllByRole('button').map(button => button.textContent))
+      .toEqual([ENGINE_FAILURE_COPY.actions.engine]);
+    act(() => { engineFailFastGuard.clear(); });
+    fireEvent.click(screen.getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain }));
     for (let i = 0; i < 4; i += 1) await act(async () => {});
     expect(screen.getByTestId('engine-task').dataset.express).toBe('false');
-    expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 
   it('still express-sends with a remembered setup when not paused (control)', async () => {
@@ -295,10 +298,13 @@ describe('Every route to the engine gives the same answer while paused (fix roun
     for (let i = 0; i < 2; i += 1) await act(async () => {});
     expect(screen.queryByTestId('engine-task')).toBeNull();
     expect(engineFailFastGuard.isPaused()).toBe(true);
-    // The one paused line, and Open in engine as the only way on.
-    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+    // The one paused card, with Engine… as its one button; once the pause lifts, Send Again is the way on.
+    expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
     expect(occurrences(ASK_COPY.engineReply)).toBe(0);
-    const buttons = screen.getAllByRole('button', { name: ASK_COPY.openInEngine });
+    expect(within(document.querySelector<HTMLElement>('[data-ask-engine-paused]')!).getAllByRole('button').map(button => button.textContent))
+      .toEqual([ENGINE_FAILURE_COPY.actions.engine]);
+    act(() => { engineFailFastGuard.clear(); });
+    const buttons = screen.getAllByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain });
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]!);
     for (let i = 0; i < 4; i += 1) await act(async () => {});
@@ -323,7 +329,6 @@ describe('Every route to the engine gives the same answer while paused (fix roun
     const task = await pausedAnswer(words);
     expect(task.dataset.express).toBe('false');
     expect(task.textContent).toBe(words);
-    expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 
   it('a glass realism request: the same line, and the retry opens the review its unpaused send opens', async () => {
@@ -331,7 +336,6 @@ describe('Every route to the engine gives the same answer while paused (fix roun
     expect(await unpausedSubmission(words)).toBe('false');
     const task = await pausedAnswer(words);
     expect(task.dataset.express).toBe('false');
-    expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 
   it('an ordinary request: the same line, and its button opens the unpaused express send as a review with Start (round 4)', async () => {
@@ -340,6 +344,5 @@ describe('Every route to the engine gives the same answer while paused (fix roun
     const task = await pausedAnswer(words);
     expect(task.dataset.express).toBe('false');
     expect(task.textContent).toBe(words);
-    expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
@@ -18,7 +18,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { ENGINE_FAIL_FAST_COPY, engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
+import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
+import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import { EditorCommandRegistryProvider, useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
@@ -369,54 +370,55 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
       // While paused, nothing reaches the engine's panel and no run starts.
       expect(handOffs()).toEqual([]);
       expect(started()).toBe(false);
-      // The one paused line, once, with one Open in engine; it never starts a run, so it is never express.
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+      // The one paused card, once, with Engine… as its one button; it never starts a run, so it is never express.
+      expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
       // No other engine copy beside it, in the reply line or the transcript.
       expect(occurrences(ASK_COPY.engineReply)).toBe(0);
       expect(occurrences('or try the optional image engine')).toBe(0);
       const block = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
       expect(block.dataset.express).toBe('false');
-      expect(screen.getAllByRole('button', { name: ASK_COPY.openInEngine })).toHaveLength(1);
-      fireEvent.click(block.querySelector('button')!);
-      // Opening the review is not a retry: the streak and the pause stand until Start or a provider-served success.
-      // (Read at once: a later connection poll turning the provider ready is the recovery path, which may clear it.)
-      expect(engineFailFastGuard.isPaused()).toBe(true);
+      expect(within(block).getAllByRole('button').map(button => button.textContent)).toEqual([ENGINE_FAILURE_COPY.actions.engine]);
+      // Once the pause lifts, Send Again makes the unpaused send's hand-off as a review (round 4): an express send
+      // opens its Start card with the same goal and setup, so nothing starts until the person presses Start.
+      act(() => { engineFailFastGuard.clear(); });
       await settle();
-      // The click makes the unpaused send's hand-off as a review (round 4): an express send opens its Start card
-      // with the same goal and setup, so nothing starts until the person presses Start.
+      fireEvent.click(within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain }));
+      await settle();
       expect(handOffs()).toEqual(asReviewed(unpaused));
       expect(started()).toBe(false);
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+      expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(0);
+      expect(occurrences(ENGINE_FAILURE_COPY.back)).toBe(0);
     });
 
-    it(`${family.name}: the pause lifting keeps the held request on screen with Open in engine (round 4)`, async () => {
+    it(`${family.name}: the pause lifting keeps the held request on screen with Send Again (round 4)`, async () => {
       await run(family, true);
       await settle(20);
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+      expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
       // The same state change the minute's expiry or the provider's recovery makes.
       act(() => { engineFailFastGuard.clear(); });
       await settle();
       expect(handOffs()).toEqual([]);
       expect(started()).toBe(false);
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.available)).toBe(1);
+      expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(0);
+      expect(occurrences(ENGINE_FAILURE_COPY.back)).toBe(1);
       const block = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
-      expect(screen.getAllByRole('button', { name: ASK_COPY.openInEngine })).toHaveLength(1);
+      expect(within(block).getAllByRole('button').map(button => button.textContent)).toEqual([ENGINE_FAILURE_COPY.actions.sendAgain]);
       fireEvent.click(block.querySelector('button')!);
       await settle();
       expect(handOffs()).toHaveLength(1);
       expect(handOffs()[0]!.startsWith('express:')).toBe(false);
       expect(started()).toBe(false);
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.available)).toBe(0);
+      expect(occurrences(ENGINE_FAILURE_COPY.back)).toBe(0);
     });
   }
 
-  it('a held express hand-off opened from the paused line pairs, captures and starts nothing until Start (round 4)', async () => {
+  it('a held express hand-off sent again from the paused card pairs, captures and starts nothing until Start (round 4)', async () => {
     await run(FAMILIES.find(family => family.name === 'express')!, true);
     await settle(20);
-    const block = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
-    expect(block.dataset.express).toBe('false');
-    fireEvent.click(block.querySelector('button')!);
+    expect(document.querySelector<HTMLElement>('[data-ask-engine-paused]')!.dataset.express).toBe('false');
+    act(() => { engineFailFastGuard.clear(); });
+    await settle();
+    fireEvent.click(within(pausedBlock()!).getByRole('button', { name: ENGINE_FAILURE_COPY.actions.sendAgain }));
     await settle(20);
     expect(handOffs()).toEqual(['open:Put it on a beach']);
     expect(effects.capture).not.toHaveBeenCalled();
@@ -430,7 +432,7 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
     for (const family of FAMILIES.filter(each => each.name === 'removal' || each.name === 'marked-area removal')) {
       await run(family, true);
       await settle(20);
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+      expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
       expect(occurrences('or try the optional image engine')).toBe(0);
       reset();
     }
@@ -454,7 +456,7 @@ describe('a held hand-off belongs to the request that made it (round 5)', () => 
       // The later turn reached Ask's session (a steer once a photo is admitted, else a submit) and dropped the hold.
       expect(effects.inputs.some(type => type === 'steer' || type === 'submit')).toBe(true);
       expect(pausedBlock()).toBeNull();
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+      expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(0);
       fireEvent.click(stale);
       await settle();
       expect(handOffs().filter(entry => entry.includes(family.words.at(-1)!))).toEqual([]);
@@ -520,7 +522,7 @@ describe('a held glass request is answered by its held line, never by the previo
     const glass: Family = { name: 'glass after a draft', engine: 'remembered', words: ['Make it brighter', 'Make the glass look realistic'] };
     await run(glass, true);
     await settle(20);
-    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+    expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
     // The live reply line under the newest request is not the draft's description of "Make it brighter".
     const live = document.querySelector('[data-ask-reply="true"]');
     expect(live?.textContent ?? '').not.toMatch(/bright/iu);
