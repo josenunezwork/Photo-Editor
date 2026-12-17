@@ -1,0 +1,21 @@
+/**
+ * Single-line copy for an engine result over the photo and its companion thread/tooltip notes.
+ * Retired engine-jargon headings never appear here.
+ */
+export const GENERAL_IMAGE_RESULT_LINE_COPY = Object.freeze({
+  doneAndNotDone: (done: string, notDone: string) => `Done: ${done}. Not done: ${notDone}.`,
+  notDoneOnly: (notDone: string) => `Not done: ${notDone}.`,
+  tryChip: (part: string) => `Try: ${part}`,
+  fixChip: (note: string) => `Fix: ${note}`,
+  keptOfTotal: (met: number, total: number) => `Kept · ${String(met)} of ${String(total)}`,
+  doubtWithMore: (first: string, moreCount: number) => `${first} · and ${String(moreCount)} more`,
+  stillImproving: 'Still improving',
+  /** Non-breaking spaces keep the middot and clock attached on narrow bars. */
+  stillImprovingWithClock: (clock: string) => `Still improving\u00A0·\u00A0${clock}`,
+  keepTooltipDraftResolution: 'Draft preview — Keep applies at full size',
+  madeByEngineIn: (clock: string) => `Made by the image engine in ${clock}.`,
+  checkingKeep: 'Checking whether this draft can be kept…',
+  checkFailed: 'This result did not pass its checks. Try again or discard it.',
+  localFallback: 'Made locally after the image service failed. Inspect any drawn objects for a convincing photographic appearance.',
+  genericCheck: 'Check the result before keeping.',
+});
