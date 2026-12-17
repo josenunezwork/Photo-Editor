@@ -40,4 +40,20 @@ export const ASK_AREA_COPY = Object.freeze({
   pickUnclear: 'I couldn’t find a clear subject. Click it again or use Brush.',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
+  /** The mark's menu on the photo (askAreaMenu.ts). */
+  menuLabel: 'Change this area',
+  menuRemove: 'Remove',
+  menuRecolor: 'Recolor…',
+  menuBrighter: 'Brighter',
+  menuMore: 'More',
+  menuMoreLabel: 'More changes for this area',
+  menuMarkLess: 'Mark less',
+  menuMarkLessTooltip: 'This covers most of the photo. Brush away what should stay as it is.',
+  menuPickLayer: 'Pick Layer…',
+  menuPaid: 'Paid',
+  menuPaidTooltip: 'May use paid image generation',
+  menuBrushAdd: 'Brush to add to the mark',
+  menuBrushTakeAway: 'Brush to take away from the mark',
+  /** The one line inside the tag while its brush is on. */
+  menuBrushHint: '[ ] size · Esc done',
 });

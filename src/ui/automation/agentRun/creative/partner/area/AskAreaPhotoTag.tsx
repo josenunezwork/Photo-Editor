@@ -6,15 +6,30 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_AREA_TAG_HEIGHT, ASK_AREA_TAG_STEM, askAreaTagAnchor, askAreaTagPlacement } from './askAreaAnchor';
 import { AskAreaCrossGlyph } from './AskAreaChip';
+import { askAreaMarkCoverage } from './askAreaClickedPart';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { useAskAreaShownMask } from './askAreaHideCover';
 import { setAskAreaLinked, useAskAreaLinked, useAskAreaLinkSection } from './askAreaLink';
-import { clearAskMarkedArea, useActiveAskArea } from './askAreaState';
+import {
+  ASK_AREA_CONTEXT_EVENT,
+  askAreaMenuRows,
+  followAskAreaMenuContext,
+  readAskAreaContextRequest,
+  setAskAreaBrushSign,
+  setAskAreaMenuContext,
+  takeAskAreaContextRequest,
+  useAskAreaBrushSign,
+  useAskAreaMenuContext,
+  useAskAreaMenuHandlers,
+  type AskAreaBrushSign,
+  type AskAreaMenuJob,
+} from './askAreaMenu';
+import { clearAskMarkedArea, getAskAreaRawState, resolveActiveAskArea, setAskAreaToolMode, useActiveAskArea } from './askAreaState';
 
 /** Local copy of the motion tokens this file uses, until the shared module lands. */
 const MO = { swap: 160, markLanded: 120, rise: 4 } as const;
 /** The pill's width before it has been measured (the words are fixed, so the first guess is close). */
-const PILL_WIDTH_GUESS = 92;
+const PILL_WIDTH_GUESS = 240;
 
 function focusAskComposer(): void {
   document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus({ preventScroll: true });
@@ -35,13 +50,36 @@ function useElementSize(element: HTMLElement | null): Readonly<{ width: number; 
   return size;
 }
 
+const ITEM = 'focus-ring ask-focus-ring inline-flex h-[18px] items-center rounded-full px-1.5 hover:bg-hover aria-disabled:opacity-50';
+const ICON = 'focus-ring ask-focus-ring inline-flex h-[18px] w-[18px] items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary aria-disabled:opacity-50 aria-pressed:bg-ask-muted aria-pressed:text-primary';
+
+function SignGlyph({ sign }: { readonly sign: AskAreaBrushSign }) {
+  return (
+    <svg aria-hidden="true" focusable="false" width={12} height={12} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={(1.25 * 16) / 12} strokeLinecap="round">
+      <path d={sign === 'add' ? 'M3.5 8H12.5M8 3.5V12.5' : 'M3.5 8H12.5'} />
+    </svg>
+  );
+}
+
+export interface AskAreaPhotoTagProps {
+  readonly disabled?: boolean;
+  /** A job was chosen: draft it (`job.send`) or write its words in the box. Without it, Ask's provided handler is used. */
+  readonly onJob?: (job: AskAreaMenuJob) => void;
+  /** More was chosen: open the job list filtered to area jobs. */
+  readonly onMore?: () => void;
+  /** False when Remove will not take the paid route here, so it shows no paid badge. */
+  readonly removePaid?: boolean;
+}
+
 /**
- * The marked area's name on the photo: a small pill seated on the mark's top edge that carries the composer chip's
- * words and its Clear. It is a child of `#canvas-workspace` beside the overlay's section and exists only while that
- * section draws a settled mark, so it never names an area the photo is not showing. Hovering or focusing it lights
- * the composer chip, and the chip lights it and the outline (`askAreaLink`).
+ * The mark's small menu on the photo: a pill seated on the mark's top edge that says what can be done there (Remove,
+ * Recolor…, Brighter, More), then the brush that adds to or takes away from the mark, then Clear. While that brush is
+ * on, the pill shows its one-line hint instead of the jobs. It is a child of `#canvas-workspace` beside the overlay's
+ * section and exists only while that section draws the mark. Hovering or focusing it lights the composer chip, and
+ * the chip lights it and the outline (`askAreaLink`). While mounted it also answers a right-click on the photo
+ * (`ASK_AREA_CONTEXT_EVENT`).
  */
-export function AskAreaPhotoTag({ disabled = false }: { readonly disabled?: boolean }) {
+export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid = true }: AskAreaPhotoTagProps) {
   const openDocument = useDocumentExceptEffectPreview();
   const viewport = useEditorStore((s) => s.viewport);
   const area = useActiveAskArea(openDocument);
@@ -49,15 +87,19 @@ export function AskAreaPhotoTag({ disabled = false }: { readonly disabled?: bool
   const section = useAskAreaLinkSection();
   const linked = useAskAreaLinked();
   const reducedMotion = usePrefersReducedMotion();
+  const provided = useAskAreaMenuHandlers();
+  const context = useAskAreaMenuContext();
+  const brushSign = useAskAreaBrushSign();
   const host = section?.parentElement ?? null;
   const workspace = useElementSize(host);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const [pillWidth, setPillWidth] = useState(PILL_WIDTH_GUESS);
-  const [enteredFor, setEnteredFor] = useState<Float32Array | null>(null);
+  const [entered, setEntered] = useState(false);
 
   const width = openDocument?.width ?? 0;
   const height = openDocument?.height ?? 0;
-  const settled = area.hasArea && area.toolMode === 'idle' && !area.finding && !draftPresent && host !== null;
+  const brushing = area.toolMode === 'brush' && area.pendingRequest === null;
+  const settled = area.hasArea && (area.toolMode === 'idle' || brushing) && !area.finding && !draftPresent && host !== null;
   // A selection's own data seats the tag: reading its `featheredMask` would blur the whole photo for a label.
   const selectionMask = settled && area.source === 'selection' ? openDocument?.selection?.data ?? null : null;
   const askMask = useAskAreaShownMask(settled && area.source === 'ask' ? area.featheredMask : null, width, height);
@@ -66,15 +108,16 @@ export function AskAreaPhotoTag({ disabled = false }: { readonly disabled?: bool
   const shown = settled && anchor !== null;
 
   useEffect(() => {
-    if (!shown || !mask) return undefined;
-    const timer = setTimeout(() => setEnteredFor(mask), MO.markLanded);
+    if (!shown) { setEntered(false); return undefined; }
+    const timer = setTimeout(() => setEntered(true), MO.markLanded);
     return () => clearTimeout(timer);
-  }, [mask, shown]);
+  }, [shown]);
 
   useLayoutEffect(() => {
     const measured = pillRef.current?.offsetWidth ?? 0;
     if (shown && measured > 0 && measured !== pillWidth) setPillWidth(measured);
-  }, [pillWidth, shown]);
+    // Everything that changes what the pill holds, and so how wide it is.
+  }, [pillWidth, shown, brushing, mask, context, provided, onJob, onMore, removePaid]);
 
   // A chip or tag that goes away under the pointer never sends its leave: the link is dropped with the area.
   const hasArea = area.hasArea;
@@ -86,11 +129,63 @@ export function AskAreaPhotoTag({ disabled = false }: { readonly disabled?: bool
     if (!shown) setAskAreaLinked(null);
   }, [shown]);
 
-  if (!shown || !anchor || !host || !openDocument) return null;
+  // The right-click's layers stay with the mark it was made on, and go when that mark does.
+  const liveMask = area.hasArea ? area.source === 'selection' ? openDocument?.selection?.data ?? null : area.featheredMask : null;
+  useEffect(() => { followAskAreaMenuContext(liveMask); }, [liveMask, context]);
+  useEffect(() => () => setAskAreaMenuContext(null), []);
+  // The brush goes back to adding once it is put down, however it was put down.
+  const toolMode = area.toolMode;
+  useEffect(() => { if (toolMode === 'idle') setAskAreaBrushSign('add'); }, [toolMode]);
+
+  useEffect(() => {
+    if (disabled || draftPresent) return undefined;
+    const onContext = (event: Event) => {
+      const request = readAskAreaContextRequest(event);
+      const live = useEditorStore.getState().document;
+      if (!request || !live || live.id !== request.documentId) return;
+      const raw = getAskAreaRawState();
+      const marked = resolveActiveAskArea(live, raw);
+      const markedMask = marked.source === 'selection' ? live.selection?.data ?? null : marked.featheredMask;
+      const busy = raw.toolMode !== 'idle' || raw.finding || raw.pendingRequest !== null;
+      if (takeAskAreaContextRequest(request, { mask: markedMask, width: live.width, height: live.height, busy })) event.preventDefault();
+    };
+    window.addEventListener(ASK_AREA_CONTEXT_EVENT, onContext);
+    return () => window.removeEventListener(ASK_AREA_CONTEXT_EVENT, onContext);
+  }, [disabled, draftPresent]);
+
+  if (!shown || !anchor || !host || !openDocument || !mask) return null;
 
   const place = askAreaTagPlacement(anchor, viewport, workspace, pillWidth);
-  const entered = enteredFor === mask;
   const link = (on: boolean) => setAskAreaLinked(on ? 'tag' : null);
+  const chooseJob = onJob ?? provided?.onJob;
+  const chooseMore = onMore ?? provided?.onMore;
+  const pickLayers = context !== null && context.mask === liveMask ? context.request : null;
+  const rows = brushing ? [] : askAreaMenuRows({ coverage: askAreaMarkCoverage(mask), layersUnderPointer: pickLayers?.layerIds.length ?? 0 })
+    // A job or More with nobody to hand it to is not offered.
+    .filter(row => row.kind === 'job' ? chooseJob !== undefined : row.kind === 'more' ? chooseMore !== undefined : true);
+  const act = (run: () => void) => () => { if (!disabled) run(); };
+  const armBrush = (sign: AskAreaBrushSign) => act(() => {
+    if (brushing && brushSign === sign) {
+      setAskAreaToolMode('idle');
+      return;
+    }
+    setAskAreaBrushSign(sign);
+    setAskAreaToolMode('brush');
+  });
+  const signButton = (sign: AskAreaBrushSign) => (
+    <button
+      type="button"
+      data-ask-area-tag-brush={sign}
+      aria-label={sign === 'add' ? ASK_AREA_COPY.menuBrushAdd : ASK_AREA_COPY.menuBrushTakeAway}
+      title={sign === 'add' ? ASK_AREA_COPY.menuBrushAdd : ASK_AREA_COPY.menuBrushTakeAway}
+      aria-pressed={brushing && brushSign === sign}
+      aria-disabled={disabled || undefined}
+      className={ICON}
+      onClick={armBrush(sign)}
+    >
+      <SignGlyph sign={sign} />
+    </button>
+  );
 
   return createPortal(
     <div
@@ -126,9 +221,11 @@ export function AskAreaPhotoTag({ disabled = false }: { readonly disabled?: bool
         ) : null}
         <div
           ref={pillRef}
+          role="group"
+          aria-label={ASK_AREA_COPY.menuLabel}
           data-ask-area-tag-pill="true"
           data-ask-area-tag-linked={linked !== null ? 'true' : undefined}
-          className={`pointer-events-auto inline-flex select-none items-center gap-1 whitespace-nowrap rounded-full border bg-[color-mix(in_srgb,var(--bg-panel-raised)_90%,transparent)] pl-2 pr-0.5 text-[11px] font-medium leading-4 text-primary shadow-md backdrop-blur-sm transition-colors duration-[120ms] ease-pro motion-reduce:transition-none ${
+          className={`pointer-events-auto inline-flex select-none items-center whitespace-nowrap rounded-full border bg-[color-mix(in_srgb,var(--bg-panel-raised)_90%,transparent)] px-0.5 text-[11px] font-medium leading-4 text-primary shadow-md backdrop-blur-sm transition-colors duration-[120ms] ease-pro motion-reduce:transition-none ${
             linked !== null ? 'border-ask' : 'border-border'}`}
           style={{ height: ASK_AREA_TAG_HEIGHT }}
           onPointerEnter={() => link(true)}
@@ -136,25 +233,50 @@ export function AskAreaPhotoTag({ disabled = false }: { readonly disabled?: bool
           onFocus={() => link(true)}
           onBlur={() => link(false)}
         >
-          <svg aria-hidden="true" focusable="false" data-ask-glyph="area-dot" width="12" height="12" viewBox="0 0 16 16" className="-mx-[3px] shrink-0">
-            <circle cx="8" cy="8" r="4" fill="var(--ask)" />
-          </svg>
-          <button
-            type="button"
-            data-ask-area-tag-words="true"
-            className="focus-ring ask-focus-ring rounded-sm px-0.5"
-            onClick={focusAskComposer}
-          >
-            {ASK_AREA_COPY.thisArea}
-          </button>
+          {brushing ? <span data-ask-area-tag-hint="true" className="px-1.5 text-secondary">{ASK_AREA_COPY.menuBrushHint}</span> : null}
+          {rows.map((row) => {
+            if (row.kind === 'mark-less') {
+              return (
+                <button key="mark-less" type="button" data-ask-area-tag-row="mark-less" title={ASK_AREA_COPY.menuMarkLessTooltip} aria-disabled={disabled || undefined} className={ITEM} onClick={armBrush('take-away')}>
+                  {ASK_AREA_COPY.menuMarkLess}
+                </button>
+              );
+            }
+            if (row.kind === 'more') {
+              return (
+                <button key="more" type="button" data-ask-area-tag-row="more" aria-label={ASK_AREA_COPY.menuMoreLabel} aria-disabled={disabled || undefined} className={ITEM} onClick={act(() => chooseMore?.())}>
+                  {ASK_AREA_COPY.menuMore}<span aria-hidden="true" className="ml-0.5 text-secondary">›</span>
+                </button>
+              );
+            }
+            if (row.kind === 'pick-layer') {
+              return (
+                <button key="pick-layer" type="button" data-ask-area-tag-row="pick-layer" aria-disabled={disabled || undefined} className={`${ITEM} text-secondary`}
+                  onClick={act(() => { setAskAreaMenuContext(null); pickLayers?.pickLayer(); })}>
+                  {ASK_AREA_COPY.menuPickLayer}
+                </button>
+              );
+            }
+            const paid = row.job.paid === true && removePaid;
+            return (
+              <button key={row.job.id} type="button" data-ask-area-tag-row={row.job.id} title={paid ? ASK_AREA_COPY.menuPaidTooltip : undefined} aria-disabled={disabled || undefined} className={ITEM}
+                onClick={act(() => chooseJob?.(row.job))}>
+                {row.job.label}
+                {paid ? <span aria-hidden="true" data-ask-area-tag-paid="true" className="ml-1 rounded-full border border-border px-1 text-[9px] leading-3 text-secondary">{ASK_AREA_COPY.menuPaid}</span> : null}
+              </button>
+            );
+          })}
+          {rows.length > 0 ? <span aria-hidden="true" className="mx-0.5 h-3 w-px bg-border" /> : null}
+          {signButton('add')}
+          {signButton('take-away')}
           <button
             type="button"
             data-ask-area-tag-remove="true"
             aria-label={ASK_AREA_COPY.removeArea}
             title={ASK_AREA_COPY.removeAreaTooltip}
-            disabled={disabled}
-            className="focus-ring ask-focus-ring inline-flex h-4 w-4 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
-            onClick={() => { clearAskMarkedArea(openDocument); focusAskComposer(); }}
+            aria-disabled={disabled || undefined}
+            className={ICON}
+            onClick={act(() => { clearAskMarkedArea(openDocument); focusAskComposer(); })}
           >
             <AskAreaCrossGlyph />
           </button>
